@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { computed, defineComponent, h, nextTick, reactive, ref, watch } from 'vue'
+import { computed, defineComponent, h, nextTick, reactive, readonly, ref, watch } from 'vue'
 import { useModules } from '#layers/ui/app/composables/useModules'
+import { useSidebarPeek } from '#layers/ui/app/composables/useSidebarPeek'
 
 // Two layers' registrations, as Nuxt merges them, out of rail order
 const appConfig = {
@@ -15,6 +16,7 @@ const route = reactive({ path: '/projects/corral/board', fullPath: '/projects/co
 const state = new Map<string, unknown>()
 vi.stubGlobal('computed', computed)
 vi.stubGlobal('watch', watch)
+vi.stubGlobal('readonly', readonly)
 vi.stubGlobal('useAppConfig', () => appConfig)
 vi.stubGlobal('useRoute', () => route)
 vi.stubGlobal('useState', (key: string, init: () => unknown) => {
@@ -22,6 +24,7 @@ vi.stubGlobal('useState', (key: string, init: () => unknown) => {
   return state.get(key)
 })
 vi.stubGlobal('useModules', useModules)
+vi.stubGlobal('useSidebarPeek', useSidebarPeek)
 
 const { default: ModuleRail } = await import('./ModuleRail.vue')
 
@@ -35,7 +38,7 @@ afterEach(() => {
   route.path = route.fullPath = '/projects/corral/board'
 })
 
-const links = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('nav a').map(a => ({ label: a.attributes('aria-label'), href: a.attributes('href'), current: a.attributes('aria-current') === 'true' }))
+const links = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('nav a').map(a => ({ label: a.text(), href: a.attributes('href'), current: a.attributes('aria-current') === 'true' }))
 
 describe('module rail', () => {
   it('lists every registered module in order, with the route\'s module current', () => {
@@ -61,5 +64,20 @@ describe('module rail', () => {
       { label: 'Factory', href: '/projects/corral/board', current: false },
       { label: 'Stable', href: '/stable', current: true }
     ])
+  })
+
+  it('slides a collapsed sidebar out while the pointer is over it', async () => {
+    vi.useFakeTimers()
+    try {
+      const wrapper = mount(ModuleRail, { global })
+      const { peeking } = useSidebarPeek()
+      await wrapper.find('nav').trigger('mouseenter')
+      expect(peeking.value).toBe(true)
+      await wrapper.find('nav').trigger('mouseleave')
+      vi.advanceTimersByTime(500)
+      expect(peeking.value).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

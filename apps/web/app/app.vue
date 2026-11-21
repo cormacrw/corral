@@ -57,7 +57,8 @@ const rail = computed(() => !device.isMobile.value && route.meta.layout !== 'bar
     <PlatformHeader v-if="rail" />
     <div class="flex min-h-0 flex-1">
       <ModuleRail v-if="rail" />
-      <div :class="['min-w-0 flex-1', rail && 'min-h-0']">
+      <!-- Clips a collapsed module sidebar, which waits just off its left edge -->
+      <div :class="['min-w-0 flex-1', rail && 'relative min-h-0 overflow-hidden']">
         <NuxtLayout :name="layout">
           <NuxtPage />
         </NuxtLayout>

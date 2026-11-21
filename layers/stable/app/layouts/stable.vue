@@ -53,22 +53,7 @@ const switchTo = computed(() => modules.value
     class="flex h-full flex-col bg-background text-foreground"
   >
     <UiSidebarProvider class="relative min-h-0 flex-1">
-      <UiSidebar
-        collapsible="icon"
-        class="absolute! h-full!"
-      >
-        <UiSidebarHeader>
-          <NuxtLink
-            to="/stable"
-            class="flex items-center gap-2 p-1 font-semibold"
-          >
-            <Icon
-              name="i-hugeicons-barns"
-              class="size-6"
-            />
-            <span class="group-data-[collapsible=icon]:hidden">Stable</span>
-          </NuxtLink>
-        </UiSidebarHeader>
+      <AppModuleSidebar>
         <UiSidebarContent>
           <UiSidebarGroup>
             <nav aria-label="Stable">
@@ -102,7 +87,7 @@ const switchTo = computed(() => modules.value
           </div>
         </UiSidebarFooter>
         <UiSidebarRail />
-      </UiSidebar>
+      </AppModuleSidebar>
 
       <div class="flex min-h-0 min-w-0 flex-1 flex-col">
         <!-- Below the sidebar's breakpoint it is an overlay, opened from here -->
