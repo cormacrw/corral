@@ -1,13 +1,46 @@
 # Frontend structure
 
-`apps/web/app` is layered. A layer may use the ones above it in this list, never the ones below.
+## Layers and the shell
 
-1. `components/ui`: stock shadcn-vue. Don't edit it; lint skips it. Add or update with `pnpm dlx shadcn-vue@latest add <name>` in `apps/web`, and delete what nothing uses, so the bundle and `pnpm audit` stay small. Two CLI quirks (shadcn-vue 2.9.0): it can't resolve the `utils` alias `cn` (the npm package) and fails with "resolvedPaths: Required", so set `utils` to `@/lib/utils` for the run, then rewrite `from '@/lib/utils'` back to `from 'cn'` and restore the alias. And its Hugeicons output imports icons from `@hugeicons/vue`; move them to `@hugeicons/core-free-icons` and render each as `<HugeiconsIcon :icon="…" :stroke-width="2" />`. It also adds a Google Fonts import to `main.css`; remove it (D32 bundles Geist).
-2. `lib/tone.ts` and `components/app`: the `App*` composites. Tone, icon, loading and link handling live here once. Tailwind only finds literal class names, which is why `tone.ts` spells every pair out.
-3. `utils`: plain helpers no single feature owns, such as `routes.ts` (every page's path, built once), `labels.ts`, `inbox-kinds.ts` and `install.ts`. Helpers the server shares, such as `errorText`, `clip` and `shortSha`, come from `@corral/core`.
-4. `queries`: the only code that talks to the server (lint enforces it). `useShell()` (`queries/shell.ts`, auto-imported) is how every later layer reads the shell's long-lived queries.
+The web app is one Nuxt app made of [Nuxt layers](https://nuxt.com/docs/guide/going-further/layers), so each module of the platform (Factory, Stable, and later Docs) is its own package and the shell just lists them:
+
+| Package | Folder | What it holds |
+|---|---|---|
+| `@corral/web` | `apps/web` | The shell: `app.vue`, the module rail, the installable app's head and `public/`, the `/api` proxy, the Dockerfile. `extends` the layers below. |
+| `@corral/layer-factory` | `layers/factory` | Corral as it was: features, pages, queries, layouts, the prototype fixtures. The default module, so it keeps the root URLs (`/`, `/projects/…`, `/inbox`, `/plan`, `/settings/…`). |
+| `@corral/layer-stable` | `layers/stable` | The machines that run agents, at `/stable`, with its own API client for `/api/stable`. |
+| `@corral/layer-ui` | `layers/ui` | The shared base: stock shadcn-vue, the `App*` composites, tone, the theme CSS and fonts, icons, colour mode, the query client and the module registry. |
+
+A layer may use the ones below it, never above: Factory imports Stable's machine helpers (`lib/machines.ts`, `utils/stable-routes.ts`), Stable and Factory use ui, and nothing but the shell imports the shell. Factory is a client of Stable, as its server is.
+
+**Imports.** Inside a layer, `~` and `@` mean the app that extends it, not the layer, so layers import each other and themselves with `#layers/<name>/app/…` (from `$meta.name` in each `nuxt.config.ts`). Lint fails on `~/` or `@/` in a layer. The one exception is stock shadcn-vue, which imports `@/components/ui/…`: the ui layer sets `@` to its own `app/` for the whole app, so those files stay untouched. Paths in a layer's `nuxt.config.ts` are absolute for the same reason.
+
+**Each layer is a package** with its own dependencies, `nuxt prepare` on install, `eslint.config.mjs` (the shared rules are `layers/ui/eslint.shared.mjs`) and `vitest.config.ts` (`layers/ui/vitest.shared.ts`, which maps the same aliases). Typecheck and builds run in the shell, whose `tsconfig` covers every layer. Run a layer's checks with `pnpm --filter @corral/layer-factory lint` and so on.
+
+**Things that don't follow layers by themselves:** Tailwind only scans the app being built, so `main.css` adds `@source` for the whole `layers/` folder; without it most classes silently vanish. `@nuxt/icon` scans `app/**` in every layer's folder, so a layer's icons are bundled wherever it lives. Each module's `app.config.ts` registers it in the rail.
+
+### Modules
+
+Each module layer adds itself to `modules` in its `app/app.config.ts` (`id`, `label`, `icon`, `to`, `match`, `order`). Nuxt concatenates the arrays, `useModules()` sorts them and finds the route's module by the longest `match` prefix, so Factory claims `/` and the rest claim their own prefix. The shell's `ModuleRail` lists them left of the module's own sidebar on the web, and a module the human left opens on the page they left it on. Phones have no rail: Factory lists the other modules in its mobile Settings, and a module's own layout offers the way back (Stable's header menu).
+
+A module that isn't Factory picks its layout with `definePageMeta({ layout })`, which also keeps it off Factory's mobile layout, and lays itself out for phones (`useDevice()`). Factory's onboarding redirect applies only to Factory's paths.
+
+To add a module (Docs, say): create `layers/docs` with a `package.json` (`@corral/layer-docs`, depending on `@corral/layer-ui`), a `nuxt.config.ts` with `$meta: { name: 'docs' }` and `extends: ['../ui']`, `eslint.config.mjs`, `vitest.config.ts` and `tsconfig.json` like Stable's, and `app/app.config.ts` registering `{ id: 'docs', match: '/docs', … }`. Put its pages under `app/pages/docs/`, its own client in `app/queries/`, and add `'../../layers/docs'` to the shell's `extends`, the package to the shell's dependencies, its `package.json` to the Dockerfile and a proxy rule if it has its own service.
+
+### Data
+
+The ui layer installs one TanStack Query client (`plugins/query.client.ts`, named `query`); each module keeps its own keys and its own API client in its `app/queries/`, the only code that talks to its server (lint enforces it for every layer). Factory's plugin `factory-live` connects its event stream and starts its long-lived shell queries for the whole app, so returning to Factory shows current data. Stable has no events yet, so its status polls every 5 s, and every 2 s while Add machine waits for a new one. Each module answers from its own fixtures in the prototype (`app/prototype/mock-api.ts`); Factory's runner fixtures are Stable's.
+
+## Inside a layer
+
+Within each layer the code is layered too. A part may use the ones above it in this list, never the ones below.
+
+1. `components/ui` (ui layer): stock shadcn-vue. Don't edit it; lint skips it. Add or update with `pnpm dlx shadcn-vue@latest add <name>` in `layers/ui`, and delete what nothing uses, so the bundle and `pnpm audit` stay small. Two CLI quirks (shadcn-vue 2.9.0): it can't resolve the `utils` alias `cn` (the npm package) and fails with "resolvedPaths: Required", so set `utils` to `@/lib/utils` for the run, then rewrite `from '@/lib/utils'` back to `from 'cn'` and restore the alias. And its Hugeicons output imports icons from `@hugeicons/vue`; move them to `@hugeicons/core-free-icons` and render each as `<HugeiconsIcon :icon="…" :stroke-width="2" />`. It also adds a Google Fonts import to `main.css`; remove it (D32 bundles Geist).
+2. `lib/tone.ts` and `components/app` (ui layer): the `App*` composites. Tone, icon, loading and link handling live here once. Tailwind only finds literal class names, which is why `tone.ts` spells every pair out.
+3. `utils`: plain helpers no single feature owns, such as Factory's `routes.ts` (every page's path, built once), `labels.ts`, `inbox-kinds.ts` and ui's `install.ts`. Helpers the server shares, such as `errorText`, `clip` and `shortSha`, come from `@corral/core`.
+4. `queries`: the only code that talks to the module's server (lint enforces it). `useShell()` (Factory's `queries/shell.ts`, auto-imported) is how every later part reads the shell's long-lived queries.
 5. `components/shared` and `composables`: product components and composables that several features use, such as `PromptComposer`, `StatusBadge`, `useTaskFlyout` and `useDarkNeutral`. Top-level composables are auto-imported like feature ones.
-6. `features/<name>/{components,composables,utils}`: a product area. Components and composables are auto-imported by bare name, so names stay unique across features. Utils are imported explicitly.
+6. `features/<name>/{components,composables,utils}`: a product area. Components and composables are auto-imported by bare name, so names stay unique across features and layers. Utils are imported explicitly.
 7. `pages` and `layouts`: route handling and shells only.
 
 Why `App*` instead of shadcn directly: tests mount components with stubs by name, and a button here needs an icon, a tone and a spinner almost everywhere. Writing that out at about 200 call sites is the markup Nuxt UI used to hide.
