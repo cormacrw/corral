@@ -1,6 +1,6 @@
 import type { LibraryEndpoint, LibraryRequest, LibraryResponse } from '#layers/library/app/queries/endpoints'
 import { LibraryError } from '#layers/library/app/queries/client'
-import { items, pages, reads, status } from './fixtures'
+import { dashboard, items, pages, status } from './fixtures'
 
 // The Library API for the static prototype (`pnpm prototype`, D20), answered
 // from ./fixtures in memory
@@ -24,7 +24,7 @@ const routes: Routes = {
   'POST /sync': () => ({ syncing: true }),
   'GET /items': ({ status: wanted }) => items.filter(item => !wanted || item.status === wanted),
   'POST /turns/stop': () => ({ stopped: false }),
-  'GET /reads': () => reads
+  'GET /dashboard': ({ days }) => ({ ...dashboard, days })
 }
 
 export function mockLibrary<K extends LibraryEndpoint>(key: K, request: LibraryRequest<K>): LibraryResponse<K> {

@@ -3,6 +3,7 @@
 // Only modules free of schema imports belong here.
 export * from './audit-text.ts'
 export * from './events.ts'
+export * from './library.ts'
 export * from './limits.ts'
 export * from './mcp.ts'
 export * from './performance.constants.ts'

@@ -66,7 +66,7 @@ When a PR merges, the librarian moves what it described from `in_progress` to `e
 
 - **Pages** (`/library`): the page tree by path, with search; a page shows its sections with their statuses and links to the PRs and commits they came from, and its revisions.
 - **Sources** (`/library/sources`): each source with its last sync, its staged items by status, the librarian's turns, **Add source** (a repository) and **Sync now**.
-- **Reads** (`/library/reads`): the query log, as the librarian sees it.
+- **Dashboard** (`/library/dashboard`), over 7, 30 or 90 days: pages, size (words and bytes), reads (with the change on the window before), unanswered searches and what's waiting for the librarian as tiles; how much of the Library is established, in progress, proposed or superseded; reads per day by agents in and outside Corral; pages over time; the most read pages; words by folder; and the searches that found nothing. Searches whose hits were only loose matches count as finding nothing. The librarian's own reads aren't counted.
 
 ## Processes
 

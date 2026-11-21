@@ -1,7 +1,8 @@
 import { callTool, toolSpec, type AppTool, type AppToolContext, type ToolHooks } from '@corral/app-tools'
-import { LIBRARY_CURATE_TOOLSET, LIBRARY_READ_TOOLSET, type LibraryStatus } from '@corral/contracts'
+import { LIBRARY_CURATE_TOOLSET, LIBRARY_READ_TOOLSET, type LibraryDashboard, type LibraryDashboardWindow, type LibraryStatus } from '@corral/contracts'
 import { DEFAULT_AGENT_RUNTIME } from '@corral/core'
 import type { Database } from '@corral/db'
+import { libraryDashboard } from './dashboard.ts'
 import { Librarian, LIBRARY_APP } from './librarian.ts'
 import { Pages } from './pages.ts'
 import { LIBRARIAN_SYSTEM_PROMPT, librarianPrompt } from './prompts.ts'
@@ -30,12 +31,16 @@ export class Library {
   readonly hooks: ToolHooks
   #syncMinutes: number
   #runtime: string
+  #db: Database
+  #now: () => Date
   #timer: NodeJS.Timeout | null = null
   #syncing: Promise<void> | null = null
   #dispatching = false
 
   constructor(options: LibraryOptions) {
     const now = options.now ?? (() => new Date())
+    this.#db = options.db
+    this.#now = now
     this.pages = new Pages(options.db, now)
     this.sources = new Sources(options.db, now)
     this.reads = new Reads(options.db)
@@ -112,6 +117,10 @@ export class Library {
 
   async status(): Promise<LibraryStatus> {
     return { sources: await this.sources.list(), turns: await this.librarian.recent(), syncing: this.syncing }
+  }
+
+  dashboard(days: LibraryDashboardWindow): Promise<LibraryDashboard> {
+    return libraryDashboard(this.#db, days, this.#now())
   }
 
   async addSource(repository: string) {

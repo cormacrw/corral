@@ -1,5 +1,3 @@
-import { z } from 'zod'
-
 // Library, the living documentation store (D38, docs/library.md): what its
 // API and the Library module of the web app exchange
 
@@ -101,14 +99,43 @@ export interface LibraryRead {
   createdAt: string
 }
 
+// The Library dashboard (docs/library.md §The Library module): how big the
+// Library is, how it's read, and how it has grown, over a window of days
+export const LIBRARY_DASHBOARD_WINDOWS = [7, 30, 90] as const
+export type LibraryDashboardWindow = typeof LIBRARY_DASHBOARD_WINDOWS[number]
+
+export interface LibraryDashboard {
+  days: LibraryDashboardWindow
+  pages: number
+  sections: number
+  words: number
+  bytes: number
+  statuses: Record<LibrarySectionStatus, number>
+  // Where the words are, by top folder, largest first
+  folders: { folder: string, pages: number, words: number }[]
+  // Reads by agents other than the librarian
+  reads: {
+    total: number
+    // This window, and the one before it, for the change
+    window: number
+    previous: number
+    searches: number
+    // Searches whose hits were only loose matches, or none
+    emptySearches: number
+    // One entry per day of the window, oldest first
+    byDay: { date: string, inCorral: number, outside: number }[]
+  }
+  mostRead: { path: string, title: string | null, reads: number }[]
+  searchesThatFoundNothing: { query: string, times: number }[]
+  // Pages on each day of the window, oldest first
+  growth: { date: string, pages: number }[]
+  staged: { pending: number, absorbed: number, discarded: number }
+  librarianTurns: number
+}
+
 export interface LibraryStatus {
   sources: LibrarySource[]
   turns: LibraryTurn[]
   // A sync in progress
   syncing: boolean
 }
-
-export const addLibrarySourceInput = z.object({
-  repository: z.string().trim().regex(/^[A-Za-z0-9-]+\/[\w.-]+$/, 'owner/name on GitHub')
-})
-export type AddLibrarySourceInput = z.infer<typeof addLibrarySourceInput>

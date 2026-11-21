@@ -1,4 +1,4 @@
-import type { AddLibrarySourceInput, LibraryPage, LibraryPageSummary, LibraryRead, LibrarySearchHit, LibrarySource, LibraryStagedItem, LibraryStatus } from '@corral/contracts'
+import type { AddLibrarySourceInput, LibraryDashboard, LibraryDashboardWindow, LibraryPage, LibraryPageSummary, LibrarySearchHit, LibrarySource, LibraryStagedItem, LibraryStatus } from '@corral/contracts'
 
 // Library's endpoints under /api/library (packages/library/src/routes.ts).
 // Errors are `{ error: { code } }`, as Factory's are.
@@ -12,7 +12,7 @@ export interface LibraryEndpoints {
   'POST /sync': { request: undefined, response: { syncing: boolean } }
   'GET /items': { request: { status?: LibraryStagedItem['status'] }, response: LibraryStagedItem[] }
   'POST /turns/stop': { request: undefined, response: { stopped: boolean } }
-  'GET /reads': { request: undefined, response: LibraryRead[] }
+  'GET /dashboard': { request: { days: LibraryDashboardWindow }, response: LibraryDashboard }
 }
 export type LibraryEndpoint = keyof LibraryEndpoints
 export type LibraryRequest<K extends LibraryEndpoint> = LibraryEndpoints[K]['request']

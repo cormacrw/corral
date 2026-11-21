@@ -184,4 +184,32 @@ describe('the librarian', () => {
     expect(reads.map(r => [r.tool, r.reader, r.results.length])).toEqual([['library_read', 'Laptop (claude-code)', 1], ['library_search', 'Laptop (claude-code)', 1], ['library_search', 'Laptop (claude-code)', 0], ['library_search', 'Laptop (claude-code)', 1]])
     expect(await library.reads.insights(7, new Date(0))).toMatchObject({ searchesThatFoundNothing: expect.arrayContaining([{ query: 'kubernetes', times: 1 }, { query: 'corral on kubernetes', times: 1 }]), mostRead: [{ path: 'overview', times: 1 }] })
   })
+
+  it('sums up the Library for its dashboard: its size, how it is read, and how it grew', async () => {
+    const library = new Library({ db: database.db, syncMinutes: 0 })
+    const section = (status: 'established' | 'in_progress', body: string) => ({ heading: 'Part', body, status, sources: [] })
+    await library.pages.write({ path: 'overview', title: 'Overview', summary: 'What Corral is.', sections: [section('established', 'A software factory of agents.')], reason: 'First' }, null)
+    await library.pages.write({ path: 'architecture/stable', title: 'Stable', summary: 'The runner network.', sections: [section('established', 'Runners dial Stable.'), section('in_progress', 'Library gets a capability.')], reason: 'First' }, null)
+    const read = (tool: string, input: unknown, context = outside) => callTool(library.tools, { tool, input, context }, library.hooks)
+    await read('library_search', { query: 'software factory' })
+    await read('library_search', { query: 'kubernetes' })
+    await read('library_read', { path: 'architecture/stable' })
+    await read('library_read', { path: 'architecture/stable' }, { ...outside, caller: { kind: 'run', app: 'factory', runId: 'r1', role: 'developer' } })
+    // The librarian's own reads aren't readers' reads
+    await read('library_read', { path: 'overview' }, { ...outside, caller: { kind: 'run', app: 'library', runId: 't1', role: 'librarian' }, toolsets: ['library.read', 'library.curate'] })
+
+    const dashboard = await library.dashboard(7)
+    expect(dashboard).toMatchObject({
+      days: 7, pages: 2, sections: 3,
+      statuses: { established: 2, in_progress: 1, proposed: 0, superseded: 0 },
+      folders: [expect.objectContaining({ folder: 'architecture', pages: 1 }), expect.objectContaining({ folder: '', pages: 1 })],
+      reads: { total: 4, window: 4, previous: 0, searches: 2, emptySearches: 1 },
+      mostRead: [{ path: 'architecture/stable', title: 'Stable', reads: 2 }],
+      searchesThatFoundNothing: [{ query: 'kubernetes', times: 1 }]
+    })
+    expect(dashboard.words).toBeGreaterThan(15)
+    expect(dashboard.reads.byDay).toHaveLength(7)
+    expect(dashboard.reads.byDay.at(-1)).toMatchObject({ inCorral: 1, outside: 3 })
+    expect(dashboard.growth.map(day => day.pages)).toEqual([0, 0, 0, 0, 0, 0, 2])
+  })
 })

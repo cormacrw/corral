@@ -14,6 +14,8 @@
     "@corral/layer-factory": "workspace:*",
     "@corral/layer-ui": "workspace:*",
     "@tanstack/vue-query": "^5.105.0",
+    "@unovis/ts": "^1.7.1",
+    "@unovis/vue": "^1.7.1",
     "@vueuse/core": "^15.0.0",
     "nuxt": "^4.6.2",
     "vue": "^3.5.44"

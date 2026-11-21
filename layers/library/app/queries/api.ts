@@ -14,6 +14,7 @@ function url(key: LibraryEndpoint, request: Record<string, unknown> | undefined)
   const query = new URLSearchParams()
   if (key === 'GET /search') query.set('q', String(request?.query ?? ''))
   if (key === 'GET /items' && request?.status) query.set('status', String(request.status))
+  if (key === 'GET /dashboard') query.set('days', String(request?.days ?? 30))
   const search = query.toString()
   return `/api/library${path}${search ? `?${search}` : ''}`
 }
@@ -58,5 +59,5 @@ export const libraryApi = {
   sync: () => call('POST /sync'),
   items: (status?: LibraryRequest<'GET /items'>['status']) => call('GET /items', status ? { status } : {}),
   stopTurn: () => call('POST /turns/stop'),
-  reads: () => call('GET /reads')
+  dashboard: (days: LibraryRequest<'GET /dashboard'>['days']) => call('GET /dashboard', { days })
 }

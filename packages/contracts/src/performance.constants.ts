@@ -3,7 +3,7 @@
 // Explicit patterns keep identifiers and query strings out of diagnostics.
 // One per page in apps/web/app/pages (a web test checks it covers them all).
 export const PAGE_PATTERNS = [
-  '/', '/home', '/projects', '/setup', '/reins', '/reins/[sessionId]', '/library', '/library/p/[...path]', '/library/sources', '/library/reads',
+  '/', '/home', '/projects', '/setup', '/reins', '/reins/[sessionId]', '/library', '/library/p/[...path]', '/library/sources', '/library/dashboard',
   '/projects/[slug]', '/projects/[slug]/board', '/projects/[slug]/backlog',
   '/projects/[slug]/settings', '/projects/[slug]/pull-requests',
   '/tasks/[ref]', '/epics/[id]', '/designs/[versionId]',

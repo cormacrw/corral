@@ -49,7 +49,7 @@ export const pmRouteExclusions: Record<string, string> = {
   'GET /api/library/items': 'The Library module\'s staging view; the librarian reads staging with library_staged.',
   'GET /api/library/turns/:id/transcript': 'A librarian turn\'s transcript for the Library module.',
   'POST /api/library/turns/stop': 'The human\'s Stop on a librarian turn.',
-  'GET /api/library/reads': 'The Library module\'s read log; the librarian reads it with library_insights.',
+  'GET /api/library/dashboard': 'The Library module\'s dashboard; the librarian reads how it\'s used with library_insights.',
   'ALL /mcp': 'The MCP gateway for agents outside Corral (D37): it serves the same tools Juno has, to a token; not an operation of its own.',
   'ALL /api/*': 'Raw-path design-file middleware: serves sandboxed prototype bytes and rejects traversal before URL normalization; otherwise calls next. Not a general API endpoint.',
   ...Object.fromEntries(apiRoutes.flatMap(([route, spec]) => spec.noPm !== undefined ? [[route, spec.noPm]] : []))

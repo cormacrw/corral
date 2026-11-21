@@ -1,4 +1,4 @@
-import type { LibraryPage, LibraryRead, LibraryStagedItem, LibraryStatus } from '@corral/contracts'
+import type { LibraryDashboard, LibraryPage, LibraryStagedItem, LibraryStatus } from '@corral/contracts'
 
 // The Library for the static prototype (D20): two pages, one source pair,
 // and a librarian turn
@@ -45,7 +45,26 @@ export const status: LibraryStatus = {
   turns: [{ id: 'turn-1', state: 'ended', repository: 'cormacrw/corral', itemCount: 6, summary: 'Updated architecture/runner-network for #431; discarded the vitest bump.', error: null, startedAt: ago(24), endedAt: ago(20) }]
 }
 
-export const reads: LibraryRead[] = [
-  { id: 'read-1', reader: 'factory developer', tool: 'library_search', query: 'how runners reconnect', path: null, results: [{ path: 'architecture/runner-network', rank: 0.21 }], ok: true, helpful: null, note: null, createdAt: ago(8) },
-  { id: 'read-2', reader: 'Laptop Claude Code (claude-code)', tool: 'library_search', query: 'kubernetes', path: null, results: [], ok: true, helpful: null, note: null, createdAt: ago(3) }
-]
+// A month of reads, rising as agents learn the Library is there
+const day = (offset: number) => new Date(Date.now() - offset * 86_400_000).toISOString().slice(0, 10)
+export const dashboard: LibraryDashboard = {
+  days: 30, pages: 17, sections: 62, words: 14_820, bytes: 104_300,
+  statuses: { established: 58, in_progress: 2, proposed: 1, superseded: 1 },
+  folders: [
+    { folder: 'architecture', pages: 6, words: 5_900 }, { folder: 'ui', pages: 5, words: 3_100 }, { folder: 'flows', pages: 2, words: 2_400 },
+    { folder: 'concepts', pages: 1, words: 1_300 }, { folder: 'dev', pages: 1, words: 1_050 }, { folder: 'decisions', pages: 1, words: 700 }, { folder: '', pages: 1, words: 370 }
+  ],
+  reads: {
+    total: 412, window: 388, previous: 24, searches: 151, emptySearches: 17,
+    byDay: Array.from({ length: 30 }, (_, i) => ({ date: day(29 - i), inCorral: Math.round(4 + i * 0.6 + (i % 3)), outside: Math.round(i / 6 + (i % 4 === 0 ? 2 : 0)) }))
+  },
+  mostRead: [
+    { path: 'architecture/stable', title: 'Stable: the runner network', reads: 64 }, { path: 'flows/task-integration', title: 'Delivering tasks with subtasks', reads: 41 },
+    { path: 'architecture/reins', title: 'Reins: the agent app', reads: 33 }, { path: 'dev/commands-checks-and-ci', title: 'Commands, checks, tests and CI', reads: 29 },
+    { path: 'overview', title: 'Corral overview', reads: 22 }
+  ],
+  searchesThatFoundNothing: [{ query: 'kubernetes helm chart', times: 4 }, { query: 'how do I add a migration', times: 3 }, { query: 'cloudflare access policy', times: 2 }],
+  growth: Array.from({ length: 30 }, (_, i) => ({ date: day(29 - i), pages: i < 8 ? 0 : Math.min(17, 16 + (i > 20 ? 1 : 0)) })),
+  staged: { pending: 1, absorbed: 31, discarded: 4 },
+  librarianTurns: 5
+}

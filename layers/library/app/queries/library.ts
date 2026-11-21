@@ -1,5 +1,5 @@
 import { queryOptions, type QueryClient } from '@tanstack/vue-query'
-import type { LibraryStagedItem } from '@corral/contracts'
+import type { LibraryDashboardWindow, LibraryStagedItem } from '@corral/contracts'
 import { libraryApi } from './api'
 
 // Library's data, under its own key so it never meets Factory's. Library has
@@ -12,7 +12,7 @@ export const libraryKeys = {
   search: (query: string) => ['library', 'search', query] as const,
   status: () => ['library', 'status'] as const,
   items: (status?: string) => ['library', 'items', status ?? 'all'] as const,
-  reads: () => ['library', 'reads'] as const
+  dashboard: (days: number) => ['library', 'dashboard', days] as const
 }
 
 export const POLL_MS = 5_000
@@ -22,7 +22,7 @@ export const libraryPageQuery = (path: string) => queryOptions({ queryKey: libra
 export const librarySearchQuery = (query: string) => queryOptions({ queryKey: libraryKeys.search(query), queryFn: () => libraryApi.search(query), enabled: query.trim().length > 0 })
 export const libraryStatusQuery = () => queryOptions({ queryKey: libraryKeys.status(), queryFn: () => libraryApi.status(), refetchInterval: POLL_MS, staleTime: 0 })
 export const libraryItemsQuery = (status?: LibraryStagedItem['status']) => queryOptions({ queryKey: libraryKeys.items(status), queryFn: () => libraryApi.items(status), refetchInterval: POLL_MS })
-export const libraryReadsQuery = () => queryOptions({ queryKey: libraryKeys.reads(), queryFn: () => libraryApi.reads(), refetchInterval: 15_000 })
+export const libraryDashboardQuery = (days: LibraryDashboardWindow) => queryOptions({ queryKey: libraryKeys.dashboard(days), queryFn: () => libraryApi.dashboard(days), refetchInterval: 30_000 })
 
 const refresh = (client: QueryClient) => client.invalidateQueries({ queryKey: libraryKeys.all })
 

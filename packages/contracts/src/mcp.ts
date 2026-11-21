@@ -1,5 +1,3 @@
-import { z } from 'zod'
-
 // The MCP server the runner serves each agent's Corral tools on. Agent CLIs
 // name its tools mcp__<server>__<tool> in their transcripts.
 export const CORRAL_MCP_SERVER = 'corral'
@@ -45,9 +43,3 @@ export interface CreatedMcpToken {
   // Shown once
   secret: string
 }
-
-export const createMcpTokenInput = z.object({
-  name: z.string().trim().min(1).max(80),
-  toolsets: z.array(z.string().regex(/^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$/)).min(1)
-})
-export type CreateMcpTokenInput = z.infer<typeof createMcpTokenInput>

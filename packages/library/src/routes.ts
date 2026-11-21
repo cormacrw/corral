@@ -1,4 +1,4 @@
-import { addLibrarySourceInput } from '@corral/contracts'
+import { addLibrarySourceInput, LIBRARY_DASHBOARD_WINDOWS } from '@corral/contracts'
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import type { Library } from './library.ts'
@@ -7,7 +7,7 @@ import { LibraryError } from './pages.ts'
 export const LIBRARY_API = '/api/library'
 
 const itemsQuery = z.object({ status: z.enum(['pending', 'absorbed', 'discarded']).optional(), limit: z.coerce.number().int().min(1).max(500).default(100) })
-const limitQuery = z.object({ limit: z.coerce.number().int().min(1).max(500).default(100) })
+const dashboardQuery = z.object({ days: z.coerce.number().pipe(z.union(LIBRARY_DASHBOARD_WINDOWS.map(days => z.literal(days)))).default(30) })
 
 function invalid(c: Context, message: string) {
   return c.json({ error: { code: 'invalid_input', issues: [{ message }] } }, 400)
@@ -55,6 +55,6 @@ export function libraryRoutes(library: () => Library): Hono {
     return events ? c.json(events) : c.json({ error: { code: 'not_found' } }, 404)
   })
   api.post('/turns/stop', c => c.json({ stopped: library().librarian.stop('Stopped from the Library module') }))
-  api.get('/reads', async c => c.json(await library().reads.list(limitQuery.parse(c.req.query()).limit)))
+  api.get('/dashboard', async c => c.json(await library().dashboard(dashboardQuery.parse(c.req.query()).days)))
   return new Hono().route(LIBRARY_API, api)
 }
