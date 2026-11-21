@@ -1,12 +1,13 @@
-import { flowMetricsQuery, planMessageFields } from '@corral/contracts'
-import { checkEpicDependencies, DEFAULT_AGENT_RUNTIME, deliveryCounts, isActiveRun } from '@corral/core'
-import type { Agent, Attachment, CreateTaskInput, Deployment, DraftSession, EndpointBody, EndpointParams, EndpointQuery, EndpointResponse, NewPlanMessageFields, Plan, PlanMessage, PlanSessionDetail, Profile, Project, PullRequestDetail, PullRequestGuide, ReleaseNotesItem, RunEvent, ServerEvent, Task, WebEndpoint } from '@corral/contracts'
+import { flowMetricsQuery } from '@corral/contracts'
+import { checkEpicDependencies, deliveryCounts, isActiveRun } from '@corral/core'
+import type { Agent, Attachment, CreateTaskInput, Deployment, DraftSession, EndpointBody, EndpointParams, EndpointQuery, EndpointResponse, Profile, Project, PullRequestDetail, PullRequestGuide, ReleaseNotesItem, RunEvent, ServerEvent, Task, WebEndpoint } from '@corral/contracts'
 import { ApiError } from '#layers/factory/app/queries/client'
-import { STOP_ASKING } from '#layers/factory/app/features/plan/utils/plan-questions'
+import type { FactoryEndpoint } from '#layers/factory/app/queries/endpoints'
 import * as f from './fixtures'
 
 // The server API for the static prototype (`pnpm prototype`, D20): every
-// endpoint the web client calls (`web` in the contracts endpoint table),
+// endpoint Factory's client calls (`web` in the contracts endpoint table, less
+// Reins', whose own mock is layers/reins/app/prototype),
 // answered from ./fixtures in memory. Reads return the fixtures; writes change
 // them for the session so clicks show their result, and reload resets
 // everything. Writes send the live events the server publishes for them
@@ -17,7 +18,7 @@ interface MockRequest<K extends WebEndpoint> {
   body: EndpointBody<K>
   query: EndpointQuery<K>
 }
-type MockRoutes = { [K in WebEndpoint]: (request: MockRequest<K>) => EndpointResponse<K> | Promise<EndpointResponse<K>> }
+type MockRoutes = { [K in FactoryEndpoint]: (request: MockRequest<K>) => EndpointResponse<K> | Promise<EndpointResponse<K>> }
 
 function notFound(): never {
   throw new ApiError(404, { code: 'not_found' }, 'Not found')
@@ -30,11 +31,6 @@ function project(slug: string) {
 function taskIn(slug: string, number: string): Task {
   const p = project(slug)
   return f.tasks.find(t => t.projectId === p.id && t.number === Number(number)) ?? notFound()
-}
-
-function session(id: string): PlanSessionDetail {
-  const s = f.planSessions.find(x => x.id === id) ?? notFound()
-  return { ...s, messages: f.planMessages[id] ?? [], plans: f.plans[id] ?? [] }
 }
 
 function dataUrl(file: Blob): Promise<string> {
@@ -100,19 +96,22 @@ function addTask(slug: string, input: CreateTaskInput): Task {
   return task
 }
 
-// Drafts by the session they belong to, newest session first, as the server lists them
-function drafts(projectId: string): DraftSession[] {
+// Drafts by the conversation they belong to, newest first, as the server
+// lists them. The conversations are Reins', so a draft names its own.
+export function drafts(projectId: string): DraftSession[] {
   const rows = f.tasks.filter(t => t.projectId === projectId && t.status === 'draft').toSorted((a, b) => a.number - b.number)
-  return f.planSessions
-    .filter(s => rows.some(t => t.draftSession?.id === s.id))
+  const sessions = new Map(rows.flatMap(t => t.draftSession ? [[t.draftSession.id, t.draftSession.title] as const] : []))
+  return [...sessions]
+    .map(([id, title]) => {
+      const planned = f.plans[id] ?? []
+      const updatedAt = [...planned.map(p => p.createdAt), ...rows.filter(t => t.draftSession?.id === id).map(t => t.updatedAt)].toSorted().at(-1)!
+      return {
+        sessionId: id, title, updatedAt,
+        planStatus: planned.at(-1)?.status ?? null,
+        drafts: rows.filter(t => t.draftSession?.id === id).map(t => ({ taskId: t.id, ref: t.ref, title: t.title, type: t.type, priority: t.priority }))
+      }
+    })
     .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    .map(s => ({
-      sessionId: s.id,
-      title: s.title,
-      updatedAt: s.updatedAt,
-      planStatus: f.plans[s.id]?.at(-1)?.status ?? null,
-      drafts: rows.filter(t => t.draftSession?.id === s.id).map(t => ({ taskId: t.id, ref: t.ref, title: t.title, type: t.type, priority: t.priority }))
-    }))
 }
 
 // The live stream: useLive listens here instead of /api/events
@@ -121,42 +120,12 @@ export function onMockEvent(listener: (event: ServerEvent) => void): () => void 
   eventListeners.add(listener)
   return () => eventListeners.delete(listener)
 }
-function emit(event: ServerEvent): void {
+// Reins' mock sends its events here too: they share Factory's stream for now
+export function emit(event: ServerEvent): void {
   for (const listener of eventListeners) listener(JSON.parse(JSON.stringify(event)) as ServerEvent)
 }
 
 let nextId = 0
-function postMessage(sessionId: string, message: NewPlanMessageFields, links: { planId?: string, runId?: string } = {}): PlanMessage {
-  const m: PlanMessage = { planId: null, runId: null, ...links, ...planMessageFields.parse(message), id: `mock-m-${++nextId}`, sessionId, createdAt: new Date().toISOString() }
-  ;(f.planMessages[sessionId] ??= []).push(m)
-  emit({ type: 'plan.message', message: m })
-  return m
-}
-
-// Juno's reply, from fixtures.grilling: the next question, or the plan once
-// they run out or you say stop
-function pmReply(sessionId: string, text: string): void {
-  const s = f.planSessions.find(x => x.id === sessionId)
-  const script = f.grilling[sessionId]
-  if (!s || !script || !s.projectId) return
-  const question = text === STOP_ASKING ? undefined : script.questions.shift()
-  if (question) {
-    postMessage(sessionId, { role: 'pm', kind: 'question', ...question })
-    Object.assign(s, { status: 'question', preview: question.text, updatedAt: new Date().toISOString() })
-  } else {
-    const previous = f.plans[sessionId] ?? []
-    const plan: Plan = {
-      ...script.plan, id: `mock-plan-${++nextId}`, sessionId, projectId: s.projectId, epicId: null, version: previous.length + 1,
-      epics: [], status: 'proposed', approvedAt: null, createdAt: new Date().toISOString()
-    }
-    ;(f.plans[sessionId] ??= []).push(plan)
-    emit({ type: 'plan.updated', plan })
-    const summary = `Here is a plan with ${plan.tasks.length} tasks. Approve it to put them on the board.`
-    postMessage(sessionId, { role: 'pm', kind: 'message', text: summary }, { planId: plan.id })
-    Object.assign(s, { status: 'needs_approval', preview: summary, updatedAt: new Date().toISOString() })
-  }
-  emit({ type: 'plan.session', session: s })
-}
 
 const routes: MockRoutes = {
   'POST /runners/:runnerId/update': ({ params }) => {
@@ -512,119 +481,12 @@ const routes: MockRoutes = {
     return { task }
   },
 
-  'POST /plan/sessions': ({ body }) => {
-    const { id = crypto.randomUUID(), projectId = null, text = '', runtime = DEFAULT_AGENT_RUNTIME, taskRef } = body
-    const existing = f.planSessions.find(s => s.id === id)
-    if (existing) {
-      if (existing.projectId !== projectId) throw new ApiError(409, { code: 'conflict', constraint: 'plan_session_project' }, 'Session belongs to another project')
-      return session(id)
-    }
-    const now = new Date().toISOString()
-    f.planSessions.unshift({ id, projectId, runtime, title: text.split('\n')[0]!.slice(0, 60) || 'New session', preview: text, unread: false, closed: false, status: 'none', activeRunId: null, createdAt: now, updatedAt: now })
-    postMessage(id, { role: 'human', kind: 'message', text: text || `Refine ${taskRef}` })
-    emit({ type: 'plan.session', session: f.planSessions[0]! })
-    setTimeout(() => {
-      postMessage(id, { role: 'pm', kind: 'message', text: 'I will help you work through this plan.' })
-    }, 1800)
-    return session(id)
-  },
-  'GET /plan/sessions': () => f.planSessions,
-  'GET /plan/sessions/:id': ({ params }) => session(params.id),
-  'GET /projects/:slug/drafts': ({ params }) => drafts(project(params.slug).id),
-  // Approving moves the plan's Drafts to Ready or the Backlog
-  'POST /plan/plans/:id/approve': ({ params, body }) => {
-    const plan = Object.values(f.plans).flat().find(p => p.id === params.id) ?? notFound()
-    const to = body?.to ?? 'ready'
-    Object.assign(plan, { status: 'approved', approvedAt: new Date().toISOString(), tasks: plan.tasks.map(p => p.status === 'draft' ? { ...p, status: to } : p) })
-    for (const t of f.tasks.filter(t => plan.tasks.some(p => p.taskId === t.id) && t.status === 'draft')) {
-      Object.assign(t, { status: to, draftSession: null })
-      emit({ type: 'task.updated', task: t })
-    }
-    const s = f.planSessions.find(x => x.id === plan.sessionId)
-    if (s) emit({ type: 'plan.session', session: Object.assign(s, { status: 'none', closed: true, unread: false }) })
-    emit({ type: 'plan.updated', plan })
-    emit({ type: 'plan.drafts', projectId: plan.projectId, sessions: drafts(plan.projectId) })
-    return plan
-  },
-  // Closing discards only Drafts and unapproved plans, as the real endpoint does.
-  'POST /plan/sessions/:id/close': ({ params }) => {
-    const s = f.planSessions.find(x => x.id === params.id) ?? notFound()
-    for (const task of f.tasks.filter(t => t.draftSession?.id === s.id)) {
-      if (task.status === 'draft') {
-        f.tasks.splice(f.tasks.indexOf(task), 1)
-        emit({ type: 'task.deleted', taskId: task.id, projectId: task.projectId })
-      } else {
-        Object.assign(task, { draftSession: null })
-      }
-    }
-    for (const plan of f.plans[s.id] ?? []) {
-      if (plan.status === 'proposed') {
-        plan.status = 'discarded'
-        emit({ type: 'plan.updated', plan })
-      }
-    }
-    Object.assign(s, { closed: true, unread: false, status: 'none', activeRunId: null })
-    emit({ type: 'plan.session', session: s })
-    if (s.projectId) emit({ type: 'plan.drafts', projectId: s.projectId, sessions: drafts(s.projectId) })
-    return s
-  },
-  // Decides a confirm card as the real endpoint does, without running the tool
-  'POST /plan/sessions/:id/actions/:actionId': ({ params, body }) => {
-    const s = f.planSessions.find(x => x.id === params.id) ?? notFound()
-    const message = f.planMessages[s.id]?.find(m => m.id === params.actionId && m.pendingAction) ?? notFound()
-    const action = message.pendingAction!
-    if (action.status !== 'pending') return message
-    Object.assign(action, body.decision === 'confirm' ? { status: 'confirmed', result: 'Done.' } : { status: 'cancelled' })
-    emit({ type: 'plan.message', message })
-    postMessage(s.id, { role: 'pm', kind: 'action_result', text: body.decision === 'confirm' ? `Confirmed: ${action.summary}. Done.` : `Cancelled: ${action.summary}. Nothing was changed.` })
-    emit({ type: 'plan.session', session: Object.assign(s, { unread: true, updatedAt: new Date().toISOString() }) })
-    return message
-  },
-  'POST /plan/sessions/:id/read': ({ params }) => {
-    const s = Object.assign(f.planSessions.find(s => s.id === params.id) ?? notFound(), { unread: false })
-    emit({ type: 'plan.session', session: s, markedRead: true })
-    return s
-  },
-  'POST /plan/sessions/:id/messages': ({ params, body }) => {
-    const s = f.planSessions.find(x => x.id === params.id) ?? notFound()
-    const { text = '' } = body
-    const message = postMessage(s.id, { role: 'human', kind: 'message', text })
-    const runId = `mock-run-${++nextId}`
-    Object.assign(s, {
-      closed: false, unread: false, activeRunId: runId, preview: text, updatedAt: message.createdAt,
-      status: f.plans[s.id]?.some(p => p.status === 'proposed') ? 'needs_approval' : 'none'
-    })
-    emit({ type: 'plan.session', session: s })
-    const reply = 'I will incorporate that into the plan.'
-    const updates: RunEvent[] = [
-      { type: 'thinking', text: 'Checking the existing plan and your reply.' },
-      { type: 'message', text: reply },
-      { type: 'thinking', text: 'Preparing the next question or plan.' }
-    ]
-    for (let i = 1; i <= updates.length; i++) {
-      setTimeout(() => {
-        const events: RunEvent[] = [updates[i - 1]!]
-        const offset = (f.runEvents[runId] ??= []).length
-        f.runEvents[runId]!.push(...events)
-        emit({ type: 'run.events', runId, offset, events })
-      }, i * 400)
-    }
-    setTimeout(() => {
-      if (f.grilling[s.id]) pmReply(s.id, text)
-      else {
-        postMessage(s.id, { role: 'pm', kind: 'message', text: reply }, { runId })
-        Object.assign(s, { preview: reply, status: f.plans[s.id]?.at(-1)?.status === 'proposed' ? 'needs_approval' : 'none' })
-      }
-      Object.assign(s, { activeRunId: null, unread: true, updatedAt: new Date().toISOString() })
-      emit({ type: 'plan.session', session: s })
-    }, 1800)
-    return message
-  }
+  'GET /projects/:slug/drafts': ({ params }) => drafts(project(params.slug).id)
 }
 
 // Answers one call as the server would. Bodies and answers are copied both
 // ways, as if over the wire, so pages and fixtures stay apart.
-export async function mockCall<K extends WebEndpoint>(key: K, request: Partial<MockRequest<K>> = {}): Promise<EndpointResponse<K>> {
+export async function mockCall<K extends FactoryEndpoint>(key: K, request: Partial<MockRequest<K>> = {}): Promise<EndpointResponse<K>> {
   const copy = <T>(value: T): T => value === undefined || value instanceof Blob || value instanceof FormData ? value : JSON.parse(JSON.stringify(value)) as T
   const handle = routes[key] as (request: MockRequest<K>) => EndpointResponse<K> | Promise<EndpointResponse<K>>
   const result = await handle({ params: request.params ?? {}, body: copy(request.body), query: copy(request.query ?? {}) } as MockRequest<K>)

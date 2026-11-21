@@ -3,10 +3,11 @@
 // pages/inbox/[itemId].vue, which remounts per item, reads it.
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import type { EpicActivityItem, EpicConflictItem, EpicReviewItem, InboxItem, PlanThreadItem, TaskInboxItem } from '@corral/contracts'
-import { inject, provide, type InjectionKey } from 'vue'
+import { inject, provide, readonly, type InjectionKey } from 'vue'
 import { markRead, useHeldInbox } from '#layers/factory/app/queries/inbox'
 import { taskQuery } from '#layers/factory/app/queries/tasks'
 import { isOwnPane, readsOnOpen } from '#layers/factory/app/utils/inbox-kinds'
+import { useInboxThreads } from '#layers/factory/app/features/inbox/composables/useInboxThreads'
 import { inboxPath } from '#layers/factory/app/utils/routes'
 
 export type EpicInboxItem = EpicReviewItem | EpicConflictItem | EpicActivityItem
@@ -21,7 +22,8 @@ function createInboxView() {
   const router = useRouter()
   const flyout = useTaskFlyout()
   const device = useDevice()
-  const deletes = usePlanThreadDelete()
+  // Reins' conversations, when Reins is there to show them
+  const deletes = useInboxThreads().value?.useDelete() ?? { pending: readonly(ref<string[]>([])), remove: () => {} }
   const client = useQueryClient()
   const list = useHeldInbox()
   const inbox = list.inbox

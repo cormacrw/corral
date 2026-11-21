@@ -1,9 +1,7 @@
 import type { QueryClient, QueryKey } from '@tanstack/vue-query'
 import type { ServerEvent } from '@corral/contracts'
-import { hashKey, MutationObserver } from '@tanstack/vue-query'
+import { hashKey } from '@tanstack/vue-query'
 import { applyEvent, invalidateKeys } from './dependencies'
-import { markRead } from './inbox'
-import { threadOnScreen } from './plan'
 import { subscribeLive, subscribeReconnect } from './stream'
 
 // Events arrive in bursts, with pauses inside them. Refetch after a full second
@@ -13,7 +11,8 @@ import { subscribeLive, subscribeReconnect } from './stream'
 export const QUIET_MS = 1000
 export const MAX_WAIT_MS = 2000
 
-function createInvalidationQueue(client: QueryClient) {
+// Reins' events share it (layers/reins/app/queries/events.ts)
+export function createInvalidationQueue(client: QueryClient) {
   const pending = new Map<string, QueryKey>()
   let quiet: ReturnType<typeof setTimeout> | null = null
   let deadline: ReturnType<typeof setTimeout> | null = null
@@ -81,15 +80,7 @@ export function createLineBuffer(write: (event: RunEvents) => void) {
 export function connectQueries(client: QueryClient): () => void {
   const queue = createInvalidationQueue(client)
   const lines = createLineBuffer(event => queue.add(applyEvent(client, event)))
-  const reads = new MutationObserver(client, markRead)
   const stopEvents = subscribeLive((event) => {
-    // A reply to the thread on screen is read before it reaches the cache, so
-    // no list shows it unread
-    if (event.type === 'plan.session' && event.session.unread && threadOnScreen(client, event.session.id)) {
-      event.session = { ...event.session, unread: false }
-      // A failure is handled by markRead itself
-      reads.mutate({ type: 'plan_thread', id: event.session.id }).catch(() => {})
-    }
     if (event.type === 'run.events') lines.add(event)
     else queue.add(applyEvent(client, event))
   })

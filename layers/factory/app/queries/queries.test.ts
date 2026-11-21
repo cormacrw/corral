@@ -155,31 +155,10 @@ describe('query layer', () => {
     expect([...FakeEventSource.last.handlers.keys()]).toEqual(expect.arrayContaining(serverEventTypes))
   })
 
-  it('reads the open thread as its session arrives, and leaves others unread', async () => {
-    useLive().connect()
-    // On screen: its session is observed
-    const open = onScreen(client, keys.plan.session('s-1'), () => ({ id: 's-1', unread: false, messages: [], plans: [] }))
-    await vi.advanceTimersByTimeAsync(0)
-    const session = { id: 's-1', unread: true, updatedAt: 'now' }
-    const sessions = [{ ...session }, { id: 's-2', unread: true, updatedAt: 'now' }]
-    client.setQueryData(keys.plan.sessions(), sessions)
-    vi.mocked(api.plan.read).mockClear()
-    FakeEventSource.last.emit('plan.session', { type: 'plan.session', session })
-    FakeEventSource.last.emit('plan.session', { type: 'plan.session', session: sessions[1] })
-    expect(client.getQueryData(keys.plan.sessions())).toEqual(expect.arrayContaining([expect.objectContaining({ id: 's-1', unread: false }), expect.objectContaining({ id: 's-2', unread: true })]))
-    await vi.advanceTimersByTimeAsync(0)
-    expect(api.plan.read).toHaveBeenCalledTimes(1)
-    expect(api.plan.read).toHaveBeenCalledWith('s-1')
-    open.wrapper.unmount()
-  })
-
   it('keeps read-only Inbox events out of refetches and leaves the count alone', async () => {
     useLive().connect()
     const inbox = onScreen(client, keys.inbox(), () => ({ count: 2, needsYou: [], activity: [] }))
     await vi.advanceTimersByTimeAsync(0)
-    FakeEventSource.last.emit('plan.session', {
-      type: 'plan.session', session: { id: 's-1', unread: false }, markedRead: true
-    })
     FakeEventSource.last.emit('deployment.updated', { type: 'deployment.updated', deployment: { id: 'd-1' }, markedRead: true })
     await vi.advanceTimersByTimeAsync(MAX_WAIT_MS + QUIET_MS)
     expect(client.getQueryData(keys.inbox())).toEqual({ count: 2, needsYou: [], activity: [] })
@@ -378,7 +357,6 @@ describe('query layer', () => {
 })
 
 vi.mock('#layers/factory/app/queries/api', async original => ({ ...await original<typeof import('#layers/factory/app/queries/api')>(), api: {
-  plan: { read: vi.fn(async () => ({})) },
   agents: { list: vi.fn(), create: vi.fn() },
   projects: { list: vi.fn(), remove: vi.fn() },
   setup: { clis: vi.fn(), repos: vi.fn() },
@@ -438,7 +416,6 @@ describe('removing a project', () => {
   const kept = { id: 'p-2', slug: 'other', name: 'Other' } as Project
   const goneRun = { id: 'r-1', projectId: 'p-1' } as Run
   const keptRun = { id: 'r-2', projectId: 'p-2' } as Run
-  const session = (id: string, projectId: string | null) => ({ id, projectId })
   function cached() {
     const client = testQueryClient()
     client.setQueryData(keys.projects.list(), [gone, kept])
@@ -453,18 +430,15 @@ describe('removing a project', () => {
     client.setQueryData(keys.epics.detail('e-1'), { id: 'e-1', projectId: 'p-1' } as Epic)
     client.setQueryData(keys.runs.transcript('r-1'), [])
     client.setQueryData(keys.runs.list({ active: true }), [goneRun, keptRun])
-    client.setQueryData(keys.plan.sessions(), [session('s-1', 'p-1'), session('s-2', 'p-2')])
-    client.setQueryData(keys.plan.session('s-1'), session('s-1', 'p-1'))
-    client.setQueryData(keys.plan.drafts('corral'), [])
+    client.setQueryData(keys.drafts.project('corral'), [])
     client.setQueryData(keys.tasks.list('other'), [task({ id: 't-9', ref: 'OTH-1', projectId: 'p-2' })])
     return client
   }
   function expectCleared(client: ReturnType<typeof testQueryClient>) {
     const left = client.getQueryCache().getAll().map(query => JSON.stringify(query.queryKey))
-    expect(left.sort()).toEqual([keys.projects.list(), keys.runs.list({ active: true }), keys.plan.sessions(), keys.tasks.list('other')].map(key => JSON.stringify(key)).sort())
+    expect(left.sort()).toEqual([keys.projects.list(), keys.runs.list({ active: true }), keys.tasks.list('other')].map(key => JSON.stringify(key)).sort())
     expect(client.getQueryData(keys.projects.list())).toEqual([kept])
     expect(client.getQueryData(keys.runs.list({ active: true }))).toEqual([keptRun])
-    expect(client.getQueryData(keys.plan.sessions())).toEqual([session('s-2', 'p-2')])
   }
 
   it('clears everything cached for it on the response, with no event', async () => {
@@ -473,15 +447,12 @@ describe('removing a project', () => {
     await mutation(removeProject, client)({ id: 'p-1', slug: 'corral', confirm: 'Corral' })
     expectCleared(client)
   })
-  it('keeps global runs and threads when a project is removed', () => {
+  it('keeps global runs when a project is removed', () => {
     const client = cached()
     const globalRun = { id: 'r-global', projectId: null } as Run
-    const globalSession = session('s-global', null)
     client.setQueryData(keys.runs.list({ active: true }), [goneRun, keptRun, globalRun])
-    client.setQueryData(keys.plan.sessions(), [session('s-1', 'p-1'), session('s-2', 'p-2'), globalSession])
     applyEvent(client, { type: 'project.deleted', projectId: 'p-1' })
     expect(client.getQueryData(keys.runs.list({ active: true }))).toEqual([keptRun, globalRun])
-    expect(client.getQueryData(keys.plan.sessions())).toEqual([session('s-2', 'p-2'), globalSession])
   })
   it('marks the repository list stale, whose rows name the project', async () => {
     vi.mocked(api.projects.remove).mockResolvedValue(null as never)
@@ -498,10 +469,10 @@ describe('removing a project', () => {
     let found = true
     const queryFn = vi.fn(async () => {
       if (!found) throw new ApiError(404, { code: 'not_found' } as never, 'Not found')
-      return session('s-1', 'p-1')
+      return { id: 'e-1', projectId: 'p-1' }
     })
     const { wrapper } = mountWithQuery(defineComponent({ setup() {
-      const query = useQuery({ queryKey: keys.plan.session('s-1'), queryFn, staleTime: Infinity })
+      const query = useQuery({ queryKey: keys.epics.detail('e-1'), queryFn, staleTime: Infinity })
       return () => h('div', query.error.value?.message ?? (query.data.value ? 'data' : 'nothing'))
     } }), { client })
     expect(wrapper.text()).toBe('data')

@@ -1,6 +1,6 @@
-import { transitionReason, type AgentRuntime, type PlanApprovalTarget } from '@corral/core'
-import type { ApiErrorBody, CreateAgentInput, CreateProjectInput, CreateTaskInput, EndpointBody, EndpointParamName, EndpointParams, EndpointQuery, EndpointResponse, WebEndpoint, EpicReviewActionInput, FlowMetricsQuery, HumanTransitionInput, InboxActionInput, InboxReadInput, PatchAgentInput, PatchEpicInput, PatchProfileInput, PatchProjectInput, PatchTaskInput, PerfWindow, PmActionDecision } from '@corral/contracts'
-import { ApiError } from './client'
+import type { ApiErrorBody, CreateAgentInput, CreateProjectInput, CreateTaskInput, EndpointBody, EndpointParamName, EndpointParams, EndpointQuery, EndpointResponse, WebEndpoint, EpicReviewActionInput, FlowMetricsQuery, HumanTransitionInput, InboxActionInput, InboxReadInput, PatchAgentInput, PatchEpicInput, PatchProfileInput, PatchProjectInput, PatchTaskInput, PerfWindow } from '@corral/contracts'
+import { ApiError, describeApiError } from './client'
+import type { FactoryEndpoint } from './endpoints'
 import type { RunFilter } from './keys'
 
 type Params<K extends WebEndpoint> = [EndpointParamName<K>] extends [never] ? { params?: undefined } : { params: EndpointParams<K, string | number> }
@@ -12,7 +12,7 @@ type ApiRequest<K extends WebEndpoint> = Params<K> & Body<K> & Query<K> & { keep
 
 type Optional<K extends WebEndpoint> = object extends ApiRequest<K> ? [request?: ApiRequest<K>] : [request: ApiRequest<K>]
 
-async function call<K extends WebEndpoint>(key: K, ...[request = {} as ApiRequest<K>]: Optional<K>): Promise<EndpointResponse<K>> {
+async function call<K extends FactoryEndpoint>(key: K, ...[request = {} as ApiRequest<K>]: Optional<K>): Promise<EndpointResponse<K>> {
   const { params = {}, body, query, keepalive } = request as { params?: Record<string, string | number>, body?: unknown, query?: Record<string, unknown>, keepalive?: boolean }
   const values = Object.fromEntries(Object.entries(params).map(([name, value]) => [name, String(value)]))
   // The static prototype answers from fixtures instead (app/prototype)
@@ -42,32 +42,9 @@ async function call<K extends WebEndpoint>(key: K, ...[request = {} as ApiReques
   }
   if (!res.ok) {
     const error = (data as ApiErrorBody | null)?.error ?? null
-    throw new ApiError(res.status, error, describe(res.status, error))
+    throw new ApiError(res.status, error, describeApiError(res.status, error))
   }
   return data as EndpointResponse<K>
-}
-
-function describe(status: number, error: ApiErrorBody['error'] | null): string {
-  if (!error) return `Request failed (${status})`
-  switch (error.code) {
-    case 'not_found': return 'Not found'
-    case 'runner_offline': return 'The runner is offline'
-    case 'corral_updating': return 'Corral is updating; try again in a few minutes'
-    case 'run_not_live': return error.reason
-    case 'invalid_input': {
-      // The first issue says what to fix, e.g. "The image is over 2 MB"
-      const first = Array.isArray(error.issues) ? (error.issues[0] as { message?: unknown } | undefined)?.message : undefined
-      return typeof first === 'string' ? first : 'Some of the input is invalid'
-    }
-    case 'forbidden': return 'Only a human can do that'
-    case 'conflict': return error.constraint ? `Conflict: ${error.constraint.replaceAll('_', ' ')}` : 'Conflict'
-    case 'transition_rejected': return transitionReason(error.reason)
-    case 'invalid_dependencies': return `Invalid dependencies: ${JSON.stringify(error.problems)}`
-    case 'plan_not_approvable': return error.problems.map(p => p.message).join(' ')
-    case 'no_pull_request': return 'This task has no pull request yet'
-    case 'pull_request_unavailable': return `GitHub couldn't return PR #${error.number}: ${error.message}`
-    default: return `Request failed (${status})`
-  }
 }
 
 // Everything web asks the server for. Only the server touches storage (D8).
@@ -105,7 +82,10 @@ export const api = {
     pullRequest: (slug: string, number: number) => call('GET /projects/:slug/pull-requests/:number', { params: { slug, number } }),
     // A PR's guided review (COR-525): read it, or ask for one for the head commit
     pullRequestGuide: (slug: string, number: number) => call('GET /projects/:slug/pull-requests/:number/guide', { params: { slug, number } }),
-    generatePullRequestGuide: (slug: string, number: number) => call('POST /projects/:slug/pull-requests/:number/guide', { params: { slug, number } })
+    generatePullRequestGuide: (slug: string, number: number) => call('POST /projects/:slug/pull-requests/:number/guide', { params: { slug, number } }),
+    // Drafts from Reins conversations' proposed plans, by conversation. Plans
+    // are Factory's (D36); the conversations are Reins'.
+    drafts: (slug: string) => call('GET /projects/:slug/drafts', { params: { slug } })
   },
 
   tasks: {
@@ -174,16 +154,5 @@ export const api = {
     get: (id: string) => call('GET /epics/:id', { params: { id } }),
     history: (id: string) => call('GET /epics/:id/history', { params: { id } }),
     patch: (id: string, input: PatchEpicInput) => call('PATCH /epics/:id', { params: { id }, body: input })
-  },
-  plan: {
-    resolveAction: (sessionId: string, actionId: string, decision: PmActionDecision) => call('POST /plan/sessions/:id/actions/:actionId', { params: { id: sessionId, actionId }, body: { decision } }),
-    sessions: () => call('GET /plan/sessions'),
-    session: (id: string) => call('GET /plan/sessions/:id', { params: { id } }),
-    start: (projectId: string | null, text: string, taskRef?: string, runtime?: AgentRuntime, id?: string) => call('POST /plan/sessions', { body: { projectId, text, ...(id && { id }), ...(taskRef && { taskRef }), ...(runtime && { runtime }) } }),
-    message: (id: string, text: string, taskRef?: string) => call('POST /plan/sessions/:id/messages', { params: { id }, body: { text, ...(taskRef && { taskRef }) } }),
-    close: (id: string, options?: { keepalive?: boolean }) => call('POST /plan/sessions/:id/close', { params: { id }, ...options }),
-    read: (id: string) => call('POST /plan/sessions/:id/read', { params: { id } }),
-    approve: (planId: string, to: PlanApprovalTarget) => call('POST /plan/plans/:id/approve', { params: { id: planId }, body: { to } }),
-    drafts: (slug: string) => call('GET /projects/:slug/drafts', { params: { slug } })
   }
 }

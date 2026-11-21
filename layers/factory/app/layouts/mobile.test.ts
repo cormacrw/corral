@@ -4,13 +4,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { computed, defineComponent, h, reactive, ref, watch } from 'vue'
 
 // Nuxt auto-imports the layout uses, standing in for a phone on Home
-const shellData = { projects: [], planSessions: [], runner: { online: true }, inboxCount: 0, agents: [] }
+const shellData = { projects: [], runner: { online: true }, inboxCount: 0, agents: [] }
 vi.stubGlobal('computed', computed)
 vi.stubGlobal('ref', ref)
 vi.stubGlobal('watch', watch)
 vi.stubGlobal('useShell', () => shellData)
 vi.stubGlobal('useAllProjectLists', vi.fn())
-vi.mock('#layers/factory/app/queries/plan', () => ({ usePlanStarts: () => ({ entries: ref({}) }) }))
+vi.stubGlobal('useModuleBadges', () => ref({}))
 const route = reactive({ path: '/home', fullPath: '/home' })
 vi.stubGlobal('useRoute', () => route)
 vi.stubGlobal('useRouter', () => ({ replace: vi.fn(), options: { history: { go: vi.fn() } } }))
@@ -60,7 +60,6 @@ describe('mobile layout', () => {
     ['/projects/corral/pull-requests', '/projects/corral', 'Back to the project', 'Pull requests'],
     ['/projects/corral/settings', '/projects/corral', 'Back to the project', 'Settings'],
     ['/projects/corral', '/projects', 'Back to Projects', 'Overview'],
-    ['/reins/session-1', '/reins', 'Back to Reins', 'Reins'],
     ['/inbox/item-1', '/inbox', 'Back to Inbox', 'Inbox'],
     ['/settings/profile', '/settings', 'Back to Settings', 'Profile'],
     ['/settings/agents', '/settings', 'Back to Settings', 'Agents'],
@@ -79,6 +78,15 @@ describe('mobile layout', () => {
     expect(wrapper.find('[data-testid="mobile-page-header"]').exists()).toBe(false)
     expect(wrapper.find('h1').exists()).toBe(false)
     expect(wrapper.get('nav [aria-current="page"]').attributes('href')).toBe(`/${title.toLowerCase()}`)
+  })
+
+  it('names a page another module describes, such as a Reins conversation', () => {
+    route.path = route.fullPath = '/reins/session-1'
+    const page = { title: 'Push notifications', eyebrow: 'Corral', back: '/reins', backLabel: 'Back to Reins', dot: null }
+    const wrapper = mount(MobilePageHeader, { global, props: { compact: true, page } })
+    expect(wrapper.get('h1').text()).toBe('Push notifications')
+    expect(wrapper.get('p').text()).toBe('Corral')
+    expect(wrapper.get('[aria-label="Back to Reins"]').attributes('href')).toBe('/reins')
   })
 
   it('uses the Inbox item context above its task ref', () => {

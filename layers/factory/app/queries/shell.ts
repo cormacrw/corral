@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/vue-query'
 import { computed, effectScope, reactive, shallowRef } from 'vue'
 import { agentsQuery } from './agents'
 import { inboxQuery } from './inbox'
-import { planSessionsQuery } from './plan'
 import { projectsQuery } from './projects'
 import { profileQuery, runnerQuery, statusQuery } from './system'
 
@@ -16,11 +15,10 @@ function createShell(client: QueryClient) {
   const runner = useQuery(runnerQuery(), client)
   const status = useQuery(statusQuery(), client)
   const profile = useQuery(profileQuery(), client)
-  const planSessions = useQuery(planSessionsQuery(), client)
   const inboxCount = useQuery({ ...inboxQuery(), select: inbox => inbox.count }, client)
-  const queries = [projects, agents, runner, status, profile, planSessions, inboxCount]
+  const queries = [projects, agents, runner, status, profile, inboxCount]
   return {
-    projects, agents, runner, status, profile, planSessions, inboxCount,
+    projects, agents, runner, status, profile, inboxCount,
     // Stays true through a failed background refetch, which keeps its data
     loaded: computed(() => queries.every(query => query.data.value !== undefined)),
     error: computed(() => queries.find(query => query.error.value)?.error.value?.message ?? null),
@@ -41,8 +39,7 @@ export function useShell() {
     profile: computed(() => current.value?.profile.data.value ?? null),
     runner: computed(() => current.value?.runner.data.value ?? null),
     status: computed(() => current.value?.status.data.value ?? { stopped: false, updating: false }),
-    inboxCount: computed(() => current.value?.inboxCount.data.value ?? 0),
-    planSessions: computed(() => current.value?.planSessions.data.value ?? [])
+    inboxCount: computed(() => current.value?.inboxCount.data.value ?? 0)
   })
 }
 

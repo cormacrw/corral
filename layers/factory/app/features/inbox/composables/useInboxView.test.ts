@@ -53,7 +53,6 @@ async function mountView({ selected = null as string | null, docked = null as st
   vi.stubGlobal('useRouter', () => ({ replace }))
   vi.stubGlobal('useTaskFlyout', () => flyout)
   vi.stubGlobal('useDevice', () => ({ isMobile: vue.ref(false) }))
-  vi.stubGlobal('usePlanThreadDelete', () => ({ pending: vue.ref([]), remove: vi.fn() }))
   vi.stubGlobal('useMobileHeader', () => vue.ref(null))
   let served = data
   // No data: the Inbox hasn't loaded yet

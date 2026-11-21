@@ -1,7 +1,7 @@
 import type { Query, QueryClient, QueryKey } from '@tanstack/vue-query'
 import { partialMatchKey } from '@tanstack/vue-query'
 import { ACTIVE_RUN_STATES } from '@corral/core'
-import type { Agent, Comment, Epic, EpicDetail, Inbox, Plan, PlanMessage, PlanSession, PlanSessionDetail, Project, Run, RunEvent, ServerEvent, ServerEventType, Task } from '@corral/contracts'
+import type { Agent, Comment, Epic, EpicDetail, Inbox, Project, Run, RunEvent, ServerEvent, ServerEventType, Task } from '@corral/contracts'
 import { runnerItemId, runnerUpdateProblem } from '@corral/contracts/client'
 import { ApiError } from './client'
 import { isPendingId, keys, projectData, type RunFilter } from './keys'
@@ -9,7 +9,7 @@ import { isPendingId, keys, projectData, type RunFilter } from './keys'
 // What depends on what: the single place that says which queries an event or
 // a mutation affects (wiki: query-layer).
 
-type Update<T> = (current: T | undefined) => T | undefined
+export type Update<T> = (current: T | undefined) => T | undefined
 
 // How an event reaches the cache. Every read goes through here so `write` and
 // `invalidates` stay declarative.
@@ -34,13 +34,13 @@ interface EventEffect<E extends ServerEvent> {
 
 type EventDependencies = { [T in ServerEventType]: EventEffect<Extract<ServerEvent, { type: T }>> }
 
-const upsert = <T extends { id: string }>(list: T[], item: T): T[] =>
+export const upsert = <T extends { id: string }>(list: T[], item: T): T[] =>
   list.some(x => x.id === item.id) ? list.map(x => x.id === item.id ? item : x) : [...list, item]
 
 // Updates a list only once it's loaded: a list made from one event would look
 // complete
 const upsertInto = <T extends { id: string }>(item: T): Update<T[]> => list => list && upsert(list, item)
-const merge = <T>(patch: Partial<T>): Update<T> => current => current && { ...current, ...patch }
+export const merge = <T>(patch: Partial<T>): Update<T> => current => current && { ...current, ...patch }
 
 // The one way to change cached data in place. A fetch already in flight
 // started before the change and would overwrite it, so the change is applied
@@ -74,35 +74,6 @@ const addLines = (offset: number, events: RunEvent[]): Update<RunEvent[]> => (li
 // temporary entry
 export const withComment = (comments: Comment[], comment: Comment): Comment[] =>
   upsert(comments.filter(c => !(isPendingId(c.id) && c.body === comment.body)), comment)
-
-// A Plan thread started here, shown before the server has it (optimistic-plan-starts.md)
-export interface PlanStart {
-  session: PlanSessionDetail
-  message: string
-  taskRef?: string
-  state: 'starting' | 'accepted' | 'failed'
-  error: string | null
-  sending: boolean
-  // A plan.session event arrived, whose metadata is newer than the POST response
-  sessionReceived: boolean
-}
-export type PlanStarts = Record<string, PlanStart>
-
-const withPlanMessage = (message: PlanMessage): Update<PlanSessionDetail> => detail => detail && {
-  ...detail, messages: upsert(message.role === 'human' ? detail.messages.filter(m => !isPendingId(m.id)) : detail.messages, message)
-}
-const withPlan = (plan: Plan): Update<PlanSessionDetail> => detail => detail && { ...detail, plans: upsert(detail.plans, plan) }
-
-// A session event changes its thread, and the start still showing it. Any
-// event but a plan revision proves the server has the thread.
-function writeSession(cache: EventCache, id: string, update: Update<PlanSessionDetail>, proof: Partial<PlanStart> | null): void {
-  cache.set<PlanSessionDetail>(keys.plan.session(id), update)
-  cache.set<PlanStarts>(keys.plan.starts(), (starts) => {
-    const start = starts?.[id]
-    if (!start) return starts
-    return { ...starts, [id]: { ...start, session: update(start.session)!, ...(proof && { state: 'accepted', error: null, ...proof }) } }
-  })
-}
 
 // Keeps a filtered list as the server would return it, newest first. The server
 // returns the latest 50, so one that's full can't say what fell off the end.
@@ -264,33 +235,18 @@ export const eventDependencies: EventDependencies = {
     write: ({ status }, cache) => cache.set(keys.status(), merge(status)),
     invalidates: () => []
   },
-  'plan.session': {
-    write: ({ session, markedRead }, cache) => {
-      if (markedRead) cache.set<Inbox>(keys.inbox(), inbox => inbox && inboxWithRead(inbox, session.id))
-      cache.set<PlanSession[]>(keys.plan.sessions(), (list) => {
-        if (!list) return list
-        const previous = list.find(s => s.id === session.id)
-        // Read echoes keep the timestamp: preserve order for acknowledgements.
-        return previous?.updatedAt === session.updatedAt ? upsert(list, session) : [session, ...list.filter(s => s.id !== session.id)]
-      })
-      writeSession(cache, session.id, merge<PlanSessionDetail>(session), { sessionReceived: true })
-    },
-    invalidates: ({ markedRead }) => markedRead ? [] : [keys.inbox()]
-  },
-  'plan.message': {
-    write: ({ message }, cache) => writeSession(cache, message.sessionId, withPlanMessage(message), {}),
-    invalidates: () => []
-  },
-  'plan.updated': {
-    write: ({ plan }, cache) => writeSession(cache, plan.sessionId, withPlan(plan), null),
-    invalidates: () => []
-  },
+  // Reins' conversations still arrive on this stream until Reins has its own.
+  // Reins' layer handles them (layers/reins/app/queries/events.ts); these
+  // entries only subscribe the stream to them.
+  'plan.session': { invalidates: () => [] },
+  'plan.message': { invalidates: () => [] },
+  'plan.updated': { invalidates: () => [] },
   'plan.drafts': {
     write: ({ projectId, sessions }, cache) => {
       const slug = cache.slug(projectId)
-      if (slug) cache.set(keys.plan.drafts(slug), () => sessions)
+      if (slug) cache.set(keys.drafts.project(slug), () => sessions)
     },
-    invalidates: ({ projectId }, cache) => cache.slug(projectId) ? [] : [keys.plan.all()]
+    invalidates: ({ projectId }, cache) => cache.slug(projectId) ? [] : [keys.drafts.all()]
   },
   'profile.updated': {
     write: ({ profile }, cache) => cache.set(keys.profile(), () => profile),

@@ -1,8 +1,9 @@
 import { errorText } from '@corral/core'
 import { refusedNotReady } from '#layers/factory/app/queries/client'
-import { useMutation } from '@tanstack/vue-query'
+import { useMutation, useQuery } from '@tanstack/vue-query'
 import type { Task } from '@corral/contracts'
 import { backlogGroups, matchesBacklog } from '#layers/factory/app/features/board/utils/backlog'
+import { draftsQuery } from '#layers/factory/app/queries/projects'
 import { createTask, transitionTask } from '#layers/factory/app/queries/tasks'
 import { plural } from '#layers/factory/app/utils/labels'
 import { planPath, taskPath } from '#layers/factory/app/utils/routes'
@@ -10,7 +11,6 @@ import { planPath, taskPath } from '#layers/factory/app/utils/routes'
 // The Backlog's data and moves (design/backlog.md): proposed tasks grouped by
 // epic, shared by BacklogDesktop and BacklogMobile so both behave the same
 export function useBacklog() {
-  const shell = useShell()
   const flyout = useTaskFlyout()
   const device = useDevice()
   const router = useRouter()
@@ -26,8 +26,10 @@ export function useBacklog() {
   const groups = computed(() => backlogGroups(all.value, rows.value, epics.value))
   const summary = computed(() => `${plural(rows.value.length, 'task')} · never scheduled until approved`)
   const planTo = computed(() => planPath(project.value?.id))
-  const plans = computed(() => new Map(shell.planSessions.filter(s => s.status === 'needs_approval').map(s => [s.projectId, s])))
-  const inPlan = (task: Task) => task.status === 'backlog' && plans.value.has(task.projectId)
+  // A plan proposed for this project and waiting on approval, from its Drafts
+  const drafts = useQuery(computed(() => ({ ...draftsQuery(slug.value ?? ''), enabled: Boolean(slug.value) })))
+  const awaitingApproval = computed(() => drafts.data.value?.some(session => session.planStatus === 'proposed') ?? false)
+  const inPlan = (task: Task) => task.status === 'backlog' && awaitingApproval.value
   const toggle = (id: string) => {
     collapsed.value = { ...collapsed.value, [id]: !collapsed.value[id] }
   }

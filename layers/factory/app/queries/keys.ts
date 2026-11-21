@@ -56,13 +56,11 @@ export const keys = {
     list: (filter: RunFilter = {}) => [...keys.runs.lists(), filter] as const,
     transcript: (id: string) => [...keys.runs.all(), 'transcript', id] as const
   },
-  plan: {
-    all: () => ['plan'] as const,
-    sessions: () => [...keys.plan.all(), 'sessions'] as const,
-    session: (id: string) => [...keys.plan.sessions(), id] as const,
-    // Threads started here that the server may not have yet: client state, never fetched
-    starts: () => [...keys.plan.all(), 'starts'] as const,
-    drafts: (slug: string) => [...keys.plan.all(), 'drafts', slug] as const
+  // A project's Drafts, by the Reins conversation that proposed them. Reins'
+  // conversations themselves are under its own keys (layers/reins).
+  drafts: {
+    all: () => ['drafts'] as const,
+    project: (slug: string) => [...keys.drafts.all(), slug] as const
   },
   setup: {
     all: () => ['setup'] as const,
@@ -81,18 +79,19 @@ export const keys = {
 // What the cache holds for a project, so removing one finds all of it
 // (clearProject). A query holding project data belongs in one of these.
 export const projectData = {
-  bySlug: (slug: string) => [keys.projects.detail(slug), keys.tasks.list(slug), keys.epics.list(slug), keys.plan.drafts(slug)],
+  bySlug: (slug: string) => [keys.projects.detail(slug), keys.tasks.list(slug), keys.epics.list(slug), keys.drafts.project(slug)],
   // Entities that name it by projectId (task details and run transcripts are
-  // found through the cached tasks and runs)
-  owned: [keys.epics.details(), keys.plan.sessions()],
+  // found through the cached tasks and runs). Reins clears its own
+  // conversations on project.deleted.
+  owned: [keys.epics.details()],
   // Lists across projects, which lose its rows and stay
-  spanning: [keys.runs.lists(), keys.plan.sessions()],
+  spanning: [keys.runs.lists()],
   // Refetched once it's gone: a fetch in flight started before the removal and
   // would bring it back. Repository rows name the project using them.
-  listing: [keys.projects.list(), keys.inbox(), keys.tasks.lists(), keys.epics.lists(), keys.plan.all(), keys.runs.lists(), keys.setup.repos()]
+  listing: [keys.projects.list(), keys.inbox(), keys.tasks.lists(), keys.epics.lists(), keys.drafts.all(), keys.runs.lists(), keys.setup.repos()]
 }
 
 // Entries shown before the server has them (a comment, the first message of a
-// Plan start) carry a temporary id, which the server's own entry replaces
+// Reins conversation) carry a temporary id, which the server's own entry replaces
 export const pendingId = (id: string = crypto.randomUUID()) => `pending-${id}`
 export const isPendingId = (id: string) => id.startsWith('pending-')

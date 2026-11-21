@@ -12,7 +12,7 @@ import { reloadShell, startShell, useShell } from './shell'
 
 vi.mock('#layers/factory/app/queries/api', async original => ({ ...await original<typeof import('#layers/factory/app/queries/api')>(), api: {
   projects: { list: vi.fn() }, agents: { list: vi.fn() }, runner: vi.fn(), status: vi.fn(),
-  me: { get: vi.fn() }, plan: { sessions: vi.fn() }, inbox: { get: vi.fn() }
+  me: { get: vi.fn() }, inbox: { get: vi.fn() }
 } }))
 
 // useLive with Nuxt's auto-imports stubbed
@@ -54,7 +54,6 @@ describe('shell queries', () => {
     vi.mocked(api.runner).mockResolvedValue({ online: true } as never)
     vi.mocked(api.status).mockResolvedValue({ stopped: false, updating: false } as never)
     vi.mocked(api.me.get).mockResolvedValue({ name: 'Sam' } as never)
-    vi.mocked(api.plan.sessions).mockResolvedValue([])
     vi.mocked(api.inbox.get).mockResolvedValue({ count: 2, needsYou: [] } as never)
     client = createQueryClient()
     stops = [startShell(client), connectQueries(client)]
@@ -127,15 +126,6 @@ describe('shell queries', () => {
     expect(shellData.inboxCount).toBe(3)
     await vi.advanceTimersByTimeAsync(MAX_WAIT_MS)
     expect(api.agents.list).toHaveBeenCalledTimes(2)
-  })
-
-  it('hands events on with no conversation mounted', async () => {
-    useLive().connect()
-    await loaded()
-    const session = { id: 's1', unread: false, messages: [], plans: [] }
-    client.setQueryData(keys.plan.starts(), { s1: { session, message: 'Hi', state: 'starting', error: null, sending: true, sessionReceived: false } })
-    eventSources.at(-1)!.emit({ type: 'plan.session', session: { id: 's1', unread: false, title: 'Hi' } } as ServerEvent)
-    expect(client.getQueryData<Record<string, { state: string, session: { title?: string } }>>(keys.plan.starts())?.s1).toMatchObject({ state: 'accepted', session: { title: 'Hi' } })
   })
 
   it('keeps loaded through a failed background refetch and reports the error', async () => {

@@ -1,19 +1,18 @@
 <script setup lang="ts">
-import { planThreadPath } from '#layers/factory/app/utils/routes'
-import { useQuery } from '@tanstack/vue-query'
 import { AGENTS_MAY_BE_WORKING, useInboxView } from '#layers/factory/app/features/inbox/composables/useInboxView'
-import { planSessionsQuery } from '#layers/factory/app/queries/plan'
+import { useInboxThreads } from '#layers/factory/app/features/inbox/composables/useInboxThreads'
 import { inboxItemLink } from '#layers/factory/app/utils/labels'
 
 // The Inbox's detail pane with no item to show. A link can outlive its item:
 // send it to where the item's content lives, not to a new request.
 const { inbox, count, selected, selectedId } = useInboxView()
 const gone = computed(() => Boolean(inbox.value && selectedId.value && !selected.value))
-const sessions = useQuery(computed(() => ({ ...planSessionsQuery(), enabled: gone.value })))
+// A conversation is read in Reins
+const thread = useInboxThreads().value?.useGoneLink(() => gone.value ? selectedId.value : null)
 const source = computed(() => {
   const id = selectedId.value
   if (!gone.value || !id) return null
-  if (sessions.data.value?.some(s => s.id === id)) return { to: planThreadPath(id), label: 'Open in Plan' }
+  if (thread?.value) return thread.value
   const item = [...inbox.value!.activity, ...inbox.value!.resolved].find(i => i.taskId === id || ('epicId' in i && i.epicId === id))
   const link = item && inboxItemLink(item)
   return link && { to: link.to, label: `Open ${link.label.toLowerCase()}` }
