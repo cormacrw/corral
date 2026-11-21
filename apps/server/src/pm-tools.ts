@@ -46,10 +46,17 @@ export interface PreparedPmAction {
   appPrepared?: unknown
 }
 
-// The conversation a call is made in
+// The conversation a call is made in. An agent outside Corral (D37) calls
+// with none: id null, and only Factory's read tools.
 export interface PmConversation {
-  id: string
+  id: string | null
   projectId: string | null
+}
+
+// The conversation of a tool that only works in one
+export function inConversation(conversation: PmConversation): PmConversation & { id: string } {
+  if (!conversation.id) throw new ToolError('This tool works in a Reins conversation')
+  return conversation as PmConversation & { id: string }
 }
 
 // Where a call comes from: its conversation, and the PM run making it when

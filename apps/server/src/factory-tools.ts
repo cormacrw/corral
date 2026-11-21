@@ -23,7 +23,8 @@ const ERROR_SUMMARY_MAX = 300
 const actorInput = z.union([
   z.object({ kind: z.literal('human'), userId: z.string(), viaPm: z.object({ sessionId: z.string(), runId: z.string() }).optional() }),
   z.object({ kind: z.literal('agent'), role: z.enum(AGENT_ROLES), runId: z.string(), sessionId: z.string().optional() }),
-  z.object({ kind: z.literal('system'), component: z.enum(['scheduler', 'server']) })
+  z.object({ kind: z.literal('system'), component: z.enum(['scheduler', 'server']) }),
+  z.object({ kind: z.literal('external'), tokenId: z.string(), tokenName: z.string() })
 ])
 
 // What binds a card to its target. It comes back on Confirm, which only
@@ -49,11 +50,11 @@ function toolsetOf(tool: PmTool, confirm: ToolConfirm): string {
   return confirm === 'never' && /^(list|get)_/.test(tool) ? FACTORY_READ_TOOLSET : FACTORY_ACT_TOOLSET
 }
 
-// The turn making the call, or whose card a human confirms, for the audit
-function siteOf(context: AppToolContext): PmCallSite {
-  // Factory's audit and proposals belong to a conversation; agents outside
-  // Corral reach these tools once the gateway gives them one (docs/mcp.md)
-  if (!context.conversationId) throw new ToolError('Factory\'s tools are only offered in a Reins conversation for now')
+// The turn making the call, or whose card a human confirms, for the audit.
+// An agent outside Corral has no conversation, and only reads (D37).
+function siteOf(context: AppToolContext, toolset: string): PmCallSite {
+  if (context.caller.kind === 'external' && toolset !== FACTORY_READ_TOOLSET) throw new ToolError('Agents outside Corral can only read Factory. Do this from Corral, or ask Juno there.')
+  if (!context.conversationId && context.caller.kind !== 'external') throw new ToolError('Factory\'s tools work in a Reins conversation')
   return { conversation: { id: context.conversationId, projectId: context.projectId }, runId: context.caller.kind === 'run' ? context.caller.runId : null }
 }
 
@@ -89,21 +90,22 @@ export function factoryTools(runner: PmToolRunner): AppTool[] {
   return FACTORY_TOOL_NAMES.map((tool) => {
     const definition = toolDefinition('pm', tool)
     const confirm = confirmOf(tool)
+    const toolset = toolsetOf(tool, confirm)
     return defineTool({
       name: tool,
       description: definition.description,
       // The JSON Schema the agent sees; the runner reads the input as sent
       input: z.object(definition.input),
       confirm,
-      toolset: toolsetOf(tool, confirm),
+      toolset,
       ...(confirm !== 'never' && {
         card: async (_input, context, call) => {
-          const prepared = await runner.card(siteOf(context), tool, call.raw, actorOf(context))
+          const prepared = await runner.card(siteOf(context, toolset), tool, call.raw, actorOf(context))
           return prepared && card(prepared)
         }
       }),
       run: async (_input, context, call) => {
-        const site = siteOf(context)
+        const site = siteOf(context, toolset)
         const actor = actorOf(context)
         // A confirmed call of one that never takes a card now (clarify) just acts
         if (call.confirmed && runner.mayTakeCard(tool, call.raw)) return confirmed(site, tool, call, actor)

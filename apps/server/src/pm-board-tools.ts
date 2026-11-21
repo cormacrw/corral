@@ -10,7 +10,7 @@ import type { Commands } from './commands.ts'
 import { ApiFailure } from './errors.ts'
 import { parentFacts } from './parents.ts'
 import type { PlanProposals } from './plan-proposals.ts'
-import type { PmToolHandlers } from './pm-tools.ts'
+import { inConversation, type PmToolHandlers } from './pm-tools.ts'
 import { findTaskByRef } from './task-rows.ts'
 import { loadTask } from './task-views.ts'
 import { ToolError } from './tool-error.ts'
@@ -134,7 +134,7 @@ export function pmBoardTools(deps: PmBoardToolsDeps): Pick<PmToolHandlers, Board
 
     propose_plan: {
       async run({ input, project, conversation, runId, actor }) {
-        return { result: await proposals.propose(conversation, project, runId, input, actor) }
+        return { result: await proposals.propose(inConversation(conversation), project, runId, input, actor) }
       }
     },
 
@@ -144,7 +144,8 @@ export function pmBoardTools(deps: PmBoardToolsDeps): Pick<PmToolHandlers, Board
     // messages say who wrote last (one database, D35); Corral's one human is
     // whose approval it is (D1).
     approve_plan: {
-      async run({ input: { to }, conversation: { id: sessionId }, runId }) {
+      async run({ input: { to }, conversation, runId }) {
+        const { id: sessionId } = inConversation(conversation)
         const [latest] = await db.select().from(plans).where(eq(plans.sessionId, sessionId)).orderBy(desc(plans.version)).limit(1)
         if (!latest || latest.status !== 'proposed') throw new ToolError('There is no plan waiting for approval in this conversation.')
         const [said] = await db.select({ role: messages.role, createdAt: messages.createdAt }).from(messages)

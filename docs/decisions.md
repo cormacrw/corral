@@ -205,7 +205,7 @@ Details, runner rules and resource estimates are in [architecture.md](architectu
 
 - **Done (step 1):** toolsets, caller identity and the call hook in `@corral/app-tools`; Factory's, Stable's and Reins' tools declare their toolsets, and Reins names Juno's turn as the caller.
 - **Done (step 2):** the registry. Apps register their tools URL with Stable, which pushes the list to every attached app; Factory registers `CORRAL_FACTORY_URL`, and Juno follows the registry.
-- **Done (step 4):** `McpGateway` (`packages/mcp-gateway`): MCP over Streamable HTTP with sessions, every request's token checked, the token's toolsets offered, confirm cards refused. Apps with no runner code can attach to Stable. Factory's tools still refuse outside callers; how an outside agent is attributed in Factory's audit and transitions is open.
+- **Done (step 4):** `McpGateway` (`packages/mcp-gateway`): MCP over Streamable HTTP with sessions, every request's token checked, the token's toolsets offered, confirm cards refused. Apps with no runner code can attach to Stable. Agents outside Corral only read Factory: its `factory.read` tools take them, as a new actor kind (`external`, named for its token) that D10 lets move nothing, and `factory.act` refuses them.
 - **Done (step 3):** Factory's developers, designers and reviewers are given `wiki.read`. A run is offered every other app's tool in its role's toolsets that never takes a card, and calls it as itself after its lease is checked.
 
 - **A registry in Stable.** An app attaching to Stable registers its tools URL and its catalogue's hash. Reins, Factory and the gateway read every app's tools from Stable. This replaces `CORRAL_APP_TOOLS`.
@@ -213,6 +213,7 @@ Details, runner rules and resource estimates are in [architecture.md](architectu
 - **Every call names its caller.** `AppToolContext.caller` is either a run (`app`, `runId`, `role`), which the starting app fills in after checking the run's lease, or an outside client (`tokenId`, `tokenName`, `client`, `sessionId`), which the gateway fills in from the token and the MCP session. Apps may log calls with their caller (the living wiki audits its queries this way).
 - **Inside Corral** nothing changes in transport: the runner's per-run loopback MCP server, calls forwarded over Stable to the app that started the run, which checks the lease (D8) before calling the owning app.
 - **Outside Corral** a new **MCP gateway** (`packages/mcp-gateway`, standalone as `apps/mcp`, embedded in the Factory server for tests and the demo) serves MCP over Streamable HTTP on its own tunnel hostname. A request needs both a **Corral token** (created, granted toolsets, listed and revoked in Settings, stored hashed in the `corral` schema) and a **Cloudflare Access service token**. The token check is one interface, so OAuth can replace it when Corral is hosted for more than one user.
+- **Agents outside Corral only read Factory,** as actor `{ kind: 'external', tokenId, tokenName }`, which no transition (D10) admits.
 - **No confirm cards outside Corral.** A tool whose `confirm` is `always`, or a `maybe` call that needs a card, is refused for an outside caller with a message saying to do it from Corral. An outside agent's request isn't the human's approval (D30).
 - The gateway is the second thing reachable from outside, after `web` (D12).
 

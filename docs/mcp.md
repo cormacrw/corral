@@ -96,7 +96,7 @@ interface AppToolContext {
 - **Listing:** when a session opens, the token's toolsets from the toolbox, served from their JSON Schema with the runner's own `appTool` and `toolContent` (`@corral/stable-runner/tool-server`), so the runner and the gateway serve tools the same way.
 - **Calling:** through `AppToolbox.call` with the outside caller's context, and as actor `{ kind: 'external', tokenId, tokenName }`.
 - **Confirm cards are refused.** A `maybe` call that comes back `confirm` returns an error saying what the card would have said and to do it from Corral. A tool that always takes one isn't listed.
-- **Factory's tools refuse outside callers for now.** Factory's audit and transitions (D10) know three kinds of actor (human, agent, system) and key the PM's audit by conversation. Letting an outside agent act on Factory needs a decision on what it may do and how it's attributed. Until then, a token can be granted `factory.*`, but its calls are refused with a message saying so.
+- **Agents outside Corral only read Factory.** Factory's `factory.read` tools take an outside caller, with no conversation; a project-scoped one then needs its `project` argument, as in Juno's global conversations. Factory refuses every `factory.act` tool from outside, even for a token granted it. The actor is a fourth kind, `{ kind: 'external', tokenId, tokenName }` in `@corral/core`. D10 names no such actor, so it can't move a task. Activity shows its audited reads under the token's name, in no conversation.
 
 ### Authentication
 
@@ -123,7 +123,7 @@ claude mcp add --transport http corral https://mcp.<domain>/mcp \
 1. **`app-tools`:** `toolset` on tools, the new `AppToolContext` with `caller` and `toolsets`, the toolset check in `callTool`, the `onCall` hook. Reins fills in run callers. Existing tools get toolsets. **Done.**
 2. **Registry:** `app.tools` and `tools` on the app protocol, `ToolRegistry` on the hub and the client, `AppToolbox.follow`. Factory registers `CORRAL_FACTORY_URL`, and `CORRAL_APP_TOOLS` goes. **Done.**
 3. **Toolsets per role in Factory:** developers, designers and reviewers get other apps' tools beside their role tools, by toolset (`wiki.read`). **Done.**
-4. **The gateway:** `McpGateway` in `packages/mcp-gateway`, with the token check behind `GatewayAuth` and the confirm refusal; apps may attach to Stable without runner code. **Done.** Open: Factory's tools for outside callers (§4).
+4. **The gateway:** `McpGateway` in `packages/mcp-gateway`, with the token check behind `GatewayAuth` and the confirm refusal; apps may attach to Stable without runner code. **Done.** Agents outside Corral only read Factory (§4).
 5. **Tokens:** the `corral.mcp_tokens` migration, the `GatewayAuth` that checks them, Settings → MCP, last-used tracking, and the gateway embedded in the Factory server at `/mcp`.
 6. **Standalone:** `apps/mcp`, `pnpm dev`, Compose, the tunnel hostname and its Access policy, and the client setup in `docs/operations/`.
 

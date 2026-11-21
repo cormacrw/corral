@@ -5,6 +5,9 @@ export type Actor =
   // A PM turn also carries its Plan session
   | { kind: 'agent', role: AgentRole, runId: string, sessionId?: string }
   | { kind: 'system', component: SystemComponent }
+  // An agent outside Corral, through an MCP token (D37). It only reads
+  // Factory, so it never changes a task (D10 names no such actor).
+  | { kind: 'external', tokenId: string, tokenName: string }
 
 export const AGENT_ROLES = ['pm', 'developer', 'designer', 'reviewer'] as const
 export type AgentRole = typeof AGENT_ROLES[number]
@@ -34,6 +37,7 @@ export function actorLabel(actor: Actor): string {
     case 'human': return 'Human'
     case 'agent': return ROLE_LABELS[actor.role]
     case 'system': return 'Corral'
+    case 'external': return actor.tokenName
   }
 }
 
@@ -47,5 +51,6 @@ export function actorType(actor: Actor): ActorType | null {
     // Developer and reviewer agents never change status themselves; the
     // server interprets their outcomes (flows.md)
     case 'agent': return actor.role === 'pm' ? 'pm' : null
+    case 'external': return null
   }
 }

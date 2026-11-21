@@ -59,6 +59,22 @@ describe('Factory\'s agent tools', () => {
     expect(await box.call('create_task', { title: 'Sneaky' }, reader)).toMatchObject({ ok: false, error: expect.stringContaining('factory.act') })
   })
 
+  it('lets an agent outside Corral read, under its token\'s name, and never act (D37)', async () => {
+    const outside: AppToolContext = {
+      caller: { kind: 'external', tokenId: 'k1', tokenName: 'Laptop Claude', client: 'claude-code', sessionId: 's1' },
+      toolsets: ['factory.read', 'factory.act'],
+      conversationId: null,
+      projectId: null,
+      actor: { kind: 'external', tokenId: 'k1', tokenName: 'Laptop Claude' }
+    }
+    expect(await box.call('list_tasks', { project: project.slug }, outside)).toMatchObject({ ok: true })
+    // Reads that Factory audits show in Activity as the token
+    expect(await box.call('list_projects', {}, outside)).toMatchObject({ ok: true })
+    const inbox = await (await t.request('GET', '/api/inbox')).json() as Inbox
+    expect(inbox.activity.find(item => item.sender.name === 'Laptop Claude')).toBeTruthy()
+    expect(await box.call('create_task', { project: project.slug, title: 'From outside', type: 'task' }, outside)).toMatchObject({ ok: false, error: expect.stringContaining('only read') })
+  })
+
   it('acts straight away on a direct tool, audited for Activity', async () => {
     const listed = await box.call('list_projects', {}, agent)
     expect(listed).toMatchObject({ ok: true, result: { projects: expect.arrayContaining([expect.objectContaining({ slug: project.slug })]) } })

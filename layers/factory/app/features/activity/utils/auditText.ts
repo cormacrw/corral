@@ -10,6 +10,8 @@ type Actor = Comment['author']
 export function actorName(actor: Actor, agent: (role: AgentRole, runId: string | null) => string): string {
   if (actor.kind === 'human') return actor.viaPm ? agent('pm', null) : 'You'
   if (actor.kind === 'agent') return agent(actor.role, actor.runId)
+  // An agent outside Corral, by the name of its MCP token (D37)
+  if (actor.kind === 'external') return actor.tokenName
   return 'Corral'
 }
 

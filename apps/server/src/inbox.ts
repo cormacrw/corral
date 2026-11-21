@@ -114,8 +114,11 @@ export async function loadInbox(db: Executor, runner: Pick<RunnerHub, 'status'>)
   for (const { entry, project, session, task } of pmCalls) {
     const detail = entry.detail as AuditDetails[typeof PM_ACTIVITY[number]]
     const text = pmActivityText(entry.action, detail.summary ?? 'A PM action')
-    const base = { id: `pm-${entry.id}`, type: 'activity' as const, subject: text, preview: text, body: session ? `${text}. [PM conversation](/reins/${session.id})` : `${text}.`, sender: { name: pm?.name ?? 'PM', role: 'pm' as const }, at: entry.createdAt.toISOString(), prUrl: null, resolution: null, unread: true }
-    const tag = project ? projectTag(project) : { id: '', slug: '', name: session && session.projectId === null ? 'Global' : 'Removed project', thumbnailColor: null, thumbnailUrl: null }
+    // An agent outside Corral reads under its MCP token's name, in no conversation (D37)
+    const outside = entry.actor.kind === 'external' ? entry.actor : null
+    const sender = outside ? { name: outside.tokenName, role: 'system' as const } : { name: pm?.name ?? 'PM', role: 'pm' as const }
+    const base = { id: `pm-${entry.id}`, type: 'activity' as const, subject: text, preview: text, body: session ? `${text}. [PM conversation](/reins/${session.id})` : `${text}.`, sender, at: entry.createdAt.toISOString(), prUrl: null, resolution: null, unread: true }
+    const tag = project ? projectTag(project) : { id: '', slug: '', name: outside || (session && session.projectId === null) ? 'Global' : 'Removed project', thumbnailColor: null, thumbnailUrl: null }
     if (project && task && (detail.input as { taskRef?: string } | undefined)?.taskRef) activity.push({ ...base, project: tag, taskId: task.id, taskRef: taskRef(project.prefix, task.number) })
     else activity.push({ ...base, project: tag, taskId: null, taskRef: null })
   }
