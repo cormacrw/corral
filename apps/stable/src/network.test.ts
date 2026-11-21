@@ -136,6 +136,21 @@ describe('the Stable network', () => {
     expect(again.channel.connected).toBe(false)
   })
 
+  it('refuses a forgotten machine even on the open internal listener', async () => {
+    const s = await stable()
+    const { token } = s.enrollment.issue('laptop')
+    const first = await runner(s.urls[0]!, { joinToken: token })
+    await vi.waitFor(async () => expect((await Credentials.load(first.dataDir, {})).enrolled).toBe(true))
+    first.connection.close()
+    await vi.waitFor(() => expect(s.hub.isOnline('machine-1')).toBe(false))
+    s.hub.forget('machine-1')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    cleanups.push(() => warn.mockRestore())
+    const again = await runner(s.urls[0]!, { dataDir: first.dataDir })
+    await new Promise(resolve => setTimeout(resolve, 300))
+    expect(again.channel.connected).toBe(false)
+  })
+
   it('refuses a runner without a credential on the external listener', async () => {
     const s = await stable({ external: true })
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})

@@ -46,8 +46,8 @@ const routes: Routes = {
       token,
       expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
       commands: {
-        docker: `docker run -d --name corral-runner -e CORRAL_STABLE_URL=https://corral.example.com -e CORRAL_JOIN_TOKEN=${token} ghcr.io/corral/runner`,
-        linux: `curl -fsSL https://corral.example.com/install-runner.sh | CORRAL_JOIN_TOKEN=${token} sh`
+        docker: `scripts/deploy/join.sh --url http://home-server.example.ts.net:4200 --token ${token}`,
+        linux: `git clone https://github.com/cormacrw/corral.git ~/corral && cd ~/corral && scripts/deploy/join.sh --url http://home-server.example.ts.net:4200 --token ${token}`
       }
     }
   }

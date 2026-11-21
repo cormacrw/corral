@@ -46,6 +46,8 @@ const env = {
     CORRAL_STABLE_HOST: host,
     CORRAL_STABLE_PORT: String(stablePort),
     CORRAL_STABLE_URL: stableUrl,
+    // What Add machine tells another machine to dial: this one, locally
+    CORRAL_STABLE_JOIN_URL: process.env.CORRAL_STABLE_JOIN_URL || stableUrl,
     CORRAL_STABLE_DATA_DIR: process.env.CORRAL_STABLE_DATA_DIR || join(instanceDir, 'stable'),
     // A fresh secret each start: only this checkout's server attaches
     CORRAL_STABLE_APP_TOKEN: randomBytes(24).toString('base64url')

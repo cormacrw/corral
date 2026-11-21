@@ -14,7 +14,7 @@ const status = useQuery({ ...stableStatusQuery(JOINING_POLL_MS), enabled: waitin
 const arrived = computed(() => join.data.value ? status.data.value?.runners.find(r => !known.value.has(r.id)) ?? null : null)
 const expires = computed(() => join.data.value ? new Date(join.data.value.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '')
 const commands = computed(() => join.data.value
-  ? [{ id: 'docker', label: 'Docker', command: join.data.value.commands.docker }, { id: 'linux', label: 'Linux', command: join.data.value.commands.linux }]
+  ? [{ id: 'linux', label: 'New machine (Linux or WSL2 with Docker)', command: join.data.value.commands.linux }, { id: 'docker', label: 'Already has a checkout of this repo', command: join.data.value.commands.docker }]
   : [])
 const copy = useCopy()
 

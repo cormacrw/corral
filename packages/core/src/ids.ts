@@ -11,8 +11,10 @@ export function errorText(error: unknown): string {
 }
 
 // A commit as people read it in messages and history
+// A name such as `development` (an unstamped build) is shown whole
 export function shortSha(sha: string | null): string {
-  return sha?.slice(0, 10) ?? 'unknown'
+  if (sha === null) return 'unknown'
+  return /^[0-9a-f]+$/i.test(sha) ? sha.slice(0, 10) : sha
 }
 
 // Text cut to at most `max` characters, ending in an ellipsis when cut

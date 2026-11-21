@@ -205,7 +205,9 @@ function authenticate(header: string | undefined, options: StableHttpOptions): R
   const enrolled = bearer && options.enrollment ? options.enrollment.check(bearer) : null
   if (enrolled) return enrolled
   // Without a shared token the internal listener stays open to the local runner
-  // on the private network (D12); the external one always needs a credential
-  if (!options.runnerToken && !options.runnerOnly) return { kind: 'open' }
+  // on the private network (D12); the external one always needs a credential.
+  // A runner that presents one Stable doesn't know (a forgotten machine, a used
+  // join token) is refused even there.
+  if (!options.runnerToken && !options.runnerOnly && !header) return { kind: 'open' }
   return null
 }
