@@ -1,9 +1,7 @@
 // @vitest-environment happy-dom
-import { VueQueryPlugin } from '@tanstack/vue-query'
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { testQueryClient } from '~/queries/mount-with-query'
 
 vi.stubGlobal('useDarkNeutral', () => ({ palette: ref('default') }))
 vi.stubGlobal('useColorMode', () => ({ value: 'light' }))
@@ -11,9 +9,6 @@ vi.stubGlobal('watch', watch)
 vi.stubGlobal('nextTick', nextTick)
 vi.stubGlobal('useHead', () => {})
 vi.stubGlobal('useSeoMeta', () => {})
-vi.mock('~/queries/stream', () => ({ useLive: () => ({ connect: vi.fn() }) }))
-// The real shell fetches from the API, left in flight when the window closes
-vi.mock('~/queries/shell', () => ({ startShell: () => () => {} }))
 vi.stubGlobal('useDevice', () => ({ isMobile: ref(true) }))
 vi.stubGlobal('useRoute', () => ({ meta: {} }))
 vi.stubGlobal('computed', computed)
@@ -21,7 +16,7 @@ vi.stubGlobal('onMounted', onMounted)
 vi.stubGlobal('onUnmounted', onUnmounted)
 
 const { default: App } = await import('./app.vue')
-const global = { plugins: [[VueQueryPlugin, { queryClient: testQueryClient() }]] as [never], stubs: { UApp: { template: '<div><slot /></div>' }, NuxtLayout: true, NuxtPage: true, InstallSheet: true } }
+const global = { stubs: { NuxtLayout: true, NuxtPage: true, InstallSheet: true, ModuleRail: true } }
 
 function gesture(type: string): boolean {
   return document.dispatchEvent(new Event(type, { cancelable: true, bubbles: true }))

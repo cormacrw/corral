@@ -1,0 +1,148 @@
+<script setup lang="ts">
+import { useMutation, useQuery } from '@tanstack/vue-query'
+import { createJoinToken, JOINING_POLL_MS, stableStatusQuery } from '#layers/stable/app/queries/machines'
+
+// Add machine: a one-time join token and the commands that use it. Run one on
+// the new machine and it joins Stable; the dialog watches for it and says so.
+const open = ref(false)
+const name = ref('')
+const join = useMutation(createJoinToken())
+// Machines Stable already knew when the token was made, so a new one stands out
+const known = ref<Set<string>>(new Set())
+const waiting = computed(() => open.value && Boolean(join.data.value))
+const status = useQuery({ ...stableStatusQuery(JOINING_POLL_MS), enabled: waiting })
+const arrived = computed(() => join.data.value ? status.data.value?.runners.find(r => !known.value.has(r.id)) ?? null : null)
+const expires = computed(() => join.data.value ? new Date(join.data.value.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '')
+const commands = computed(() => join.data.value
+  ? [{ id: 'docker', label: 'Docker', command: join.data.value.commands.docker }, { id: 'linux', label: 'Linux', command: join.data.value.commands.linux }]
+  : [])
+const copy = useCopy()
+
+function start() {
+  known.value = new Set(status.data.value?.runners.map(r => r.id) ?? [])
+  join.mutate(name.value.trim() || undefined)
+}
+watch(open, (next) => {
+  if (!next) return
+  name.value = ''
+  join.reset()
+})
+</script>
+
+<template>
+  <div>
+    <AppButton
+      label="Add machine"
+      icon="i-hugeicons-computer-add"
+      @click="open = true"
+    />
+    <AppModal
+      v-model:open="open"
+      title="Add a machine"
+      description="Run one command on the new machine. It joins Stable and appears here when it connects."
+      content-class="sm:max-w-xl"
+    >
+      <template #body>
+        <form
+          v-if="!join.data.value"
+          class="flex flex-col gap-3"
+          @submit.prevent="start"
+        >
+          <AppFormField
+            label="Name"
+            help="Optional. The machine reports its own hostname otherwise."
+          >
+            <AppInput
+              v-model="name"
+              placeholder="gaming-pc"
+              autofocus
+            />
+          </AppFormField>
+          <AppAlert
+            v-if="join.error.value"
+            color="error"
+            variant="subtle"
+            icon="i-hugeicons-alert-circle"
+            :title="join.error.value.message"
+          />
+        </form>
+
+        <div
+          v-else
+          class="flex min-w-0 flex-col gap-4"
+          data-testid="join-token"
+        >
+          <p class="text-sm text-muted-foreground">
+            The token in these commands works once and expires at {{ expires }}.
+          </p>
+          <div
+            v-for="item in commands"
+            :key="item.id"
+            class="flex min-w-0 flex-col gap-1.5"
+          >
+            <p class="text-xs font-medium text-foreground">
+              {{ item.label }}
+            </p>
+            <div class="flex min-w-0 items-center gap-2 rounded-lg bg-muted/50 py-2 ps-3 pe-1">
+              <code
+                class="min-w-0 flex-1 overflow-x-auto overscroll-x-contain font-mono text-xs whitespace-nowrap"
+                :data-testid="`join-command-${item.id}`"
+              >{{ item.command }}</code>
+              <AppButton
+                icon="i-hugeicons-copy-01"
+                variant="ghost"
+                color="neutral"
+                size="sm"
+                :aria-label="`Copy ${item.label} command`"
+                class="tap-target shrink-0"
+                @click="copy(item.command)"
+              />
+            </div>
+          </div>
+          <p
+            class="flex items-center gap-2 text-sm"
+            aria-live="polite"
+            data-testid="join-progress"
+          >
+            <template v-if="arrived">
+              <Icon
+                name="i-hugeicons-tick-02"
+                class="size-4 text-success"
+              />
+              <span><span class="font-medium">{{ arrived.name }}</span> connected.</span>
+            </template>
+            <template v-else>
+              <Icon
+                name="i-hugeicons-loading-03"
+                class="size-4 animate-spin text-muted-foreground"
+              />
+              <span class="text-muted-foreground">Waiting for the machine to connect…</span>
+            </template>
+          </p>
+        </div>
+      </template>
+      <template #footer>
+        <template v-if="!join.data.value">
+          <AppButton
+            label="Cancel"
+            color="neutral"
+            variant="outline"
+            @click="open = false"
+          />
+          <AppButton
+            label="Get join command"
+            :loading="join.isPending.value"
+            @click="start"
+          />
+        </template>
+        <AppButton
+          v-else
+          :label="arrived ? 'Done' : 'Close'"
+          :color="arrived ? 'primary' : 'neutral'"
+          :variant="arrived ? 'solid' : 'outline'"
+          @click="open = false"
+        />
+      </template>
+    </AppModal>
+  </div>
+</template>

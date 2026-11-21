@@ -1,6 +1,6 @@
-import type { BeforeInstallPromptEvent } from '~/composables/useInstall'
-import { runningStandalone } from '~/composables/useInstall'
-import { STANDALONE_QUERY } from '~/utils/device'
+import type { BeforeInstallPromptEvent } from '#layers/ui/app/composables/useInstall'
+import { runningStandalone } from '#layers/ui/app/composables/useInstall'
+import { STANDALONE_QUERY } from '#layers/ui/app/utils/device'
 
 // The installable app (D17, design/mobile.md): registers public/sw.js, which
 // caches the built shell only, and keeps Chrome's install prompt for the
