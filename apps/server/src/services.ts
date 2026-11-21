@@ -15,7 +15,7 @@ import { FACTORY_APP } from '@corral/contracts'
 import { Enrollment, StableHub } from '@corral/stable'
 import { StableAppClient } from '@corral/stable/client'
 import { stableTools } from '@corral/stable/tools'
-import { AppToolbox, type ToolSource } from '@corral/app-tools'
+import { AppToolbox, catalogueHash } from '@corral/app-tools'
 import type { Actor } from '@corral/core'
 import { Reins, REINS_APP, reinsInProcess, reinsOverHttp } from '@corral/reins'
 import { AGENT_CONTRACT } from '@corral/stable/agent-contract'
@@ -38,8 +38,12 @@ export interface ServiceOptions {
   slowRequestMs?: number
   // The standalone Stable service (D34). Without it Stable runs in this process.
   stable?: { url: string, appToken: string } | undefined
-  // Apps besides Factory and Stable whose agent tools Juno gets (D35)
-  toolSources?: ToolSource[] | undefined
+  // For other apps calling Factory's agent tools (D36), and Factory's embedded
+  // Reins calling theirs
+  appToken?: string | undefined
+  // Where other apps reach this server, registered with Stable as where
+  // Factory's agent tools are (D37). Without it no other app gets them.
+  factoryUrl?: string | undefined
   // The standalone Reins server (D36). Without it Reins runs in this process.
   reins?: { url: string, appToken: string } | undefined
   // How long a conversation's CLI process outlives its turn (embedded Reins)
@@ -85,15 +89,21 @@ export function createServices(options: ServiceOptions, owner: Actor): Services 
     ...(options.now && { now: options.now })
   })
   runner.setHandlers(orchestrator)
+  if (options.factoryUrl) runner.registerTools({ url: options.factoryUrl, catalogueHash: catalogueHash(FACTORY_APP, orchestrator.appTools) })
   // Reins in this process when CORRAL_REINS_URL is unset (tests, the demo):
-  // Juno gets Factory's tools in this process, Stable's, and any app's named
-  // in CORRAL_APP_TOOLS (D35), and Reins attaches to Stable as app `reins`
+  // Juno gets Factory's tools in this process, Stable's, and every other
+  // app's in Stable's registry (D37), and Reins attaches to Stable as app `reins`
   let embeddedReins: Reins | null = null
   let reinsStableLink: StableAppClient | null = null
   if (!options.reins) {
-    const toolbox = new AppToolbox([{ kind: 'local', app: FACTORY_APP, tools: orchestrator.appTools }, ...options.toolSources ?? []])
-    if (stableLink && options.stable) toolbox.add({ kind: 'remote', app: 'stable', url: options.stable.url, token: options.stable.appToken })
-    else if (runner.embedded) toolbox.add({ kind: 'local', app: 'stable', tools: stableTools(runner.embedded.hub) })
+    const toolbox = new AppToolbox([{ kind: 'local', app: FACTORY_APP, tools: orchestrator.appTools }])
+    if (stableLink && options.stable) {
+      toolbox.add({ kind: 'remote', app: 'stable', url: options.stable.url, token: options.stable.appToken })
+      toolbox.follow(stableLink, options.stable.appToken)
+    } else if (runner.embedded) {
+      toolbox.add({ kind: 'local', app: 'stable', tools: stableTools(runner.embedded.hub) })
+      toolbox.follow(runner.embedded.hub, options.appToken ?? '')
+    }
     embeddedReins = new Reins({ db, events, actor: owner, toolbox, factory: orchestrator.forReins, ...(options.warmSeconds !== undefined && { warmSeconds: options.warmSeconds }), ...(options.now && { now: options.now }) })
     if (runner.embedded) embeddedReins.turns.embed(runner.embedded.hub)
     else if (options.stable) {

@@ -25,7 +25,7 @@ Active turns go in hello and heartbeats as the app's `activeRuns` (`runId` = tur
 
 ## 2. The Reins server
 
-`packages/reins` (routes, services, Stable peer; embeddable like Stable, so the Factory server hosts it when `CORRAL_REINS_URL` is unset: tests, the demo, and for now `pnpm dev` and the deployment) and `apps/reins` (standalone, port 4400: `CORRAL_DATABASE_URL`, `CORRAL_STABLE_URL`, `CORRAL_STABLE_APP_TOKEN`, `CORRAL_FACTORY_URL`, `CORRAL_APP_TOOLS`, `CORRAL_PM_WARM_SECONDS`).
+`packages/reins` (routes, services, Stable peer; embeddable like Stable, so the Factory server hosts it when `CORRAL_REINS_URL` is unset: tests, the demo, and for now `pnpm dev` and the deployment) and `apps/reins` (standalone, port 4400: `CORRAL_DATABASE_URL`, `CORRAL_STABLE_URL`, `CORRAL_STABLE_APP_TOKEN`, `CORRAL_FACTORY_URL`, `CORRAL_PM_WARM_SECONDS`; other apps' tools come from Stable's registry, D37).
 
 - **Schema `reins`** (migration 0071): `conversations` (was `plan_sessions`), `messages` (was `plan_messages`), `turns` (one row per agent turn: state `queued`/`running`/`ended`, runner, epoch, agent session id, runtime and model, the prompts while queued, lease, exit, error, timings, usage, and its transcript as a JSON array, since Reins has no blob store), `agent` (Juno's name, runtime, model, pause, usage-limit hold, avatar pointer). The migration renamed the tables and their constraints, copied Juno from Factory's PM agent, and ended Factory's queued and running PM runs; historical PM runs stay in `factory.runs`, and `messages.run_id` lost its foreign key (old messages name a Factory run, new ones a turn). Column names are unchanged (`session_id`, `parent_session_id`).
 - **API**: see the routes below. The shapes are `/api/plan/**`'s, under `/api/reins/**`.

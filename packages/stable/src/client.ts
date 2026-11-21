@@ -1,6 +1,6 @@
 import WebSocket from 'ws'
-import { RunnerOffline, type AppPeer, type AppSession } from './hub.ts'
-import { APPS_PATH, protocolMessageType, STABLE_MAX_MESSAGE_BYTES, STABLE_PROTOCOL_VERSION, stableToAppSchema, type AppToStable } from './protocol.ts'
+import { RunnerOffline, type AppPeer, type AppSession, type ToolRegistry } from './hub.ts'
+import { APPS_PATH, protocolMessageType, STABLE_MAX_MESSAGE_BYTES, STABLE_PROTOCOL_VERSION, stableToAppSchema, type AppToStable, type RegisteredTools, type ToolsEntry } from './protocol.ts'
 import { emptyStatus, summarise, type RunnerInfo, type RunnerStatus } from './status.ts'
 
 const MIN_BACKOFF_MS = 500
@@ -10,7 +10,7 @@ const MAX_BACKOFF_MS = 10_000
 // AppSession an in-process hub would, so the app can't tell them apart: runner
 // traffic arrives on the peer, and while the link is down every runner reads
 // as offline.
-export class StableAppClient implements AppSession {
+export class StableAppClient implements AppSession, ToolRegistry {
   #url: string
   #app: string
   #toolContract: string
@@ -23,6 +23,10 @@ export class StableAppClient implements AppSession {
   #retry: NodeJS.Timeout | null = null
   #status: RunnerStatus = emptyStatus(STABLE_PROTOCOL_VERSION)
   #inUse: Record<string, number> = {}
+  // This app's tools, said again on every attach; and every app's, as Stable last said
+  #ownTools: ToolsEntry | null = null
+  #registry: RegisteredTools[] = []
+  #toolListeners = new Set<(apps: RegisteredTools[]) => void>()
   #ready: Promise<void>
   #markReady!: () => void
 
@@ -82,6 +86,20 @@ export class StableAppClient implements AppSession {
     this.close()
   }
 
+  registerTools(tools: ToolsEntry | null): void {
+    this.#ownTools = tools
+    this.#write({ type: 'app.tools', tools })
+  }
+
+  tools(): RegisteredTools[] {
+    return this.#registry
+  }
+
+  onTools(listener: (apps: RegisteredTools[]) => void): () => void {
+    this.#toolListeners.add(listener)
+    return () => this.#toolListeners.delete(listener)
+  }
+
   #online(runnerId: string): boolean {
     return !!this.#status.runners.find(r => r.id === runnerId && r.online)
   }
@@ -117,6 +135,7 @@ export class StableAppClient implements AppSession {
           this.#welcomed = true
           this.#backoff = MIN_BACKOFF_MS
           if (Object.keys(this.#inUse).length) this.#write({ type: 'in-use', counts: this.#inUse })
+          if (this.#ownTools) this.#write({ type: 'app.tools', tools: this.#ownTools })
           this.#markReady()
           return
         case 'status':
@@ -136,6 +155,10 @@ export class StableAppClient implements AppSession {
           return
         case 'message':
           this.#peer.message(message.runnerId, message.message)
+          return
+        case 'tools':
+          this.#registry = message.apps
+          for (const listener of this.#toolListeners) listener(message.apps)
       }
     })
     socket.on('close', () => {

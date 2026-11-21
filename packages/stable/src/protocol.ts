@@ -113,6 +113,14 @@ export type StableToRunner = z.infer<typeof stableToRunnerSchema>
 
 const statusSchema = z.custom<import('./status.ts').RunnerStatus>(value => typeof value === 'object' && value !== null && Array.isArray((value as { runners?: unknown }).runners))
 
+// Where an app's agent tools are (D37, docs/mcp.md): its /api/agent-tools
+// base URL as other apps reach it, and a hash of its catalogue, so a change
+// reaches everyone that lists its tools
+export const toolsEntrySchema = z.object({ url: z.string(), catalogueHash: z.string() })
+export type ToolsEntry = z.infer<typeof toolsEntrySchema>
+export const registeredToolsSchema = toolsEntrySchema.extend({ app: z.string() })
+export type RegisteredTools = z.infer<typeof registeredToolsSchema>
+
 export const appToStableSchema = z.discriminatedUnion('type', [
   // toolContract: the hash of the app's runner contract, compared with what
   // each runner says it has for the app
@@ -122,7 +130,9 @@ export const appToStableSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('in-use'), counts: z.record(z.string(), z.number()) }),
   z.object({ type: z.literal('drain'), runnerId: z.string(), updateRequested: z.boolean() }),
   // The answer to runner.connected, once the app has reconciled that runner
-  z.object({ type: z.literal('runner.reconciled'), runnerId: z.string(), connection: z.number() })
+  z.object({ type: z.literal('runner.reconciled'), runnerId: z.string(), connection: z.number() }),
+  // Where this app's tools are, or null when it offers none
+  z.object({ type: z.literal('app.tools'), tools: toolsEntrySchema.nullable() })
 ])
 export type AppToStable = z.infer<typeof appToStableSchema>
 
@@ -133,7 +143,9 @@ export const stableToAppSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('runner.connected'), runnerId: z.string(), connection: z.number(), activeRuns: z.array(activeRunSchema) }),
   z.object({ type: z.literal('runner.heartbeat'), runnerId: z.string(), sentAt: z.number().optional(), activeRuns: z.array(activeRunSchema) }),
   z.object({ type: z.literal('runner.disconnected'), runnerId: z.string() }),
-  z.object({ type: z.literal('message'), runnerId: z.string(), message: z.unknown() })
+  z.object({ type: z.literal('message'), runnerId: z.string(), message: z.unknown() }),
+  // Every attached app's tools, on attach and whenever they change
+  z.object({ type: z.literal('tools'), apps: z.array(registeredToolsSchema) })
 ])
 export type StableToApp = z.infer<typeof stableToAppSchema>
 

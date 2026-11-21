@@ -29,11 +29,8 @@ async function owner(db: Database): Promise<Actor> {
 export async function startReins(config: ReinsConfig): Promise<RunningReins> {
   const database = await openDatabase({ driver: 'postgres', url: config.databaseUrl })
   const { db } = database
-  const toolbox = new AppToolbox([
-    { kind: 'remote', app: 'factory', url: config.factoryUrl, token: config.appToken },
-    { kind: 'remote', app: 'stable', url: config.stableUrl, token: config.appToken },
-    ...config.appTools.map(({ app, url }) => ({ kind: 'remote' as const, app, url, token: config.appToken }))
-  ])
+  // Stable's tools at the Stable service; every other app's from its registry (D37)
+  const toolbox = new AppToolbox([{ kind: 'remote', app: 'stable', url: config.stableUrl, token: config.appToken }])
   const reins = new Reins({
     db,
     events: new ReinsEventBus(),
@@ -45,6 +42,7 @@ export async function startReins(config: ReinsConfig): Promise<RunningReins> {
   await reins.init()
   const stable = new StableAppClient(config.stableUrl, { app: REINS_APP, toolContract: AGENT_CONTRACT, token: config.appToken, peer: reins.turns.peer })
   reins.turns.link(stable)
+  toolbox.follow(stable, config.appToken)
   stable.start()
   reins.start()
 

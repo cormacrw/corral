@@ -66,6 +66,7 @@ export function mountStable(root: Hono, upgradeWebSocket: UpgradeWebSocket, opti
       const hub = options.hub
       const allowed = sharedTokenMatches(context.req.header('authorization'), appToken)
       let session: AppSession | null = null
+      let stopTools: (() => void) | null = null
       const pending = new Map<string, () => void>()
       return {
         onOpen: (_event, ws) => {
@@ -117,6 +118,9 @@ export function mountStable(root: Hono, upgradeWebSocket: UpgradeWebSocket, opti
               },
               status: status => send({ type: 'status', status })
             })
+            // The registry: now, and whenever an app's tools change (D37)
+            send({ type: 'tools', apps: hub.tools() })
+            stopTools = hub.onTools(apps => send({ type: 'tools', apps }))
             return
           }
           if (!session) return
@@ -138,11 +142,15 @@ export function mountStable(root: Hono, upgradeWebSocket: UpgradeWebSocket, opti
               const key = `${message.runnerId}:${message.connection}`
               pending.get(key)?.()
               pending.delete(key)
+              return
             }
+            case 'app.tools':
+              session.registerTools(message.tools)
           }
         },
         onClose: () => {
           for (const done of pending.values()) done()
+          stopTools?.()
           session?.detach()
         }
       }

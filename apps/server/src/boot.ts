@@ -8,8 +8,6 @@ interface BootOptions extends ServiceOptions {
   // A runner-only listener never mounts the API (D25)
   listeners?: { host: string, port: number, runnerOnly?: boolean | undefined }[]
   runnerToken?: string | undefined
-  // For other apps calling Factory's agent tools (D36)
-  appToken?: string | undefined
   // The orchestrator's timers. Tests and the demo seed run passes themselves.
   start?: boolean
 }
@@ -26,7 +24,8 @@ export interface Booted {
 // Starting the server, the same way for the real one (index.ts), tests
 // (test-app.ts) and the demo seed (demo/harness.ts)
 export async function boot(options: BootOptions): Promise<Booted> {
-  const { listeners = [], runnerToken, appToken, start = false, ...serviceOptions } = options
+  const { listeners = [], runnerToken, start = false, ...serviceOptions } = options
+  const { appToken } = options
   await ensureAgents(options.db)
   const actor = await ensureOwner(options.db)
   const services = createServices(serviceOptions, actor)

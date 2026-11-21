@@ -9,9 +9,11 @@ import {
   type ActiveRun,
   type AnyHello,
   type RunnerHello,
+  type RegisteredTools,
   type RunnerToStable,
   type StableRefusal,
-  type StableToRunner
+  type StableToRunner,
+  type ToolsEntry
 } from './protocol.ts'
 import { summarise, type RunnerCapacity, type RunnerInfo, type RunnerStatus } from './status.ts'
 
@@ -51,7 +53,16 @@ export interface AppSession {
   setInUse(counts: ReadonlyMap<string, number>): void
   drain(runnerId: string, updateRequested: boolean): RunnerInfo
   status(): RunnerStatus
+  // Where this app's agent tools are, for the registry (D37); null: none
+  registerTools(tools: ToolsEntry | null): void
   detach(): void
+}
+
+// Every attached app's agent tools, as Stable lists them (D37). The hub and
+// an app's link to the standalone service both offer it.
+export interface ToolRegistry {
+  tools(): RegisteredTools[]
+  onTools(listener: (apps: RegisteredTools[]) => void): () => void
 }
 
 // Issues and checks per-machine credentials (enrollment.ts)
@@ -97,16 +108,18 @@ interface App {
   toolContract: string
   peer: AppPeer
   inUse: ReadonlyMap<string, number>
+  tools: ToolsEntry | null
 }
 
 // The Stable network's hub (D34): every runner connection, which runners are
 // online, draining and current, and the routing of each app's traffic. It
 // knows nothing about what apps do with runners.
-export class StableHub {
+export class StableHub implements ToolRegistry {
   #runners = new Map<string, Runner>()
   #apps = new Map<string, App>()
   #detached = new Map<string, { bytes: number, messages: { runnerId: string, message: unknown }[] }>()
   #listeners = new Set<(status: RunnerStatus) => void>()
+  #toolListeners = new Set<(apps: RegisteredTools[]) => void>()
   #enroller: Enroller | null
   #connections = 0
 
@@ -121,8 +134,10 @@ export class StableHub {
 
   // A second attach under the same name replaces the first
   attach(app: string, toolContract: string, peer: AppPeer): AppSession {
-    const entry: App = { toolContract, peer, inUse: this.#apps.get(app)?.inUse ?? new Map() }
+    const replaced = this.#apps.get(app)
+    const entry: App = { toolContract, peer, inUse: replaced?.inUse ?? new Map(), tools: null }
     this.#apps.set(app, entry)
+    if (replaced?.tools) this.#publishTools()
     // What came in while it was away, first: a run's real end must reach the
     // app before reconciliation would call that run interrupted
     const waiting = this.#detached.get(app)
@@ -147,10 +162,33 @@ export class StableHub {
       },
       drain: (runnerId, updateRequested) => this.drain(runnerId, updateRequested),
       status: () => this.status(app),
+      registerTools: (tools) => {
+        if (!attached() || sameTools(entry.tools, tools)) return
+        entry.tools = tools
+        this.#publishTools()
+      },
       detach: () => {
-        if (attached()) this.#apps.delete(app)
+        if (!attached()) return
+        this.#apps.delete(app)
+        if (entry.tools) this.#publishTools()
       }
     }
+  }
+
+  // ── the tool registry (D37) ───────────────────────────────────────────
+
+  tools(): RegisteredTools[] {
+    return [...this.#apps].flatMap(([app, entry]) => entry.tools ? [{ app, ...entry.tools }] : [])
+  }
+
+  onTools(listener: (apps: RegisteredTools[]) => void): () => void {
+    this.#toolListeners.add(listener)
+    return () => this.#toolListeners.delete(listener)
+  }
+
+  #publishTools(): void {
+    const apps = this.tools()
+    for (const listener of this.#toolListeners) listener(apps)
   }
 
   // ── status ──────────────────────────────────────────────────────────────
@@ -471,4 +509,8 @@ function capacity(message: Pick<AnyHello, 'slotSource' | 'slots' | 'runtimes' | 
     runtimes: message.runtimes ?? fallback?.runtimes ?? [],
     roles: message.roles ?? fallback?.roles ?? []
   }
+}
+
+function sameTools(a: ToolsEntry | null, b: ToolsEntry | null): boolean {
+  return a?.url === b?.url && a?.catalogueHash === b?.catalogueHash
 }

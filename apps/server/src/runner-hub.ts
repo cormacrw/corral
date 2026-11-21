@@ -12,7 +12,7 @@ import {
   type SetupJobResult
 } from '@corral/contracts'
 import { AGENT_TOOL_CONTRACT } from '@corral/contracts/agent-tools'
-import { emptyStatus, RUNNER_STALE_MS, RunnerOffline, StableHub, STABLE_PROTOCOL_VERSION, type ActiveRun, type AppPeer, type Enrollment, type AppSession, type RunnerSocket } from '@corral/stable'
+import { emptyStatus, RUNNER_STALE_MS, RunnerOffline, StableHub, STABLE_PROTOCOL_VERSION, type ActiveRun, type AppPeer, type Enrollment, type AppSession, type RunnerSocket, type ToolsEntry } from '@corral/stable'
 import { randomUUID } from 'node:crypto'
 import { ApiFailure } from './errors.ts'
 import type { EventBus } from './events.ts'
@@ -46,6 +46,8 @@ export { RUNNER_STALE_MS }
 // development) or a link to the standalone Stable service.
 export class RunnerHub {
   #session: AppSession | null = null
+  // Where Factory's agent tools are, said again on every attach (D37)
+  #tools: ToolsEntry | null = null
   #embedded: { hub: StableHub, enrollment: Enrollment | null } | null = null
   #status = emptyStatus(STABLE_PROTOCOL_VERSION) as RunnerStatus
   #pending = new Map<string, { resolve: (r: SetupJobResult) => void, reject: (e: Error) => void, timer: NodeJS.Timeout, runnerId: string }>()
@@ -75,6 +77,7 @@ export class RunnerHub {
     this.#session?.detach()
     this.#embedded = { hub, enrollment }
     this.#session = hub.attach(FACTORY_APP, AGENT_TOOL_CONTRACT, this.peer)
+    if (this.#tools) this.#session.registerTools(this.#tools)
     return this
   }
 
@@ -83,6 +86,7 @@ export class RunnerHub {
     this.#session?.detach()
     this.#embedded = null
     this.#session = session
+    if (this.#tools) this.#session.registerTools(this.#tools)
     return this
   }
 
@@ -100,6 +104,12 @@ export class RunnerHub {
 
   name(runnerId: string | null): string | null {
     return runnerId ? this.#status.runners.find(r => r.id === runnerId)?.name ?? null : null
+  }
+
+  // Registers where other apps reach Factory's agent tools (D37)
+  registerTools(tools: ToolsEntry): void {
+    this.#tools = tools
+    this.#session?.registerTools(tools)
   }
 
   // The orchestrator's count of active runs per runner, after a run changes

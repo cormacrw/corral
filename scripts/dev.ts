@@ -61,13 +61,15 @@ const env = {
     // What Add machine tells another machine to dial: this one, locally
     CORRAL_STABLE_JOIN_URL: process.env.CORRAL_STABLE_JOIN_URL || stableUrl,
     // A fresh secret each start: only this checkout's server attaches
-    CORRAL_STABLE_APP_TOKEN: randomBytes(24).toString('base64url')
+    CORRAL_STABLE_APP_TOKEN: randomBytes(24).toString('base64url'),
+    // Where the other apps reach Factory: Reins for its proposals, and every
+    // app for its agent tools, which Factory registers with Stable (D37)
+    CORRAL_FACTORY_URL: serverUrl
   }),
   ...(reinsUrl && {
     CORRAL_REINS_HOST: host,
     CORRAL_REINS_PORT: String(reinsPort),
-    CORRAL_REINS_URL: reinsUrl,
-    CORRAL_FACTORY_URL: serverUrl
+    CORRAL_REINS_URL: reinsUrl
   }),
   ...(demo && { CORRAL_DEMO: '1' })
 }

@@ -1,4 +1,4 @@
-import { AppToolbox, type AppToolContext } from '@corral/app-tools'
+import { AppToolbox, catalogueHash, type AppToolContext } from '@corral/app-tools'
 import type { Inbox, PlanSessionDetail, Project } from '@corral/contracts'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { FakeRunner } from './fake-runner.ts'
@@ -133,5 +133,26 @@ describe('Factory\'s agent tools', () => {
 
   it('refuses a call whose actor Factory doesn\'t know', async () => {
     expect(await box.call('list_projects', {}, { ...agent, actor: { kind: 'robot' } })).toMatchObject({ ok: false, error: expect.stringContaining('actor') })
+  })
+})
+
+// Stable's registry says where Factory's tools are, for every other app (D37)
+describe('Factory in the tool registry', () => {
+  it('registers where other apps reach its tools, and a hash of them', async () => {
+    const t = await createTestApp('pglite', { factoryUrl: 'http://factory.test:4100' })
+    try {
+      expect(t.runner.embedded!.hub.tools()).toEqual([{ app: 'factory', url: 'http://factory.test:4100', catalogueHash: catalogueHash('factory', t.orchestrator.appTools) }])
+    } finally {
+      await t.close()
+    }
+  })
+
+  it('registers nothing without a URL other apps can reach', async () => {
+    const t = await createTestApp('pglite')
+    try {
+      expect(t.runner.embedded!.hub.tools()).toEqual([])
+    } finally {
+      await t.close()
+    }
   })
 })

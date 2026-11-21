@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 
 // The agent tools each app in Corral offers the Plan agent (D35). An app
@@ -197,6 +198,26 @@ export function appToolRoutes(app: string, tools: readonly AppTool[] | (() => re
   return routes
 }
 
+// A short hash of an app's catalogue, for the registry: it changes when any
+// tool's name, description, input, confirm rule or toolset does
+export function catalogueHash(app: string, tools: readonly AppTool[]): string {
+  return createHash('sha256').update(JSON.stringify(tools.map(tool => toolSpec(app, tool)))).digest('hex').slice(0, 16)
+}
+
+// Every app's tools as Stable's registry lists them (D37): each app's base
+// URL, where it serves /api/agent-tools. Stable's hub and an app's link to
+// it both offer this (ToolRegistry in @corral/stable).
+export interface RegisteredToolSource {
+  app: string
+  url: string
+  catalogueHash: string
+}
+
+export interface ToolRegistryView {
+  tools(): RegisteredToolSource[]
+  onTools(listener: (apps: RegisteredToolSource[]) => void): () => void
+}
+
 // Where an app's tools are: in this process, or another app's server
 export type ToolSource =
   | { kind: 'local', app: string, tools: readonly AppTool[], hooks?: ToolHooks }
@@ -205,11 +226,18 @@ export type ToolSource =
 const CATALOGUE_TTL_MS = 60_000
 const REMOTE_TIMEOUT_MS = 120_000
 
-// Every app's tools, for the Plan agent. A catalogue is cached for a minute;
-// an app that can't be reached is left out rather than failing the turn.
+// Every app's tools, for whoever offers them to an agent. Its sources are the
+// ones it was given, and every other app Stable's registry lists once it
+// follows one. A catalogue is cached for a minute, or until the registry
+// says an app's tools changed; an app that can't be reached is left out
+// rather than failing the turn.
 export class AppToolbox {
   #sources: ToolSource[]
+  #registered: ToolSource[] = []
+  #registeredKey = '[]'
   #cache: { at: number, specs: AppToolSpec[] } | null = null
+  // Counts source changes, so a listing started before one isn't cached after it
+  #generation = 0
 
   constructor(sources: ToolSource[] = []) {
     this.#sources = sources
@@ -218,16 +246,39 @@ export class AppToolbox {
   add(source: ToolSource): void {
     this.#sources.push(source)
     this.#cache = null
+    this.#generation++
+  }
+
+  // Takes every app the registry lists, now and as it changes, calling each
+  // with the app token. Apps given explicitly keep their own source.
+  follow(registry: ToolRegistryView, token: string): () => void {
+    const apply = (apps: RegisteredToolSource[]) => {
+      const sorted = [...apps].sort((a, b) => a.app.localeCompare(b.app))
+      const key = JSON.stringify(sorted.map(app => [app.app, app.url, app.catalogueHash]))
+      if (key === this.#registeredKey) return
+      this.#registeredKey = key
+      this.#registered = sorted.map(app => ({ kind: 'remote', app: app.app, url: app.url, token }))
+      this.#cache = null
+      this.#generation++
+    }
+    apply(registry.tools())
+    return registry.onTools(apply)
+  }
+
+  #all(): ToolSource[] {
+    const given = new Set(this.#sources.map(source => source.app))
+    return [...this.#sources, ...this.#registered.filter(source => !given.has(source.app))]
   }
 
   async specs(): Promise<AppToolSpec[]> {
     if (this.#cache && Date.now() - this.#cache.at < CATALOGUE_TTL_MS) return this.#cache.specs
-    const lists = await Promise.all(this.#sources.map(source => this.#catalogue(source).catch((error: unknown) => {
+    const generation = this.#generation
+    const lists = await Promise.all(this.#all().map(source => this.#catalogue(source).catch((error: unknown) => {
       console.warn(`${source.app}'s agent tools are unavailable: ${error instanceof Error ? error.message : String(error)}`)
       return []
     })))
     const specs = lists.flat()
-    this.#cache = { at: Date.now(), specs }
+    if (generation === this.#generation) this.#cache = { at: Date.now(), specs }
     return specs
   }
 
@@ -243,7 +294,7 @@ export class AppToolbox {
   // A confirmed call sends the card's `prepared` back
   async call(name: string, input: unknown, context: AppToolContext, confirmed = false, prepared?: unknown): Promise<AppToolOutcome> {
     const spec = await this.spec(name)
-    const source = spec && this.#sources.find(s => s.app === spec.app)
+    const source = spec && this.#all().find(s => s.app === spec.app)
     if (!spec || !source) return { ok: false, error: `No tool named ${name}` }
     const call: AppToolCall = { tool: name, input, context, confirmed, ...(prepared !== undefined && { prepared }) }
     if (source.kind === 'local') return callTool(source.tools, call, source.hooks)

@@ -21,14 +21,18 @@ Both look tools up in the same registry and call them the same way. The differen
 
 ## 1. The registry, in Stable
 
-Apps already attach to Stable with `app.hello` (`packages/stable/src/protocol.ts`). The hello gains `tools: { url, catalogueHash } | null`:
+Apps already attach to Stable (`packages/stable/src/protocol.ts`). Once attached, an app says where its tools are with `app.tools { tools: { url, catalogueHash } | null }`:
 
-- An embedded app gives no URL and is called in process, as `ToolSource { kind: 'local' }` is now.
-- Stable keeps the latest entry per attached app and serves the list to apps at `GET /apps/tools` (app token).
-- When an app's catalogue hash changes, Stable tells the other attached apps, so their `AppToolbox` caches refresh straight away instead of after their minute's TTL.
-- `AppToolbox` takes its sources from Stable, and `CORRAL_APP_TOOLS` goes. An app that is down is left out, as now.
+- `url` is the app's base URL as other apps reach it; its tools are at `<url>/api/agent-tools`. `catalogueHash` is `catalogueHash(app, tools)` from `@corral/app-tools`, which changes with any tool's name, description, input, confirm rule or toolset.
+- `AppSession.registerTools` sends it. `StableAppClient` says it again after every reconnect, and Factory's `RunnerHub` again after every attach.
+- Stable keeps one entry per attached app, and pushes the whole list to every attached app as `tools { apps }`: on attach, and whenever an entry changes. An app that detaches, or attaches again under the same name, drops out until it registers again.
+- The hub (embedded) and `StableAppClient` (standalone) are both a `ToolRegistry`: `tools()` and `onTools(listener)`.
+- `AppToolbox.follow(registry, appToken)` takes every app the registry lists as a remote source. Apps given to the toolbox explicitly keep their own source, so an embedded app is still called in process. A change to the list drops the cached catalogues at once. An app that is down is left out, as before.
+- **Stable's own tools** aren't in the registry: every app already has Stable's URL, so each adds Stable as an explicit source.
+- **Factory** registers `CORRAL_FACTORY_URL` (set by `pnpm dev` and Compose). Without it, no other app gets Factory's tools. Reins registers nothing: its own tools only work in its conversations.
+- **Juno** follows the registry, in standalone Reins and in Reins embedded in the Factory server. `CORRAL_APP_TOOLS` is gone.
 
-Stable still knows nothing about what the tools do. It holds a URL and a hash per app.
+Stable still knows nothing about what the tools do. It holds a URL and a hash per app. The registry messages are additions to the app protocol, so `STABLE_PROTOCOL_VERSION` and runners are unchanged.
 
 ## 2. Toolsets
 
@@ -110,7 +114,7 @@ claude mcp add --transport http corral https://mcp.<domain>/mcp \
 ## Order of the build
 
 1. **`app-tools`:** `toolset` on tools, the new `AppToolContext` with `caller` and `toolsets`, the toolset check in `callTool`, the `onCall` hook. Reins fills in run callers. Existing tools get toolsets. **Done.**
-2. **Registry:** the `tools` field in `app.hello`, `GET /apps/tools`, and change notices. `AppToolbox` reads from Stable, and `CORRAL_APP_TOOLS` goes.
+2. **Registry:** `app.tools` and `tools` on the app protocol, `ToolRegistry` on the hub and the client, `AppToolbox.follow`. Factory registers `CORRAL_FACTORY_URL`, and `CORRAL_APP_TOOLS` goes. **Done.**
 3. **Toolsets per role in Factory:** developers and reviewers get app tools beside their role tools. This step is useful before the wiki exists, for instance giving developers Stable's read tools.
 4. **The gateway:** `packages/mcp-gateway`, embedded first, with the token check and the confirm refusal. `appTool` (JSON Schema to the SDK's input shape) moves from `stable-runner` to `@corral/app-tools` so both serve tools the same way. Factory's tools accept a call without a conversation.
 5. **Tokens:** the `corral.mcp_tokens` migration, Settings → MCP, last-used tracking.

@@ -177,6 +177,25 @@ describe('the Stable network', () => {
     expect(client.send('machine-1', {})).toBe(false)
   })
 
+  it('lists every attached app\'s tools for the others, and forgets an app that leaves (D37)', async () => {
+    const s = await stable()
+    const reins = app(s.urls[0]!, 'reins', 'reins-v1')
+    await reins.client.ready()
+    const heard: string[][] = []
+    reins.client.onTools(apps => heard.push(apps.map(entry => `${entry.app}@${entry.url}#${entry.catalogueHash}`)))
+    const docs = app(s.urls[0]!, 'docs', 'docs-v1')
+    // Said before the link is up: it goes once Stable welcomes the app
+    docs.client.registerTools({ url: 'http://docs:4500', catalogueHash: 'h1' })
+    await vi.waitFor(() => expect(reins.client.tools()).toEqual([{ app: 'docs', url: 'http://docs:4500', catalogueHash: 'h1' }]))
+    docs.client.registerTools({ url: 'http://docs:4500', catalogueHash: 'h2' })
+    await vi.waitFor(() => expect(heard.at(-1)).toEqual(['docs@http://docs:4500#h2']))
+    // A late attacher hears the registry straight away
+    const late = app(s.urls[0]!, 'late', 'late-v1')
+    await vi.waitFor(() => expect(late.client.tools()).toEqual([expect.objectContaining({ app: 'docs', catalogueHash: 'h2' })]))
+    docs.client.close()
+    await vi.waitFor(() => expect(reins.client.tools()).toEqual([]))
+  })
+
   it('holds what runners say for an app that is restarting, and hands it over first', async () => {
     const s = await stable()
     const first = app(s.urls[0]!)

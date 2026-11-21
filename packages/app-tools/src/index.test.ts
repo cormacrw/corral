@@ -2,7 +2,7 @@ import { serve } from '@hono/node-server'
 import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { AppToolbox, appToolRoutes, defineTool, type AppTool, type AppToolContext, type ToolCallRecord } from './index.ts'
+import { AppToolbox, appToolRoutes, catalogueHash, defineTool, type AppTool, type AppToolContext, type RegisteredToolSource, type ToolCallRecord } from './index.ts'
 import { Hono } from 'hono'
 
 const context: AppToolContext = { caller: { kind: 'run', app: 'reins', runId: 't1', role: 'pm' }, toolsets: ['demo.read', 'demo.act'], projectId: null, conversationId: 'c1', actor: { kind: 'agent', role: 'pm' } }
@@ -99,6 +99,28 @@ describe('app tools', () => {
   it('refuses a call that doesn\'t say who is calling', async () => {
     const box = new AppToolbox([{ kind: 'local', app: 'demo', tools }])
     expect(await box.call('demo_echo', { text: 'hi' }, { conversationId: 'c1', projectId: null, actor: null } as unknown as AppToolContext)).toMatchObject({ ok: false, error: expect.stringContaining('caller') })
+  })
+
+  it('follows the registry: takes the apps it lists, keeps its own sources, and relists when one changes', async () => {
+    let listener: (apps: RegisteredToolSource[]) => void = () => {}
+    const registry = { tools: () => [] as RegisteredToolSource[], onTools: (l: typeof listener) => (listener = l, () => {}) }
+    const box = new AppToolbox([{ kind: 'local', app: 'other', tools: [tools[0]!] }])
+    box.follow(registry, 'secret')
+    expect((await box.specs()).map(spec => spec.app)).toEqual(['other'])
+    const url = await remote('secret', tools)
+    // An app the registry lists that the toolbox was also given keeps the given source
+    listener([{ app: 'demo', url, catalogueHash: catalogueHash('demo', tools) }, { app: 'other', url: 'http://unreachable.invalid', catalogueHash: 'x' }])
+    expect((await box.specs()).map(spec => `${spec.app}.${spec.name}`)).toEqual(['other.demo_echo', 'demo.demo_echo', 'demo.demo_wipe'])
+    expect(await box.call('demo_echo', { text: 'via the registry' }, context)).toEqual({ ok: true, result: 'via the registry' })
+    // An app that leaves the registry leaves the toolbox
+    listener([])
+    expect((await box.specs()).map(spec => spec.app)).toEqual(['other'])
+  })
+
+  it('hashes a catalogue so any change to a tool changes the hash', () => {
+    expect(catalogueHash('demo', tools)).toBe(catalogueHash('demo', [...tools]))
+    expect(catalogueHash('demo', tools)).not.toBe(catalogueHash('demo', [tools[0]!]))
+    expect(catalogueHash('demo', tools)).not.toBe(catalogueHash('demo', [{ ...tools[0]!, description: 'Repeats' }, tools[1]!]))
   })
 
   it('leaves out an app it can\'t reach, or that refuses its token', async () => {

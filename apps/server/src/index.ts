@@ -40,7 +40,8 @@ const booted = await boot({
   appToken: config.appToken,
   // The Stable service, or Stable inside this process keeping its machines here (D34)
   stable: config.stable,
-  toolSources: config.appTools.map(({ app, url }) => ({ kind: 'remote' as const, app, url, token: config.appToken ?? '' })),
+  // Where other apps reach Factory's tools, registered with Stable (D37)
+  factoryUrl: config.factoryUrl,
   // Reins standalone (D36), or inside this process keeping conversations warm this long
   reins: config.reinsUrl ? { url: config.reinsUrl, appToken: config.appToken! } : undefined,
   warmSeconds: config.warmSeconds,

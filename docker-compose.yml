@@ -76,6 +76,8 @@ services:
       CORRAL_SLOW_QUERY_MS: ${CORRAL_SLOW_QUERY_MS:-200}
       # Reins, the agent app, is its own service (D36)
       CORRAL_REINS_URL: http://reins:4400
+      # Where other apps reach Factory's agent tools, registered with Stable (D37)
+      CORRAL_FACTORY_URL: http://server:4100
     # 4100 (the HTTP API) is deliberately not published
     volumes:
       - server-data:/data/server

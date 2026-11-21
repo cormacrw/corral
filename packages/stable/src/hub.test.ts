@@ -103,4 +103,24 @@ describe('Enrollment', () => {
     now += 61 * 60_000
     expect(enrollment.check(late)).toBeNull()
   })
+
+  it('keeps a registry of attached apps\' tools, which an app\'s reattach or detach clears', () => {
+    const hub = new StableHub({ commit: 'abc' })
+    const heard: unknown[] = []
+    hub.onTools(apps => heard.push(apps))
+    const docs = hub.attach('docs', 'v1', peer().app)
+    docs.registerTools({ url: 'http://docs:4500', catalogueHash: 'h1' })
+    docs.registerTools({ url: 'http://docs:4500', catalogueHash: 'h1' })
+    expect(hub.tools()).toEqual([{ app: 'docs', url: 'http://docs:4500', catalogueHash: 'h1' }])
+    expect(heard).toHaveLength(1)
+    // A restarted app says again where its tools are; until then it has none
+    const again = hub.attach('docs', 'v1', peer().app)
+    expect(hub.tools()).toEqual([])
+    docs.registerTools({ url: 'http://stale:1', catalogueHash: 'old' })
+    expect(hub.tools()).toEqual([])
+    again.registerTools({ url: 'http://docs:4500', catalogueHash: 'h2' })
+    again.detach()
+    expect(hub.tools()).toEqual([])
+    expect(heard).toEqual([[{ app: 'docs', url: 'http://docs:4500', catalogueHash: 'h1' }], [], [{ app: 'docs', url: 'http://docs:4500', catalogueHash: 'h2' }], []])
+  })
 })

@@ -14,9 +14,10 @@ interface ServerConfig {
   // The token Corral's apps share (CORRAL_STABLE_APP_TOKEN), which other apps
   // also call Factory's agent tools with (D36). Unset: those are refused.
   appToken: string | undefined
-  // Other apps whose agent tools Juno gets, `name=url` pairs (D35); they
-  // check the same app token
-  appTools: { app: string, url: string }[]
+  // Where other Corral apps reach this server (CORRAL_FACTORY_URL): Factory
+  // registers its agent tools there with Stable (D37). Unset: other apps
+  // don't get Factory's tools.
+  factoryUrl: string | undefined
   // The standalone Reins server (D36), which needs the app token. Unset:
   // Reins runs inside this process, as in tests and the demo.
   reinsUrl: string | undefined
@@ -62,7 +63,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     warmSeconds: parseWarmSeconds(env.CORRAL_PM_WARM_SECONDS),
     stable: stableUrl ? { url: stableUrl, appToken: env.CORRAL_STABLE_APP_TOKEN! } : undefined,
     appToken: env.CORRAL_STABLE_APP_TOKEN || undefined,
-    appTools: parseAppTools(env.CORRAL_APP_TOOLS),
+    factoryUrl: env.CORRAL_FACTORY_URL ? parseUrl('CORRAL_FACTORY_URL', env.CORRAL_FACTORY_URL) : undefined,
     runnerListen: env.CORRAL_RUNNER_LISTEN ? parseListen(env.CORRAL_RUNNER_LISTEN) : undefined,
     dataDir: resolve(env.CORRAL_SERVER_DATA_DIR || join(homedir(), '.corral', 'server')),
     host: env.CORRAL_SERVER_HOST || '127.0.0.1',
@@ -83,13 +84,9 @@ export function parseWarmSeconds(value: string | undefined): number {
   return seconds
 }
 
-function parseAppTools(value: string | undefined): { app: string, url: string }[] {
-  if (!value?.trim()) return []
-  return value.split(',').map(pair => pair.trim()).filter(Boolean).map((pair) => {
-    const [app, url] = pair.split('=')
-    if (!app || !url || !URL.canParse(url)) throw new Error(`CORRAL_APP_TOOLS must be name=url pairs, got "${pair}"`)
-    return { app, url }
-  })
+function parseUrl(name: string, value: string): string {
+  if (!URL.canParse(value)) throw new Error(`${name} must be a URL, got "${value}"`)
+  return value.replace(/\/+$/, '')
 }
 
 // A bad value falls back to the default rather than stopping the server

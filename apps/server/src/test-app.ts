@@ -64,7 +64,7 @@ function processDatabase(db: Database) {
   return { db: view, kill: () => void (dead = true) }
 }
 
-export async function createTestApp(driver: 'pglite' | 'postgres', options: { listen?: boolean, runnerToken?: string | undefined, runnerOnly?: boolean | undefined } = {}): Promise<TestApp> {
+export async function createTestApp(driver: 'pglite' | 'postgres', options: { listen?: boolean, runnerToken?: string | undefined, runnerOnly?: boolean | undefined, factoryUrl?: string | undefined } = {}): Promise<TestApp> {
   const handle: DatabaseHandle | null = driver === 'pglite'
     ? await createTestDatabase('pglite')
     : await createTestDatabase('postgres')
@@ -89,7 +89,8 @@ export async function createTestApp(driver: 'pglite' | 'postgres', options: { li
       now: () => clock.now,
       listeners: options.listen ? [{ host: '127.0.0.1', port: 0, runnerOnly: options.runnerOnly }] : [],
       runnerToken: options.runnerToken,
-      appToken: TEST_APP_TOKEN
+      appToken: TEST_APP_TOKEN,
+      factoryUrl: options.factoryUrl
     })
     return { process, booted, services: booted.services, server: booted.servers[0] ?? null, // The listener's routes, so Reins' (embedded, D36) answer too
       app: createServerApp(booted.deps, { appToken: TEST_APP_TOKEN }).app }

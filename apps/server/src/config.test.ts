@@ -15,7 +15,6 @@ describe('loadConfig', () => {
       buildSha: 'development',
       slowRequestMs: 500,
       slowQueryMs: 200,
-      appTools: [],
       warmSeconds: 300
     })
   })
@@ -42,7 +41,6 @@ describe('loadConfig', () => {
       slowRequestMs: 10,
       slowQueryMs: 0,
       appToken: 'shared',
-      appTools: [],
       warmSeconds: 300
     })
   })
@@ -51,6 +49,11 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ CORRAL_REINS_URL: 'http://reins:4400' })).toThrow(/CORRAL_STABLE_APP_TOKEN/)
     expect(loadConfig({ CORRAL_REINS_URL: 'http://reins:4400', CORRAL_STABLE_APP_TOKEN: 'shared', CORRAL_PM_WARM_SECONDS: '0' })).toMatchObject({ reinsUrl: 'http://reins:4400', warmSeconds: 0 })
     expect(() => loadConfig({ CORRAL_PM_WARM_SECONDS: 'soon' })).toThrow(/CORRAL_PM_WARM_SECONDS/)
+  })
+
+  it('reads where other apps reach Factory, for its tools in the registry', () => {
+    expect(loadConfig({ CORRAL_FACTORY_URL: 'http://server:4100/' }).factoryUrl).toBe('http://server:4100')
+    expect(() => loadConfig({ CORRAL_FACTORY_URL: 'server' })).toThrow(/CORRAL_FACTORY_URL/)
   })
 
   it('runs as a demo only when CORRAL_DEMO is 1', () => {
