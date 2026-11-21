@@ -123,8 +123,9 @@ export type RegisteredTools = z.infer<typeof registeredToolsSchema>
 
 export const appToStableSchema = z.discriminatedUnion('type', [
   // toolContract: the hash of the app's runner contract, compared with what
-  // each runner says it has for the app
-  z.object({ type: z.literal('app.hello'), protocol: z.number(), app: z.string(), toolContract: z.string() }),
+  // each runner says it has for the app. Null for an app with no runner code
+  // (the MCP gateway, D37), which no runner is drained for.
+  z.object({ type: z.literal('app.hello'), protocol: z.number(), app: z.string(), toolContract: z.string().nullable() }),
   z.object({ type: z.literal('send'), runnerId: z.string(), message: z.unknown() }),
   // The app's own count of live runs per runner
   z.object({ type: z.literal('in-use'), counts: z.record(z.string(), z.number()) }),
@@ -151,8 +152,8 @@ export type StableToApp = z.infer<typeof stableToAppSchema>
 
 // Why a runner takes no new work for an app: its code for the app isn't the
 // app's, or null when they match
-export function toolContractReason(runner: string | undefined, app: string): string | null {
-  if (runner === app) return null
+export function toolContractReason(runner: string | undefined, app: string | null): string | null {
+  if (app === null || runner === app) return null
   if (runner === undefined) return 'It has no code for this app, so it takes no work from it until it has updated.'
   return `Its agent tools (${runner}) differ from the server's (${app}), so it takes no new runs until it has updated.`
 }

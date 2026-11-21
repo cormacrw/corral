@@ -13,7 +13,7 @@ const MAX_BACKOFF_MS = 10_000
 export class StableAppClient implements AppSession, ToolRegistry {
   #url: string
   #app: string
-  #toolContract: string
+  #toolContract: string | null
   #token: string
   #peer: AppPeer
   #socket: WebSocket | null = null
@@ -30,7 +30,7 @@ export class StableAppClient implements AppSession, ToolRegistry {
   #ready: Promise<void>
   #markReady!: () => void
 
-  constructor(stableUrl: string | URL, options: { app: string, toolContract: string, token: string, peer: AppPeer }) {
+  constructor(stableUrl: string | URL, options: { app: string, toolContract: string | null, token: string, peer: AppPeer }) {
     const url = new URL(APPS_PATH, stableUrl)
     url.protocol = url.protocol === 'https:' ? 'wss:' : url.protocol === 'http:' ? 'ws:' : url.protocol
     this.#url = url.href

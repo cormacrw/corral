@@ -123,4 +123,18 @@ describe('Enrollment', () => {
     expect(hub.tools()).toEqual([])
     expect(heard).toEqual([[{ app: 'docs', url: 'http://docs:4500', catalogueHash: 'h1' }], [], [{ app: 'docs', url: 'http://docs:4500', catalogueHash: 'h2' }], []])
   })
+
+  it('drains no runner for an app with no runner code', async () => {
+    const hub = new StableHub({ commit: 'abc' })
+    const docs = peer()
+    docs.reconcile()
+    hub.attach('docs', 'v1', docs.app)
+    const s = socket()
+    await hub.connect(s.socket, { kind: 'open' }).onMessage(JSON.stringify(hello({ docs: 'v1' })))
+    const gateway = peer()
+    gateway.reconcile()
+    hub.attach('gateway', null, gateway.app)
+    expect(hub.status().runners[0]).toMatchObject({ draining: false, toolContractReason: null })
+    expect(s.sent.filter(m => m.type === 'runner.drain')).toEqual([])
+  })
 })

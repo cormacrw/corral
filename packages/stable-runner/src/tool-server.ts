@@ -102,7 +102,7 @@ export class ToolServer {
     const refusal = name && !route.tools.some(tool => tool.name === name) ? route.refuse?.(name) ?? null : null
     if (refusal) {
       res.writeHead(200, { 'content-type': 'application/json' })
-      res.end(JSON.stringify({ jsonrpc: '2.0', id: call!.id, result: toContent({ ok: false, error: refusal }, 2) }))
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: call!.id, result: toolContent({ ok: false, error: refusal }, 2) }))
       return
     }
     // Stateless: a fresh server per request, so a resumed agent process can
@@ -111,7 +111,7 @@ export class ToolServer {
     for (const tool of route.tools) {
       server.registerTool(tool.name, { description: tool.description, inputSchema: tool.inputSchema }, async (input: Record<string, unknown>) => {
         const outcome = await route.handler(tool.name, input).catch((error: unknown): ToolOutcome => ({ ok: false, error: errorText(error) }))
-        return toContent(outcome, tool.indent)
+        return toolContent(outcome, tool.indent)
       })
     }
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true })
@@ -151,7 +151,7 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   }
 }
 
-function toContent(outcome: ToolOutcome, indent: number | undefined) {
+export function toolContent(outcome: ToolOutcome, indent: number | undefined) {
   if (!outcome.ok) return { content: [{ type: 'text' as const, text: outcome.error }], isError: true }
   const images = (outcome.result as ImageResult | null)?.images ?? []
   const rest = images.length > 0 ? { ...(outcome.result as object), images: undefined } : outcome.result

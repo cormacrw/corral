@@ -105,7 +105,8 @@ interface Runner {
 }
 
 interface App {
-  toolContract: string
+  // Null: the app has no code on runners
+  toolContract: string | null
   peer: AppPeer
   inUse: ReadonlyMap<string, number>
   tools: ToolsEntry | null
@@ -133,7 +134,7 @@ export class StableHub implements ToolRegistry {
   // ── apps ────────────────────────────────────────────────────────────────
 
   // A second attach under the same name replaces the first
-  attach(app: string, toolContract: string, peer: AppPeer): AppSession {
+  attach(app: string, toolContract: string | null, peer: AppPeer): AppSession {
     const replaced = this.#apps.get(app)
     const entry: App = { toolContract, peer, inUse: replaced?.inUse ?? new Map(), tools: null }
     this.#apps.set(app, entry)

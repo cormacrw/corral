@@ -88,14 +88,15 @@ interface AppToolContext {
 
 ## 4. The gateway
 
-`packages/mcp-gateway`, built like Stable and Reins:
+`McpGateway` in `packages/mcp-gateway`, built like Stable and Reins:
 
-- It runs embedded in the Factory server when `CORRAL_MCP_GATEWAY_URL` is unset (tests, the demo), and standalone as `apps/mcp` otherwise, in `pnpm dev` and in Compose.
-- **Transport:** MCP over Streamable HTTP at `/mcp`, using the SDK the runner already uses, with sessions, so a client's searches and reads can be tied together.
-- **Listing:** the tools in the token's toolsets, from the registry, served from their JSON Schema as the runner does (`appTool` in `stable-runner/tool-server.ts`; that function moves to `@corral/app-tools` so both share it).
-- **Calling:** through `AppToolbox.call` with the outside caller's context. Lookup and calling are the same code the starting apps use.
-- **Confirm cards are refused.** An outside call to an `always` tool, or a `maybe` call that comes back `confirm`, returns an error saying what the card would have said and to do it from Corral. A tool that only ever confirms (`always`) is left out of an outside client's listing altogether.
-- **Heartbeats:** the gateway's SSE stream sends heartbeats inside Cloudflare's 100-second idle limit (D12).
+- It will run embedded in the Factory server when `CORRAL_MCP_GATEWAY_URL` is unset (tests, the demo), and standalone as `apps/mcp` otherwise, in `pnpm dev` and in Compose. Standalone, it attaches to Stable for the registry as an app with no runner code (`toolContract: null` in `app.hello`), which Stable drains no runner for.
+- **Transport:** MCP over Streamable HTTP at `/mcp` (`routes()`), with the SDK's web-standard transport, so it mounts on any Hono app. Sessions are kept so a client's searches and reads can be tied together. Responses are plain JSON, not SSE, so Cloudflare's idle limit (D12) never cuts one off. A session unused for an hour is closed, and its client starts a new one.
+- **Every request is authenticated** through `GatewayAuth.authenticate(request)`, so a revoked token stops working at once. A session belongs to the token that opened it; another token gets 403.
+- **Listing:** when a session opens, the token's toolsets from the toolbox, served from their JSON Schema with the runner's own `appTool` and `toolContent` (`@corral/stable-runner/tool-server`), so the runner and the gateway serve tools the same way.
+- **Calling:** through `AppToolbox.call` with the outside caller's context, and as actor `{ kind: 'external', tokenId, tokenName }`.
+- **Confirm cards are refused.** A `maybe` call that comes back `confirm` returns an error saying what the card would have said and to do it from Corral. A tool that always takes one isn't listed.
+- **Factory's tools refuse outside callers for now.** Factory's audit and transitions (D10) know three kinds of actor (human, agent, system) and key the PM's audit by conversation. Letting an outside agent act on Factory needs a decision on what it may do and how it's attributed. Until then, a token can be granted `factory.*`, but its calls are refused with a message saying so.
 
 ### Authentication
 
@@ -122,8 +123,8 @@ claude mcp add --transport http corral https://mcp.<domain>/mcp \
 1. **`app-tools`:** `toolset` on tools, the new `AppToolContext` with `caller` and `toolsets`, the toolset check in `callTool`, the `onCall` hook. Reins fills in run callers. Existing tools get toolsets. **Done.**
 2. **Registry:** `app.tools` and `tools` on the app protocol, `ToolRegistry` on the hub and the client, `AppToolbox.follow`. Factory registers `CORRAL_FACTORY_URL`, and `CORRAL_APP_TOOLS` goes. **Done.**
 3. **Toolsets per role in Factory:** developers, designers and reviewers get other apps' tools beside their role tools, by toolset (`wiki.read`). **Done.**
-4. **The gateway:** `packages/mcp-gateway`, embedded first, with the token check and the confirm refusal. It attaches to Stable for the registry without runner code, so Stable must not drain runners for it. `appTool` (JSON Schema to the SDK's input shape) moves from `stable-runner` to `@corral/app-tools` so both serve tools the same way. Factory's tools accept a call without a conversation.
-5. **Tokens:** the `corral.mcp_tokens` migration, Settings → MCP, last-used tracking.
+4. **The gateway:** `McpGateway` in `packages/mcp-gateway`, with the token check behind `GatewayAuth` and the confirm refusal; apps may attach to Stable without runner code. **Done.** Open: Factory's tools for outside callers (§4).
+5. **Tokens:** the `corral.mcp_tokens` migration, the `GatewayAuth` that checks them, Settings → MCP, last-used tracking, and the gateway embedded in the Factory server at `/mcp`.
 6. **Standalone:** `apps/mcp`, `pnpm dev`, Compose, the tunnel hostname and its Access policy, and the client setup in `docs/operations/`.
 
 The living wiki (its sources, staging, librarian and query audit) builds on steps 1–3 and is designed separately.
