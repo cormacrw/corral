@@ -14,6 +14,8 @@ export interface DevInstance {
   stableUrl: string | null
   // Reins, the agent app (D36); null in the demo, which runs it inside the server
   reinsUrl: string | null
+  // Library (D38); null in the demo, which runs it inside the server
+  libraryUrl?: string | null
   // The MCP gateway (D37); null in the demo, which serves /mcp from the server
   mcpUrl?: string | null
   // The shared Corral database every app opens (D35); null in the demo, which uses PGlite

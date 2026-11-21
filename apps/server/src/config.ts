@@ -28,6 +28,8 @@ interface ServerConfig {
   // The standalone Reins server (D36), which needs the app token. Unset:
   // Reins runs inside this process, as in tests and the demo.
   reinsUrl: string | undefined
+  // The standalone Library server (D38). Unset: Library runs inside this process.
+  libraryUrl: string | undefined
   // How long a conversation's CLI process outlives its turn, for embedded Reins
   warmSeconds: number
   // Holds pgdata/ and blobs/ (docs/architecture.md, Layout on disk)
@@ -67,6 +69,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   return {
     runnerToken,
     reinsUrl,
+    libraryUrl: env.CORRAL_LIBRARY_URL ? parseUrl('CORRAL_LIBRARY_URL', env.CORRAL_LIBRARY_URL) : undefined,
     warmSeconds: parseWarmSeconds(env.CORRAL_PM_WARM_SECONDS),
     stable: stableUrl ? { url: stableUrl, appToken: env.CORRAL_STABLE_APP_TOKEN! } : undefined,
     appToken: env.CORRAL_STABLE_APP_TOKEN || undefined,

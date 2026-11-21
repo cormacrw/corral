@@ -44,7 +44,10 @@ const connection = new StableConnection(config.stableUrl, { runnerId, name: conf
 const apps = [
   await startFactory(connection, config, runtimes),
   // Reins, the agent for all of Corral (docs/reins.md): its turns need no runner code of its own
-  await agentCapability('reins', { connection, config, runtimes })
+  await agentCapability('reins', { connection, config, runtimes }),
+  // Library, the living documentation store (docs/library.md): its librarian's
+  // turns and GitHub reads, with no runner code of its own either
+  await agentCapability('library', { connection, config, runtimes })
 ]
 connection.start()
 

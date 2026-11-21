@@ -15,6 +15,7 @@
   "dependencies": {
     "@corral/contracts": "workspace:*",
     "@corral/layer-factory": "workspace:*",
+    "@corral/layer-library": "workspace:*",
     "@corral/layer-reins": "workspace:*",
     "@corral/layer-stable": "workspace:*",
     "@corral/layer-ui": "workspace:*",

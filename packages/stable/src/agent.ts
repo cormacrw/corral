@@ -66,12 +66,17 @@ export type AgentWorkspace = z.infer<typeof workspaceSchema>
 // Short requests outside any turn, which take no slot
 const agentJobSchema = z.discriminatedUnion('kind', [
   // One call with no tools and no saved session (a conversation's title)
-  z.object({ kind: z.literal('ask'), runtime: z.string(), prompt: z.string(), model: z.string().nullable(), timeoutMs: z.number().positive() })
+  z.object({ kind: z.literal('ask'), runtime: z.string(), prompt: z.string(), model: z.string().nullable(), timeoutMs: z.number().positive() }),
+  // One read of GitHub's REST API with the runner's `gh` login (D8, D38):
+  // GET only, so an app reads GitHub without holding a credential. `path`
+  // is relative to the API root, e.g. repos/owner/name/pulls?state=all
+  z.object({ kind: z.literal('github'), path: z.string().regex(/^[A-Za-z0-9][\w./?=&%,:+-]*$/) })
 ])
 export type AgentJob = z.infer<typeof agentJobSchema>
 
 const agentJobResultSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('ask'), text: z.string() })
+  z.object({ kind: z.literal('ask'), text: z.string() }),
+  z.object({ kind: z.literal('github'), data: z.unknown() })
 ])
 export type AgentJobResult = z.infer<typeof agentJobResultSchema>
 

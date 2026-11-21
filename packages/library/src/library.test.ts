@@ -1,0 +1,185 @@
+import { callTool, type AppToolContext } from '@corral/app-tools'
+import type { DatabaseHandle } from '@corral/db'
+import { createTestDatabase } from '@corral/db/testing'
+import { StableHub, STABLE_PROTOCOL_VERSION, type RunnerToStable, type StableToRunner } from '@corral/stable'
+import type { AgentAppMessage, AgentRunnerMessage } from '@corral/stable/agent'
+import { AGENT_CONTRACT } from '@corral/stable/agent-contract'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Library } from './library.ts'
+import { Pages } from './pages.ts'
+import { Sources, type GitHubReader } from './sources.ts'
+
+let database: DatabaseHandle
+beforeEach(async () => {
+  database = await createTestDatabase('pglite')
+})
+afterEach(async () => {
+  await database.close()
+})
+
+const REPO = 'acme/widgets'
+
+// GitHub as a runner would read it: a repository, its pull requests and its
+// default branch, which a test can move
+function fakeGitHub() {
+  const state: { head: string, pulls: { number: number, title: string, body: string, state: string, html_url: string, user: { login: string }, head: { ref: string }, base: { ref: string }, created_at: string, updated_at: string, merged_at: string | null, closed_at: string | null }[] } = {
+    head: 'aaaaaaa1',
+    pulls: [
+      { number: 7, title: 'Add the runner network', body: 'Runners dial Stable.', state: 'closed', html_url: 'https://github.com/acme/widgets/pull/7', user: { login: 'pat' }, head: { ref: 'stable' }, base: { ref: 'main' }, created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-02T00:00:00Z', merged_at: '2026-11-02T00:00:00Z', closed_at: '2026-11-02T00:00:00Z' },
+      { number: 8, title: 'Library', body: 'A living documentation store.', state: 'open', html_url: 'https://github.com/acme/widgets/pull/8', user: { login: 'pat' }, head: { ref: 'library' }, base: { ref: 'main' }, created_at: '2026-11-03T00:00:00Z', updated_at: '2026-11-03T00:00:00Z', merged_at: null, closed_at: null }
+    ]
+  }
+  const reads: string[] = []
+  const github: GitHubReader = {
+    async read(path) {
+      reads.push(path)
+      if (path === `repos/${REPO}`) return { full_name: REPO, default_branch: 'main' }
+      if (path.startsWith(`repos/${REPO}/pulls?`)) return state.pulls
+      if (/\/pulls\/\d+\/files/.test(path)) return [{ filename: 'packages/stable/src/hub.ts', status: 'added' }]
+      if (path === `repos/${REPO}/commits/main`) return { sha: state.head, html_url: 'https://github.com/acme/widgets/commit/x', commit: { message: 'Head', author: null } }
+      if (path.startsWith(`repos/${REPO}/compare/`)) return { html_url: 'https://github.com/acme/widgets/compare/x', commits: [{ sha: state.head, html_url: '', commit: { message: 'Merge #8', author: { name: 'pat', date: '' } } }], files: [{ filename: 'packages/library/src/index.ts', status: 'added', additions: 10, deletions: 0 }] }
+      throw new Error(`Unexpected read ${path}`)
+    }
+  }
+  return { state, github, reads }
+}
+
+const outside: AppToolContext = { caller: { kind: 'external', tokenId: 't1', tokenName: 'Laptop', client: 'claude-code', sessionId: 's1' }, toolsets: ['library.read'], projectId: null, conversationId: null, actor: null }
+
+describe('Library pages', () => {
+  it('keeps every revision, and finds pages by what they say', async () => {
+    const pages = new Pages(database.db)
+    const section = { heading: 'Runners', body: 'Runners dial out to Stable over a WebSocket and reconnect with backoff.', status: 'established' as const, sources: [] }
+    await pages.write({ path: 'architecture/runner-network', title: 'The runner network', summary: 'How runners connect.', sections: [section], reason: 'First write' }, null)
+    await pages.write({ path: 'architecture/runner-network', title: 'The runner network', summary: 'How runners connect and update.', sections: [section, { ...section, heading: 'Updates', body: 'Draining, then a rebuild.', status: 'in_progress' }], reason: 'Updates' }, null)
+    await pages.write({ path: 'apps/web', title: 'The web app', summary: 'Nuxt shell.', sections: [{ ...section, heading: 'Shell', body: 'A module rail.' }], reason: 'First write' }, null)
+
+    expect((await pages.search('how do runners reconnect')).map(hit => hit.path)).toEqual(['architecture/runner-network'])
+    const page = await pages.get('architecture/runner-network')
+    expect(page).toMatchObject({ revision: 2, statuses: { established: 1, in_progress: 1 } })
+    expect(page!.revisions.map(r => r.change)).toEqual(['written', 'created'])
+    await pages.move('apps/web', 'apps/web-shell', 'Clearer', null)
+    await expect(pages.move('apps/web-shell', 'architecture/runner-network', 'Clash', null)).rejects.toThrow(/already/)
+    await pages.remove('apps/web-shell', 'Merged elsewhere', null)
+    expect((await pages.list()).map(p => p.path)).toEqual(['architecture/runner-network'])
+  })
+})
+
+describe('Library sources', () => {
+  it('stages each PR and the code once, again only when something changed', async () => {
+    const sources = new Sources(database.db)
+    const { state, github } = fakeGitHub()
+    await sources.add(REPO, github)
+    await sources.syncAll(github)
+    expect((await sources.pending(50)).map(item => [item.kind, item.state]).sort()).toEqual([['code_snapshot', null], ['pull_request', 'merged'], ['pull_request', 'open']])
+
+    // Absorbed, then synced again with nothing new: nothing comes back
+    await sources.mark((await sources.pending(50)).map(item => item.id), 'absorbed', null)
+    await sources.syncAll(github)
+    expect(await sources.pendingCount()).toBe(0)
+
+    // The open PR merges and the branch moves: both are staged again
+    state.pulls[1] = { ...state.pulls[1]!, state: 'closed', merged_at: '2026-11-05T00:00:00Z', updated_at: '2026-11-05T00:00:00Z', closed_at: '2026-11-05T00:00:00Z' }
+    state.head = 'bbbbbbb2'
+    await sources.syncAll(github)
+    expect((await sources.pending(50)).map(item => [item.kind, item.state]).sort()).toEqual([['code_change', null], ['pull_request', 'merged']])
+    expect((await sources.list()).every(source => source.lastError === null && source.lastSyncedAt)).toBe(true)
+  })
+})
+
+// A runner as the hub sees it, with the agent capability for Library. It
+// answers GitHub reads from the fake and forwards its agent's tool calls.
+function fakeRunner(hub: StableHub, github: GitHubReader) {
+  const started: Extract<AgentAppMessage, { type: 'agent.start' }>[] = []
+  const results = new Map<string, (answer: Extract<AgentAppMessage, { type: 'tool.result' }>) => void>()
+  const send = (message: AgentRunnerMessage) => connection.onMessage(JSON.stringify({ type: 'app', app: 'library', message } satisfies RunnerToStable))
+  const connection = hub.connect({
+    send: (data) => {
+      const wire = JSON.parse(data) as StableToRunner
+      if (wire.type !== 'app') return
+      const message = wire.message as AgentAppMessage
+      if (message.type === 'agent.start') started.push(message)
+      if (message.type === 'tool.result') results.get(message.callId)?.(message)
+      if (message.type === 'job.request' && message.job.kind === 'github') {
+        void github.read(message.job.path).then(
+          data => send({ type: 'job.result', jobId: message.jobId, ok: true, result: { kind: 'github', data } }),
+          (error: Error) => send({ type: 'job.result', jobId: message.jobId, ok: false, error: error.message })
+        )
+      }
+    },
+    close: () => {}
+  }, { kind: 'open' })
+  const hello = { type: 'hello', protocol: STABLE_PROTOCOL_VERSION, runnerId: 'm1', name: 'm1', commit: 'abc', slots: 2, runtimes: ['claude-code'], roles: ['pm'], apps: { library: { toolContract: AGENT_CONTRACT, activeRuns: [] } } }
+  return {
+    started,
+    send,
+    hello: () => connection.onMessage(JSON.stringify(hello)),
+    // A tool call from the turn's agent, and the library's answer
+    call: (turn: { turnId: string, epoch: number }, tool: string, input: unknown) => new Promise<Extract<AgentAppMessage, { type: 'tool.result' }>>((resolve) => {
+      const callId = `call-${Math.random()}`
+      results.set(callId, resolve)
+      send({ type: 'tool.call', turnId: turn.turnId, epoch: turn.epoch, callId, tool, input })
+    })
+  }
+}
+
+const ok = (answer: Extract<AgentAppMessage, { type: 'tool.result' }>) => {
+  if (!answer.ok) throw new Error(answer.error)
+  return answer.result as Record<string, unknown>
+}
+
+describe('the librarian', () => {
+  it('syncs through a runner, then takes a turn that turns staged items into pages', async () => {
+    const hub = new StableHub({ commit: 'abc' })
+    const library = new Library({ db: database.db, syncMinutes: 0 })
+    await library.init()
+    library.librarian.embed(hub)
+    const { github } = fakeGitHub()
+    const runner = fakeRunner(hub, github)
+    await runner.hello()
+    await vi.waitFor(() => expect(library.librarian.canRead()).toBe(true))
+
+    await library.addSource(REPO)
+    await vi.waitFor(() => expect(runner.started).toHaveLength(1))
+    const turn = runner.started[0]!
+    expect(turn.workspace).toEqual({ kind: 'checkout', repository: REPO, ref: 'main' })
+    expect(turn.tools.map(tool => tool.name)).toEqual(expect.arrayContaining(['library_staged', 'library_write_page', 'library_search']))
+
+    // The agent works through its tools, which the runner forwards
+    const staged = ok(await runner.call(turn, 'library_staged', { repository: REPO })) as { items: { id: string, kind: string, state: string | null }[] }
+    expect(staged.items).toHaveLength(3)
+    const merged = staged.items.find(item => item.state === 'merged')!
+    const open = staged.items.find(item => item.state === 'open')!
+    ok(await runner.call(turn, 'library_write_page', {
+      path: 'architecture/runner-network', title: 'The runner network', summary: 'How runners join Stable, and what is changing.',
+      sections: [
+        { heading: 'Runners dial Stable', body: 'Every runner dials out to Stable.', status: 'established', sources: [merged.id] },
+        { heading: 'Library', body: 'A documentation store is being added.', status: 'in_progress', sources: [open.id] }
+      ],
+      reason: 'From #7 and #8'
+    }))
+    expect(ok(await runner.call(turn, 'library_mark', { itemIds: staged.items.map(item => item.id), status: 'absorbed' }))).toEqual({ marked: 3 })
+    runner.send({ type: 'agent.events', turnId: turn.turnId, epoch: turn.epoch, events: [{ type: 'message', text: 'Wrote architecture/runner-network.' }] })
+    runner.send({ type: 'agent.ended', turnId: turn.turnId, epoch: turn.epoch, exit: { kind: 'exited', code: 0 }, agentSessionId: 'sess' })
+    await vi.waitFor(async () => expect((await library.librarian.recent())[0]).toMatchObject({ state: 'ended', summary: 'Wrote architecture/runner-network.', error: null }))
+
+    // Its page names the PRs it came from; a stale call is refused
+    const page = await library.pages.get('architecture/runner-network')
+    expect(Object.values(page!.items).map(item => item.title).sort()).toEqual(['#7 Add the runner network', '#8 Library'])
+    expect((await runner.call(turn, 'library_staged', {})).ok).toBe(false)
+    expect((await library.status()).sources.map(source => source.items)).toEqual([{ pending: 0, absorbed: 1, discarded: 0 }, { pending: 0, absorbed: 2, discarded: 0 }])
+  })
+
+  it('logs who read what, and only lets a reader read', async () => {
+    const library = new Library({ db: database.db, syncMinutes: 0 })
+    await library.pages.write({ path: 'overview', title: 'Overview', summary: 'What Corral is.', sections: [{ heading: 'Corral', body: 'A software factory of agents.', status: 'established', sources: [] }], reason: 'First' }, null)
+    const read = (tool: string, input: unknown) => callTool(library.tools, { tool, input, context: outside }, library.hooks)
+    expect(await read('library_search', { query: 'software factory' })).toMatchObject({ ok: true, result: { hits: [expect.objectContaining({ path: 'overview' })] } })
+    expect(await read('library_search', { query: 'kubernetes' })).toMatchObject({ ok: true, result: { hits: [] } })
+    await read('library_read', { path: 'overview' })
+    expect(await read('library_write_page', { path: 'x', title: 'x', summary: 'x', sections: [], reason: 'x' })).toMatchObject({ ok: false })
+    const reads = await library.reads.list(10)
+    expect(reads.map(r => [r.tool, r.reader, r.results.length])).toEqual([['library_read', 'Laptop (claude-code)', 1], ['library_search', 'Laptop (claude-code)', 0], ['library_search', 'Laptop (claude-code)', 1]])
+    expect(await library.reads.insights(7, new Date(0))).toMatchObject({ searchesThatFoundNothing: [{ query: 'kubernetes', times: 1 }], mostRead: [{ path: 'overview', times: 1 }] })
+  })
+})

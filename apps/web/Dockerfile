@@ -24,6 +24,7 @@ COPY layers/ui/package.json layers/ui/
 COPY layers/stable/package.json layers/stable/
 COPY layers/factory/package.json layers/factory/
 COPY layers/reins/package.json layers/reins/
+COPY layers/library/package.json layers/library/
 # The store is a BuildKit cache: a lockfile change downloads only what changed
 RUN --mount=type=cache,id=corral-pnpm,target=/pnpm/store,sharing=locked \
   pnpm install --store-dir /pnpm/store --frozen-lockfile --filter @corral/web...
@@ -40,6 +41,8 @@ ARG CORRAL_STABLE_URL=
 ENV CORRAL_STABLE_URL=$CORRAL_STABLE_URL
 ARG CORRAL_REINS_URL=
 ENV CORRAL_REINS_URL=$CORRAL_REINS_URL
+ARG CORRAL_LIBRARY_URL=
+ENV CORRAL_LIBRARY_URL=$CORRAL_LIBRARY_URL
 RUN pnpm --filter @corral/web build
 
 FROM node:26-bookworm-slim

@@ -4,6 +4,7 @@ import type { ActiveRun } from '@corral/stable/protocol'
 import { createHash } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { exitSignal, terminate } from '../agent-process.ts'
+import { gh } from '../exec.ts'
 import type { AgentExit as ProcessExit, AgentProcess, AgentRuntime, McpServer, RuntimeOptions } from '../agent-runtime.ts'
 import type { GitAuthor } from '../config.ts'
 import type { AppChannel } from '../connection.ts'
@@ -172,6 +173,13 @@ export class AgentTurns {
   }
 
   #job(jobId: string, job: AgentJob): void {
+    if (job.kind === 'github') {
+      githubRead(job.path).then(
+        data => this.#send({ type: 'job.result', jobId, ok: true, result: { kind: 'github', data } }),
+        (error: unknown) => this.#send({ type: 'job.result', jobId, ok: false, error: errorText(error) })
+      )
+      return
+    }
     const runtime = this.#options.runtimes.get(job.runtime)
     const answer = runtime
       ? runtime.ask(job.prompt, { model: job.model, timeoutMs: job.timeoutMs })
@@ -371,4 +379,14 @@ function stopExit(turn: Turn): AgentExit {
     case 'runner_shutdown': return { kind: 'runner_shutdown' }
     default: return { kind: 'stopped', reason: turn.stop?.detail ?? '' }
   }
+}
+
+const GITHUB_READ_TIMEOUT_MS = 60_000
+
+// A GET of GitHub's REST API with the runner's own `gh` login (D8): the
+// app never sees a credential, and can't write
+async function githubRead(path: string): Promise<unknown> {
+  const result = await gh(['api', '-X', 'GET', '-H', 'Accept: application/vnd.github+json', path], { timeoutMs: GITHUB_READ_TIMEOUT_MS })
+  if (result.code !== 0) throw new Error(result.stderr.trim() || result.stdout.trim() || `gh api ${path} failed`)
+  return JSON.parse(result.stdout)
 }

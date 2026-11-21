@@ -371,7 +371,8 @@ export class Turns {
         if (!pending || pending.runnerId !== runnerId) return
         clearTimeout(pending.timer)
         this.#jobs.delete(message.jobId)
-        if (message.ok) pending.resolve(message.result.text)
+        if (message.ok && message.result.kind === 'ask') pending.resolve(message.result.text)
+        else if (message.ok) pending.reject(new Error(`Expected an answer, got a ${message.result.kind} result`))
         else pending.reject(new Error(message.error))
         return
       }

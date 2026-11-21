@@ -15,6 +15,7 @@
     "@corral/contracts": "workspace:*",
     "@corral/core": "workspace:*",
     "@corral/db": "workspace:*",
+    "@corral/library": "workspace:*",
     "@corral/mcp-gateway": "workspace:*",
     "@corral/reins": "workspace:*",
     "@corral/stable": "workspace:*",

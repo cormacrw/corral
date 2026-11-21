@@ -1,5 +1,5 @@
 import type { AppToolbox, AppToolSpec } from '@corral/app-tools'
-import { FACTORY_APP } from '@corral/contracts'
+import { FACTORY_APP, LIBRARY_READ_TOOLSET } from '@corral/contracts'
 import type { AgentRole } from '@corral/core'
 import { runActor, type RunContext } from './run-context.ts'
 import { ToolError } from './tool-error.ts'
@@ -11,12 +11,11 @@ import { ToolError } from './tool-error.ts'
 
 type WorkerRole = Exclude<AgentRole, 'pm'>
 
-// What each role is given. The living wiki's read toolset is planned; until
-// an app registers it, these offer nothing.
+// What each role is given: reading the Library (D38)
 export const RUN_TOOLSETS: Record<WorkerRole, readonly string[]> = {
-  developer: ['wiki.read'],
-  designer: ['wiki.read'],
-  reviewer: ['wiki.read']
+  developer: [LIBRARY_READ_TOOLSET],
+  designer: [LIBRARY_READ_TOOLSET],
+  reviewer: [LIBRARY_READ_TOOLSET]
 }
 
 export class RunAppTools {

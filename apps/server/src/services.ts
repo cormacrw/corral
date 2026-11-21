@@ -17,6 +17,7 @@ import { Enrollment, StableHub } from '@corral/stable'
 import { StableAppClient } from '@corral/stable/client'
 import { stableTools } from '@corral/stable/tools'
 import { AppToolbox, catalogueHash } from '@corral/app-tools'
+import { Library, LIBRARY_APP } from '@corral/library'
 import { McpGateway } from '@corral/mcp-gateway'
 import type { Actor } from '@corral/core'
 import { Reins, REINS_APP, reinsInProcess, reinsOverHttp } from '@corral/reins'
@@ -55,6 +56,10 @@ export interface ServiceOptions {
   reins?: { url: string, appToken: string } | undefined
   // How long a conversation's CLI process outlives its turn (embedded Reins)
   warmSeconds?: number | undefined
+  // Library runs on its own (CORRAL_LIBRARY_URL, D38). Without it Library
+  // runs in this process, syncing every this many minutes (0: on request)
+  library?: { url: string } | undefined
+  librarySyncMinutes?: number | undefined
 }
 
 export type Services = Omit<AppDeps, 'db' | 'events' | 'actor'> & {
@@ -65,6 +70,10 @@ export type Services = Omit<AppDeps, 'db' | 'events' | 'actor'> & {
   gateway: McpGateway | null
   // Reins' own link to the Stable service, when it's embedded here and Stable isn't
   reinsStableLink: StableAppClient | null
+  // Library in this process, when CORRAL_LIBRARY_URL is unset (D38), and its
+  // own link to the Stable service when Stable isn't here
+  library: Library | null
+  libraryStableLink: StableAppClient | null
 }
 
 // Wires the server's long-lived pieces together (boot.ts)
@@ -125,8 +134,21 @@ export function createServices(options: ServiceOptions, owner: Actor): Services 
       embeddedReins.turns.link(reinsStableLink)
     }
   }
+  // Library in this process when CORRAL_LIBRARY_URL is unset (tests, the
+  // demo): its tools join the toolbox, so runs and Juno read it (D38)
+  let library: Library | null = null
+  let libraryStableLink: StableAppClient | null = null
+  if (!options.library) {
+    library = new Library({ db, ...(options.now && { now: options.now }), syncMinutes: options.librarySyncMinutes ?? 15 })
+    toolbox.add({ kind: 'local', app: LIBRARY_APP, tools: library.tools, hooks: library.hooks })
+    if (runner.embedded) library.librarian.embed(runner.embedded.hub)
+    else if (options.stable) {
+      libraryStableLink = new StableAppClient(options.stable.url, { app: LIBRARY_APP, toolContract: AGENT_CONTRACT, token: options.stable.appToken, peer: library.librarian.peer })
+      library.librarian.link(libraryStableLink)
+    }
+  }
   new InboxMessages(db, events, runner)
   const mcp = new McpTokens({ db, toolbox, url: options.mcpUrl ?? null, ...(options.now && { now: options.now }) })
   const gateway = options.mcpGateway === false ? null : new McpGateway({ toolbox, auth: mcp })
-  return { runner, stableLink, reinsStableLink, reins: embeddedReins, orchestrator, blobs, transcripts, github, releaseNotes, mcp, gateway, performance: new PerformanceSamples(db, options.slowRequestMs) }
+  return { runner, stableLink, reinsStableLink, reins: embeddedReins, library, libraryStableLink, orchestrator, blobs, transcripts, github, releaseNotes, mcp, gateway, performance: new PerformanceSamples(db, options.slowRequestMs) }
 }

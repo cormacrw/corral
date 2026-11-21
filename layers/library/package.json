@@ -1,0 +1,33 @@
+{
+  "name": "@corral/layer-library",
+  "private": true,
+  "type": "module",
+  "main": "./nuxt.config.ts",
+  "scripts": {
+    "postinstall": "nuxt prepare",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@corral/contracts": "workspace:*",
+    "@corral/core": "workspace:*",
+    "@corral/layer-factory": "workspace:*",
+    "@corral/layer-ui": "workspace:*",
+    "@tanstack/vue-query": "^5.105.0",
+    "@vueuse/core": "^15.0.0",
+    "nuxt": "^4.6.2",
+    "vue": "^3.5.44"
+  },
+  "devDependencies": {
+    "@nuxt/eslint": "^1.17.0",
+    "@vitejs/plugin-vue": "^6.0.10",
+    "@vue/test-utils": "^2.5.1",
+    "eslint": "^10.13.0",
+    "eslint-plugin-better-tailwindcss": "^4.10.0",
+    "happy-dom": "^21.0.4",
+    "tailwindcss": "^4.3.3",
+    "typescript": "^6.0.3",
+    "vitest": "catalog:",
+    "vue-router": "5.4.0"
+  }
+}

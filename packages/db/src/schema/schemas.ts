@@ -10,7 +10,9 @@ export const factory = pgSchema('factory')
 // Reins, the agent app (D36); its tables were Factory's Plan
 export const reins = pgSchema('reins')
 export const stable = pgSchema('stable')
+// Library, the living documentation store (D38)
+export const library = pgSchema('library')
 
-export const SCHEMAS = ['factory', 'reins', 'stable', 'corral'] as const
+export const SCHEMAS = ['factory', 'reins', 'stable', 'library', 'corral'] as const
 // Each schema, then public for the extensions and functions older migrations made
 export const SEARCH_PATH = [...SCHEMAS, 'public'].join(', ')

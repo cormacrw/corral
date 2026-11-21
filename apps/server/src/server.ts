@@ -7,6 +7,7 @@ import { Hono } from 'hono'
 import type { AddressInfo } from 'node:net'
 import { createApp, type AppDeps } from './app.ts'
 import { FACTORY_LINK_PATH, reinsRoutes } from '@corral/reins'
+import { libraryRoutes } from '@corral/library'
 import { FACTORY_TOOLS_APP } from './factory-tools.ts'
 import { reinsLinkRoutes } from './reins-link-routes.ts'
 
@@ -19,6 +20,8 @@ interface ListenerOptions {
   reinsLinked?: boolean | undefined
   // The MCP gateway runs on its own (apps/mcp), so this server doesn't serve /mcp
   mcpLinked?: boolean | undefined
+  // Library runs on its own (CORRAL_LIBRARY_URL), so this server doesn't serve /api/library
+  libraryLinked?: boolean | undefined
   // The token every Corral app shares (CORRAL_STABLE_APP_TOKEN): other apps
   // call Factory's agent tools with it. Without one they're refused.
   appToken?: string | undefined
@@ -94,6 +97,13 @@ export function createServerApp(deps: AppDeps, options: ListenerOptions = {}) {
         if (!deps.reins) throw new Error('Reins is not embedded in this server')
         return deps.reins
       }, { appToken: options.appToken }))
+    }
+    // Library in this process unless it runs standalone (D38)
+    if (!options.libraryLinked) {
+      root.route('/', libraryRoutes(() => {
+        if (!deps.library) throw new Error('Library is not embedded in this server')
+        return deps.library
+      }))
     }
     root.route('/', createApp(deps))
   }

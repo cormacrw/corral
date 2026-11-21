@@ -1,4 +1,4 @@
-// `pnpm dev`: starts web, server (Factory), Stable, Reins, the MCP gateway and a runner for this checkout. Several
+// `pnpm dev`: starts web, server (Factory), Stable, Reins, Library, the MCP gateway and a runner for this checkout. Several
 // checkouts (e.g. agents in separate worktrees) can run at once: each gets its
 // own data dir under .corral/ and its own ports, written to .corral/dev.json
 // so tools and agents can find this instance. Stable and Reins run as their
@@ -42,6 +42,9 @@ const stableUrl = stablePort ? `http://${host}:${stablePort}` : null
 // Reins too runs as its own process (D36); the demo keeps it inside the server
 const reinsPort = demo ? null : await pickPort(process.env.CORRAL_REINS_PORT, 4400)
 const reinsUrl = reinsPort ? `http://${host}:${reinsPort}` : null
+// And Library (D38); the demo keeps it inside the server
+const libraryPort = demo ? null : await pickPort(process.env.CORRAL_LIBRARY_PORT, 4600)
+const libraryUrl = libraryPort ? `http://${host}:${libraryPort}` : null
 // And the MCP gateway (D37); the demo serves /mcp from the server
 const mcpPort = demo ? null : await pickPort(process.env.CORRAL_MCP_PORT, 4500)
 const mcpUrl = mcpPort ? `http://${host}:${mcpPort}` : null
@@ -76,6 +79,11 @@ const env = {
     CORRAL_REINS_PORT: String(reinsPort),
     CORRAL_REINS_URL: reinsUrl
   }),
+  ...(libraryUrl && {
+    CORRAL_LIBRARY_HOST: host,
+    CORRAL_LIBRARY_PORT: String(libraryPort),
+    CORRAL_LIBRARY_URL: libraryUrl
+  }),
   ...(mcpUrl && {
     CORRAL_MCP_HOST: host,
     CORRAL_MCP_PORT: String(mcpPort),
@@ -95,6 +103,7 @@ const instance: DevInstance = {
   serverUrl,
   stableUrl,
   reinsUrl,
+  libraryUrl,
   mcpUrl,
   databaseUrl: database?.url ?? null,
   serverDataDir: env.CORRAL_SERVER_DATA_DIR,
@@ -103,9 +112,9 @@ const instance: DevInstance = {
 }
 await mkdir(instanceDir, { recursive: true })
 await writeFile(join(root, DEV_INSTANCE_FILE), JSON.stringify(instance, null, 2) + '\n')
-console.log(`corral dev${demo ? ' (demo)' : ''}: web ${instance.webUrl}, server ${serverUrl}${stableUrl ? `, Stable ${stableUrl}` : ''}${reinsUrl ? `, Reins ${reinsUrl}` : ''}${mcpUrl ? `, MCP ${mcpUrl}/mcp` : ''} (details in .corral/dev.json)`)
+console.log(`corral dev${demo ? ' (demo)' : ''}: web ${instance.webUrl}, server ${serverUrl}${stableUrl ? `, Stable ${stableUrl}` : ''}${reinsUrl ? `, Reins ${reinsUrl}` : ''}${libraryUrl ? `, Library ${libraryUrl}` : ''}${mcpUrl ? `, MCP ${mcpUrl}/mcp` : ''} (details in .corral/dev.json)`)
 
-const turbo = spawn('turbo', ['run', 'dev', ...(demo ? ['--filter=!@corral/runner', '--filter=!@corral/stable-service', '--filter=!@corral/reins-service', '--filter=!@corral/mcp-service'] : []), ...turboArgs], { cwd: root, env, stdio: 'inherit' })
+const turbo = spawn('turbo', ['run', 'dev', ...(demo ? ['--filter=!@corral/runner', '--filter=!@corral/stable-service', '--filter=!@corral/reins-service', '--filter=!@corral/library-service', '--filter=!@corral/mcp-service'] : []), ...turboArgs], { cwd: root, env, stdio: 'inherit' })
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => turbo.kill(signal))
 }

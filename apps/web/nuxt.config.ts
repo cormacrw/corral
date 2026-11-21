@@ -16,7 +16,7 @@ const serverUrl = process.env.CORRAL_SERVER_URL || DEFAULT_SERVER_URL
 
 export default defineNuxtConfig({
   // Earlier layers win where they overlap. Adding a module is adding its layer here.
-  extends: ['../../layers/reins', '../../layers/factory', '../../layers/stable', '../../layers/ui'],
+  extends: ['../../layers/library', '../../layers/reins', '../../layers/factory', '../../layers/stable', '../../layers/ui'],
 
   // UI only; all data is live from the servers (docs/architecture.md)
   ssr: false,
@@ -56,7 +56,7 @@ export default defineNuxtConfig({
     options: { hashMode: prototype }
   },
 
-  // Stable and Reins are services of their own. Until each is deployed apart,
+  // Stable, Reins and Library are services of their own. Until each is deployed apart,
   // the Factory server answers its API too, so each falls back to the same
   // URL. The more specific rule wins wherever both match.
   routeRules: prototype
@@ -64,6 +64,7 @@ export default defineNuxtConfig({
     : {
         '/api/stable/**': { proxy: `${process.env.CORRAL_STABLE_URL || serverUrl}/api/stable/**` },
         '/api/reins/**': { proxy: `${process.env.CORRAL_REINS_URL || serverUrl}/api/reins/**` },
+        '/api/library/**': { proxy: `${process.env.CORRAL_LIBRARY_URL || serverUrl}/api/library/**` },
         '/api/**': { proxy: `${serverUrl}/api/**` }
       },
 

@@ -20,6 +20,7 @@ import { registerEndpoints } from '@corral/contracts/endpoint-routes'
 import type { Reins } from '@corral/reins'
 import { apiTiming, type PerformanceSamples } from './performance.ts'
 import { ApiFailure, fromDatabaseError, notFound, requireHuman } from './errors.ts'
+import type { Library } from '@corral/library'
 import type { McpGateway } from '@corral/mcp-gateway'
 import type { McpTokens } from '@corral/mcp-gateway/tokens'
 import { checkThumbnail, readThumbnail, thumbnailHash } from './thumbnails.ts'
@@ -94,6 +95,8 @@ export interface AppDeps {
   releaseNotes: ReleaseNotes
   // Reins in this process, when CORRAL_REINS_URL is unset (D36)
   reins: Reins | null
+  // Library in this process, when CORRAL_LIBRARY_URL is unset (D38)
+  library: Library | null
   // Tokens for agents outside Corral, and the gateway they connect to (D37)
   mcp: McpTokens
   gateway: Pick<McpGateway, 'handle'> | null

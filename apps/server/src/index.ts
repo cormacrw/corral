@@ -48,6 +48,8 @@ const booted = await boot({
   // Reins standalone (D36), or inside this process keeping conversations warm this long
   reins: config.reinsUrl ? { url: config.reinsUrl, appToken: config.appToken! } : undefined,
   warmSeconds: config.warmSeconds,
+  // Library standalone (D38), or inside this process
+  library: config.libraryUrl ? { url: config.libraryUrl } : undefined,
   start: true
 })
 const [server, runnerServer] = booted.servers as [RunningServer, RunningServer | undefined]

@@ -1,5 +1,5 @@
-# Corral on the home server (D12, D14, D34, D36, D37): web, server (Factory),
-# reins, stable, mcp, runner and postgres on a private network. Web and the
+# Corral on the home server (D12, D14, D34, D36, D37, D38): web, server (Factory),
+# reins, library, stable, mcp, runner and postgres on a private network. Web and the
 # MCP gateway are published for the Cloudflare Tunnel, each on its own
 # hostname (docs/operations/mcp-clients.md). Stable's runner-only listener defaults to loopback; set
 # its host binding to the Tailscale IP for remote runners. The server API,
@@ -33,6 +33,7 @@ services:
         CORRAL_SERVER_URL: http://server:4100
         CORRAL_STABLE_URL: http://stable:4300
         CORRAL_REINS_URL: http://reins:4400
+        CORRAL_LIBRARY_URL: http://library:4600
     container_name: corral-web
     # Not service_healthy: Compose would wait with no limit on a crash-looping
     # server, holding the deploy lock. The deploy's --wait has a timeout.
@@ -40,6 +41,7 @@ services:
       - server
       - stable
       - reins
+      - library
     ports:
       # Point the Cloudflare Tunnel at this port; put Cloudflare Access in front
       - "${CORRAL_WEB_PORT:-3000}:3000"
@@ -75,8 +77,9 @@ services:
       CORRAL_PUBLIC_URL: ${CORRAL_PUBLIC_URL:-http://localhost:3000}
       CORRAL_SLOW_REQUEST_MS: ${CORRAL_SLOW_REQUEST_MS:-500}
       CORRAL_SLOW_QUERY_MS: ${CORRAL_SLOW_QUERY_MS:-200}
-      # Reins, the agent app, is its own service (D36)
+      # Reins, the agent app, and Library are services of their own (D36, D38)
       CORRAL_REINS_URL: http://reins:4400
+      CORRAL_LIBRARY_URL: http://library:4600
       # Where other apps reach Factory's agent tools, registered with Stable (D37)
       CORRAL_FACTORY_URL: http://server:4100
       # The MCP gateway runs as its own service; Settings → MCP shows the
@@ -158,6 +161,33 @@ services:
       CORRAL_PM_WARM_SECONDS: ${CORRAL_PM_WARM_SECONDS:-300}
     # 4400 (Reins' API) is deliberately not published: web proxies /api/reins
     mem_limit: ${CORRAL_REINS_MEMORY:-512m}
+    logging: *logging
+    restart: unless-stopped
+
+  # Library, the living documentation store (D38): sources, pages and the
+  # librarian, whose turns and GitHub reads run on Stable's runners
+  library:
+    build:
+      context: .
+      dockerfile: apps/library/Dockerfile
+      args:
+        CORRAL_BUILD_SHA: ${CORRAL_BUILD_SHA:-development}
+    container_name: corral-library
+    depends_on:
+      postgres:
+        condition: service_healthy
+      stable:
+        condition: service_started
+    environment:
+      # Pages, staging and the read log live in the Corral database's library schema (D35)
+      CORRAL_DATABASE_URL: postgres://corral:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/corral
+      CORRAL_STABLE_URL: http://stable:4300
+      CORRAL_STABLE_APP_TOKEN: ${CORRAL_STABLE_APP_TOKEN:?set CORRAL_STABLE_APP_TOKEN in .env}
+      # Where other apps reach its tools, registered with Stable (D37)
+      CORRAL_LIBRARY_URL: http://library:4600
+      CORRAL_LIBRARY_SYNC_MINUTES: ${CORRAL_LIBRARY_SYNC_MINUTES:-15}
+    # 4600 (Library's API) is deliberately not published: web proxies /api/library
+    mem_limit: ${CORRAL_LIBRARY_MEMORY:-512m}
     logging: *logging
     restart: unless-stopped
 

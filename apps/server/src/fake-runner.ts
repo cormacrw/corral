@@ -1,3 +1,4 @@
+import { LIBRARY_APP } from '@corral/library'
 import { FACTORY_APP, RUNNER_PROTOCOL_VERSION, RUNNER_ROLES, type AgentTool, type RunnerMessage, type ServerMessage, type SetupJobResult } from '@corral/contracts'
 import type { RunnerHello, RunnerToStable, StableToRunner } from '@corral/stable'
 import { AGENT_TOOL_CONTRACT } from '@corral/contracts/agent-tools'
@@ -89,7 +90,7 @@ export function toStable(message: FakeSent): RunnerToStable {
   if (message.type === 'hello') {
     const { activeRuns = [], turns = [], toolContract = AGENT_TOOL_CONTRACT, reinsContract = AGENT_CONTRACT, otherApps = {}, type, ...rest } = message
     const others = Object.fromEntries(Object.entries(otherApps).map(([app, contract]) => [app, { toolContract: contract, activeRuns: [] }]))
-    return { type, ...rest, commit: rest.commit ?? 'development', apps: { ...others, [FACTORY_APP]: { toolContract, activeRuns }, [REINS_APP]: { toolContract: reinsContract, activeRuns: turns } } }
+    return { type, ...rest, commit: rest.commit ?? 'development', apps: { [LIBRARY_APP]: { toolContract: reinsContract, activeRuns: [] }, ...others, [FACTORY_APP]: { toolContract, activeRuns }, [REINS_APP]: { toolContract: reinsContract, activeRuns: turns } } }
   }
   if (message.type === 'heartbeat') return { type: 'heartbeat', ...(message.sentAt !== undefined && { sentAt: message.sentAt }), apps: { [FACTORY_APP]: message.activeRuns, [REINS_APP]: message.turns ?? [] } }
   if (message.type === 'runner.draining' || message.type === 'runner.update-status') return message
@@ -188,15 +189,18 @@ export class FakeRunner {
       case 'tool.result':
         this.#receive(message as unknown as ServerMessage)
         return
-      case 'job.request':
+      case 'job.request': {
+        const { job } = message
+        if (job.kind !== 'ask') return
         void (async () => {
           try {
-            const text = await this.onAsk(message.job.prompt)
+            const text = await this.onAsk(job.prompt)
             this.#sendReins({ type: 'job.result', jobId: message.jobId, ok: true, result: { kind: 'ask', text } })
           } catch (error) {
             this.#sendReins({ type: 'job.result', jobId: message.jobId, ok: false, error: (error as Error).message })
           }
         })()
+      }
     }
   }
 

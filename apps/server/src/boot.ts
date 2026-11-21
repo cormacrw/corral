@@ -34,16 +34,19 @@ export async function boot(options: BootOptions): Promise<Booted> {
   // Corral is stopped
   await services.orchestrator.init()
   await services.reins?.init()
+  await services.library?.init()
   // Before the listeners, for the same reason; Stable holds runners back
   // until this server has reconciled them
   services.stableLink?.start()
   services.reinsStableLink?.start()
+  services.libraryStableLink?.start()
   await services.runner.embedded?.enrollment?.load()
   const servers: RunningServer[] = []
-  for (const listener of listeners) servers.push(await startServer(deps, { ...listener, runnerToken, appToken, stableLinked: !!services.stableLink, reinsLinked: !services.reins, mcpLinked: !services.gateway }))
+  for (const listener of listeners) servers.push(await startServer(deps, { ...listener, runnerToken, appToken, stableLinked: !!services.stableLink, reinsLinked: !services.reins, libraryLinked: !services.library, mcpLinked: !services.gateway }))
   if (start) {
     services.orchestrator.start()
     services.reins?.start()
+    services.library?.start()
   }
   return {
     deps,
@@ -53,8 +56,10 @@ export async function boot(options: BootOptions): Promise<Booted> {
     async stop() {
       services.orchestrator.stop()
       services.reins?.stop()
+      services.library?.stop()
       services.stableLink?.close()
       services.reinsStableLink?.close()
+      services.libraryStableLink?.close()
       await services.gateway?.close()
       await Promise.all(servers.map(server => server.close()))
       await services.performance.stop()

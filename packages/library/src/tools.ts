@@ -1,0 +1,136 @@
+import { defineTool, type AppTool, type AppToolContext } from '@corral/app-tools'
+import { LIBRARY_CURATE_TOOLSET, LIBRARY_READ_TOOLSET } from '@corral/contracts'
+import { z } from 'zod'
+import { LibraryError, PAGE_PATH, writePageInput, type Pages } from './pages.ts'
+import { LIBRARIAN_APP, type Reads } from './reads.ts'
+import type { Sources } from './sources.ts'
+
+// Library's tools (D37, D38): reading, for every agent, and curating, for
+// the librarian. Every read is logged with its caller (reads.ts).
+
+interface ToolDeps {
+  pages: Pages
+  sources: Sources
+  reads: Reads
+  now(): Date
+}
+
+const path = z.string().regex(PAGE_PATH).describe('A page path, e.g. architecture/runner-network')
+
+// The librarian's turn making a call, for a page's history
+function turnOf(context: AppToolContext): string | null {
+  return context.caller.kind === 'run' && context.caller.app === LIBRARIAN_APP ? context.caller.runId : null
+}
+
+async function refusals<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work()
+  } catch (error) {
+    if (error instanceof LibraryError) throw new Error(error.message, { cause: error })
+    throw error
+  }
+}
+
+export function libraryTools({ pages, sources, reads, now }: ToolDeps): AppTool[] {
+  return [
+    defineTool({
+      name: 'library_search',
+      description: 'Search Corral\'s Library: living documentation of the projects\' code, architecture and work in flight, kept current by the librarian from the code and pull requests. Returns the best pages for the query with a short summary each; read one with library_read. Search before reading the code to learn how something works or why.',
+      input: z.object({ query: z.string().trim().min(1).max(300).describe('Words or a question, e.g. "how runners reconnect"'), limit: z.number().int().min(1).max(25).default(8) }),
+      confirm: 'never',
+      toolset: LIBRARY_READ_TOOLSET,
+      run: async input => ({ hits: await pages.search(input.query, input.limit) })
+    }),
+    defineTool({
+      name: 'library_read',
+      description: 'Read one Library page: its sections, each marked established (what the default branch does), in_progress (open pull requests, not merged yet), proposed or superseded, and the pull requests and commits it came from.',
+      input: z.object({ path }),
+      confirm: 'never',
+      toolset: LIBRARY_READ_TOOLSET,
+      run: async (input) => {
+        const page = await pages.get(input.path)
+        if (!page) throw new Error(`No page at ${input.path}. Search with library_search, or list with library_list.`)
+        return page
+      }
+    }),
+    defineTool({
+      name: 'library_list',
+      description: 'List Library pages by path, under a folder when given, with their titles and summaries.',
+      input: z.object({ prefix: z.string().regex(/^[a-z0-9/-]*$/).optional().describe('A folder, e.g. architecture') }),
+      confirm: 'never',
+      toolset: LIBRARY_READ_TOOLSET,
+      run: async input => ({ pages: (await pages.list(input.prefix)).map(({ path, title, summary, statuses }) => ({ path, title, summary, statuses })) })
+    }),
+    defineTool({
+      name: 'library_feedback',
+      description: 'Tell the librarian whether a Library page helped, or what you looked for and couldn\'t find. It reads this to improve the Library.',
+      input: z.object({
+        path: path.optional(),
+        query: z.string().max(300).optional().describe('What you were looking for'),
+        helpful: z.boolean(),
+        note: z.string().trim().min(1).max(1000).describe('What was right, wrong or missing')
+      }),
+      confirm: 'never',
+      toolset: LIBRARY_READ_TOOLSET,
+      run: async () => ({ ok: true, message: 'Thanks: the librarian will read this.' })
+    }),
+
+    defineTool({
+      name: 'library_staged',
+      description: 'The staged items waiting for you, oldest first: pull requests (with their state, body and changed files) and moves of the default branch (with commits and changed files). Absorb each into the pages, then mark it.',
+      input: z.object({ limit: z.number().int().min(1).max(50).default(20), repository: z.string().optional() }),
+      confirm: 'never',
+      toolset: LIBRARY_CURATE_TOOLSET,
+      run: async (input) => {
+        const items = await sources.pending(input.limit, input.repository)
+        return {
+          remaining: await sources.pendingCount(input.repository),
+          items: items.map(item => ({ id: item.id, source: item.sourceKind, repository: item.repository, kind: item.kind, title: item.title, url: item.url, state: item.state, stagedAt: item.stagedAt.toISOString(), ...item.payload }))
+        }
+      }
+    }),
+    defineTool({
+      name: 'library_mark',
+      description: 'Mark staged items done: absorbed (their information is in the pages now) or discarded (nothing worth keeping, e.g. a dependency bump), with a short note.',
+      input: z.object({ itemIds: z.array(z.uuid()).min(1).max(100), status: z.enum(['absorbed', 'discarded']), note: z.string().trim().max(500).optional() }),
+      confirm: 'never',
+      toolset: LIBRARY_CURATE_TOOLSET,
+      run: async input => ({ marked: await sources.mark(input.itemIds, input.status, input.note ?? null) })
+    }),
+    defineTool({
+      name: 'library_write_page',
+      description: 'Create or replace a Library page, whole. Give every section a status (established for what the default branch does; in_progress for open PRs) and the ids of the staged items it came from. Keep pages focused; organise them in folders as you see fit.',
+      input: writePageInput,
+      confirm: 'never',
+      toolset: LIBRARY_CURATE_TOOLSET,
+      run: async (input, context) => refusals(() => pages.write(input, turnOf(context)))
+    }),
+    defineTool({
+      name: 'library_move_page',
+      description: 'Move or rename a Library page.',
+      input: z.object({ from: path, to: path, reason: z.string().trim().min(1).max(500) }),
+      confirm: 'never',
+      toolset: LIBRARY_CURATE_TOOLSET,
+      run: async (input, context) => refusals(() => pages.move(input.from, input.to, input.reason, turnOf(context)))
+    }),
+    defineTool({
+      name: 'library_delete_page',
+      description: 'Delete a Library page that is wrong, empty or merged into another. Its history is kept.',
+      input: z.object({ path, reason: z.string().trim().min(1).max(500) }),
+      confirm: 'never',
+      toolset: LIBRARY_CURATE_TOOLSET,
+      run: async (input, context) => refusals(async () => {
+        await pages.remove(input.path, input.reason, turnOf(context))
+        return { deleted: input.path }
+      })
+    }),
+    defineTool({
+      name: 'library_insights',
+      description: 'How readers have used the Library: searches that found nothing, the most searched and most read, pages never read, and their feedback. Use it to decide what to write, split, merge or rename.',
+      input: z.object({ days: z.number().int().min(1).max(90).default(14) }),
+      confirm: 'never',
+      toolset: LIBRARY_CURATE_TOOLSET,
+      run: async input => reads.insights(input.days, new Date(now().getTime() - input.days * 86_400_000))
+    })
+  ]
+}
