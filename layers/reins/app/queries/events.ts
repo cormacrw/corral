@@ -8,10 +8,10 @@ import { createInvalidationQueue } from '#layers/factory/app/queries/live'
 import { subscribeLive } from '#layers/factory/app/queries/stream'
 import { reinsKeys } from './keys'
 
-// Reins' live updates. Reins has no event stream of its own yet, so its
-// conversations' events still arrive on Factory's (plan.session,
-// plan.message, plan.updated); this is where they reach Reins' cache. Factory
-// lists them only to subscribe its stream to them. Reconnecting invalidates
+// Reins' live updates: its conversations' events (plan.session,
+// plan.message) from Reins' own stream (./stream.ts) or, embedded, Factory's
+// too, and Factory's plan.updated for proposals; this is where they reach
+// Reins' cache. Reconnecting invalidates
 // every query, Reins' included (Factory's queries/live.ts).
 
 // A conversation started here, shown before the server has it (optimistic-plan-starts.md)

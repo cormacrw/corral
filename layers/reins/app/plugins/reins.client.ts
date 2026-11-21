@@ -4,6 +4,7 @@ import { provideInboxThreads } from '#layers/factory/app/features/inbox/composab
 import { planThreadPath } from '#layers/factory/app/utils/routes'
 import { planSessionsQuery, reinsInboxSource } from '#layers/reins/app/queries/conversations'
 import { connectReins } from '#layers/reins/app/queries/events'
+import { connectReinsStream } from '#layers/reins/app/queries/stream'
 import { startReinsShell, useReinsShell } from '#layers/reins/app/queries/shell'
 import { usePlanThreadDelete } from '#layers/reins/app/features/plan/composables/usePlanThreadDelete'
 import { usePlanThreads } from '#layers/reins/app/features/plan/composables/usePlanThreads'
@@ -22,6 +23,7 @@ export default defineNuxtPlugin({
   setup(nuxtApp) {
     const client = nuxtApp.$queryClient
     connectReins(client)
+    connectReinsStream(client)
     addInboxSource(reinsInboxSource)
     provideInboxThreads({
       pane: InboxPlanThread,

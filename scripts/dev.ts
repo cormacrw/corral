@@ -1,8 +1,9 @@
-// `pnpm dev`: starts web, server, Stable and a runner for this checkout. Several
+// `pnpm dev`: starts web, server (Factory), Stable, Reins and a runner for this checkout. Several
 // checkouts (e.g. agents in separate worktrees) can run at once: each gets its
 // own data dir under .corral/ and its own ports, written to .corral/dev.json
-// so tools and agents can find this instance. Stable runs as its own
-// process, as when deployed (D34): the runner dials it and the server links to it.
+// so tools and agents can find this instance. Stable and Reins run as their
+// own processes, as when deployed (D34, D36): the runner dials Stable, and
+// the server and Reins attach to it.
 // They share one Corral database (D35): an embedded Postgres kept in
 // .corral/postgres, started here and stopped with the rest.
 //
@@ -38,6 +39,9 @@ const database = demo || process.env.CORRAL_DATABASE_URL
   ? null
   : await startDevPostgres(join(instanceDir, 'postgres'), await pickPort(process.env.CORRAL_DEV_POSTGRES_PORT, 5440))
 const stableUrl = stablePort ? `http://${host}:${stablePort}` : null
+// Reins too runs as its own process (D36); the demo keeps it inside the server
+const reinsPort = demo ? null : await pickPort(process.env.CORRAL_REINS_PORT, 4400)
+const reinsUrl = reinsPort ? `http://${host}:${reinsPort}` : null
 
 const env = {
   ...process.env,
@@ -59,6 +63,12 @@ const env = {
     // A fresh secret each start: only this checkout's server attaches
     CORRAL_STABLE_APP_TOKEN: randomBytes(24).toString('base64url')
   }),
+  ...(reinsUrl && {
+    CORRAL_REINS_HOST: host,
+    CORRAL_REINS_PORT: String(reinsPort),
+    CORRAL_REINS_URL: reinsUrl,
+    CORRAL_FACTORY_URL: serverUrl
+  }),
   ...(demo && { CORRAL_DEMO: '1' })
 }
 
@@ -72,6 +82,7 @@ const instance: DevInstance = {
   webUrl: `http://localhost:${webPort}`,
   serverUrl,
   stableUrl,
+  reinsUrl,
   databaseUrl: database?.url ?? null,
   serverDataDir: env.CORRAL_SERVER_DATA_DIR,
   runnerDataDir: env.CORRAL_RUNNER_DATA_DIR,
@@ -79,9 +90,9 @@ const instance: DevInstance = {
 }
 await mkdir(instanceDir, { recursive: true })
 await writeFile(join(root, DEV_INSTANCE_FILE), JSON.stringify(instance, null, 2) + '\n')
-console.log(`corral dev${demo ? ' (demo)' : ''}: web ${instance.webUrl}, server ${serverUrl}${stableUrl ? `, Stable ${stableUrl}` : ''} (details in .corral/dev.json)`)
+console.log(`corral dev${demo ? ' (demo)' : ''}: web ${instance.webUrl}, server ${serverUrl}${stableUrl ? `, Stable ${stableUrl}` : ''}${reinsUrl ? `, Reins ${reinsUrl}` : ''} (details in .corral/dev.json)`)
 
-const turbo = spawn('turbo', ['run', 'dev', ...(demo ? ['--filter=!@corral/runner', '--filter=!@corral/stable-service'] : []), ...turboArgs], { cwd: root, env, stdio: 'inherit' })
+const turbo = spawn('turbo', ['run', 'dev', ...(demo ? ['--filter=!@corral/runner', '--filter=!@corral/stable-service', '--filter=!@corral/reins-service'] : []), ...turboArgs], { cwd: root, env, stdio: 'inherit' })
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => turbo.kill(signal))
 }

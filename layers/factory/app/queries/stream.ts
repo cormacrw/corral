@@ -26,6 +26,12 @@ export function subscribeLive(listener: Listener): () => void {
   return () => listeners.delete(listener)
 }
 
+// Another app's stream (Reins', when it runs on its own) delivering its events
+// to the same listeners, so pages can't tell which server sent them
+export function forwardLive(event: ServerEvent): void {
+  for (const listener of listeners) listener(event)
+}
+
 // Called when the stream comes back after a drop
 export function subscribeReconnect(listener: () => void): () => void {
   reconnectListeners.add(listener)
@@ -36,7 +42,7 @@ export function useLive() {
   const connection = useState<LiveConnection>('live-connection', () => 'connecting')
 
   function apply(event: ServerEvent): void {
-    for (const listener of listeners) listener(event)
+    forwardLive(event)
   }
 
   function connect(): void {

@@ -1,5 +1,5 @@
-# Corral on the home server (D12, D14, D34): web, server (Factory), stable,
-# runner and postgres on a private network. Web is published for the
+# Corral on the home server (D12, D14, D34, D36): web, server (Factory),
+# reins, stable, runner and postgres on a private network. Web is published for the
 # Cloudflare Tunnel. Stable's runner-only listener defaults to loopback; set
 # its host binding to the Tailscale IP for remote runners. The server API,
 # Stable's API and Postgres stay inside the network.
@@ -31,12 +31,14 @@ services:
       args:
         CORRAL_SERVER_URL: http://server:4100
         CORRAL_STABLE_URL: http://stable:4300
+        CORRAL_REINS_URL: http://reins:4400
     container_name: corral-web
     # Not service_healthy: Compose would wait with no limit on a crash-looping
     # server, holding the deploy lock. The deploy's --wait has a timeout.
     depends_on:
       - server
       - stable
+      - reins
     ports:
       # Point the Cloudflare Tunnel at this port; put Cloudflare Access in front
       - "${CORRAL_WEB_PORT:-3000}:3000"
@@ -72,9 +74,8 @@ services:
       CORRAL_PUBLIC_URL: ${CORRAL_PUBLIC_URL:-http://localhost:3000}
       CORRAL_SLOW_REQUEST_MS: ${CORRAL_SLOW_REQUEST_MS:-500}
       CORRAL_SLOW_QUERY_MS: ${CORRAL_SLOW_QUERY_MS:-200}
-      # Reins runs inside the server until it has its own service (D36):
-      # seconds a conversation's agent process stays warm between turns; 0 turns it off
-      CORRAL_PM_WARM_SECONDS: ${CORRAL_PM_WARM_SECONDS:-300}
+      # Reins, the agent app, is its own service (D36)
+      CORRAL_REINS_URL: http://reins:4400
     # 4100 (the HTTP API) is deliberately not published
     volumes:
       - server-data:/data/server
@@ -123,6 +124,33 @@ services:
       retries: 3
       start_period: 20s
     mem_limit: ${CORRAL_STABLE_MEMORY:-256m}
+    logging: *logging
+    restart: unless-stopped
+
+  # Reins, the agent people talk to about all of Corral (D36)
+  reins:
+    build:
+      context: .
+      dockerfile: apps/reins/Dockerfile
+      args:
+        CORRAL_BUILD_SHA: ${CORRAL_BUILD_SHA:-development}
+    container_name: corral-reins
+    depends_on:
+      postgres:
+        condition: service_healthy
+      stable:
+        condition: service_started
+    environment:
+      # Conversations live in the Corral database's reins schema (D35)
+      CORRAL_DATABASE_URL: postgres://corral:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/corral
+      # Juno's turns run on Stable's runners; Factory's tools and proposals over HTTP
+      CORRAL_STABLE_URL: http://stable:4300
+      CORRAL_FACTORY_URL: http://server:4100
+      CORRAL_STABLE_APP_TOKEN: ${CORRAL_STABLE_APP_TOKEN:?set CORRAL_STABLE_APP_TOKEN in .env}
+      # Seconds a conversation's agent process stays warm between turns; 0 turns it off
+      CORRAL_PM_WARM_SECONDS: ${CORRAL_PM_WARM_SECONDS:-300}
+    # 4400 (Reins' API) is deliberately not published: web proxies /api/reins
+    mem_limit: ${CORRAL_REINS_MEMORY:-512m}
     logging: *logging
     restart: unless-stopped
 

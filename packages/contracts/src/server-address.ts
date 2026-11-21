@@ -12,6 +12,8 @@ export interface DevInstance {
   serverUrl: string
   // The Stable service runners dial; null when Stable runs inside the server (the demo)
   stableUrl: string | null
+  // Reins, the agent app (D36); null in the demo, which runs it inside the server
+  reinsUrl: string | null
   // The shared Corral database every app opens (D35); null in the demo, which uses PGlite
   databaseUrl: string | null
   serverDataDir: string
