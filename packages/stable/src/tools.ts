@@ -22,6 +22,7 @@ export function stableTools(hub: StableHub): AppTool[] {
       description: 'Every machine on the Stable runner network: online or not, its slots and how many are in use across all apps, the roles and agent runtimes it takes, and whether it is behind, draining or updating.',
       input: z.object({}),
       confirm: 'never',
+      toolset: 'stable.read',
       run: async () => hub.status().runners.map(r => ({
         id: r.id, name: r.name, online: r.online, slots: r.slots, slotsInUse: r.slotsInUse, roles: r.roles, runtimes: r.runtimes,
         apps: r.apps ?? [], behind: r.behind, draining: r.draining, updateRequested: r.updateRequested, updateState: r.updateState || null,
@@ -33,6 +34,7 @@ export function stableTools(hub: StableHub): AppTool[] {
       description: 'Drain a machine and ask its host updater to rebuild it at Stable\'s commit. Its runs finish first; it takes no new work meanwhile. Takes a confirm card.',
       input: z.object({ machine }),
       confirm: 'always',
+      toolset: 'stable.act',
       summary: input => `Update ${find(hub, input.machine).name}: it finishes its runs, takes no new work, then rebuilds at Stable's commit`,
       run: async (input) => {
         const target = find(hub, input.machine)
@@ -44,6 +46,7 @@ export function stableTools(hub: StableHub): AppTool[] {
       description: 'Take an offline machine off the network and revoke its credential; it has to be added again to come back. Takes a confirm card.',
       input: z.object({ machine }),
       confirm: 'always',
+      toolset: 'stable.act',
       summary: input => `Forget ${find(hub, input.machine).name}: its credential stops working, and it has to be added again`,
       run: async (input) => {
         const target = find(hub, input.machine)

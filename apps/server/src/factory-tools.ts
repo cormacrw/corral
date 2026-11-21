@@ -41,11 +41,20 @@ function confirmOf(tool: PmTool): ToolConfirm {
   return typeof policy === 'function' || isGatedTool(tool) ? 'maybe' : 'never'
 }
 
+// What Factory's tools are offered as (D37): reading, and acting
+export const FACTORY_READ_TOOLSET = 'factory.read'
+export const FACTORY_ACT_TOOLSET = 'factory.act'
+
+function toolsetOf(tool: PmTool, confirm: ToolConfirm): string {
+  return confirm === 'never' && /^(list|get)_/.test(tool) ? FACTORY_READ_TOOLSET : FACTORY_ACT_TOOLSET
+}
+
 // The turn making the call, or whose card a human confirms, for the audit
 function siteOf(context: AppToolContext): PmCallSite {
-  const actor = context.actor as { runId?: unknown, viaPm?: { runId?: unknown } } | null
-  const turn = actor?.runId ?? actor?.viaPm?.runId
-  return { conversation: { id: context.conversationId, projectId: context.projectId }, runId: typeof turn === 'string' ? turn : null }
+  // Factory's audit and proposals belong to a conversation; agents outside
+  // Corral reach these tools once the gateway gives them one (docs/mcp.md)
+  if (!context.conversationId) throw new ToolError('Factory\'s tools are only offered in a Reins conversation for now')
+  return { conversation: { id: context.conversationId, projectId: context.projectId }, runId: context.caller.kind === 'run' ? context.caller.runId : null }
 }
 
 function actorOf(context: AppToolContext): Actor {
@@ -86,6 +95,7 @@ export function factoryTools(runner: PmToolRunner): AppTool[] {
       // The JSON Schema the agent sees; the runner reads the input as sent
       input: z.object(definition.input),
       confirm,
+      toolset: toolsetOf(tool, confirm),
       ...(confirm !== 'never' && {
         card: async (_input, context, call) => {
           const prepared = await runner.card(siteOf(context), tool, call.raw, actorOf(context))

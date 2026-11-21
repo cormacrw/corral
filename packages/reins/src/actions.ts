@@ -5,6 +5,7 @@ import { schema, type Database } from '@corral/db'
 import { and, eq, sql } from 'drizzle-orm'
 import type { Conversations } from './conversations.ts'
 import { insertMessage, toMessage, touchConversation } from './state.ts'
+import { turnContext } from './tool-context.ts'
 
 const { conversations, messages } = schema
 
@@ -21,7 +22,7 @@ export interface Card {
 interface ActionsDeps {
   db: Database
   conversations: Pick<Conversations, 'publish' | 'messageSaved'>
-  toolbox: Pick<AppToolbox, 'call'>
+  toolbox: Pick<AppToolbox, 'call' | 'toolsets'>
 }
 
 function oneLine(text: string): string {
@@ -99,7 +100,7 @@ export class Actions {
       action.error = 'This conversation is closed'
     } else {
       try {
-        const context = { conversationId, projectId: conversation.projectId, actor: { ...actor, viaPm: { sessionId: conversationId, runId: row.runId } } }
+        const context = await turnContext(this.#d.toolbox, conversation, row.runId, { ...actor, viaPm: { sessionId: conversationId, runId: row.runId } })
         const outcome = await this.#d.toolbox.call(action.tool, action.input, context, true, preparedOf(action))
         if (outcome.ok === true) {
           action.status = 'confirmed'

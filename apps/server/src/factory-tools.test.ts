@@ -29,7 +29,13 @@ describe('Factory\'s agent tools', () => {
     session = await (await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan the login work' })).json() as PlanSessionDetail
     // Juno's turn in it: a plan is only saved while the turn proposing it is live
     const turn = await runner.turn(session.id)
-    agent = { conversationId: session.id, projectId: project.id, actor: { kind: 'agent', role: 'pm', runId: turn.runId, sessionId: session.id } }
+    agent = {
+      caller: { kind: 'run', app: 'reins', runId: turn.runId, role: 'pm' },
+      toolsets: ['factory.read', 'factory.act'],
+      conversationId: session.id,
+      projectId: project.id,
+      actor: { kind: 'agent', role: 'pm', runId: turn.runId, sessionId: session.id }
+    }
   })
 
   afterAll(async () => {
@@ -39,12 +45,18 @@ describe('Factory\'s agent tools', () => {
 
   it('lists every PM tool but the conversation\'s own, with its input and confirm policy', async () => {
     const specs = new Map((await box.specs()).map(spec => [spec.name, spec]))
-    expect(specs.get('list_tasks')).toMatchObject({ app: 'factory', confirm: 'never', inputSchema: { properties: expect.objectContaining({ project: expect.anything(), status: expect.anything() }) } })
-    expect(specs.get('delete_task')).toMatchObject({ confirm: 'always' })
+    expect(specs.get('list_tasks')).toMatchObject({ app: 'factory', confirm: 'never', toolset: 'factory.read', inputSchema: { properties: expect.objectContaining({ project: expect.anything(), status: expect.anything() }) } })
+    expect(specs.get('delete_task')).toMatchObject({ confirm: 'always', toolset: 'factory.act' })
     expect(specs.get('update_project')).toMatchObject({ confirm: 'maybe' })
     expect(specs.get('act_on_inbox')).toMatchObject({ confirm: 'maybe' })
     expect(specs.get('propose_plan')).toMatchObject({ confirm: 'never' })
     for (const tool of ['ask_question', 'list_threads', 'read_thread', 'close_thread', 'start_thread', 'message_thread', 'attach_evidence']) expect(specs.has(tool)).toBe(false)
+  })
+
+  it('only acts for a caller given the act toolset', async () => {
+    const reader = { ...agent, toolsets: ['factory.read'] }
+    expect(await box.call('list_projects', {}, reader)).toMatchObject({ ok: true })
+    expect(await box.call('create_task', { title: 'Sneaky' }, reader)).toMatchObject({ ok: false, error: expect.stringContaining('factory.act') })
   })
 
   it('acts straight away on a direct tool, audited for Activity', async () => {

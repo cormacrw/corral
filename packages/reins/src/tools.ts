@@ -9,6 +9,7 @@ import type { Actions } from './actions.ts'
 import { ToolError, type Conversations } from './conversations.ts'
 import type { FactoryLink } from './factory-link.ts'
 import { findConversation, insertMessage } from './state.ts'
+import { REINS_TOOLSET, turnContext } from './tool-context.ts'
 import { REINS_APP } from './turns.ts'
 
 const { conversations, projects } = schema
@@ -18,7 +19,7 @@ interface ReinsToolsDeps {
   conversations: Conversations
   actions: Pick<Actions, 'propose'>
   // Every app's tools: Factory's, Stable's and any other's (D35)
-  toolbox: Pick<AppToolbox, 'specs' | 'spec' | 'call'>
+  toolbox: Pick<AppToolbox, 'specs' | 'spec' | 'call' | 'toolsets'>
   factory(): FactoryLink
 }
 
@@ -67,7 +68,7 @@ export class ReinsTools {
 
   async call(turn: TurnRow, tool: string, input: unknown): Promise<unknown> {
     const conversation = await findConversation(this.#d.db, turn.conversationId)
-    const context: AppToolContext = { conversationId: conversation.id, projectId: conversation.projectId, actor: agentActor(turn) }
+    const context = await turnContext(this.#d.toolbox, conversation, turn.id, agentActor(turn))
     if (this.own.some(t => t.name === tool)) {
       const outcome = await callTool(this.own, { tool, input, context })
       if (outcome.ok === true) return outcome.result
@@ -102,23 +103,30 @@ export class ReinsTools {
   #ownTools(): AppTool[] {
     const { db, conversations: service } = this.#d
     const actor = (context: AppToolContext) => context.actor as Actor
-    const turnOf = (context: AppToolContext) => (context.actor as { runId?: string }).runId ?? null
+    const turnOf = (context: AppToolContext) => context.caller.kind === 'run' ? context.caller.runId : null
+    // Reins' tools are only offered in its conversations
+    const conversationOf = (context: AppToolContext) => {
+      if (!context.conversationId) throw new ToolError('This tool works in a Reins conversation')
+      return context.conversationId
+    }
     return [
       defineTool({
         ...definition('ask_question'),
         confirm: 'never',
+        toolset: REINS_TOOLSET,
         run: async (input, context) => {
           const { question, recommendation, options, retryOptions } = input as { question: string, recommendation?: string, options?: string[], retryOptions?: string[] }
           if (retryOptions?.some(choice => ![...(options ?? []), recommendation].includes(choice))) throw new ToolError('retryOptions must name exact answer options or the recommendation.')
           // The conversation now has a question: its Inbox item moves up (D11)
-          const message = await service.post(context.conversationId, { role: 'pm', kind: 'question', text: question, recommendation, options }, { runId: turnOf(context), unread: false })
-          await this.#d.factory().questionAsked(context.conversationId, message.id, retryOptions ?? [])
+          const message = await service.post(conversationOf(context), { role: 'pm', kind: 'question', text: question, recommendation, options }, { runId: turnOf(context), unread: false })
+          await this.#d.factory().questionAsked(conversationOf(context), message.id, retryOptions ?? [])
           return { ok: true, message: 'The question is shown to the human. Finish your turn; their answer arrives as the next message.' }
         }
       }),
       defineTool({
         ...definition('start_thread'),
         confirm: 'never',
+        toolset: REINS_TOOLSET,
         run: async (input, context) => refusals(async () => {
           const { title, project, message, runtime } = input as { title: string, project?: string, message: string, runtime?: AgentRuntime }
           let projectId: string | null = null
@@ -127,12 +135,13 @@ export class ReinsTools {
             if (!found) throw new ToolError(`Unknown project: ${project}`)
             projectId = found.id
           }
-          return service.start(projectId, { text: message, title, parentSessionId: context.conversationId, ...(runtime && { runtime }) }, actor(context))
+          return service.start(projectId, { text: message, title, parentSessionId: conversationOf(context), ...(runtime && { runtime }) }, actor(context))
         })
       }),
       defineTool({
         ...definition('list_threads'),
         confirm: 'never',
+        toolset: REINS_TOOLSET,
         run: async () => {
           const sessions = await service.list()
           const all = await db.select({ id: projects.id, slug: projects.slug }).from(projects)
@@ -142,6 +151,7 @@ export class ReinsTools {
       defineTool({
         ...definition('read_thread'),
         confirm: 'never',
+        toolset: REINS_TOOLSET,
         run: async input => refusals(async () => {
           const { threadId, limit } = input as { threadId: string, limit: number }
           const { messages, ...session } = await service.get(threadId)
@@ -151,15 +161,17 @@ export class ReinsTools {
       defineTool({
         ...definition('message_thread'),
         confirm: 'never',
+        toolset: REINS_TOOLSET,
         run: async (input, context) => refusals(async () => {
           const { threadId, message } = input as { threadId: string, message: string }
           await service.get(threadId)
-          return service.message(threadId, { text: message, senderSessionId: context.conversationId }, actor(context))
+          return service.message(threadId, { text: message, senderSessionId: conversationOf(context) }, actor(context))
         })
       }),
       defineTool({
         ...definition('close_thread'),
         confirm: 'never',
+        toolset: REINS_TOOLSET,
         run: async (input, context) => refusals(() => service.close((input as { threadId: string }).threadId, actor(context)))
       })
     ]

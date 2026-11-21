@@ -47,7 +47,7 @@ it('closes atomically, stops the PM, preserves accepted work and reopens cleanly
   expect(await callTool(t.orchestrator.appTools, {
     tool: 'propose_plan',
     input: { title: 'Late proposal', tasks: [{ key: 'late', title: 'Late draft', type: 'task', description: 'Build it', acceptanceCriteria: ['Works'] }] },
-    context: { conversationId: created.id, projectId: project.id, actor: { kind: 'agent', role: 'pm', runId: job.runId } }
+    context: { caller: { kind: 'run', app: 'reins', runId: job.runId, role: 'pm' }, toolsets: ['factory.act'], conversationId: created.id, projectId: project.id, actor: { kind: 'agent', role: 'pm', runId: job.runId } }
   })).toMatchObject({ ok: false, error: expect.stringContaining('This turn has stopped') })
   const after = await t.db.select().from(schema.tasks).where(eq(schema.tasks.projectId, project.id))
   expect(after.find(r => r.title === 'Draft')!.deletedAt).not.toBeNull()

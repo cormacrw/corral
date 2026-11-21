@@ -21,6 +21,13 @@ import { z } from 'zod'
 // confirmation to what the card was about, e.g. the task it names, and its
 // `run` refuses a confirmed call whose `prepared` no longer matches what the
 // call would do now.
+//
+// Toolsets and callers (D37, docs/mcp.md). Every tool belongs to a toolset,
+// `<app>.<area>`. Whoever offers tools to an agent decides which toolsets it
+// gets, and says so in each call's context; the owning app refuses a tool
+// outside them. Each call also names its caller: a run, vouched for by the
+// app that started it after checking its lease, or an agent outside Corral,
+// vouched for by the MCP gateway.
 
 export type ToolConfirm = 'never' | 'always' | 'maybe'
 
@@ -31,14 +38,31 @@ export interface AppToolSpec {
   description: string
   inputSchema: Record<string, unknown>
   confirm: ToolConfirm
+  toolset: string
 }
 
-// Who's asking, and in which conversation
-export interface AppToolContext {
-  conversationId: string
-  projectId: string | null
-  actor: unknown
-}
+export const TOOLSET_NAME = /^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$/
+
+const callerSchema = z.discriminatedUnion('kind', [
+  // A run on a runner: Reins' turn, Factory's developer run, a librarian's turn
+  z.object({ kind: z.literal('run'), app: z.string(), runId: z.string(), role: z.string() }),
+  // An agent outside Corral, through the MCP gateway
+  z.object({ kind: z.literal('external'), tokenId: z.string(), tokenName: z.string(), client: z.string().nullable(), sessionId: z.string() })
+])
+export type ToolCaller = z.infer<typeof callerSchema>
+
+const contextSchema = z.object({
+  caller: callerSchema,
+  // The toolsets this caller was given
+  toolsets: z.array(z.string()),
+  projectId: z.string().nullable(),
+  // The Reins conversation the call is made in, if any
+  conversationId: z.string().nullable(),
+  // Who acts, for the owning app's audit: the agent, or the human confirming its card
+  actor: z.unknown()
+})
+
+export type AppToolContext = z.infer<typeof contextSchema>
 
 // What a confirm card says, and what binds it to its target
 export interface ToolCard {
@@ -65,6 +89,7 @@ export interface AppTool<Input extends z.ZodObject = z.ZodObject> {
   description: string
   input: Input
   confirm: ToolConfirm
+  toolset: string
   // What a confirm card says the call will do ('always' tools without `card`)
   summary?(input: z.output<Input>, context: AppToolContext): string | Promise<string>
   // The card for this call: required for 'maybe', optional for 'always'
@@ -74,6 +99,7 @@ export interface AppTool<Input extends z.ZodObject = z.ZodObject> {
 }
 
 export function defineTool<Input extends z.ZodObject>(tool: AppTool<Input>): AppTool {
+  if (!TOOLSET_NAME.test(tool.toolset)) throw new Error(`${tool.name}'s toolset must be <app>.<area>, got "${tool.toolset}"`)
   return tool as unknown as AppTool
 }
 
@@ -83,30 +109,66 @@ export function toolSpec(app: string, tool: AppTool): AppToolSpec {
   // What the agent sends, so a field the tool transforms is described as given
   const inputSchema = z.toJSONSchema(tool.input, { io: 'input' }) as Record<string, unknown>
   delete inputSchema.$schema
-  return { app, name: tool.name, description: tool.description, inputSchema, confirm: tool.confirm }
+  return { app, name: tool.name, description: tool.description, inputSchema, confirm: tool.confirm, toolset: tool.toolset }
 }
 
 const callSchema = z.object({
   tool: z.string(),
   input: z.unknown(),
-  context: z.object({ conversationId: z.string(), projectId: z.string().nullable(), actor: z.unknown() }),
+  context: contextSchema,
   confirmed: z.boolean().default(false),
   prepared: z.unknown().optional()
 })
 export type AppToolCall = z.input<typeof callSchema>
 
-// Runs one call against an app's own tools: validates the input, asks for a
-// card when the call needs confirming, and turns failures into words
-export async function callTool(tools: readonly AppTool[], call: AppToolCall): Promise<AppToolOutcome> {
-  const parsed = callSchema.parse(call)
-  const tool = tools.find(t => t.name === parsed.tool)
-  if (!tool) return { ok: false, error: `No tool named ${parsed.tool}` }
-  const input = tool.input.safeParse(parsed.input ?? {})
+// One call as its app saw it, for an app that logs who calls what (the
+// living wiki audits its queries this way)
+export interface ToolCallRecord {
+  tool: string
+  toolset: string | null
+  input: unknown
+  context: AppToolContext
+  confirmed: boolean
+  outcome: AppToolOutcome
+  ms: number
+}
+
+export interface ToolHooks {
+  // After every call the app answers, refused ones included. A hook that
+  // throws doesn't change the outcome.
+  onCall?(record: ToolCallRecord): void | Promise<void>
+}
+
+// Runs one call against an app's own tools: checks the caller was given the
+// tool's toolset, validates the input, asks for a card when the call needs
+// confirming, and turns failures into words
+export async function callTool(tools: readonly AppTool[], call: AppToolCall, hooks: ToolHooks = {}): Promise<AppToolOutcome> {
+  const started = performance.now()
+  const parsed = callSchema.safeParse(call)
+  if (!parsed.success) return { ok: false, error: `The call was malformed: ${z.prettifyError(parsed.error)}` }
+  const { context } = parsed.data
+  const tool = tools.find(t => t.name === parsed.data.tool)
+  const outcome = await run(tool, parsed.data)
+  if (hooks.onCall) {
+    const record: ToolCallRecord = { tool: parsed.data.tool, toolset: tool?.toolset ?? null, input: parsed.data.input ?? {}, context, confirmed: parsed.data.confirmed, outcome, ms: Math.round(performance.now() - started) }
+    try {
+      await hooks.onCall(record)
+    } catch (error) {
+      console.warn(`Recording a call of ${record.tool} failed: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  return outcome
+}
+
+async function run(tool: AppTool | undefined, call: z.output<typeof callSchema>): Promise<AppToolOutcome> {
+  if (!tool) return { ok: false, error: `No tool named ${call.tool}` }
+  const { context } = call
+  if (!context.toolsets.includes(tool.toolset)) return { ok: false, error: `${tool.name} isn't one of this caller's tools (it is in ${tool.toolset})` }
+  const input = tool.input.safeParse(call.input ?? {})
   if (!input.success) return { ok: false, error: `${tool.name} was not called: ${z.prettifyError(input.error)}` }
-  const context = parsed.context as AppToolContext
-  const info: ToolCallInfo = { raw: parsed.input ?? {}, confirmed: parsed.confirmed, prepared: parsed.prepared }
+  const info: ToolCallInfo = { raw: call.input ?? {}, confirmed: call.confirmed, prepared: call.prepared }
   try {
-    if (tool.confirm !== 'never' && !parsed.confirmed) {
+    if (tool.confirm !== 'never' && !call.confirmed) {
       const card = tool.card
         ? await tool.card(input.data, context, info)
         : tool.confirm === 'always' ? { summary: await tool.summary?.(input.data, context) ?? `Run ${tool.name}` } : null
@@ -123,7 +185,7 @@ export async function callTool(tools: readonly AppTool[], call: AppToolCall): Pr
 // /call calls), for the app token every Corral app shares. Without a token
 // every request is refused. The tools may be given lazily, for an app whose
 // services only exist once it serves requests.
-export function appToolRoutes(app: string, tools: readonly AppTool[] | (() => readonly AppTool[]), token: string | undefined): Hono {
+export function appToolRoutes(app: string, tools: readonly AppTool[] | (() => readonly AppTool[]), token: string | undefined, hooks: ToolHooks = {}): Hono {
   const list = typeof tools === 'function' ? tools : () => tools
   const routes = new Hono()
   routes.use('*', async (context, next) => {
@@ -131,13 +193,13 @@ export function appToolRoutes(app: string, tools: readonly AppTool[] | (() => re
     await next()
   })
   routes.get('/', context => context.json({ app, tools: list().map(tool => toolSpec(app, tool)) }))
-  routes.post('/call', async context => context.json(await callTool(list(), await context.req.json() as AppToolCall)))
+  routes.post('/call', async context => context.json(await callTool(list(), await context.req.json() as AppToolCall, hooks)))
   return routes
 }
 
 // Where an app's tools are: in this process, or another app's server
 export type ToolSource =
-  | { kind: 'local', app: string, tools: readonly AppTool[] }
+  | { kind: 'local', app: string, tools: readonly AppTool[], hooks?: ToolHooks }
   | { kind: 'remote', app: string, url: string, token: string }
 
 const CATALOGUE_TTL_MS = 60_000
@@ -169,6 +231,11 @@ export class AppToolbox {
     return specs
   }
 
+  // Every toolset on offer, for a caller given all of them (Reins' Juno)
+  async toolsets(): Promise<string[]> {
+    return [...new Set((await this.specs()).map(spec => spec.toolset))]
+  }
+
   async spec(name: string): Promise<AppToolSpec | null> {
     return (await this.specs()).find(spec => spec.name === name) ?? null
   }
@@ -179,7 +246,7 @@ export class AppToolbox {
     const source = spec && this.#sources.find(s => s.app === spec.app)
     if (!spec || !source) return { ok: false, error: `No tool named ${name}` }
     const call: AppToolCall = { tool: name, input, context, confirmed, ...(prepared !== undefined && { prepared }) }
-    if (source.kind === 'local') return callTool(source.tools, call)
+    if (source.kind === 'local') return callTool(source.tools, call, source.hooks)
     const response = await fetch(new URL('/api/agent-tools/call', source.url), {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'authorization': `Bearer ${source.token}` },
