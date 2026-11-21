@@ -191,6 +191,12 @@ Details, runner rules and resource estimates are in [architecture.md](architectu
 
 **Why:** One database keeps the links between apps real (a plan proposes Factory tasks; a run belongs to a conversation) without each app copying the others' data, while schemas keep each app's tables its own. The human talks to one agent, so it should reach every part of Corral, and each app should only have to describe its tools, not know the agent.
 
+### D36 — Reins is its own app: the agent for all of Corral
+
+**Decision:** Factory's Plan becomes **Reins**, an app of its own on Stable: its own server, `reins` schema and web layer. Its agent (Juno) works through every app's tools (D35). Agent turns become a generic Stable service any app can use: the runner's agent capability runs the CLI, keeps warm sessions, checks out a repository read-only and serves the turn's tools, so an app needs no runner code to run an agent. Factory keeps its data, proposals included, and publishes its PM tools; it no longer runs PM turns. The design and the order of the break-out are in [reins.md](reins.md).
+
+**Why:** The agent you talk to should reach all of Corral and work whether or not Factory is the app in question; and the next apps (Docs) need agents without writing runner code.
+
 ### D32 — The web app uses shadcn-nuxt, not Nuxt UI
 
 **Decision:** `apps/web` is built on shadcn-vue through the `shadcn-nuxt` module, with shadcn preset `a31Y6GXo`. The server and runner are unaffected.
