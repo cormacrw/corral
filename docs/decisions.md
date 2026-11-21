@@ -205,6 +205,7 @@ Details, runner rules and resource estimates are in [architecture.md](architectu
 
 - **Done (step 1):** toolsets, caller identity and the call hook in `@corral/app-tools`; Factory's, Stable's and Reins' tools declare their toolsets, and Reins names Juno's turn as the caller.
 - **Done (step 2):** the registry. Apps register their tools URL with Stable, which pushes the list to every attached app; Factory registers `CORRAL_FACTORY_URL`, and Juno follows the registry.
+- **Done (step 6):** the gateway runs on its own as `apps/mcp`, in `pnpm dev` and Compose, published on the host's loopback for the tunnel ([operations/mcp-clients.md](operations/mcp-clients.md)).
 - **Done (step 5):** tokens in `corral.mcp_tokens`, Settings → MCP to make and revoke them, and the gateway at `/mcp` on the Factory server.
 - **Done (step 4):** `McpGateway` (`packages/mcp-gateway`): MCP over Streamable HTTP with sessions, every request's token checked, the token's toolsets offered, confirm cards refused. Apps with no runner code can attach to Stable. Agents outside Corral only read Factory: its `factory.read` tools take them, as a new actor kind (`external`, named for its token) that D10 lets move nothing, and `factory.act` refuses them.
 - **Done (step 3):** Factory's developers, designers and reviewers are given `wiki.read`. A run is offered every other app's tool in its role's toolsets that never takes a card, and calls it as itself after its lease is checked.

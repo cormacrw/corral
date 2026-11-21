@@ -7,7 +7,7 @@ import { ReleaseNotes } from './deployments.ts'
 import type { EventBus } from './events.ts'
 import type { GitHubClient } from './github.ts'
 import { RunnerGitHub } from './runner-github.ts'
-import { McpTokens } from './mcp-tokens.ts'
+import { McpTokens } from '@corral/mcp-gateway/tokens'
 import { Orchestrator } from './orchestrator.ts'
 import { PerformanceSamples } from './performance.ts'
 import { RunnerHub } from './runner-hub.ts'
@@ -48,6 +48,9 @@ export interface ServiceOptions {
   factoryUrl?: string | undefined
   // Where agents outside Corral connect to the MCP gateway, for Settings (D37)
   mcpUrl?: string | undefined
+  // False when the gateway runs on its own (apps/mcp); this server then
+  // doesn't serve /mcp, but still manages the tokens for Settings
+  mcpGateway?: boolean | undefined
   // The standalone Reins server (D36). Without it Reins runs in this process.
   reins?: { url: string, appToken: string } | undefined
   // How long a conversation's CLI process outlives its turn (embedded Reins)
@@ -57,8 +60,9 @@ export interface ServiceOptions {
 export type Services = Omit<AppDeps, 'db' | 'events' | 'actor'> & {
   github: GitHubClient
   stableLink: StableAppClient | null
-  // The MCP gateway for agents outside Corral, served at /mcp (D37)
-  gateway: McpGateway
+  // The MCP gateway for agents outside Corral, served at /mcp (D37); null
+  // when it runs on its own
+  gateway: McpGateway | null
   // Reins' own link to the Stable service, when it's embedded here and Stable isn't
   reinsStableLink: StableAppClient | null
 }
@@ -123,6 +127,6 @@ export function createServices(options: ServiceOptions, owner: Actor): Services 
   }
   new InboxMessages(db, events, runner)
   const mcp = new McpTokens({ db, toolbox, url: options.mcpUrl ?? null, ...(options.now && { now: options.now }) })
-  const gateway = new McpGateway({ toolbox, auth: mcp })
+  const gateway = options.mcpGateway === false ? null : new McpGateway({ toolbox, auth: mcp })
   return { runner, stableLink, reinsStableLink, reins: embeddedReins, orchestrator, blobs, transcripts, github, releaseNotes, mcp, gateway, performance: new PerformanceSamples(db, options.slowRequestMs) }
 }

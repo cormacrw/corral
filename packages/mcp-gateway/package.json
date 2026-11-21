@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./tokens": "./src/tokens.ts"
   },
   "scripts": {
     "lint": "eslint .",
@@ -12,10 +13,11 @@
   },
   "dependencies": {
     "@corral/app-tools": "workspace:*",
-    "@corral/stable-runner": "workspace:*",
+    "@corral/contracts": "workspace:*",
+    "@corral/db": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "hono": "^4.13.14",
-    "zod": "^4.6.7"
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.14"
   },
   "devDependencies": {
     "@corral/tsconfig": "workspace:*",
@@ -23,6 +25,7 @@
     "@types/node": "catalog:",
     "eslint": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "zod": "^4.6.7"
   }
 }

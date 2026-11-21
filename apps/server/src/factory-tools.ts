@@ -1,5 +1,5 @@
 import { defineTool, type AppTool, type AppToolContext, type ToolCallInfo, type ToolConfirm } from '@corral/app-tools'
-import { FACTORY_APP, isGatedTool, toolDefinition, type PmTool } from '@corral/contracts'
+import { FACTORY_ACT_TOOLSET, FACTORY_APP, FACTORY_READ_TOOLSET, isGatedTool, toolDefinition, type PmTool } from '@corral/contracts'
 import { AGENT_ROLES, clip, type Actor } from '@corral/core'
 import { z } from 'zod'
 import { failureReason } from './errors.ts'
@@ -42,9 +42,7 @@ function confirmOf(tool: PmTool): ToolConfirm {
   return typeof policy === 'function' || isGatedTool(tool) ? 'maybe' : 'never'
 }
 
-// What Factory's tools are offered as (D37): reading, and acting
-export const FACTORY_READ_TOOLSET = 'factory.read'
-export const FACTORY_ACT_TOOLSET = 'factory.act'
+export { FACTORY_ACT_TOOLSET, FACTORY_READ_TOOLSET }
 
 function toolsetOf(tool: PmTool, confirm: ToolConfirm): string {
   return confirm === 'never' && /^(list|get)_/.test(tool) ? FACTORY_READ_TOOLSET : FACTORY_ACT_TOOLSET

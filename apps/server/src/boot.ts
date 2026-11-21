@@ -40,7 +40,7 @@ export async function boot(options: BootOptions): Promise<Booted> {
   services.reinsStableLink?.start()
   await services.runner.embedded?.enrollment?.load()
   const servers: RunningServer[] = []
-  for (const listener of listeners) servers.push(await startServer(deps, { ...listener, runnerToken, appToken, stableLinked: !!services.stableLink, reinsLinked: !services.reins }))
+  for (const listener of listeners) servers.push(await startServer(deps, { ...listener, runnerToken, appToken, stableLinked: !!services.stableLink, reinsLinked: !services.reins, mcpLinked: !services.gateway }))
   if (start) {
     services.orchestrator.start()
     services.reins?.start()
@@ -55,7 +55,7 @@ export async function boot(options: BootOptions): Promise<Booted> {
       services.reins?.stop()
       services.stableLink?.close()
       services.reinsStableLink?.close()
-      await services.gateway.close()
+      await services.gateway?.close()
       await Promise.all(servers.map(server => server.close()))
       await services.performance.stop()
     }

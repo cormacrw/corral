@@ -18,8 +18,12 @@ interface ServerConfig {
   // registers its agent tools there with Stable (D37). Unset: other apps
   // don't get Factory's tools.
   factoryUrl: string | undefined
-  // Where agents outside Corral connect to the MCP gateway (CORRAL_MCP_URL),
-  // shown in Settings → MCP. Unset: <CORRAL_FACTORY_URL>/mcp, if that's set.
+  // The standalone MCP gateway (CORRAL_MCP_GATEWAY_URL, D37). Unset: this
+  // server serves /mcp itself, as in tests and the demo.
+  mcpGatewayUrl: string | undefined
+  // Where agents outside Corral connect (CORRAL_MCP_URL), shown in Settings
+  // → MCP: the public address once it's behind the tunnel. Unset: the
+  // gateway's own /mcp, or this server's.
   mcpUrl: string | undefined
   // The standalone Reins server (D36), which needs the app token. Unset:
   // Reins runs inside this process, as in tests and the demo.
@@ -67,7 +71,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     stable: stableUrl ? { url: stableUrl, appToken: env.CORRAL_STABLE_APP_TOKEN! } : undefined,
     appToken: env.CORRAL_STABLE_APP_TOKEN || undefined,
     factoryUrl: env.CORRAL_FACTORY_URL ? parseUrl('CORRAL_FACTORY_URL', env.CORRAL_FACTORY_URL) : undefined,
-    mcpUrl: env.CORRAL_MCP_URL ? parseUrl('CORRAL_MCP_URL', env.CORRAL_MCP_URL) : env.CORRAL_FACTORY_URL ? `${parseUrl('CORRAL_FACTORY_URL', env.CORRAL_FACTORY_URL)}/mcp` : undefined,
+    mcpGatewayUrl: env.CORRAL_MCP_GATEWAY_URL ? parseUrl('CORRAL_MCP_GATEWAY_URL', env.CORRAL_MCP_GATEWAY_URL) : undefined,
+    mcpUrl: mcpUrl(env),
     runnerListen: env.CORRAL_RUNNER_LISTEN ? parseListen(env.CORRAL_RUNNER_LISTEN) : undefined,
     dataDir: resolve(env.CORRAL_SERVER_DATA_DIR || join(homedir(), '.corral', 'server')),
     host: env.CORRAL_SERVER_HOST || '127.0.0.1',
@@ -86,6 +91,12 @@ export function parseWarmSeconds(value: string | undefined): number {
   const seconds = Number(value)
   if (!Number.isInteger(seconds) || seconds < 0) throw new Error(`CORRAL_PM_WARM_SECONDS must be a whole number of seconds, got "${value}"`)
   return seconds
+}
+
+function mcpUrl(env: NodeJS.ProcessEnv): string | undefined {
+  if (env.CORRAL_MCP_URL) return parseUrl('CORRAL_MCP_URL', env.CORRAL_MCP_URL)
+  const base = env.CORRAL_MCP_GATEWAY_URL || env.CORRAL_FACTORY_URL
+  return base ? `${parseUrl(env.CORRAL_MCP_GATEWAY_URL ? 'CORRAL_MCP_GATEWAY_URL' : 'CORRAL_FACTORY_URL', base)}/mcp` : undefined
 }
 
 function parseUrl(name: string, value: string): string {

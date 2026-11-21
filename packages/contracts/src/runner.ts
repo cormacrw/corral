@@ -19,6 +19,10 @@ export {
 
 // Factory's name on the Stable network
 export const FACTORY_APP = 'factory'
+// Factory's tools for agents, as toolsets (D37): reading, and acting. Agents
+// outside Corral may only read.
+export const FACTORY_READ_TOOLSET = 'factory.read'
+export const FACTORY_ACT_TOOLSET = 'factory.act'
 
 // ── Setup jobs: short requests that return data and change nothing on GitHub
 // except where the server asks it to through `github` ─────────────────────────

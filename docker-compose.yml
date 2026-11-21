@@ -1,6 +1,7 @@
-# Corral on the home server (D12, D14, D34, D36): web, server (Factory),
-# reins, stable, runner and postgres on a private network. Web is published for the
-# Cloudflare Tunnel. Stable's runner-only listener defaults to loopback; set
+# Corral on the home server (D12, D14, D34, D36, D37): web, server (Factory),
+# reins, stable, mcp, runner and postgres on a private network. Web and the
+# MCP gateway are published for the Cloudflare Tunnel, each on its own
+# hostname (docs/operations/mcp-clients.md). Stable's runner-only listener defaults to loopback; set
 # its host binding to the Tailscale IP for remote runners. The server API,
 # Stable's API and Postgres stay inside the network.
 # No Docker socket is mounted anywhere.
@@ -78,6 +79,10 @@ services:
       CORRAL_REINS_URL: http://reins:4400
       # Where other apps reach Factory's agent tools, registered with Stable (D37)
       CORRAL_FACTORY_URL: http://server:4100
+      # The MCP gateway runs as its own service; Settings → MCP shows the
+      # public address agents outside Corral connect to (D37)
+      CORRAL_MCP_GATEWAY_URL: http://mcp:4500
+      CORRAL_MCP_URL: ${CORRAL_MCP_URL:-}
     # 4100 (the HTTP API) is deliberately not published
     volumes:
       - server-data:/data/server
@@ -153,6 +158,41 @@ services:
       CORRAL_PM_WARM_SECONDS: ${CORRAL_PM_WARM_SECONDS:-300}
     # 4400 (Reins' API) is deliberately not published: web proxies /api/reins
     mem_limit: ${CORRAL_REINS_MEMORY:-512m}
+    logging: *logging
+    restart: unless-stopped
+
+  # The MCP gateway for agents outside Corral (D37): every app's tools, for a
+  # Corral token made in Settings → MCP
+  mcp:
+    build:
+      context: .
+      dockerfile: apps/mcp/Dockerfile
+      args:
+        CORRAL_BUILD_SHA: ${CORRAL_BUILD_SHA:-development}
+    container_name: corral-mcp
+    depends_on:
+      postgres:
+        condition: service_healthy
+      stable:
+        condition: service_started
+    environment:
+      # The tokens are in the Corral database's corral schema (D35)
+      CORRAL_DATABASE_URL: postgres://corral:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/corral
+      # Stable's registry says where every app's tools are
+      CORRAL_STABLE_URL: http://stable:4300
+      CORRAL_STABLE_APP_TOKEN: ${CORRAL_STABLE_APP_TOKEN:?set CORRAL_STABLE_APP_TOKEN in .env}
+    ports:
+      # Point the tunnel's MCP hostname at this port, behind a Cloudflare
+      # Access service-token policy. Loopback by default: only the host's
+      # cloudflared reaches it.
+      - "${CORRAL_MCP_BIND_ADDRESS:-127.0.0.1}:${CORRAL_MCP_PORT:-4500}:4500"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4500/api/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 15s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    mem_limit: ${CORRAL_MCP_MEMORY:-256m}
     logging: *logging
     restart: unless-stopped
 

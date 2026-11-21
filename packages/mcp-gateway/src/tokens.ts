@@ -1,16 +1,16 @@
 import type { AppToolbox } from '@corral/app-tools'
-import type { CreatedMcpToken, CreateMcpTokenInput, McpSettings, McpToken, McpToolset } from '@corral/contracts'
+import { ApiFailure, FACTORY_ACT_TOOLSET, type CreatedMcpToken, type CreateMcpTokenInput, type McpSettings, type McpToken, type McpToolset } from '@corral/contracts'
 import { schema, type Database } from '@corral/db'
-import type { GatewayAuth, GatewayToken } from '@corral/mcp-gateway'
+import type { GatewayAuth, GatewayToken } from './index.ts'
 import { asc, eq } from 'drizzle-orm'
 import { createHash, randomBytes } from 'node:crypto'
-import { ApiFailure } from './errors.ts'
-import { FACTORY_ACT_TOOLSET } from './factory-tools.ts'
 
 const { mcpTokens } = schema
 
 // Tokens for agents outside Corral (D37, docs/mcp.md): made, listed and
-// revoked in Settings → MCP, and checked on every gateway request. Only the
+// revoked in Settings → MCP (through the Factory server), and checked on every
+// gateway request, wherever the gateway runs. They're in the shared `corral`
+// schema, so both open the same table. Only the
 // secret's hash is kept, so a lost secret means a new token.
 
 // Toolsets a token can't be given, because their tools refuse outside callers

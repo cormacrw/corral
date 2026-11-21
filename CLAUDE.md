@@ -8,7 +8,7 @@ Current phase: local-only POC, single user, agents run through the user's own lo
 
 No local Docker or Postgres is needed. Node 26 runs the TypeScript directly.
 
-- `pnpm dev`: web, server (Factory), Stable and a runner for this checkout, on free ports written to `.corral/dev.json`. Stable runs as its own process here; the demo and tests run it inside the server (`docs/decisions.md` D34)
+- `pnpm dev`: web, server (Factory), Stable, Reins, the MCP gateway and a runner for this checkout, on free ports written to `.corral/dev.json`. Stable runs as its own process here; the demo and tests run it inside the server (`docs/decisions.md` D34)
 - `pnpm dev:demo`: web and server (with Stable inside it) on seeded demo data (every board state, Inbox items, Plan threads, PRs), with a fake GitHub and no agents. Use it to see or check UI without setting anything up. `--reseed` starts the data over (`.corral/wiki/demo-data.md`)
 - `pnpm run check`: the full gate (lint, typecheck, build, tests). Agent runs check what their prompt asks for, because `CORRAL_CHECK_SCOPE` narrows it (`.corral/wiki/bounded-checks.md`). `CORRAL_CHECK_CPUS` sets its parallelism (default 2)
 - One test file: `pnpm --filter @corral/server exec vitest run src/x.test.ts`

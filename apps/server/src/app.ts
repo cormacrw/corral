@@ -21,7 +21,7 @@ import type { Reins } from '@corral/reins'
 import { apiTiming, type PerformanceSamples } from './performance.ts'
 import { ApiFailure, fromDatabaseError, notFound, requireHuman } from './errors.ts'
 import type { McpGateway } from '@corral/mcp-gateway'
-import type { McpTokens } from './mcp-tokens.ts'
+import type { McpTokens } from '@corral/mcp-gateway/tokens'
 import { checkThumbnail, readThumbnail, thumbnailHash } from './thumbnails.ts'
 import { byteRange } from './byte-range.ts'
 import { createAttachment, readAttachment } from './attachments.ts'
@@ -96,7 +96,7 @@ export interface AppDeps {
   reins: Reins | null
   // Tokens for agents outside Corral, and the gateway they connect to (D37)
   mcp: McpTokens
-  gateway: Pick<McpGateway, 'handle'>
+  gateway: Pick<McpGateway, 'handle'> | null
 }
 
 const taskNumber = (value: string) => {

@@ -17,6 +17,8 @@ interface ListenerOptions {
   stableLinked?: boolean | undefined
   // Reins runs standalone (CORRAL_REINS_URL), so this server doesn't serve /api/reins
   reinsLinked?: boolean | undefined
+  // The MCP gateway runs on its own (apps/mcp), so this server doesn't serve /mcp
+  mcpLinked?: boolean | undefined
   // The token every Corral app shares (CORRAL_STABLE_APP_TOKEN): other apps
   // call Factory's agent tools with it. Without one they're refused.
   appToken?: string | undefined
@@ -78,7 +80,12 @@ export function createServerApp(deps: AppDeps, options: ListenerOptions = {}) {
     // Factory's tools for any app's agent (D36), read once a call comes in
     root.route('/api/agent-tools', appToolRoutes(FACTORY_TOOLS_APP, () => deps.orchestrator.appTools, options.appToken))
     // The MCP gateway for agents outside Corral (D37), which checks its own tokens
-    root.all('/mcp', context => deps.gateway.handle(context.req.raw))
+    if (!options.mcpLinked) {
+      root.all('/mcp', (context) => {
+        if (!deps.gateway) throw new Error('The MCP gateway is not served by this server')
+        return deps.gateway.handle(context.req.raw)
+      })
+    }
     // What standalone Reins asks of Factory about its conversations (D36)
     root.route(FACTORY_LINK_PATH, reinsLinkRoutes(() => deps.orchestrator.forReins, options.appToken))
     // Reins in this process unless it runs standalone (D36), as Stable is above

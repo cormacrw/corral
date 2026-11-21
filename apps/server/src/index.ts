@@ -43,6 +43,8 @@ const booted = await boot({
   // Where other apps reach Factory's tools, registered with Stable (D37)
   factoryUrl: config.factoryUrl,
   mcpUrl: config.mcpUrl,
+  // The gateway on its own (D37), or /mcp on this server
+  mcpGateway: !config.mcpGatewayUrl,
   // Reins standalone (D36), or inside this process keeping conversations warm this long
   reins: config.reinsUrl ? { url: config.reinsUrl, appToken: config.appToken! } : undefined,
   warmSeconds: config.warmSeconds,

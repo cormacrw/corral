@@ -1,7 +1,7 @@
-import type { AppToolbox, AppToolContext } from '@corral/app-tools'
-import { appTool, toolContent, type ToolOutcome } from '@corral/stable-runner/tool-server'
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import type { AppToolbox, AppToolContext, AppToolOutcome, AppToolSpec } from '@corral/app-tools'
+import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
+import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { Hono } from 'hono'
 import { randomUUID } from 'node:crypto'
 
@@ -39,9 +39,11 @@ export interface McpGatewayOptions {
 interface Session {
   token: GatewayToken
   transport: WebStandardStreamableHTTPServerTransport
-  server: McpServer
+  server: Server
   lastSeen: number
 }
+
+type ToolOutcome = Exclude<AppToolOutcome, { ok: 'confirm' }>
 
 const DEFAULT_IDLE_MS = 60 * 60 * 1000
 const SESSION_HEADER = 'mcp-session-id'
@@ -91,7 +93,7 @@ export class McpGateway {
 
   // A new session: only an initialize request makes one, which the transport checks
   async #open(token: GatewayToken, request: Request): Promise<Response> {
-    const session: Session = { token, lastSeen: this.#d.now(), server: new McpServer({ name: 'corral', version: '1' }), transport: null! }
+    const session: Session = { token, lastSeen: this.#d.now(), server: new Server({ name: 'corral', version: '1' }, { capabilities: { tools: {} } }), transport: null! }
     session.transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
       enableJsonResponse: true,
@@ -102,34 +104,41 @@ export class McpGateway {
         this.#sessions.delete(id)
       }
     })
-    await this.#offer(session)
+    this.#offer(session)
     await session.server.connect(session.transport)
     const response = await session.transport.handleRequest(request)
     if (!session.transport.sessionId || !this.#sessions.has(session.transport.sessionId)) {
       await session.server.close()
       return response
     }
-    await this.#d.auth.opened?.(token, session.server.server.getClientVersion()?.name ?? null).catch((error: unknown) => {
+    await this.#d.auth.opened?.(token, session.server.getClientVersion()?.name ?? null).catch((error: unknown) => {
       console.warn(`Recording an MCP session failed: ${error instanceof Error ? error.message : String(error)}`)
     })
     return response
   }
 
-  // The token's tools, as the registry lists them when the session opens
-  async #offer(session: Session): Promise<void> {
-    const specs = (await this.#d.toolbox.specs()).filter(spec => session.token.toolsets.includes(spec.toolset) && spec.confirm !== 'always')
-    for (const spec of specs) {
-      const served = appTool(spec)
-      session.server.registerTool(spec.name, { description: spec.description, inputSchema: served.inputSchema }, async (input: Record<string, unknown>) => {
-        return toolContent(await this.#call(session, spec.name, input), served.indent)
-      })
-    }
+  // The token's tools as the registry lists them now, on every request, so
+  // an app that registers later is there without a new session. Each tool is
+  // served with its own JSON Schema; the owning app checks the input.
+  #offer(session: Session): void {
+    session.server.setRequestHandler(ListToolsRequestSchema, async () => ({
+      tools: (await this.#tools(session)).map(spec => ({ name: spec.name, description: spec.description, inputSchema: { ...spec.inputSchema, type: 'object' as const } }))
+    }))
+    session.server.setRequestHandler(CallToolRequestSchema, async (request) => {
+      const { name, arguments: input = {} } = request.params
+      const offered = (await this.#tools(session)).some(spec => spec.name === name)
+      return content(offered ? await this.#call(session, name, input) : { ok: false, error: `${name} isn't one of this token's tools` })
+    })
+  }
+
+  async #tools(session: Session): Promise<AppToolSpec[]> {
+    return (await this.#d.toolbox.specs()).filter(spec => session.token.toolsets.includes(spec.toolset) && spec.confirm !== 'always')
   }
 
   async #call(session: Session, tool: string, input: Record<string, unknown>): Promise<ToolOutcome> {
     const { token } = session
     const context: AppToolContext = {
-      caller: { kind: 'external', tokenId: token.id, tokenName: token.name, client: session.server.server.getClientVersion()?.name ?? null, sessionId: session.transport.sessionId ?? '' },
+      caller: { kind: 'external', tokenId: token.id, tokenName: token.name, client: session.server.getClientVersion()?.name ?? null, sessionId: session.transport.sessionId ?? '' },
       toolsets: [...token.toolsets],
       projectId: null,
       conversationId: null,
@@ -157,6 +166,20 @@ export class McpGateway {
     this.#sessions.delete(id)
     await session?.transport.close().catch(() => {})
     await session?.server.close().catch(() => {})
+  }
+}
+
+// A tool's outcome as MCP content: text (JSON unless it's a string), and any
+// images it carries (evidence screenshots, task attachments)
+function content(outcome: ToolOutcome) {
+  if (!outcome.ok) return { content: [{ type: 'text' as const, text: outcome.error }], isError: true }
+  const images = (outcome.result as { images?: { mimeType: string, dataBase64: string }[] } | null)?.images ?? []
+  const rest = images.length ? { ...(outcome.result as object), images: undefined } : outcome.result
+  return {
+    content: [
+      { type: 'text' as const, text: typeof rest === 'string' ? rest : JSON.stringify(rest, null, 2) },
+      ...images.map(image => ({ type: 'image' as const, data: image.dataBase64, mimeType: image.mimeType }))
+    ]
   }
 }
 
