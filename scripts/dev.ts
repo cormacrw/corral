@@ -1,14 +1,16 @@
-// `pnpm dev`: starts web, server and runner for this checkout. Several
+// `pnpm dev`: starts web, server, Stable and a runner for this checkout. Several
 // checkouts (e.g. agents in separate worktrees) can run at once: each gets its
 // own data dir under .corral/ and its own ports, written to .corral/dev.json
-// so tools and agents can find this instance.
+// so tools and agents can find this instance. Stable runs as its own
+// process, as when deployed (D34): the runner dials it and the server links to it.
 //
 // `pnpm dev:demo` (`--demo`) runs web and server on a seeded demo instead:
 // data in .corral/demo/server, seeded on first start (`--reseed` starts
 // over), a saved fake GitHub and, instead of the runner, a demo one that
 // only answers the PM with a note, so no agent ever starts
-// (apps/server/src/demo/seed.ts).
+// (apps/server/src/demo/seed.ts). Stable runs inside the server there.
 import { spawn, spawnSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
@@ -27,6 +29,8 @@ const demoDataDir = join(instanceDir, 'demo', 'server')
 const serverPort = await pickPort(process.env.CORRAL_SERVER_PORT, DEFAULT_SERVER_PORT)
 const webPort = await pickPort(process.env.CORRAL_WEB_PORT, 3000)
 const serverUrl = `http://${host}:${serverPort}`
+const stablePort = demo ? null : await pickPort(process.env.CORRAL_STABLE_PORT, 4300)
+const stableUrl = stablePort ? `http://${host}:${stablePort}` : null
 
 const env = {
   ...process.env,
@@ -38,6 +42,14 @@ const env = {
   CORRAL_PUBLIC_URL: process.env.CORRAL_PUBLIC_URL || `http://localhost:${webPort}`,
   CORRAL_SERVER_DATA_DIR: demo ? demoDataDir : process.env.CORRAL_SERVER_DATA_DIR || join(instanceDir, 'server'),
   CORRAL_RUNNER_DATA_DIR: process.env.CORRAL_RUNNER_DATA_DIR || join(instanceDir, 'runner'),
+  ...(stableUrl && {
+    CORRAL_STABLE_HOST: host,
+    CORRAL_STABLE_PORT: String(stablePort),
+    CORRAL_STABLE_URL: stableUrl,
+    CORRAL_STABLE_DATA_DIR: process.env.CORRAL_STABLE_DATA_DIR || join(instanceDir, 'stable'),
+    // A fresh secret each start: only this checkout's server attaches
+    CORRAL_STABLE_APP_TOKEN: randomBytes(24).toString('base64url')
+  }),
   ...(demo && { CORRAL_DEMO: '1' })
 }
 
@@ -50,15 +62,16 @@ const instance: DevInstance = {
   pid: process.pid,
   webUrl: `http://localhost:${webPort}`,
   serverUrl,
+  stableUrl,
   serverDataDir: env.CORRAL_SERVER_DATA_DIR,
   runnerDataDir: env.CORRAL_RUNNER_DATA_DIR,
   demo
 }
 await mkdir(instanceDir, { recursive: true })
 await writeFile(join(root, DEV_INSTANCE_FILE), JSON.stringify(instance, null, 2) + '\n')
-console.log(`corral dev${demo ? ' (demo)' : ''}: web ${instance.webUrl}, server ${serverUrl} (details in .corral/dev.json)`)
+console.log(`corral dev${demo ? ' (demo)' : ''}: web ${instance.webUrl}, server ${serverUrl}${stableUrl ? `, Stable ${stableUrl}` : ''} (details in .corral/dev.json)`)
 
-const turbo = spawn('turbo', ['run', 'dev', ...(demo ? ['--filter=!@corral/runner'] : []), ...turboArgs], { cwd: root, env, stdio: 'inherit' })
+const turbo = spawn('turbo', ['run', 'dev', ...(demo ? ['--filter=!@corral/runner', '--filter=!@corral/stable-service'] : []), ...turboArgs], { cwd: root, env, stdio: 'inherit' })
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => turbo.kill(signal))
 }

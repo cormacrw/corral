@@ -37,6 +37,9 @@ const booted = await boot({
     ...(config.runnerListen ? [{ ...config.runnerListen, runnerOnly: true }] : [])
   ],
   runnerToken: config.runnerToken,
+  // The Stable service, or Stable inside this process keeping its machines here (D34)
+  stable: config.stable,
+  stableDataDir: join(config.dataDir, 'stable'),
   start: true
 })
 const [server, runnerServer] = booted.servers as [RunningServer, RunningServer | undefined]
@@ -45,8 +48,12 @@ const stopDemoRunner = demo
   : undefined
 printReady(`Corral API ready in ${formatDuration(process.uptime() * 1000)}`, {
   API: `${server.url}/api`,
-  Runner: `${server.url.replace(/^http/, 'ws')}/runner`,
-  ...(runnerServer ? { 'Tailnet runner': `${runnerServer.url.replace(/^http/, 'ws')}/runner` } : {}),
+  ...(config.stable
+    ? { Stable: config.stable.url }
+    : {
+        Runner: `${server.url.replace(/^http/, 'ws')}/runner`,
+        ...(runnerServer ? { 'Tailnet runner': `${runnerServer.url.replace(/^http/, 'ws')}/runner` } : {})
+      }),
   ...(demo ? { Demo: 'fake GitHub and a PM-only demo runner; no agent work starts' } : {}),
   Database: location.driver === 'postgres'
     ? `Postgres ${redactUrl(location.url)}`

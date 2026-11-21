@@ -1,4 +1,5 @@
-import { RUNNER_PROTOCOL_VERSION, RUNNER_ROLES, type AgentTool, type RunnerMessage, type ServerMessage, type SetupJobResult } from '@corral/contracts'
+import { FACTORY_APP, RUNNER_PROTOCOL_VERSION, RUNNER_ROLES, type AgentTool, type RunnerMessage, type ServerMessage, type SetupJobResult } from '@corral/contracts'
+import type { RunnerHello, RunnerToStable, StableToRunner } from '@corral/stable'
 import { AGENT_TOOL_CONTRACT } from '@corral/contracts/agent-tools'
 import { AGENT_RUNTIME_IDS } from '@corral/core'
 import WebSocket from 'ws'
@@ -34,12 +35,44 @@ export function answerSetupJob(job: Extract<ServerMessage, { type: 'job.request'
   return null
 }
 
+type ActiveRuns = { runId: string, leaseEpoch: number }[]
+
+// What a fake runner hears: Factory's own messages, unwrapped from Stable's
+// envelopes, and Stable's welcome and drain
+export type FakeReceived = ServerMessage | Exclude<StableToRunner, { type: 'app' }>
+
+// What a fake runner says, with Factory's runs where Stable keeps them per
+// app (D34): a hello or heartbeat lists only Factory's runs
+export type FakeHello = Omit<RunnerHello, 'type' | 'apps' | 'commit'> & { commit?: string, toolContract?: string, activeRuns?: ActiveRuns }
+export type FakeSent =
+  | RunnerMessage
+  | ({ type: 'hello' } & FakeHello)
+  | { type: 'heartbeat', sentAt?: number, activeRuns: ActiveRuns }
+  | Extract<RunnerToStable, { type: 'runner.draining' | 'runner.update-status' }>
+
+// The Stable wire form of what a fake runner says
+export function toStable(message: FakeSent): RunnerToStable {
+  if (message.type === 'hello') {
+    const { activeRuns = [], toolContract = AGENT_TOOL_CONTRACT, type, ...rest } = message
+    return { type, ...rest, commit: rest.commit ?? 'development', apps: { [FACTORY_APP]: { toolContract, activeRuns } } }
+  }
+  if (message.type === 'heartbeat') return { type: 'heartbeat', ...(message.sentAt !== undefined && { sentAt: message.sentAt }), apps: { [FACTORY_APP]: message.activeRuns } }
+  if (message.type === 'runner.draining' || message.type === 'runner.update-status') return message
+  return { type: 'app', app: FACTORY_APP, message }
+}
+
+// What a runner hears, with Factory's messages out of their envelopes
+export function unwrap(wire: StableToRunner): FakeReceived {
+  return wire.type === 'app' ? wire.message as ServerMessage : wire
+}
+
 // A fake runner: a WebSocket client that records what the server sends and
 // lets tests, and the demo (src/demo/), answer as a runner would
 export class FakeRunner {
   socket: WebSocket
-  received: ServerMessage[] = []
-  #waiters: { match: (m: ServerMessage) => boolean, resolve: (m: ServerMessage) => void }[] = []
+  received: FakeReceived[] = []
+  #waiters: { match: (m: FakeReceived) => boolean, resolve: (m: FakeReceived) => void }[] = []
+  #listeners = new Set<(m: FakeReceived) => void>()
 
   // Answers setup jobs the server sends (e.g. cleanup_worktrees). Both CLIs
   // are installed and signed in unless a test says otherwise. Throwing
@@ -56,7 +89,9 @@ export class FakeRunner {
   constructor(socket: WebSocket) {
     this.socket = socket
     socket.on('message', (data) => {
-      const message = JSON.parse(String(data)) as ServerMessage
+      const wire = JSON.parse(String(data)) as StableToRunner
+      const message = wire.type === 'app' ? wire.message as ServerMessage : wire
+      for (const listener of this.#listeners) listener(message)
       if (message.type === 'job.request') {
         void (async () => {
           try {
@@ -74,32 +109,38 @@ export class FakeRunner {
   }
 
   // Takes every role and runtime with plenty of slots unless a test says otherwise
-  static async connect(url: string, activeRuns: { runId: string, leaseEpoch: number }[] = [], runnerId = 'r1', capacity: Partial<Omit<Extract<RunnerMessage, { type: 'hello' }>, 'type'>> = {}): Promise<FakeRunner> {
+  static async connect(url: string, activeRuns: { runId: string, leaseEpoch: number }[] = [], runnerId = 'r1', capacity: Partial<FakeHello> = {}): Promise<FakeRunner> {
     const socket = new WebSocket(`${url.replace('http', 'ws')}/runner`)
     const runner = new FakeRunner(socket)
     await new Promise(resolve => socket.once('open', resolve))
-    runner.send({ type: 'hello', protocol: RUNNER_PROTOCOL_VERSION, commit: 'development', toolContract: AGENT_TOOL_CONTRACT, runnerId, name: runnerId, activeRuns, slots: 10, runtimes: [...AGENT_RUNTIME_IDS], roles: [...RUNNER_ROLES], ...capacity })
+    runner.send({ type: 'hello', protocol: RUNNER_PROTOCOL_VERSION, commit: 'development', runnerId, name: runnerId, activeRuns, slots: 10, runtimes: [...AGENT_RUNTIME_IDS], roles: [...RUNNER_ROLES], ...capacity })
     await runner.next('welcome')
     return runner
   }
 
-  send(message: RunnerMessage): void {
-    this.socket.send(JSON.stringify(message))
+  send(message: FakeSent): void {
+    this.socket.send(JSON.stringify(toStable(message)))
   }
 
-  next<T extends ServerMessage['type']>(type: T, match: (m: Extract<ServerMessage, { type: T }>) => boolean = () => true): Promise<Extract<ServerMessage, { type: T }>> {
-    const matcher = (m: ServerMessage) => m.type === type && match(m as Extract<ServerMessage, { type: T }>)
+  // Every message as it arrives, unwrapped
+  subscribe(listener: (m: FakeReceived) => void): () => void {
+    this.#listeners.add(listener)
+    return () => this.#listeners.delete(listener)
+  }
+
+  next<T extends FakeReceived['type']>(type: T, match: (m: Extract<FakeReceived, { type: T }>) => boolean = () => true): Promise<Extract<FakeReceived, { type: T }>> {
+    const matcher = (m: FakeReceived) => m.type === type && match(m as Extract<FakeReceived, { type: T }>)
     const already = this.received.find(matcher)
     if (already) {
       this.received.splice(this.received.indexOf(already), 1)
-      return Promise.resolve(already as Extract<ServerMessage, { type: T }>)
+      return Promise.resolve(already as Extract<FakeReceived, { type: T }>)
     }
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error(`No ${type} message within 5 s`)), 5000)
       this.#waiters.push({ match: matcher, resolve: (m) => {
         clearTimeout(timer)
         this.received.splice(this.received.indexOf(m), 1)
-        resolve(m as Extract<ServerMessage, { type: T }>)
+        resolve(m as Extract<FakeReceived, { type: T }>)
       } })
     })
   }

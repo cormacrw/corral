@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import WebSocket from 'ws'
 import { RunnerDisconnected, RUNNER_STALE_MS, type RunnerHub } from './runner-hub.ts'
 import type { RunningServer } from './server.ts'
+import { toStable } from './fake-runner.ts'
 import { createTestApp, type TestApp } from './test-app.ts'
 
 // A fake runner over a real WebSocket against a real server
@@ -35,7 +36,7 @@ describe('runner connection', () => {
     const closed = new Promise<number>(resolve => connection.once('close', resolve))
     const welcomed = new Promise<void>(resolve => connection.on('message', data => JSON.parse(String(data)).type === 'welcome' && resolve()))
     await new Promise(resolve => connection.once('open', resolve))
-    connection.send(JSON.stringify({ type: 'hello', protocol: RUNNER_PROTOCOL_VERSION, commit: 'development', toolContract: AGENT_TOOL_CONTRACT, runnerId: 'silent', name: 'silent', activeRuns: [], slots: 1, runtimes: ['claude-code'], roles: ['developer'] }))
+    connection.send(JSON.stringify(toStable({ type: 'hello', protocol: RUNNER_PROTOCOL_VERSION, commit: 'development', toolContract: AGENT_TOOL_CONTRACT, runnerId: 'silent', name: 'silent', activeRuns: [], slots: 1, runtimes: ['claude-code'], roles: ['developer'] })))
     await welcomed
     const job = hub.request({ kind: 'detect_clis' })
     const lastHeard = Date.parse(hub.status().runners[0]!.lastHeartbeatAt)
@@ -54,13 +55,14 @@ describe('runner connection', () => {
     socket = connection
     const welcomed = new Promise<void>((resolve) => {
       connection.on('message', (data) => {
-        const message = JSON.parse(String(data)) as ServerMessage
-        if (message.type === 'welcome') resolve()
-        if (message.type === 'job.request') connection.send(JSON.stringify(onJob(message)))
+        const wire = JSON.parse(String(data)) as { type: string, message?: ServerMessage }
+        if (wire.type === 'welcome') resolve()
+        const message = wire.message
+        if (wire.type === 'app' && message?.type === 'job.request') connection.send(JSON.stringify(toStable(onJob(message))))
       })
     })
     await new Promise(resolve => connection.once('open', resolve))
-    connection.send(JSON.stringify({ type: 'hello', protocol: RUNNER_PROTOCOL_VERSION, commit: 'development', toolContract: AGENT_TOOL_CONTRACT, runnerId: 'r1', name: 'test-runner', activeRuns: [], slots: 1, runtimes: ['claude-code'], roles: ['developer'] } satisfies RunnerMessage))
+    connection.send(JSON.stringify(toStable({ type: 'hello', protocol: RUNNER_PROTOCOL_VERSION, commit: 'development', toolContract: AGENT_TOOL_CONTRACT, runnerId: 'r1', name: 'test-runner', activeRuns: [], slots: 1, runtimes: ['claude-code'], roles: ['developer'] })))
     await welcomed
     return connection
   }

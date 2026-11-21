@@ -10,6 +10,7 @@ WORKDIR /app
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY patches patches
 COPY packages/tsconfig/package.json packages/tsconfig/
+COPY packages/stable/package.json packages/stable/
 COPY packages/core/package.json packages/core/
 COPY packages/contracts/package.json packages/contracts/
 COPY packages/db/package.json packages/db/
@@ -18,6 +19,7 @@ COPY apps/server/package.json apps/server/
 RUN --mount=type=cache,id=corral-pnpm,target=/pnpm/store,sharing=locked \
   pnpm install --store-dir /pnpm/store --frozen-lockfile --prod --filter @corral/server...
 
+COPY packages/stable packages/stable
 COPY packages/core packages/core
 COPY packages/contracts packages/contracts
 COPY packages/db packages/db

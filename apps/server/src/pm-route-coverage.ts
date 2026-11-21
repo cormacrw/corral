@@ -15,6 +15,11 @@ export const pmRouteTools: Record<string, readonly string[]> = Object.fromEntrie
 export const pmRouteExclusions: Record<string, string> = {
   [`GET ${RUNNER_PATH}/version`]: 'Runner updater compatibility probe before reconnecting; protocol and build information is available to PM through get_status.',
   [`GET ${RUNNER_PATH}`]: 'Internal authenticated runner WebSocket transport; PM tools travel over it, rather than opening it themselves.',
+  // Stable's own API (D34), served here only while Stable is embedded
+  'GET /api/stable/status': 'Stable module of the web app; PM reads the same runners through get_status.',
+  'POST /api/stable/runners/:runnerId/update': 'Operator-only runner drain/update request on Stable; PM can inspect update state with get_status but cannot trigger runner replacement.',
+  'DELETE /api/stable/runners/:runnerId': 'Operator-only: forgetting a machine revokes its credential.',
+  'POST /api/stable/join-tokens': 'Operator-only: a join token lets a new machine onto the network, so only a human issues one.',
   'ALL /api/*': 'Raw-path design-file middleware: serves sandboxed prototype bytes and rejects traversal before URL normalization; otherwise calls next. Not a general API endpoint.',
   ...Object.fromEntries(apiRoutes.flatMap(([route, spec]) => spec.noPm !== undefined ? [[route, spec.noPm]] : []))
 }

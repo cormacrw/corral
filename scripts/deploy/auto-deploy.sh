@@ -130,7 +130,7 @@ wait_for_idle() {
 # good image.
 keep_previous_images() {
   local svc container running want
-  for svc in server runner web; do
+  for svc in server stable runner web; do
     container=$(docker compose ps -q "$svc" 2>/dev/null || true)
     [ -n "$container" ] || continue
     running=$(docker inspect -f '{{.Image}}' "$container" 2>/dev/null || true)

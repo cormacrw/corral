@@ -13,7 +13,7 @@ main() {
   inspection=$(docker inspect corral-remote-runner)
   data=$(jq -r '.[0].Mounts[] | select(.Destination == "/data/runner") | .Source' <<< "$inspection")
   [[ -n "$data" ]] || { echo 'Runner mount unavailable'; exit 0; }
-  target=$(python3 "$io" target <<< "$inspection")
+  target=$(python3 "$io" target "$data" <<< "$inspection")
   snapshot=$(python3 "$io" status "$data")
   [[ $(jq -r .serverCommit <<< "$snapshot") == "$target" ]] || { echo 'Untrusted runner target disagrees with control plane; refusing update'; exit 1; }
   # Read the actual running image commit from Docker, not the writable status file.
@@ -51,7 +51,7 @@ main() {
     sleep 2
   done
   # Revalidate the host-trusted target after a long drain/build.
-  [[ $(python3 "$io" target <<< "$inspection") == "$target" ]] || { echo 'Control-plane target changed; retry next tick'; exit 0; }
+  [[ $(python3 "$io" target "$data" <<< "$inspection") == "$target" ]] || { echo 'Control-plane target changed; retry next tick'; exit 0; }
   feedback restarting
   echo "Replacing idle runner with $target"
   "${compose[@]}" up -d --no-build runner

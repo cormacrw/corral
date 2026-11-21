@@ -1,0 +1,131 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
+import type { Enroller } from './hub.ts'
+import { JOIN_TOKEN_TTL_MS } from './status.ts'
+
+// Join tokens and the per-machine credentials they're swapped for (D34).
+// Only hashes are stored. A token works once, within JOIN_TOKEN_TTL_MS; the
+// runner keeps its credential and presents it from then on, until the machine
+// is forgotten.
+
+const JOIN_PREFIX = 'join_'
+const MACHINE_PREFIX = 'machine_'
+
+interface Machine {
+  runnerId: string
+  name: string
+  credentialHash: string
+  enrolledAt: string
+  lastSeenAt: string
+}
+
+interface Stored {
+  joinTokens: { hash: string, name: string | null, expiresAt: string }[]
+  machines: Machine[]
+}
+
+export class Enrollment implements Enroller {
+  #file: string | null
+  #data: Stored
+  #now: () => number
+
+  // Without a file, nothing survives a restart (tests, the embedded hub)
+  constructor(file: string | null, now: () => number = Date.now) {
+    this.#file = file
+    this.#now = now
+    this.#data = file ? load(file) : { joinTokens: [], machines: [] }
+  }
+
+  issue(name: string | null = null): { token: string, expiresAt: string } {
+    const token = JOIN_PREFIX + randomBytes(24).toString('base64url')
+    const expiresAt = new Date(this.#now() + JOIN_TOKEN_TTL_MS).toISOString()
+    this.#prune()
+    this.#data.joinTokens.push({ hash: hash(token), name, expiresAt })
+    this.#save()
+    return { token, expiresAt }
+  }
+
+  // What a bearer token on a runner socket is: a join token, a machine
+  // credential, or neither
+  check(bearer: string): { kind: 'join', token: string } | { kind: 'machine', runnerId: string } | null {
+    if (bearer.startsWith(JOIN_PREFIX)) {
+      const known = this.#data.joinTokens.some(t => same(t.hash, hash(bearer)) && Date.parse(t.expiresAt) > this.#now())
+      return known ? { kind: 'join', token: bearer } : null
+    }
+    if (bearer.startsWith(MACHINE_PREFIX)) {
+      const machine = this.#data.machines.find(m => same(m.credentialHash, hash(bearer)))
+      return machine ? { kind: 'machine', runnerId: machine.runnerId } : null
+    }
+    return null
+  }
+
+  // Uses up the token; a runner that joins again under the same ID gets a
+  // new credential and the old one stops working
+  enroll(token: string, runnerId: string, name: string): string | null {
+    this.#prune()
+    const index = this.#data.joinTokens.findIndex(t => same(t.hash, hash(token)))
+    if (index < 0) return null
+    const joined = this.#data.joinTokens.splice(index, 1)[0]!
+    const credential = MACHINE_PREFIX + randomBytes(32).toString('base64url')
+    const now = new Date(this.#now()).toISOString()
+    this.#data.machines = this.#data.machines.filter(m => m.runnerId !== runnerId)
+    this.#data.machines.push({ runnerId, name: joined.name || name, credentialHash: hash(credential), enrolledAt: now, lastSeenAt: now })
+    this.#save()
+    return credential
+  }
+
+  seen(runnerId: string, name: string): void {
+    const machine = this.#data.machines.find(m => m.runnerId === runnerId)
+    if (!machine) return
+    machine.lastSeenAt = new Date(this.#now()).toISOString()
+    machine.name = name
+    this.#save()
+  }
+
+  forget(runnerId: string): void {
+    const before = this.#data.machines.length
+    this.#data.machines = this.#data.machines.filter(m => m.runnerId !== runnerId)
+    if (this.#data.machines.length !== before) this.#save()
+  }
+
+  enrolled(runnerId: string): boolean {
+    return this.#data.machines.some(m => m.runnerId === runnerId)
+  }
+
+  #prune(): void {
+    this.#data.joinTokens = this.#data.joinTokens.filter(t => Date.parse(t.expiresAt) > this.#now())
+  }
+
+  #save(): void {
+    if (!this.#file) return
+    mkdirSync(dirname(this.#file), { recursive: true })
+    const temporary = `${this.#file}.${randomBytes(4).toString('hex')}.tmp`
+    writeFileSync(temporary, JSON.stringify(this.#data, null, 2), { mode: 0o600 })
+    renameSync(temporary, this.#file)
+  }
+}
+
+function load(file: string): Stored {
+  try {
+    const data = JSON.parse(readFileSync(file, 'utf8')) as Partial<Stored>
+    return { joinTokens: data.joinTokens ?? [], machines: data.machines ?? [] }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { joinTokens: [], machines: [] }
+    throw error
+  }
+}
+
+function hash(value: string): string {
+  return createHash('sha256').update(value).digest('hex')
+}
+
+function same(a: string, b: string): boolean {
+  return a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
+}
+
+// Compares a bearer header with the shared runner token in constant time
+export function sharedTokenMatches(header: string | undefined, token: string): boolean {
+  const digest = (value: string) => createHash('sha256').update(value).digest()
+  return timingSafeEqual(digest(header ?? ''), digest(`Bearer ${token}`))
+}

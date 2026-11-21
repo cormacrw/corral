@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "@corral/core": "workspace:*",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "@corral/stable": "workspace:*"
   }
 }

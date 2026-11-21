@@ -11,6 +11,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@corral/stable": "workspace:*",
     "marked": "^17.0.6"
   },
   "devDependencies": {

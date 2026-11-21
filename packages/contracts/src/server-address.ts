@@ -10,6 +10,8 @@ export interface DevInstance {
   pid: number
   webUrl: string
   serverUrl: string
+  // The Stable service runners dial; null when Stable runs inside the server (the demo)
+  stableUrl: string | null
   serverDataDir: string
   runnerDataDir: string
   demo: boolean

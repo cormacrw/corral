@@ -1,0 +1,28 @@
+{
+  "name": "@corral/stable-service",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/index.ts",
+    "start": "node src/index.ts",
+    "lint": "eslint .",
+    "typecheck": "tsc",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@corral/stable": "workspace:*",
+    "@hono/node-server": "^2.1.5",
+    "@hono/node-ws": "^1.3.1",
+    "hono": "^4.13.14"
+  },
+  "devDependencies": {
+    "@corral/stable-runner": "workspace:*",
+    "@corral/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "@types/ws": "^8.18.2",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "ws": "^8.22.0"
+  }
+}

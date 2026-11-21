@@ -80,14 +80,34 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise ValueError('Control-plane redirects are not allowed')
 
 
-def target():
+def credential(path):
+    # A machine added from Stable's "Add machine" has its own credential in its
+    # data mount (D34). It only authenticates: the target it fetches must still
+    # be in reviewed history.
+    parent = directory(path)
+    try:
+        fd = os.open('stable-credential', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        with os.fdopen(fd) as source:
+            if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                raise ValueError('Credential must be a regular file')
+            value = source.read(1025).strip()
+        if not re.fullmatch('machine_[A-Za-z0-9_-]{16,256}', value):
+            raise ValueError('Unexpected credential')
+        return value
+    finally:
+        os.close(parent)
+
+
+def target(path=None):
     # Docker's container configuration is host-owned, unlike files in its volumes.
     env = dict(item.split('=', 1) for item in json.load(sys.stdin)[0]['Config']['Env'] if '=' in item)
-    base = env['CORRAL_SERVER_URL'].rstrip('/')
+    # Stable's runner listener (D34); runners set up before Stable call it CORRAL_SERVER_URL
+    base = (env.get('CORRAL_STABLE_URL') or env['CORRAL_SERVER_URL']).rstrip('/')
     url = urlsplit(base)
     if url.scheme not in ('http', 'https') or not url.hostname or url.username or url.password or url.query or url.fragment or url.path:
         raise ValueError('Expected the configured private control-plane origin')
-    request = urllib.request.Request(base + '/runner/version', headers={'Authorization': 'Bearer ' + env['CORRAL_RUNNER_TOKEN']})
+    token = env.get('CORRAL_RUNNER_TOKEN') or (credential(path) if path else '')
+    request = urllib.request.Request(base + '/runner/version', headers={'Authorization': 'Bearer ' + token})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     with opener.open(request, timeout=10) as response:
         commit = json.loads(response.read(8192))['commit']
@@ -99,7 +119,7 @@ def target():
 if __name__ == '__main__':
     try:
         if sys.argv[1] == 'target':
-            target()
+            target(*sys.argv[2:3])
         elif sys.argv[1] == 'status':
             status(sys.argv[2])
         elif sys.argv[1] == 'feedback':

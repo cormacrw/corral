@@ -1,4 +1,5 @@
-# The runner (D12): git, gh, the claude CLI, a headless Chromium for D4
+# A runner on the Stable network (D12, D34), with every app's runner code
+# (Factory's today): git, gh, the claude CLI, a headless Chromium for D4
 # evidence, and Node/pnpm for the target projects. Agents run inside this
 # container, so it is "the user's machine" for D2. The user signs in to
 # claude, codex and gh here once with `docker exec`; their configs live on volumes.
@@ -33,17 +34,23 @@ WORKDIR /app
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY patches patches
 COPY packages/tsconfig/package.json packages/tsconfig/
+COPY packages/stable/package.json packages/stable/
+COPY packages/stable-runner/package.json packages/stable-runner/
 COPY packages/core/package.json packages/core/
 COPY packages/contracts/package.json packages/contracts/
+COPY packages/factory-runner/package.json packages/factory-runner/
 COPY apps/runner/package.json apps/runner/
 # The store is a BuildKit cache: a lockfile change downloads only what changed
 RUN --mount=type=cache,id=corral-pnpm,target=/pnpm/store,sharing=locked \
   pnpm install --store-dir /pnpm/store --frozen-lockfile --prod --filter @corral/runner...
 
+COPY packages/stable packages/stable
+# Includes packages/stable-runner/skills, which the runner copies into the claude
+# and codex skill directories at startup (they're on volumes, so it can't be baked in)
+COPY packages/stable-runner packages/stable-runner
 COPY packages/core packages/core
 COPY packages/contracts packages/contracts
-# Includes apps/runner/skills, which the runner copies into the claude and
-# codex skill directories at startup (they're on volumes, so it can't be baked in)
+COPY packages/factory-runner packages/factory-runner
 COPY apps/runner apps/runner
 
 ENV NODE_ENV=production

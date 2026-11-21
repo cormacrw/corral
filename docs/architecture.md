@@ -1,21 +1,29 @@
 # Architecture
 
-How the Corral POC is structured. Implements D7 in [decisions.md](decisions.md), and builds on D1 (local-only POC, hosting next), D2 and D18 (the user's own `claude` and `codex` CLIs) and D12 (deployed as Docker containers on the user's server).
+How the Corral POC is structured. Implements D7 and D34 in [decisions.md](decisions.md), and builds on D1 (local-only POC, hosting next), D2 and D18 (the user's own `claude` and `codex` CLIs) and D12 (deployed as Docker containers on the user's server).
 
 ## Processes
 
-Three processes. In development they're all started together by `turbo dev`; when deployed, each runs in its own container (see [Deployment](#deployment-d12)).
+Four processes. Factory (the software factory, `apps/server`) is one app on **Stable**, the runner network (D34); later apps such as the documentation store add a server of their own that attaches to Stable the same way. In development `pnpm dev` starts them all; when deployed, each runs in its own container (see [Deployment](#deployment-d12)).
 
 ```
-┌─────────────┐  HTTP + SSE   ┌──────────────────────┐  WebSocket (runner dials out)  ┌──────────────────────┐
-│  apps/web   │ ────────────▶ │     apps/server      │ ◀────────────────────────────── │     apps/runner      │
-│ Nuxt (UI)   │               │    control plane     │                                 │    local daemon      │
-└─────────────┘               │ API · scheduler ·    │                                 │ worktrees · git ·    │
-                              │ locks · orchestrator │                                 │ spawns agent CLIs ·  │
-                              │ · GitHub · DB        │                                 │ agent tool proxy     │
-                              └──────────────────────┘                                 └──────────────────────┘
-                               moves to hosting later                                   always on hardware the user controls
+┌──────────────┐ HTTP + SSE  ┌──────────────────────┐  /apps WebSocket   ┌──────────────┐  WebSocket (runner dials out) ┌─────────────────────┐
+│   apps/web   │ ──────────▶ │     apps/server      │ ─────────────────▶ │ apps/stable  │ ◀──────────────────────────── │     apps/runner     │
+│ Nuxt shell + │             │ Factory control      │                    │ runner hub:  │                               │ stable-runner core  │
+│ module layers│ ──────────▶ │ plane: API · sched-  │  (later: Docs      │ identity ·   │                               │ + factory-runner    │
+└──────────────┘ /api/stable │ uler · orchestrator ·│   server, same     │ enrollment · │                               │ (+ other apps'      │
+                             │ GitHub · DB          │   link)            │ drain/update │                               │  runner code)       │
+                             └──────────────────────┘                    └──────────────┘                               └─────────────────────┘
 ```
+
+### `apps/stable` and `packages/stable`: the runner network (D34)
+
+- `packages/stable` is the network: the runner ⇄ Stable protocol (`protocol.ts`), `StableHub` (every runner connection, apps attached to it, drain and update state), `Enrollment` (join tokens and hashed machine credentials, `machines.json`), the HTTP and WebSocket routes (`http.ts`: `/runner`, `/runner/version`, `/apps`, `/api/stable/**`) and `StableAppClient`, an app's link to a standalone service (`client.ts`). `./status` and `./runtimes` are free of zod and Node, for the web app.
+- `apps/stable` is the standalone service: an internal listener (runners on the Docker network, apps' `/apps` sockets, `/api/stable`) and an optional runner-only listener for other machines (D25). It drops runners silent for three heartbeats.
+- **Envelopes.** A runner's hello lists each app it has code for, with that app's contract hash and the app's active runs; heartbeats list active runs per app. Everything else an app says to its runner code, and back, is `{ type: 'app', app, message }`, which Stable routes without reading. An app that is restarting misses nothing: Stable holds what its runners said (up to 64 MiB) and hands it over, oldest first, before it reconciles the app's runners.
+- **Reconciliation.** On a runner's hello Stable asks every attached app to reconcile the runs that runner says it has (`runner.connected` ⇢ `runner.reconciled`, 30 s at most) before it welcomes the runner, so no app sends it work its snapshot didn't include. An app that attaches later reconciles every online runner then, and takes no work to one until it has.
+- **Slots** are the machine's. Each app reports its own live runs per runner (`in-use`); Stable adds them up, and each app sees `slotsInUseElsewhere` and places onto what's left.
+- **Embedded.** Without `CORRAL_STABLE_URL` the Factory server creates a `StableHub` itself and mounts Stable's routes, so tests (`FakeRunner` speaks the Stable protocol) and the demo need nothing else.
 
 ### `apps/web`: Nuxt + shadcn-nuxt
 
@@ -41,7 +49,7 @@ Three processes. In development they're all started together by `turbo dev`; whe
 
 ### Runner connections and ownership
 
-The server keeps connections keyed by runner ID. A connection becomes available for dispatch after its hello snapshot is reconciled. Different IDs coexist; a reconnect replaces only that ID's socket and rejects only its pending setup jobs. Each dispatched run records its nullable `runnerId` before assignment; historical rows remain null. Stops, messages, lease-expiry stops and run traffic are scoped to that owner. Reconnect reconciliation interrupts only that runner's missing runs, and heartbeats renew only its leases.
+Stable keeps connections keyed by runner ID; Factory's `RunnerHub` (`apps/server/src/runner-hub.ts`) is Factory's view of them through its app session, with the same interface whether Stable is embedded or linked. A connection becomes available for dispatch after its hello snapshot is reconciled. Different IDs coexist; a reconnect replaces only that ID's socket and rejects only its pending setup jobs. Each dispatched run records its nullable `runnerId` before assignment; historical rows remain null. Stops, messages, lease-expiry stops and run traffic are scoped to that owner. Reconnect reconciliation interrupts only that runner's missing runs, and heartbeats renew only its leases.
 
 A run's `run.started`, `run.events` and `run.ended` go through a per-run ordered outbox on the runner. Whatever the socket can't take waits there and is replayed after the next `welcome`, and the run stays in `hello` and heartbeats until `run.ended` has been handed to an open, hello'd socket, so a dropped connection doesn't turn a run's real exit into "interrupted". The outbox holds 16 MiB per run; past that the oldest events go, with a transcript note saying how many. It lives in memory, so a runner restart loses it. There's no ack: what a half-dead socket accepted is lost, and the runner closes a socket after two heartbeats with nothing back from the server. A run the server has already ended may report `run.ended` late, which only adds its last activity, WIP commit and timings.
 
@@ -53,7 +61,7 @@ Setup jobs use the online runner connected longest. Worktree cleanup is broadcas
 
 ### Runner capacity, runtimes and roles
 
-Each runner says in its `hello` (runner protocol 3) what it takes, and the server routes every run by it:
+Each runner says in its `hello` what it takes, and Factory routes every run by it. Slots are the whole machine's, shared with other apps on Stable:
 
 | Env var (runner) | Default | Meaning |
 |---|---|---|
@@ -64,14 +72,14 @@ Each runner says in its `hello` (runner protocol 3) what it takes, and the serve
 
 Runtimes aren't configured: on every connect the runner runs the same checks as `detect_clis` and advertises `claude-code` and/or `codex` for each CLI that is installed and signed in. Settings (desktop) and `GET /api/status` show each runner's `slots`, `runtimes` and `roles`.
 
-- **Placement.** A run goes only to an online runner that takes its role, has its runtime and has a free slot: its live runs (any active state, owned by that runner) are fewer than its slots. Among those, the one with the most free slots wins, then the one connected longest. Agent concurrency (`agents.concurrency`) still caps each agent across all runners. Claims pick the runner inside the claim transaction: a task no runner can take now is skipped without a lease and stays in its column, and the next pass (a run ending, a runner connecting, the 15 s tick) picks it up. A held PM turn keeps its job and stays `queued`. Picking and recording a runner happen one at a time in the server, so claims and PM turns can't both take a last slot.
+- **Placement.** A run goes only to an online runner that takes its role, has its runtime and has a free slot: its live runs (any active state, owned by that runner) plus the slots other apps hold there (`slotsInUseElsewhere`) are fewer than its slots. Among those, the one with the most free slots wins, then the one connected longest. Agent concurrency (`agents.concurrency`) still caps each agent across all runners. Claims pick the runner inside the claim transaction: a task no runner can take now is skipped without a lease and stays in its column, and the next pass (a run ending, a runner connecting, the 15 s tick) picks it up. A held PM turn keeps its job and stays `queued`. Picking and recording a runner happen one at a time in the server, so claims and PM turns can't both take a last slot.
 - **Affinity.** An authoring run (developer for builds, designer for designs) on a task with an earlier run in the same role by the same agent that started a session goes to that run's runner while it's online, waiting for its slot if it's full: the worktree and agent session live there. It resumes that session with only what's new (the feedback since; designs use the design revision prompt), with the full prompt as `fallbackPrompt`. If that runner is offline, the run goes to another runner as a fresh session on the full prompt, its worktree started from the pushed branch. The transcript's first line says which: "Resuming the agent session of run #N on runner X", or "Run #N ran on runner X, which is offline: starting a fresh session on runner Y from the pushed branch …". The developer's one resume to report happens inside the same run, so on the same runner. Reviewers have no affinity.
 - **Cold revisions.** A developer revision resumes its session only if the previous run ended under about 55 minutes ago, while its prompt cache lives. Otherwise it starts fresh on the same runner with the full prompt, the feedback and a size-capped branch diff. Rebase-only rounds and designer revisions keep their session (`.corral/wiki/session-resumes.md`).
 - **Plan sessions.** A turn goes to the runner of the session's latest placed turn while that runner is online (its warm process and session files are there), waiting for its slot if needed. If it's gone, the turn cold-starts on another runner that takes `pm` with a fresh session from the `fallbackPrompt` (the saved conversation), and its transcript says so.
 
 ### Runner updates (COR-187, COR-188)
 
-Protocol 4 adds global PM jobs (`projectId: null`, no repository checkout). Protocol 5 requires `toolContract` in hello and drops the capability flags: every runner on it takes PR-free runs, integration and rebase jobs and fix runs. Older runners must update before connecting. The hello fields introduced in protocol 3 report `commit` (`CORRAL_BUILD_SHA`, baked into both images using the build argument), `autoUpdate`, `draining` and `updateRequested`. Welcome returns the server commit and drain state; a protocol refusal closes with code 4000 and JSON `{protocol, commit}` so even a refused runner can compare versions. Different commits mean `behind`, regardless of ancestry. Development defaults to `development`.
+Stable owns drain and updates (D34): `commit` comparisons are against Stable's build, `POST /api/stable/runners/:runnerId/update` is the Stable module's update button, and Factory's `POST /api/runners/:runnerId/update` asks Stable for the same. Stable protocol 6 carries the app envelopes and per-app contracts; a runner on protocol 5 or older is refused at hello with close 4000 and updates as below. Before Stable, protocol 4 added global PM jobs (`projectId: null`, no repository checkout). Protocol 5 requires `toolContract` in hello and drops the capability flags: every runner on it takes PR-free runs, integration and rebase jobs and fix runs. Older runners must update before connecting. The hello fields introduced in protocol 3 report `commit` (`CORRAL_BUILD_SHA`, baked into both images using the build argument), `autoUpdate`, `draining` and `updateRequested`. Welcome returns the server commit and drain state; a protocol refusal closes with code 4000 and JSON `{protocol, commit}` so even a refused runner can compare versions. Different commits mean `behind`, regardless of ancestry. Development defaults to `development`.
 
 `POST /api/runners/:runnerId/update` sets `draining` and `updateRequested` and sends `runner.drain`. Draining runners stay online for current run traffic, but no new runs are dispatched there; affinity can move to another eligible runner. Setup jobs prefer a runner that is not draining, falling back to a draining one when necessary. Cleanup still reaches all online runners. A behind runner with `CORRAL_RUNNER_AUTO_UPDATE=true` drains automatically at hello, before dispatch can start. Without it, being behind does not stop work, unless the runner's agent tool contract differs: a runner whose hello `toolContract` isn't the server's `AGENT_TOOL_CONTRACT` gets no new runs and no integration or rebase jobs, and is drained whatever its flag says, so the host updater picks it up. A failed update, or none attempted, shows in Needs you (COR-435).
 
@@ -96,13 +104,14 @@ states and requests updates through the existing runner update endpoint.
 
 ### `apps/runner`: runner daemon
 
-- Node/TypeScript.
+- Node/TypeScript. `apps/runner/src/index.ts` only composes: `packages/stable-runner` (the `StableConnection` to Stable, identity, credential, update status, resources, the `AgentRuntime` adapters and the pinned skills) and each app's runner package as a capability (`connection.add({ app, toolContract, activeRuns, onMessage })`). Factory's is `startFactory` in `packages/factory-runner`: the run manager, workspaces, integration, sweep, per-run MCP tools and setup jobs, everything below. Another app's runner code is one more package and one more call there.
+- It dials Stable with, in order, its machine credential (`<dataDir>/stable-credential`), a join token (`CORRAL_JOIN_TOKEN`) or the shared token. `CORRAL_STABLE_URL` names Stable; `CORRAL_SERVER_URL` still works for runners set up before Stable.
 - The only process that touches the filesystem, git and the agent CLIs.
 - **Connects outbound** to the server over WebSocket, whether on localhost, over the Docker network (D12), or to a hosted server behind NAT. Moving between these should be a URL and auth change only (D1).
-- Creates worktrees, spawns agents through `AgentRuntime` adapters picked by the job's `runtime` id (`apps/runner/src/agent-runtime.ts`; Claude Code `claude-code` and Codex `codex`, D18, see [agent-runtime-and-auth.md](agent-runtime-and-auth.md); an unknown id ends the run with an `error` exit), streams events, sends heartbeats, reports outcomes.
+- Creates worktrees, spawns agents through `AgentRuntime` adapters picked by the job's `runtime` id (`packages/stable-runner/src/agent-runtime.ts`; Claude Code `claude-code` and Codex `codex`, D18, see [agent-runtime-and-auth.md](agent-runtime-and-auth.md); an unknown id ends the run with an `error` exit), streams events, sends heartbeats, reports outcomes.
 - **Project brief.** Before starting any PM, developer or reviewer, the runner uses the same brief builder to include the first nonempty `CORRAL.md`, `.corral/CORRAL.md` or `CLAUDE.md` and a sorted wiki file list. The brief always reports whether `.corral/wiki/` exists and whether `node_modules` is installed in that run's worktree, including when no brief file exists. Agents open individual wiki pages only when needed.
 - **Per-run MCP server for agent tools.** Each spawned agent gets an MCP server from the runner, exposing tools such as reading the task, posting a comment, attaching evidence and reporting an outcome. The runner forwards each call to the server with that run's lease/fencing token attached. Agents never hold server credentials, every call is fenced automatically, and the tools are the same whatever agent CLI is used. See [stale-runners-and-fencing.md](stale-runners-and-fencing.md).
-- **Codex runtime.** The `codex` adapter (`apps/runner/src/codex.ts`) runs `codex exec --json --dangerously-bypass-approvals-and-sandbox` in the worktree (`codex exec resume … <session>` to resume), with the prompt on stdin (`-`) because Linux limits one argument to 128 KiB, the run's MCP servers passed as `-c mcp_servers.<name>.*`, `--model` when the job has one, and the role instructions and runner notes as `-c developer_instructions=…`. Codex reads `AGENTS.md` itself; when a repo has none, the contents of its `CLAUDE.md`, `CORRAL.md` and `.corral/CORRAL.md` are added to those instructions. `codex-json.ts` turns its JSONL into the same `RunEvent`s as Claude's stream-json, and a usage-limit error into `rate_limited` with the reset time Codex prints (D3). It uses the same agent environment and the login in `~/.codex`; Corral never touches an OpenAI key (D2). Codex has no streaming session, so its PM turns are never kept warm: each follow-up is a one-shot resume.
+- **Codex runtime.** The `codex` adapter (`packages/stable-runner/src/codex.ts`) runs `codex exec --json --dangerously-bypass-approvals-and-sandbox` in the worktree (`codex exec resume … <session>` to resume), with the prompt on stdin (`-`) because Linux limits one argument to 128 KiB, the run's MCP servers passed as `-c mcp_servers.<name>.*`, `--model` when the job has one, and the role instructions and runner notes as `-c developer_instructions=…`. Codex reads `AGENTS.md` itself; when a repo has none, the contents of its `CLAUDE.md`, `CORRAL.md` and `.corral/CORRAL.md` are added to those instructions. `codex-json.ts` turns its JSONL into the same `RunEvent`s as Claude's stream-json, and a usage-limit error into `rate_limited` with the reset time Codex prints (D3). It uses the same agent environment and the login in `~/.codex`; Corral never touches an OpenAI key (D2). Codex has no streaming session, so its PM turns are never kept warm: each follow-up is a one-shot resume.
 - **Messages to live runs.** Developer and reviewer runs get a fresh agent CLI process each. With Claude Code it starts in stream-json input mode with `--replay-user-messages` (like a warm PM session), so the server can send `run.message` (`runId`, `leaseEpoch`, `text`) to a live run: the runner writes it to stdin as a user message and records it as a `message` run event in the transcript. Claude Code takes it into the turn under way, or as the next turn. Once the CLI has replayed every message and ended its turn with a `result` line, the runner closes stdin and the CLI exits as `-p` would; the run then ends if the agent reported its outcome, or gets its one resume to report as before. A message with a stale lease epoch is ignored (fencing). One the run can't take (a Codex run, a PM run, or a run that has reported, stopped or ended) gets a `run.message.rejected` reply with the reason and, while the run is live, a note in its transcript; messages are never dropped silently. The API is `POST /api/projects/:slug/runs/:runId/messages` (`{ text, attachments? }`, attachments being project image IDs referenced at the end of the text): the message is kept as the human's comment on the task with a `run.message_sent` audit entry, forwarded as `run.message`, and answered 202. A run that isn't live (queued, ended or stopping, no longer holding the task's lease, a PM run, or no runner connected) gets 409 `run_not_live` with a readable `reason`, and nothing is recorded. **Task edits (PRD §7.3):** when a human's `PATCH` changes the description or acceptance criteria of a task a live developer or reviewer run holds, the server tells the run through the same path: a message (kept as the human's comment, `run.message_sent`) saying what changed (description, and criteria added, removed or reworded) with the new text and criterion IDs. When the run can't take messages (its runtime isn't in `RUNTIMES_TAKING_MESSAGES`, e.g. Codex, or it hasn't started, or no runner is connected) it gets a pinned comment with the same text instead (`task.edit_pinned` audit entry), which the agent sees through `get_task` and the next run reads first. A task no live run holds gets nothing.
 - **Starting Plan sessions.** `POST /api/plan/sessions` accepts an optional UUID `id`. The session and first human message are committed together and published before the response; the initial PM turn is queued asynchronously. Retrying the same ID in the same project returns the existing thread without another message or turn; using it in another project returns 409 `plan_session_project`. The runner must be online before anything is stored (503 `runner_offline` otherwise). Queue failures are saved as PM error messages and published through `plan.message`, followed by the updated `plan.session`. Runtime availability uses the selected setup runner's last CLI detection, cached separately per connection and refreshed on connection and by `GET /api/setup/clis`; requests share an in-flight detection and fall back to detection when no result is cached.
 - **Session titles.** A new Plan session is titled with the first line of its first message at once. The server then sends the runner a `session_title` setup job carrying a prompt built from that message and any attached task; the runner runs `claude -p --model <CORRAL_TITLE_MODEL> --tools "" --strict-mcp-config --no-session-persistence` (default model `haiku`) with a 30 s limit, so the server never calls a model itself (D2, D9). The server keeps at most 6 words and 60 characters, without quotes or end punctuation, saves it only if the title is still the fallback, and publishes `plan.session`. It's a setup job, not a run, so it takes no PM slot and doesn't hold up the turn; on failure or timeout the fallback stays and the error is logged.
@@ -114,18 +123,28 @@ states and requests updates through the existing runner update endpoint.
 
 ```
 apps/
-  web/         Nuxt + shadcn-nuxt
-  server/      Hono API, scheduler, orchestrator, GitHub client, SSE, runner WS
-  runner/      daemon: worktrees, AgentRuntime adapters (claude, codex), per-run MCP
+  web/              the Nuxt shell: module rail, extends every layer below
+  server/           Factory: Hono API, scheduler, orchestrator, GitHub client, SSE
+  stable/           the Stable service: runner and app sockets, /api/stable
+  runner/           the runner binary: stable-runner + each app's runner package
+layers/
+  ui/               shared shadcn components, App* composites, theme
+  factory/          Factory's pages, features and queries (today's Corral UI)
+  stable/           machines, add machine, updates
 packages/
-  contracts/   zod schemas + types: HTTP API, runner protocol, RunJob, outcomes, events
-  core/        pure domain logic: task state machine, transitions, merge gates
-  db/          Drizzle schema + migrations
-  tsconfig/    shared TS configs
+  stable/           the network: protocol, hub, enrollment, routes, app link
+  stable-runner/    every runner: connection, credential, update status, agent CLI adapters
+  factory-runner/   Factory's runner code: run manager, worktrees, integration, MCP tools, jobs
+  contracts/        Factory's zod schemas + types: HTTP API, its runner messages, RunJob, outcomes, events
+  core/             Factory's pure domain logic: task state machine, transitions, merge gates
+  db/               Factory's Drizzle schema + migrations
+  tsconfig/         shared TS configs
 ```
 
+- **`packages/stable` and `packages/stable-runner` know no app.** They never import contracts or core; contracts and core import the shared runtime ids and run events from them. A new app adds a server (attached with `StableAppClient`), a runner package (a capability), and a layer.
+
 - **`packages/core` has no I/O.** The state machine, transition rules and gate checks are the most important code in Corral. Keep them pure and heavily unit-tested. The web app can reuse them to explain why a task is blocked or waiting.
-- **`packages/contracts` is the boundary between apps.** All three apps import from it, so a protocol change is a type error everywhere at once.
+- **`packages/contracts` is Factory's boundary** between its web layer, server and runner package, so a protocol change is a type error everywhere at once. Stable's protocol is in `packages/stable`.
 
 ## Stack
 
@@ -151,7 +170,8 @@ Each kind of data has exactly one source of truth.
 | **Target repo: task branches** (GitHub) | Work in progress per task | — | **R** (diffs for PR/gate checks) | **R/W** (`git push`, only to the branch it holds a lease for) | — |
 | **Target repo: task branches and candidate refs** (GitHub) | Integrated task work; `corral/candidates/<operation>` for CI on a candidate | — | **R** (heads, checks; deletes candidate refs) | **R/W** (`git push` with no task lease, D8's exception: only under an integration operation journal, with a compare-and-swap on the expected SHA for the task's branch) | — |
 | **GitHub PRs / CI** | PR state, CI results, mergeability, merges | — | **R/W** (open/update PR, read CI, merge) | — | — |
-| **Runner disk** | Bare clone, worktrees, dependency store, transcript spool. **Not** a source of truth; losing it costs at most uncommitted work. | — | — | **R/W** | **R/W**, own worktree + scratch only |
+| **Stable's data directory** (D34) | Enrolled machines: names, hashed credentials, unexpired join tokens (hashed). Only the `stable` service opens it; runner status itself is in memory. | — | — | — | — |
+| **Runner disk** | Identity, machine credential, bare clone, worktrees, dependency store, transcript spool. **Not** a source of truth; losing it costs at most uncommitted work. | — | — | **R/W** | **R/W**, own worktree + scratch only |
 
 ### Access rules
 
@@ -171,8 +191,12 @@ The root is configurable (env vars). `pnpm dev` puts it in the checkout's own `.
   server/
     pgdata/                     PGlite data (dev only; deployed uses Postgres, D14)
     blobs/sha256/ab/cd…         content-addressed files
+  stable/                       the standalone Stable service (D34)
+    machines.json               join tokens and machine credentials, hashed
   runner/
-    config.json                 server URL, runner ID
+    config.json                 runner ID
+    stable-credential           this machine's credential from Stable, once
+                                it joined with a join token (mode 600)
     repos/<repoId>.git          bare clone, fetched before each job; fetches
                                 and worktree changes run one at a time per clone
     worktrees/<taskId>/         one per task, removed on merge, approved spike

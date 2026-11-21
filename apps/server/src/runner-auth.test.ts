@@ -2,6 +2,7 @@ import { AGENT_TOOL_CONTRACT } from '@corral/contracts/agent-tools'
 import { RUNNER_PROTOCOL_VERSION } from '@corral/contracts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import WebSocket from 'ws'
+import { toStable } from './fake-runner.ts'
 import { createTestApp, type TestApp } from './test-app.ts'
 
 let t: TestApp | undefined
@@ -16,7 +17,7 @@ function dial(url: string, token?: string): WebSocket {
   const ws = new WebSocket(`${url.replace('http', 'ws')}/runner`, {
     headers: token ? { authorization: `Bearer ${token}` } : {}
   })
-  ws.on('open', () => ws.send(JSON.stringify({ type: 'hello', protocol: RUNNER_PROTOCOL_VERSION, commit: 'development', toolContract: AGENT_TOOL_CONTRACT, runnerId: 'auth-test', name: 'auth-test', activeRuns: [], slots: 1, runtimes: ['claude-code'], roles: ['developer'] })))
+  ws.on('open', () => ws.send(JSON.stringify(toStable({ type: 'hello', protocol: RUNNER_PROTOCOL_VERSION, commit: 'development', toolContract: AGENT_TOOL_CONTRACT, runnerId: 'auth-test', name: 'auth-test', activeRuns: [], slots: 1, runtimes: ['claude-code'], roles: ['developer'] }))))
   socket = ws
   return ws
 }
@@ -37,8 +38,9 @@ describe('runner listener authentication', () => {
         }
         // The authenticated socket can execute jobs on either listener.
         ws.on('message', (data) => {
-          const job = JSON.parse(String(data))
-          if (job.type === 'job.request') ws.send(JSON.stringify({ type: 'job.result', jobId: job.jobId, ok: true, result: { kind: 'detect_clis', clis: [] } }))
+          const wire = JSON.parse(String(data))
+          const job = wire.type === 'app' ? wire.message : wire
+          if (job.type === 'job.request') ws.send(JSON.stringify(toStable({ type: 'job.result', jobId: job.jobId, ok: true, result: { kind: 'detect_clis', clis: [] } })))
         })
         expect(await t!.runner.request({ kind: 'detect_clis' })).toEqual({ kind: 'detect_clis', clis: [] })
       })

@@ -1,39 +1,23 @@
 import { CLI_IDS, RUN_PHASES, TASK_TYPES, type RunTimings } from '@corral/core'
+import { runEventSchema } from '@corral/stable/events'
 import { z } from 'zod'
-import { RUNNER_ROLES } from './runner-status.ts'
 import { agentToolSchema } from './tool-definitions.ts'
 
-// The protocol between apps/server and apps/runner over WebSocket (D7). The
-// runner always dials out (D1), so the same messages work on localhost, the
-// Docker network (D12) and a hosted server later. Messages are JSON.
+// Factory's own messages to and from its code on a runner (D7, D34). They
+// travel inside Stable's `app` envelopes, which own the connection, identity,
+// heartbeats, draining and updates (@corral/stable). Messages are JSON.
+export {
+  RUNNER_HEARTBEAT_MS,
+  RUNNER_PATH,
+  STABLE_CLOSE_CODES as RUNNER_CLOSE_CODES,
+  STABLE_MAX_MESSAGE_BYTES as RUNNER_MAX_MESSAGE_BYTES,
+  STABLE_PROTOCOL_VERSION as RUNNER_PROTOCOL_VERSION,
+  protocolMessageType,
+  toolContractReason
+} from '@corral/stable/protocol'
 
-// 5: every runner integrates tasks, rebases and fixes task branches, and sends
-//    its tool contract; hello no longer advertises capabilities (D27, D29)
-// 4: global PM jobs have a null projectId and no repository checkout (COR-242)
-// 3: build identity and drain state (COR-187)
-// 2: hello carries the runner's slots, runtimes and roles (COR-184)
-export const RUNNER_PROTOCOL_VERSION = 5
-export const RUNNER_HEARTBEAT_MS = 30_000
-export const RUNNER_PATH = '/runner'
-// Both ends of the runner socket refuse a larger message by closing the
-// connection, and with it every run on that runner
-export const RUNNER_MAX_MESSAGE_BYTES = 100 * 1024 * 1024
-
-// Why the server closed a runner's socket. `protocol` carries a
-// RunnerRefusal as its reason, so the runner knows what to update to.
-export const RUNNER_CLOSE_CODES = { protocol: 4000, replaced: 4001, noHeartbeat: 4002, token: 4003 } as const
-
-const runnerRefusalSchema = z.object({ protocol: z.number(), commit: z.string() })
-export type RunnerRefusal = z.infer<typeof runnerRefusalSchema>
-
-// Older servers may only send a readable protocol error
-export function parseRunnerRefusal(reason: string): RunnerRefusal | null {
-  try {
-    return runnerRefusalSchema.safeParse(JSON.parse(reason)).data ?? null
-  } catch {
-    return null
-  }
-}
+// Factory's name on the Stable network
+export const FACTORY_APP = 'factory'
 
 // ── Setup jobs: short requests that return data and change nothing on GitHub
 // except where the server asks it to through `github` ─────────────────────────
@@ -110,7 +94,7 @@ export function isGlobalPmJob(job: Pick<RunJob, 'role' | 'projectId'>): boolean 
 }
 
 // Structured run events, in the runtime-neutral shape web shows (rule 7)
-export type RunEvent = z.infer<typeof runEventSchema>
+export { runEventSchema, type RunEvent } from '@corral/stable/events'
 
 const runTimingsSchema = z.object({
   totalMs: z.number(),
@@ -127,13 +111,6 @@ export type ServerMessage = z.infer<typeof serverMessageSchema>
 // The PR-free integration protocol a task records once it is on that path.
 // Every runner on this protocol version supports it.
 export const TASK_INTEGRATION_PROTOCOL = 1
-
-// Why a runner gets no runs or jobs because its agent tools aren't the
-// server's, or null when they match (COR-435).
-export function toolContractReason(runner: string, server: string): string | null {
-  if (runner === server) return null
-  return `Its agent tools (${runner}) differ from the server's (${server}), so it takes no new runs until it has updated.`
-}
 
 // Runtime boundaries: unknown fields are ignored for forward compatibility.
 const repoSummarySchema = z.object({
@@ -214,17 +191,6 @@ const setupJobResultSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('release_notes'), notes: z.string() })
 ])
 
-const runEventSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('system'), text: z.string() }),
-  z.object({ type: z.literal('message'), text: z.string() }),
-  z.object({ type: z.literal('thinking'), text: z.string() }),
-  // Tool inputs are runtime-specific JSON, validated by the tool boundary.
-  z.object({ type: z.literal('tool_call'), id: z.string(), tool: z.string(), input: z.unknown() }),
-  z.object({ type: z.literal('tool_result'), id: z.string(), output: z.string(), isError: z.boolean() }),
-  // Only Claude reports cache writes
-  z.object({ type: z.literal('usage'), inputTokens: z.number(), cacheWriteTokens: z.number().optional(), cacheReadTokens: z.number(), outputTokens: z.number() })
-])
-
 const runExitSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('exited'), code: z.union([z.number(), z.null()]) }),
   z.object({ kind: z.literal('stopped'), reason: z.string().optional() }),
@@ -235,26 +201,7 @@ const runExitSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('error'), message: z.string() })
 ])
 
-// A malformed source reads as missing, as from a runner without resource-based sizing.
-const slotSourceSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('explicit') }),
-  z.object({ kind: z.literal('derived'), cpus: z.number().positive(), memoryBytes: z.number().positive(), slotCpus: z.number().positive(), slotMemoryBytes: z.number().positive() })
-])
-
-const runnerHelloSchema = z.object({ type: z.literal('hello'), protocol: z.number(), commit: z.string().default('unknown').transform(commit => commit || 'unknown'), updateTarget: z.string().optional(), toolContract: z.string(), updateState: z.string().optional(), updateError: z.string().optional(), draining: z.boolean().optional(), updateRequested: z.boolean().optional(), autoUpdate: z.boolean().optional(), runnerId: z.string(), name: z.string(), activeRuns: z.array(z.object({ runId: z.string(), leaseEpoch: z.number() })), slotSource: slotSourceSchema.optional().catch(undefined), slots: z.number().optional().transform(n => n !== undefined && Number.isInteger(n) && n > 0 ? n : undefined), runtimes: z.array(z.string()).optional(), roles: z.array(z.enum(RUNNER_ROLES)).optional() })
-
-// Pre-capacity/build hello packets must still get the protocol-version refusal.
-// This schema is used only for rejecting a different version, never admission.
-export const legacyRunnerHelloSchema = runnerHelloSchema.extend({
-  toolContract: z.string().optional(), name: z.string().default(''), activeRuns: z.array(z.object({ runId: z.string(), leaseEpoch: z.number() })).default([])
-})
-export type LegacyRunnerHello = z.infer<typeof legacyRunnerHelloSchema>
-
 export const runnerMessageSchema = z.discriminatedUnion('type', [
-  runnerHelloSchema,
-  z.object({ type: z.literal('runner.draining'), updateRequested: z.boolean() }),
-  z.object({ type: z.literal('runner.update-status'), draining: z.boolean(), updateRequested: z.boolean(), activeRunCount: z.number(), updateState: z.string().optional(), updateError: z.string().optional() }),
-  z.object({ type: z.literal('heartbeat'), sentAt: z.number().optional(), activeRuns: z.array(z.object({ runId: z.string(), leaseEpoch: z.number() })) }),
   z.discriminatedUnion('ok', [
     z.object({ type: z.literal('job.result'), jobId: z.string(), ok: z.literal(true), result: setupJobResultSchema }),
     z.object({ type: z.literal('job.result'), jobId: z.string(), ok: z.literal(false), error: z.string() })
@@ -268,10 +215,8 @@ export const runnerMessageSchema = z.discriminatedUnion('type', [
 ])
 
 export const serverMessageSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('welcome'), toolContractReason: z.string().nullable().optional(), runnerId: z.string(), commit: z.string(), draining: z.boolean(), updateRequested: z.boolean() }),
   // A short-lived acknowledgement of a live lease; expired acknowledgements never authorise a WIP push.
   z.object({ type: z.literal('run.lease'), runId: z.string(), leaseEpoch: z.number(), validUntil: z.string() }),
-  z.object({ type: z.literal('runner.drain'), updateRequested: z.boolean() }),
   z.object({ type: z.literal('job.request'), jobId: z.string(), job: setupJobSchema }),
   z.object({ type: z.literal('run.assign'), job: runJobSchema }),
   // keepWork: a developer run saves and pushes its uncommitted work. Only for
@@ -284,10 +229,3 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
     z.object({ type: z.literal('tool.result'), callId: z.string(), ok: z.literal(false), error: z.string() })
   ])
 ])
-
-// Deliberately omit payloads: tool inputs and prompts can contain private data.
-export function protocolMessageType(value: unknown): string {
-  return value !== null && typeof value === 'object' && 'type' in value && typeof value.type === 'string'
-    ? value.type
-    : '<unknown>'
-}

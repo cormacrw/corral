@@ -54,7 +54,9 @@ export class Placement {
     const busy = await tx.select({ runnerId: runs.runnerId, n: count() }).from(runs)
       .where(and(inArray(runs.state, [...ACTIVE_RUN_STATES]), inArray(runs.runnerId, fit.map(r => r.id))))
       .groupBy(runs.runnerId)
-    const free = (id: string, slots: number) => slots - (busy.find(b => b.runnerId === id)?.n ?? 0)
+    // Other apps on the Stable network may hold some of a runner's slots (D34)
+    const elsewhere = new Map(fit.map(r => [r.id, r.slotsInUseElsewhere ?? 0]))
+    const free = (id: string, slots: number) => slots - (elsewhere.get(id) ?? 0) - (busy.find(b => b.runnerId === id)?.n ?? 0)
     const sticky = previous ? fit.find(r => r.id === previous) : undefined
     if (sticky) return free(sticky.id, sticky.slots) > 0 ? sticky.id : null
     const best = fit.map(r => ({ id: r.id, free: free(r.id, r.slots) })).filter(r => r.free > 0)

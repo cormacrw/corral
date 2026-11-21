@@ -1,34 +1,23 @@
 import { errorText } from '@corral/core'
 import {
-  RUNNER_CLOSE_CODES,
-  RUNNER_HEARTBEAT_MS,
+  FACTORY_APP,
   SETUP_JOB_TIMEOUTS,
   runnerMessageSchema,
-  legacyRunnerHelloSchema,
   protocolMessageType,
-  RUNNER_PROTOCOL_VERSION,
-  toolContractReason,
-  type LegacyRunnerHello,
-  type RunnerCapacity,
   type RunnerInfo,
   type RunnerMessage,
-  type RunnerRefusal,
   type RunnerStatus,
   type ServerMessage,
   type SetupJob,
   type SetupJobResult
 } from '@corral/contracts'
 import { AGENT_TOOL_CONTRACT } from '@corral/contracts/agent-tools'
+import { emptyStatus, RUNNER_STALE_MS, RunnerOffline, StableHub, STABLE_PROTOCOL_VERSION, type ActiveRun, type AppPeer, type Enrollment, type AppSession, type RunnerSocket } from '@corral/stable'
 import { randomUUID } from 'node:crypto'
 import { ApiFailure } from './errors.ts'
 import type { EventBus } from './events.ts'
 
-interface RunnerSocket {
-  send(data: string): void
-  close(code?: number, reason?: string): void
-}
-
-type ActiveRuns = { runId: string, leaseEpoch: number }[]
+type ActiveRuns = ActiveRun[]
 type RunMessageType = 'run.started' | 'run.events' | 'run.ended'
 
 // What the orchestrator does with run traffic. Set once at startup.
@@ -48,26 +37,57 @@ export class RunnerDisconnected extends Error {
   }
 }
 
-// Connections are independent; only the same runner identity replaces a socket.
+export { RUNNER_STALE_MS }
+
+// Factory on the Stable network (D34). Stable owns every runner connection,
+// drain and update; this is Factory's view of them: which ones can take its
+// work, its setup jobs and their answers, and its runs' traffic in order.
+// The session is either an in-process hub (tests, the demo, one-box
+// development) or a link to the standalone Stable service.
 export class RunnerHub {
-  #runners = new Map<string, { socket: RunnerSocket | null, status: RunnerStatus['runners'][number] }>()
+  #session: AppSession | null = null
+  #embedded: { hub: StableHub, enrollment: Enrollment | null } | null = null
+  #status = emptyStatus(STABLE_PROTOCOL_VERSION) as RunnerStatus
   #pending = new Map<string, { resolve: (r: SetupJobResult) => void, reject: (e: Error) => void, timer: NodeJS.Timeout, runnerId: string }>()
   #cliCache = new Map<string, { result?: Extract<SetupJobResult, { kind: 'detect_clis' }>, detecting?: Promise<Extract<SetupJobResult, { kind: 'detect_clis' }>> }>()
   #handlers: RunnerHandlers | null = null
   #events: EventBus
+  // Runners whose hello this server has reconciled, and so may take work
+  #reconciled = new Set<string>()
+  #availability = ''
   // Run messages are handled in order per run, so the last events batch is
   // on disk before run.ended reads the transcript. Tool calls and job
   // results stay unqueued: a tool call may wait on a job over this socket.
   #queues = new Map<string, Promise<void>>()
   #handledWaiters: { runId: string, type: RunMessageType, done: () => void }[] = []
-  // Active runs per runner, as the orchestrator last counted them
-  #inUse = new Map<string, number>()
 
   readonly commit: string
 
+  // Stable runs in this process until the hub is linked to the service
   constructor(events: EventBus, commit = 'development') {
     this.commit = commit
     this.#events = events
+    this.embed(new StableHub({ commit }))
+  }
+
+  // Attaches to a hub in this process
+  embed(hub: StableHub, enrollment: Enrollment | null = null): this {
+    this.#session?.detach()
+    this.#embedded = { hub, enrollment }
+    this.#session = hub.attach(FACTORY_APP, AGENT_TOOL_CONTRACT, this.peer)
+    return this
+  }
+
+  // Attaches through a link to the standalone service (StableAppClient)
+  link(session: AppSession): this {
+    this.#session?.detach()
+    this.#embedded = null
+    this.#session = session
+    return this
+  }
+
+  get embedded(): { hub: StableHub, enrollment: Enrollment | null } | null {
+    return this.#embedded
   }
 
   setHandlers(handlers: RunnerHandlers): void {
@@ -75,31 +95,85 @@ export class RunnerHub {
   }
 
   status(): RunnerStatus {
-    const runners = [...this.#runners.values()].map(r => ({ ...r.status }))
-    const first = runners.find(r => r.online)
-    return { online: !!first, runnerId: first?.id ?? null, name: first?.name ?? null, connectedAt: first?.connectedAt ?? null, lastHeartbeatAt: first?.lastHeartbeatAt ?? null, protocol: RUNNER_PROTOCOL_VERSION, runners }
+    return this.#status
   }
 
   name(runnerId: string | null): string | null {
-    return runnerId ? this.#runners.get(runnerId)?.status.name ?? null : null
+    return runnerId ? this.#status.runners.find(r => r.id === runnerId)?.name ?? null : null
   }
 
   // The orchestrator's count of active runs per runner, after a run changes
   setInUse(counts: Map<string, number>): void {
-    this.#inUse = counts
-    let changed = false
-    for (const [id, runner] of this.#runners) {
-      const n = counts.get(id) ?? 0
-      if (runner.status.slotsInUse === n) continue
-      runner.status.slotsInUse = n
-      changed = true
-    }
-    if (changed) this.#publishStatus()
+    this.#session?.setInUse(counts)
   }
 
   get online(): boolean {
     return !!this.pick()
   }
+
+  // ── what Stable tells Factory ──────────────────────────────────────────
+
+  readonly peer: AppPeer = {
+    runnerConnected: (runnerId, activeRuns) => this.#runnerConnected(runnerId, activeRuns),
+    runnerHeartbeat: (runnerId, activeRuns, sentAt) => this.#handlers?.onHeartbeat(activeRuns, runnerId, sentAt),
+    runnerDisconnected: runnerId => this.#runnerDisconnected(runnerId),
+    message: (runnerId, raw) => this.#message(runnerId, raw),
+    status: (stable) => {
+      // Factory's runners take only Factory's roles (RunnerStatus in contracts)
+      const status = stable as RunnerStatus
+      this.#status = status
+      this.#events.publish({ type: 'runner.status', status })
+      this.#availabilityChanged()
+    }
+  }
+
+  async #runnerConnected(runnerId: string, activeRuns: ActiveRuns): Promise<void> {
+    this.#reconciled.delete(runnerId)
+    this.#cliCache.delete(runnerId)
+    try {
+      await this.#handlers?.onConnected(activeRuns, runnerId)
+    } catch (error) {
+      console.error('Runner reconciliation failed', error)
+    }
+    this.#reconciled.add(runnerId)
+    // Stable may have marked it online already (an app attaching late)
+    this.#availabilityChanged()
+  }
+
+  #runnerDisconnected(runnerId: string): void {
+    this.#reconciled.delete(runnerId)
+    this.#cliCache.delete(runnerId)
+    this.#rejectJobs(runnerId)
+  }
+
+  #message(runnerId: string, raw: unknown): void {
+    const parsed = runnerMessageSchema.safeParse(raw)
+    if (!parsed.success) {
+      console.warn(`Runner protocol error (runner → server, ${protocolMessageType(raw)}): ${parsed.error.message}`)
+      return
+    }
+    // One bad message must not take the connection or the process down
+    void this.#handle(parsed.data, runnerId).catch(error => console.error(`Runner message ${parsed.data.type} failed`, error))
+  }
+
+  // ── status ─────────────────────────────────────────────────────────────
+
+  // A runner that came online, or one whose capacity or drain changed, may
+  // take work it couldn't before
+  #availabilityChanged(): void {
+    const available = this.available()
+    const key = available.map(r => `${r.id}:${r.slots}:${r.roles.join(',')}:${r.runtimes.join(',')}`).join('|')
+    if (key === this.#availability) return
+    const before = new Set(this.#availability.split('|').map(entry => entry.split(':')[0]))
+    this.#availability = key
+    for (const runner of available) {
+      if (before.has(runner.id)) continue
+      void this.detectClis(true, runner.id).catch(error => console.error('Runner CLI detection failed', error))
+    }
+    this.#handlers?.onReady()
+  }
+
+  // ── runners ────────────────────────────────────────────────────────────
 
   // Detection is cached per connection and shared by requests during setup.
   detectClis(refresh = false, runnerId = this.pick()): Promise<Extract<SetupJobResult, { kind: 'detect_clis' }>> {
@@ -138,141 +212,33 @@ export class RunnerHub {
     })
   }
 
-  // Called by the WebSocket route for each new connection
-  connect(socket: RunnerSocket) {
-    let runnerId: string | null = null
-    return {
-      onMessage: async (raw: string) => {
-        let decoded: unknown
-        try {
-          decoded = JSON.parse(raw)
-        } catch {
-          console.warn('Runner protocol error (runner → server, <invalid JSON>): Invalid JSON syntax')
-          return
-        }
-        const legacyHello = legacyRunnerHelloSchema.safeParse(decoded)
-        if (legacyHello.success && legacyHello.data.protocol !== RUNNER_PROTOCOL_VERSION) {
-          this.#turnAway(legacyHello.data)
-          socket.close(RUNNER_CLOSE_CODES.protocol, JSON.stringify({ protocol: RUNNER_PROTOCOL_VERSION, commit: this.commit } satisfies RunnerRefusal))
-          return
-        }
-        const parsed = runnerMessageSchema.safeParse(decoded)
-        if (!parsed.success) {
-          console.warn(`Runner protocol error (runner → server, ${protocolMessageType(decoded)}): ${parsed.error.message}`)
-          return
-        }
-        const message = parsed.data
-        if (message.type === 'hello') {
-          if (runnerId) return
-          runnerId = message.runnerId
-          const old = this.#runners.get(runnerId)
-          if (old?.socket) {
-            this.#rejectJobs(runnerId)
-            old.socket.close(RUNNER_CLOSE_CODES.replaced, 'Replaced by a newer runner connection')
-          }
-          this.#cliCache.delete(runnerId)
-          const now = new Date().toISOString()
-          const capacity = parseCapacity(message)
-          const toolsDiffer = toolContractReason(message.toolContract, AGENT_TOOL_CONTRACT)
-          // A failed attempt at this target releases the drain, so the runner can
-          // still do setup work; toolsDiffer alone keeps it from runs
-          const failedHere = message.updateState === 'failed' && message.updateTarget === this.commit
-          const wantsUpdate = !!toolsDiffer || (!!message.autoUpdate && message.commit !== this.commit)
-          this.#runners.set(runnerId, { socket, status: { id: runnerId, name: message.name, online: false, slotsInUse: this.#inUse.get(runnerId) ?? 0, protocol: message.protocol, needsUpdate: false, connectedAt: now, lastHeartbeatAt: now, ...capacity, commit: message.commit, serverCommit: this.commit, behind: message.commit !== this.commit, toolContractReason: toolsDiffer, draining: !!message.draining || (wantsUpdate && !failedHere), updateRequested: !!message.updateRequested, updateState: message.updateState ?? '', updateError: message.updateError ?? '', activeRunCount: message.activeRuns.length } })
-          // Don't dispatch into this socket until its hello snapshot has been
-          // reconciled: a newly assigned run isn't in that snapshot.
-          await this.#handlers?.onConnected(message.activeRuns, runnerId).catch(error => console.error('Runner reconciliation failed', error))
-          const runner = this.#runners.get(runnerId)
-          if (runner?.socket !== socket) return
-          runner.status.online = true
-          this.#publishStatus()
-          this.send({ type: 'welcome', ...(toolsDiffer ? { toolContractReason: toolsDiffer } : {}), runnerId, commit: this.commit, draining: runner.status.draining, updateRequested: runner.status.updateRequested }, runnerId)
-          void this.detectClis(true, runnerId).catch(error => console.error('Runner CLI detection failed', error))
-          this.#handlers?.onReady()
-          return
-        }
-        if (!runnerId || this.#runners.get(runnerId)?.socket !== socket) return
-        // One bad message must not take the connection or the process down
-        await this.#handle(message, runnerId).catch(error => console.error(`Runner message ${message.type} failed`, error))
-      },
-      onClose: () => {
-        if (!runnerId) return
-        const runner = this.#runners.get(runnerId)
-        if (runner?.socket !== socket) return
-        this.#disconnected(runnerId, runner)
-      }
-    }
+  // A runner socket on the embedded hub (tests); the standalone service has its own
+  connect(socket: RunnerSocket): ReturnType<StableHub['connect']> {
+    if (!this.#embedded) throw new Error('Runners connect to the Stable service')
+    return this.#embedded.hub.connect(socket, { kind: 'open' })
   }
 
-  #disconnected(runnerId: string, runner: { socket: RunnerSocket | null, status: RunnerStatus['runners'][number] }): void {
-    runner.socket = null
-    runner.status.online = false
-    this.#rejectJobs(runnerId)
-    this.#publishStatus()
-  }
-
-  // A runner that vanished without a TCP FIN (a sleeping PC, D25) still looks
-  // connected until the OS gives up on the socket, and every job and run sent
-  // to it is lost in the meantime. If it was only slow, closing makes it
-  // reconnect, and its hello reconciles the runs.
+  // The standalone service drops silent runners itself
   dropSilent(now = Date.now()): void {
-    for (const [id, runner] of this.#runners) {
-      if (!runner.socket || !runner.status.online || now - Date.parse(runner.status.lastHeartbeatAt) <= RUNNER_STALE_MS) continue
-      console.warn(`Runner ${runner.status.name} has sent no heartbeat for ${RUNNER_STALE_MS / 1000} s; dropping it`)
-      const { socket } = runner
-      this.#disconnected(id, runner)
-      socket.close(RUNNER_CLOSE_CODES.noHeartbeat, 'No heartbeat')
-    }
-  }
-
-  // A runner on another protocol stays in the list as needing an update,
-  // unless the same runner is connected on the right one
-  #turnAway(message: LegacyRunnerHello): void {
-    if (typeof message.runnerId !== 'string' || !message.runnerId) return
-    const old = this.#runners.get(message.runnerId)
-    if (old?.socket) return
-    const now = new Date().toISOString()
-    this.#runners.set(message.runnerId, {
-      socket: null,
-      status: {
-        id: message.runnerId,
-        name: message.name || message.runnerId,
-        online: false,
-        slotsInUse: 0,
-        protocol: message.protocol,
-        needsUpdate: true,
-        commit: message.commit,
-        serverCommit: this.commit,
-        behind: message.commit !== this.commit,
-        draining: false,
-        updateRequested: false,
-        updateState: message.updateState ?? '',
-        updateError: message.updateError ?? '',
-        // It retries every few seconds: the first refusal is when it began waiting
-        connectedAt: old?.status.needsUpdate ? old.status.connectedAt : now,
-        lastHeartbeatAt: now,
-        // An older hello may not carry capacity; keep what it last said
-        ...parseCapacity(message, old?.status)
-      }
-    })
-    this.#publishStatus()
+    this.#embedded?.hub.dropSilent(now)
   }
 
   // Server shutdown: the runner reconnects on its own with backoff
   disconnect(): void {
-    for (const runner of this.#runners.values()) runner.socket?.close(1001, 'Server shutting down')
+    this.#embedded?.hub.disconnect()
   }
 
   // With a runtime, only a runner that has it signed in
   pick(runtime?: string): string | null {
-    return [...this.#runners.entries()].filter(([, r]) => r.socket && r.status.online && (!runtime || r.status.runtimes.includes(runtime))).sort((a, b) => Number(a[1].status.draining) - Number(b[1].status.draining) || a[1].status.connectedAt.localeCompare(b[1].status.connectedAt))[0]?.[0] ?? null
+    return this.#status.runners.filter(r => this.isOnline(r.id) && (!runtime || r.runtimes.includes(runtime)))
+      .sort((a, b) => Number(a.draining) - Number(b.draining) || a.connectedAt.localeCompare(b.connectedAt))[0]?.id ?? null
   }
 
   // Online runners ready for runs and git jobs, longest connected first. A
   // runner whose agent tools differ from the server's is a different build, so
   // it gets neither until it has updated.
   available(): RunnerInfo[] {
-    return [...this.#runners.values()].filter(r => r.socket && r.status.online && !r.status.draining && !r.status.toolContractReason).map(r => ({ ...r.status }))
+    return this.#status.runners.filter(r => this.isOnline(r.id) && !r.draining && !r.toolContractReason)
       .sort((a, b) => a.connectedAt.localeCompare(b.connectedAt))
   }
 
@@ -282,28 +248,26 @@ export class RunnerHub {
   }
 
   isOnline(runnerId: string | null): boolean {
-    return !!runnerId && !!this.#runners.get(runnerId)?.socket && !!this.#runners.get(runnerId)?.status.online
+    return !!runnerId && this.#reconciled.has(runnerId) && !!this.#status.runners.find(r => r.id === runnerId)?.online
   }
 
   send(message: ServerMessage, runnerId: string | null): boolean {
-    const runner = runnerId ? this.#runners.get(runnerId) : undefined
-    if (!runner?.socket) return false
+    if (!runnerId || !this.#session) return false
     if (message.type === 'run.assign') {
-      if (runner.status.draining || runner.status.toolContractReason) return false
+      const runner = this.#status.runners.find(r => r.id === runnerId)
+      if (!runner || runner.draining || runner.toolContractReason) return false
     }
-    runner.socket.send(JSON.stringify(message))
-    return true
+    return this.#session.send(runnerId, message)
   }
 
   drain(runnerId: string, updateRequested = false): RunnerInfo {
-    const runner = this.#runners.get(runnerId)
-    if (!runner?.socket || !runner.status.online) throw runnerOffline()
-    runner.status.draining = true
-    runner.status.updateRequested ||= updateRequested
-    this.send({ type: 'runner.drain', updateRequested: runner.status.updateRequested }, runnerId)
-    this.#publishStatus()
-    this.#handlers?.onReady()
-    return { ...runner.status }
+    if (!this.#session) throw runnerOffline()
+    try {
+      return this.#session.drain(runnerId, updateRequested) as RunnerInfo
+    } catch (error) {
+      if (error instanceof RunnerOffline) throw runnerOffline()
+      throw error
+    }
   }
 
   #rejectJobs(runnerId: string): void {
@@ -332,7 +296,7 @@ export class RunnerHub {
 
   // Every online runner removes the checkouts it has; the answers are merged
   async cleanupWorktrees(job: Extract<SetupJob, { kind: 'cleanup_worktrees' }>, timeoutMs: number = SETUP_JOB_TIMEOUTS.cleanup_worktrees.waitMs): Promise<Extract<SetupJobResult, { kind: 'cleanup_worktrees' }>> {
-    const ids = [...this.#runners.keys()].filter(id => this.isOnline(id))
+    const ids = this.#status.runners.map(r => r.id).filter(id => this.isOnline(id))
     if (!ids.length) throw runnerOffline()
     const results = await Promise.all(ids.map(id => this.#request(job, timeoutMs, id)))
     return { kind: 'cleanup_worktrees', removed: results.flatMap(r => r.removed), kept: results.flatMap(r => r.kept) }
@@ -358,22 +322,6 @@ export class RunnerHub {
 
   async #handle(message: RunnerMessage, runnerId: string): Promise<void> {
     switch (message.type) {
-      case 'runner.update-status': {
-        const runner = this.#runners.get(runnerId)!
-        const wasDraining = runner.status.draining
-        Object.assign(runner.status, { draining: message.updateState === 'failed' ? false : runner.status.draining || message.draining, updateRequested: message.updateState === 'failed' ? false : runner.status.updateRequested || message.updateRequested, activeRunCount: message.activeRunCount, updateState: message.updateState, updateError: message.updateError })
-        this.#publishStatus()
-        if (wasDraining && !runner.status.draining) this.#handlers?.onReady()
-        return
-      }
-      case 'runner.draining':
-        this.drain(runnerId, message.updateRequested)
-        return
-      case 'heartbeat':
-        this.#runners.get(runnerId)!.status.lastHeartbeatAt = new Date().toISOString()
-        this.#publishStatus()
-        await this.#handlers?.onHeartbeat(message.activeRuns, runnerId, message.sentAt)
-        return
       case 'job.result': {
         const pending = this.#pending.get(message.jobId)
         if (!pending || pending.runnerId !== runnerId) return
@@ -410,30 +358,9 @@ export class RunnerHub {
       // The runner has already noted it in the run's transcript.
       case 'run.message.rejected':
         console.warn(`Run ${message.runId} did not take a message: ${message.error}`)
-        return
-      case 'hello':
-        return
     }
   }
-
-  #publishStatus(): void {
-    this.#events.publish({ type: 'runner.status', status: this.status() })
-  }
 }
-
-// A hello's capacity, checked: anything missing falls back to `fallback`
-function parseCapacity(message: Pick<LegacyRunnerHello, 'slotSource' | 'slots' | 'runtimes' | 'roles'>, fallback?: RunnerCapacity): RunnerCapacity {
-  return {
-    slotSource: message.slotSource,
-    slots: message.slots ?? fallback?.slots ?? 1,
-    runtimes: message.runtimes ?? fallback?.runtimes ?? [],
-    roles: message.roles ?? fallback?.roles ?? []
-  }
-}
-
-// How long without a heartbeat before the server treats the runner as gone,
-// even if the socket hasn't closed (e.g. a sleeping laptop)
-export const RUNNER_STALE_MS = RUNNER_HEARTBEAT_MS * 3
 
 function runnerOffline(): ApiFailure {
   return new ApiFailure(503, { code: 'runner_offline' })

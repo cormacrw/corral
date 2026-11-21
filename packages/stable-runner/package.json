@@ -1,0 +1,26 @@
+{
+  "name": "@corral/stable-runner",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@corral/stable": "workspace:*",
+    "ws": "^8.22.0"
+  },
+  "devDependencies": {
+    "@corral/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "@types/ws": "^8.18.2"
+  }
+}

@@ -19,12 +19,12 @@ Each decision has an ID so code comments, commits and PRs can refer to it (e.g. 
 
 ### D12 — Corral is deployed as Docker containers on the user's own server
 
-**Decision:** Development happens on the laptop with `pnpm dev`. The deployment target is Docker Compose on the user's home server: `web`, `server`, `runner` and `postgres` (D14), on a private Docker network. It is still a single-user, self-hosted deployment.
+**Decision:** Development happens on the laptop with `pnpm dev`. The deployment target is Docker Compose on the user's home server: `web`, `server`, `stable` (D34), `runner` and `postgres` (D14), on a private Docker network. It is still a single-user, self-hosted deployment.
 
-- **Exposure:** only `web` is reachable from outside, through the user's Cloudflare Tunnel, with **Cloudflare Access** as the login. Corral has no login of its own. The server API and Postgres are never published; the runner listener is covered by D25.
+- **Exposure:** only `web` is reachable from outside, through the user's Cloudflare Tunnel, with **Cloudflare Access** as the login. Corral has no login of its own. The server API, Stable's API and Postgres are never published; Stable's runner listener is covered by D25.
 - **Runner container:** has `git`, `gh`, the agent CLIs (D18), a headless Chromium for evidence (D4) and the target projects' toolchains. Agents run inside it, so it is "the user's machine" for D2.
 - **Credentials:** the user logs in to `claude`, `codex` and `gh` inside the runner container (`docker exec -it`), and their config directories live on volumes. Corral never reads, stores or relays them, and they never go through Compose files, `.env` files or Corral config.
-- **State:** the server's blob directory, the Postgres data directory and the runner's data directory (clone, worktrees, spool) are volumes.
+- **State:** the server's blob directory, the Postgres data directory, Stable's data directory (enrolled machines, D34) and the runner's data directory (identity, credential, clone, worktrees, spool) are volumes.
 - **No Docker socket** is mounted into any container. A container per task would be a later `RunnerProvider`.
 
 **Consequences for the build:** nothing may only work on macOS (the runner runs on Linux: no keychain, `open` or BSD-only flags). Data directories, the server URL, bind address and port come from env vars, never hard-coded paths such as `~/.corral` or `localhost`. SSE and WebSocket connections send heartbeats, because Cloudflare drops proxied connections idle for about 100 seconds. `web` builds to static files (`ssr: false`), and one origin serves them and proxies `/api/**` to `server`, so the browser and Cloudflare Access see one hostname.
@@ -69,10 +69,10 @@ Each decision has an ID so code comments, commits and PRs can refer to it (e.g. 
 
 ### D25 — Private-network runners and shared authentication
 
-**Decision:** Runners can run on several machines over a private tailnet. The server has an optional runner-only listener, separate from the HTTP API; only that listener may be published on the tailnet. The API stays on localhost or the Docker network behind `web` and Cloudflare Access. The internal `/runner` endpoint stays available for the Compose runner.
+**Decision:** Runners can run on several machines over a private tailnet. Stable (D34) has a runner-only listener, separate from its API and app sockets; only that listener may be published on the tailnet. Every API stays on localhost or the Docker network behind `web` and Cloudflare Access. The internal `/runner` endpoint stays available for the Compose runner.
 
-- All runners share `CORRAL_RUNNER_TOKEN`. When it's set, both runner endpoints require it: the runner sends it in the WebSocket Authorization header and the server compares it in constant time before registering the runner. It's never logged. Without a token only the internal endpoint is available, and configuring the external listener fails at startup.
-- Shared authentication is separate from runner identity: a newer authenticated connection replaces only the one with the same runner identity.
+- **Credentials.** A machine added from Stable's **Add machine** gets a one-time join token (one hour); on first connect Stable swaps it for that machine's own credential, which the runner keeps in its data volume and Stable keeps only hashed. **Forget machine** revokes it. Runners may also share `CORRAL_RUNNER_TOKEN`: when it's set, the internal endpoint requires it or a machine credential. The external listener always requires one or the other. Tokens are sent in the WebSocket Authorization header, compared in constant time and never logged.
+- Authentication is separate from runner identity: a newer authenticated connection replaces only the one with the same runner identity, and a machine credential only admits the runner it was issued to.
 - Remote runners run under WSL2 or Linux and update by pulling from GitHub (D16), never by receiving executables from the server ([runner-wsl2.md](runner-wsl2.md)). Per-runner pairing and revocation come with hosting.
 
 ### D16 — The home server redeploys itself when main moves, without interrupting runs
@@ -151,19 +151,33 @@ Each decision has an ID so code comments, commits and PRs can refer to it (e.g. 
 
 ## 3. Architecture and storage
 
-### D7 — Three processes in a Turborepo: Nuxt web, Hono control plane, Node runner
+### D7 — A Turborepo of a Nuxt web shell, app servers, Stable and runners
 
-**Decision:** Corral is a Turborepo + pnpm monorepo with three apps:
+**Decision:** Corral is a Turborepo + pnpm monorepo. The software factory this document describes is one app, **Factory**, on a shared runner network, **Stable** (D34). The processes:
 
-- `web`: Nuxt, UI only, built on shadcn-nuxt (D32).
-- `server`: Hono control plane, sole owner of the database, scheduler and orchestrator, single instance.
-- `runner`: Node/TypeScript daemon that dials out to the server over WebSocket and spawns agents.
+- `web`: Nuxt, UI only, built on shadcn-nuxt (D32). One shell that extends a Nuxt layer per module (Factory, Stable, later apps).
+- `server`: Factory's Hono control plane, sole owner of Factory's database, scheduler and orchestrator, single instance.
+- `stable`: the runner network's hub (D34).
+- `runner`: Node/TypeScript daemon that dials out to Stable over WebSocket, spawns agents, and carries each app's runner code.
 
-Shared code lives in `packages/contracts`, `packages/core` (pure domain logic) and `packages/db` (Drizzle; Postgres deployed, PGlite in development and tests, D14). Node 26 runs the TypeScript directly.
+Shared code lives in `packages/stable` (the network's protocol, hub and app link), `packages/stable-runner` (every runner's connection and agent CLI adapters), `packages/factory-runner` (Factory's runner code), `packages/contracts`, `packages/core` (pure domain logic) and `packages/db` (Drizzle; Postgres deployed, PGlite in development and tests, D14). Node 26 runs the TypeScript directly.
 
 Details, runner rules and resource estimates are in [architecture.md](architecture.md).
 
 **Why:** The runner stays on the user's machine once the server is hosted, so it's separate even locally. Long-running control loops don't belong in the request-driven web layer. TypeScript everywhere lets every app share one contract package, and the runner is I/O-bound.
+
+### D34 — Stable: one runner network for every app
+
+**Decision:** Runners belong to **Stable**, a network of machines that apps build on, not to Factory. Factory (everything else in this document) is the first app on it; a central documentation store is planned as the next. All of them live in this repo.
+
+- **Stable owns machines, apps own work.** The `stable` service holds every runner connection: identity, enrollment, capacity (slots, roles, runtimes), heartbeats, drain and updates, and `/runner/version`. It knows nothing about tasks, leases or prompts. Each app's server attaches to it (`/apps`, with `CORRAL_STABLE_APP_TOKEN`) and gets the runners, their traffic for that app, and a way to send to them. Leases, fencing (D8) and placement decisions stay in each app.
+- **One runner, many apps.** A runner is one process and one image with a capability per app: Stable's runner core (`packages/stable-runner`: connection, credential, update status, Claude and Codex adapters) plus each app's runner package (Factory's is `packages/factory-runner`). Apps' messages travel in envelopes named by app, so each app hears only its own. Each capability advertises its app's contract hash; a runner whose code for an app differs gets no work from it and is drained, as before (COR-435). Slots are the machine's: Stable counts what every app holds, and an app places its runs on what's left. There is one shared `gh` login per machine (D8).
+- **Adding a machine** is Stable → **Add machine** → run the command it prints on the new machine (`scripts/deploy/join.sh`), which builds the runner, joins with a one-time token and keeps its own credential (D25). Machines are listed, updated and forgotten in the Stable module of the web app.
+- **Embedded for tests and the demo.** With `CORRAL_STABLE_URL` unset, the Factory server runs Stable in-process and serves `/runner` and `/api/stable` itself, so tests and `pnpm dev:demo` need no second process. `pnpm dev` and the deployment run it standalone.
+- **The web app** is one Nuxt shell with a module rail; each module (Factory, Stable, then Docs) is a Nuxt layer with its own pages, queries and API client. Factory keeps its URLs; Stable lives under `/stable`.
+- Still single-user (D1). Cross-app slot claims aren't atomic: two apps that place onto a runner's last slot at once can both have it, which the runner tolerates. Until a second app exists that can't happen.
+
+**Why:** Runners are the expensive, hard-to-set-up part: hardware, CLIs signed in, toolchains. A documentation store needs the same machines and agents as Factory, and shouldn't need Factory running to use them, or a second fleet. Keeping the network ignorant of what apps do keeps adding an app a matter of one package on each side.
 
 ### D32 — The web app uses shadcn-nuxt, not Nuxt UI
 
@@ -180,7 +194,7 @@ Details, runner rules and resource estimates are in [architecture.md](architectu
 
 **Decision:**
 
-- The **server** is the only process that reads or writes the database and the blob store, and the only one that decides GitHub actions.
+- The **server** is the only process that reads or writes Factory's database and blob store, and the only one that decides GitHub actions. Each app on Stable opens only its own stores (D34); Stable keeps only its enrolled machines, in its own data directory.
 - **GitHub calls go through the runner's `gh`.** The server sends each REST or GraphQL call to a runner as a `github` setup job, which runs `gh api`, so the GitHub login never leaves the runner container (D2, D12). GitHub actions therefore need a runner online. This includes reading CI logs for developers (D29).
 - The **runner** owns its local disk (clone, worktrees, spool) and is the only thing that pushes, and only to branches it holds a lease for. **Exception:** task integration and rebase operations (D27) hold no task lease. They push candidates to `corral/candidates/<operation>` or `corral/epic-rebase/<operation>` and advance the task's branch under the operation journal, with a compare-and-swap on the expected head.
 - **Agents** reach Corral only through per-run MCP tools, and never run `gh`. **web** only talks to the server API.

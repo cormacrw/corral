@@ -31,7 +31,7 @@ export default tseslint.config(
   },
   {
     files: ['**/*.ts'],
-    ignores: ['packages/core/**', '**/*.test.ts'],
+    ignores: ['packages/core/**', 'packages/stable/src/runtimes.ts', '**/*.test.ts'],
     rules: { 'no-restricted-syntax': ['error', ...sharedVocabulary] }
   }
 )

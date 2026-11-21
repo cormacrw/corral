@@ -1,18 +1,19 @@
 import { AGENT_TOOL_CONTRACT } from '@corral/contracts/agent-tools'
 import { RUNNER_PROTOCOL_VERSION, type ServerMessage } from '@corral/contracts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { toStable, unwrap, type FakeReceived } from './fake-runner.ts'
 import { EventBus } from './events.ts'
 import { RunnerHub } from './runner-hub.ts'
 
 function connection(hub: RunnerHub, runnerId = 'r1') {
-  const sent: ServerMessage[] = []
-  const peer = hub.connect({ send: data => sent.push(JSON.parse(data)), close() {} })
-  const hello = () => peer.onMessage(JSON.stringify({ type: 'hello', protocol: RUNNER_PROTOCOL_VERSION, commit: 'development', toolContract: AGENT_TOOL_CONTRACT, runnerId, name: 'test', activeRuns: [], slots: 1, runtimes: ['claude-code'], roles: ['developer'] }))
+  const sent: FakeReceived[] = []
+  const peer = hub.connect({ send: data => sent.push(unwrap(JSON.parse(data))), close() {} })
+  const hello = () => peer.onMessage(JSON.stringify(toStable({ type: 'hello', protocol: RUNNER_PROTOCOL_VERSION, commit: 'development', toolContract: AGENT_TOOL_CONTRACT, runnerId, name: 'test', activeRuns: [], slots: 1, runtimes: ['claude-code'], roles: ['developer'] })))
   const detections = () => sent.filter((m): m is Extract<ServerMessage, { type: 'job.request' }> => m.type === 'job.request' && m.job.kind === 'detect_clis')
-  const answer = async (version: string | null) => peer.onMessage(JSON.stringify({
+  const answer = async (version: string | null) => peer.onMessage(JSON.stringify(toStable({
     type: 'job.result', jobId: detections().at(-1)!.jobId, ok: true,
     result: { kind: 'detect_clis', clis: [{ id: 'codex', version, signedIn: true }] }
-  }))
+  })))
   return { peer, hello, detections, answer }
 }
 
@@ -71,7 +72,7 @@ describe('runner CLI cache', () => {
     await c.hello()
     const failed = hub.detectClis()
     const rejected = expect(failed).rejects.toThrow('Detection unavailable')
-    await c.peer.onMessage(JSON.stringify({ type: 'job.result', jobId: c.detections()[0]!.jobId, ok: false, error: 'Detection unavailable' }))
+    await c.peer.onMessage(JSON.stringify(toStable({ type: 'job.result', jobId: c.detections()[0]!.jobId, ok: false, error: 'Detection unavailable' })))
     await rejected
     expect(logged).toHaveBeenCalled()
     const retry = hub.detectClis()

@@ -30,9 +30,8 @@ export async function startDemoRunner(serverUrl: string, repositories: () => Pro
       }
     }
   }
-  runner.socket.on('message', (data) => {
-    const message = JSON.parse(String(data)) as { type: string, job?: { runId: string, leaseEpoch: number, role: string }, runId?: string }
-    if (message.type === 'run.assign' && message.job) {
+  runner.subscribe((message) => {
+    if (message.type === 'run.assign') {
       const { runId, leaseEpoch } = message.job
       active.set(runId, leaseEpoch)
       runner.send({ type: 'run.started', runId, leaseEpoch, agentSessionId: null })
@@ -42,7 +41,7 @@ export async function startDemoRunner(serverUrl: string, repositories: () => Pro
         runner.send({ type: 'run.ended', runId, leaseEpoch, exit: { kind: 'exited', code: 0 }, headSha: null })
       }, 300)
     }
-    if (message.type === 'run.stop' && message.runId && active.has(message.runId)) {
+    if (message.type === 'run.stop' && active.has(message.runId)) {
       const leaseEpoch = active.get(message.runId)!
       active.delete(message.runId)
       runner.send({ type: 'run.ended', runId: message.runId, leaseEpoch, exit: { kind: 'stopped' }, headSha: null })

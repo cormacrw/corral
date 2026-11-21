@@ -8,6 +8,9 @@ import { join, resolve } from 'node:path'
 interface ServerConfig {
   runnerToken: string | undefined
   runnerListen: { host: string, port: number } | undefined
+  // The standalone Stable service, which runners dial instead of this server
+  // (D34). Unset: Stable runs inside this process, as in tests and the demo.
+  stable: { url: string, appToken: string } | undefined
   // Holds pgdata/ and blobs/ (docs/architecture.md, Layout on disk)
   dataDir: string
   host: string
@@ -31,8 +34,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   if (env.CORRAL_RUNNER_LISTEN && !runnerToken) {
     throw new Error('CORRAL_RUNNER_TOKEN is required for CORRAL_RUNNER_LISTEN')
   }
+  const stableUrl = env.CORRAL_STABLE_URL || undefined
+  if (stableUrl && !env.CORRAL_STABLE_APP_TOKEN) {
+    throw new Error('CORRAL_STABLE_APP_TOKEN is required for CORRAL_STABLE_URL')
+  }
+  if (stableUrl && env.CORRAL_RUNNER_LISTEN) {
+    throw new Error('CORRAL_RUNNER_LISTEN is for an embedded Stable; with CORRAL_STABLE_URL runners dial the Stable service')
+  }
   return {
     runnerToken,
+    stable: stableUrl ? { url: stableUrl, appToken: env.CORRAL_STABLE_APP_TOKEN! } : undefined,
     runnerListen: env.CORRAL_RUNNER_LISTEN ? parseListen(env.CORRAL_RUNNER_LISTEN) : undefined,
     dataDir: resolve(env.CORRAL_SERVER_DATA_DIR || join(homedir(), '.corral', 'server')),
     host: env.CORRAL_SERVER_HOST || '127.0.0.1',

@@ -1,7 +1,8 @@
-# Corral on the home server (D12, D14): web, server, runner and postgres on a
-# private network. Web is published for the Cloudflare Tunnel; the runner-only
-# listener defaults to loopback. Set its host binding to the Tailscale IP for
-# remote runners. The server API and Postgres stay inside the network.
+# Corral on the home server (D12, D14, D34): web, server (Factory), stable,
+# runner and postgres on a private network. Web is published for the
+# Cloudflare Tunnel. Stable's runner-only listener defaults to loopback; set
+# its host binding to the Tailscale IP for remote runners. The server API,
+# Stable's API and Postgres stay inside the network.
 # No Docker socket is mounted anywhere.
 #
 # First start:
@@ -29,11 +30,13 @@ services:
       dockerfile: apps/web/Dockerfile
       args:
         CORRAL_SERVER_URL: http://server:4100
+        CORRAL_STABLE_URL: http://stable:4300
     container_name: corral-web
     # Not service_healthy: Compose would wait with no limit on a crash-looping
     # server, holding the deploy lock. The deploy's --wait has a timeout.
     depends_on:
       - server
+      - stable
     ports:
       # Point the Cloudflare Tunnel at this port; put Cloudflare Access in front
       - "${CORRAL_WEB_PORT:-3000}:3000"
@@ -58,19 +61,18 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      stable:
+        condition: service_started
     environment:
       CORRAL_DATABASE_URL: postgres://corral:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/corral
-      CORRAL_RUNNER_TOKEN: ${CORRAL_RUNNER_TOKEN:-}
-      # Only with a token: the server refuses to start this listener without one
-      CORRAL_RUNNER_LISTEN: ${CORRAL_RUNNER_TOKEN:+0.0.0.0:4200}
+      # Factory reaches its runners through Stable (D34)
+      CORRAL_STABLE_URL: http://stable:4300
+      CORRAL_STABLE_APP_TOKEN: ${CORRAL_STABLE_APP_TOKEN:?set CORRAL_STABLE_APP_TOKEN in .env}
       # Where people open Corral; PR bodies link here
       CORRAL_PUBLIC_URL: ${CORRAL_PUBLIC_URL:-http://localhost:3000}
       CORRAL_SLOW_REQUEST_MS: ${CORRAL_SLOW_REQUEST_MS:-500}
       CORRAL_SLOW_QUERY_MS: ${CORRAL_SLOW_QUERY_MS:-200}
-    ports:
-      # Bind the HOST to its Tailscale IPv4 address, never 0.0.0.0.
-      # 4100 (the HTTP API) is deliberately not published.
-      - "${CORRAL_RUNNER_BIND_ADDRESS:-127.0.0.1}:${CORRAL_RUNNER_PORT:-4200}:4200"
+    # 4100 (the HTTP API) is deliberately not published
     volumes:
       - server-data:/data/server
     # The API answers only once migrations have run, hence the long start period
@@ -85,6 +87,39 @@ services:
     logging: *logging
     restart: unless-stopped
 
+  # The runner network (D34): runners dial it, apps attach to it
+  stable:
+    build:
+      context: .
+      dockerfile: apps/stable/Dockerfile
+      args:
+        CORRAL_BUILD_SHA: ${CORRAL_BUILD_SHA:-development}
+    container_name: corral-stable
+    environment:
+      CORRAL_STABLE_APP_TOKEN: ${CORRAL_STABLE_APP_TOKEN:?set CORRAL_STABLE_APP_TOKEN in .env}
+      # Optional with enrolled machines, which have their own credentials
+      CORRAL_RUNNER_TOKEN: ${CORRAL_RUNNER_TOKEN:-}
+      # The runner-only listener for other machines (D25); every runner on it
+      # needs the shared token or its own credential
+      CORRAL_RUNNER_LISTEN: 0.0.0.0:4200
+      # What "Add machine" tells a new machine to dial: this host's tailnet name and port
+      CORRAL_STABLE_JOIN_URL: ${CORRAL_STABLE_JOIN_URL:-}
+    ports:
+      # Bind the HOST to its Tailscale IPv4 address, never 0.0.0.0.
+      # 4300 (Stable's API and app sockets) is deliberately not published.
+      - "${CORRAL_RUNNER_BIND_ADDRESS:-127.0.0.1}:${CORRAL_RUNNER_PORT:-4200}:4200"
+    volumes:
+      - stable-data:/data/stable
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4300/api/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 15s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    mem_limit: ${CORRAL_STABLE_MEMORY:-256m}
+    logging: *logging
+    restart: unless-stopped
+
   runner:
     build:
       context: .
@@ -95,9 +130,9 @@ services:
     init: true
     stop_grace_period: 20s
     depends_on:
-      - server
+      - stable
     environment:
-      CORRAL_SERVER_URL: http://server:4100
+      CORRAL_STABLE_URL: http://stable:4300
       CORRAL_RUNNER_TOKEN: ${CORRAL_RUNNER_TOKEN:-}
       CORRAL_RUNNER_NAME: ${CORRAL_RUNNER_NAME:-home-server}
       # Opt in to draining when the server reports a newer build
@@ -149,6 +184,8 @@ volumes:
   # Back up server-data (blobs) and postgres-data; the rest is a cache
   server-data:
   postgres-data:
+  # Enrolled machines' hashed credentials: back it up, or re-add the machines
+  stable-data:
   runner-data:
   claude-config:
   codex-config:
