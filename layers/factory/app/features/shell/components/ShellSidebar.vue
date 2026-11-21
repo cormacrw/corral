@@ -5,8 +5,7 @@ import { isWorking } from '#layers/factory/app/utils/labels'
 import { ADD_PROJECT_PATH, agentPath, PROJECT_PAGES, projectPath, SECTIONS, settingsPath } from '#layers/factory/app/utils/routes'
 
 // The app shell's navigation (design/app-shell.md): global nav, projects,
-// agents and the runner. Opens the search palette through `search`.
-const emit = defineEmits<{ search: [] }>()
+// agents and the runner. Search is in the shell's header (ShellSearchButton).
 const { shell, counts, isActive, isExpanded, toggle, runnerTone, statusOf, runnerSummary } = useSidebarData()
 const { sessions: threads } = useOpenPlanSessions()
 const route = useRoute()
@@ -20,25 +19,6 @@ const counted = (page: string): page is 'board' | 'backlog' => COUNTED.has(page 
 
 <template>
   <AppModuleSidebar>
-    <UiSidebarHeader>
-      <UiSidebarMenu>
-        <UiSidebarMenuItem>
-          <UiSidebarMenuButton
-            tooltip="Search"
-            variant="outline"
-            class="group-data-[collapsible=icon]:bg-transparent group-data-[collapsible=icon]:shadow-none group-data-[collapsible=icon]:hover:bg-sidebar-accent group-data-[collapsible=icon]:hover:shadow-none"
-            @click="emit('search')"
-          >
-            <Icon name="i-hugeicons-search-01" />
-            <span>Search…</span>
-            <UiKbd class="ms-auto group-data-[collapsible=icon]:hidden">
-              ⌘K
-            </UiKbd>
-          </UiSidebarMenuButton>
-        </UiSidebarMenuItem>
-      </UiSidebarMenu>
-    </UiSidebarHeader>
-
     <UiSidebarContent>
       <UiSidebarGroup>
         <nav aria-label="Global">

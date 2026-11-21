@@ -23,7 +23,7 @@ const title = computed(() => shellTitle(route.path, shell.projects, shell.agents
     <ShellBanners />
 
     <UiSidebarProvider class="relative min-h-0 flex-1">
-      <ShellSidebar @search="searchOpen = true" />
+      <ShellSidebar />
 
       <div class="flex min-h-0 min-w-0 flex-1 flex-col">
         <header
@@ -52,5 +52,12 @@ const title = computed(() => shellTitle(route.path, shell.projects, shell.agents
     </UiSidebarProvider>
 
     <ShellSearch v-model:open="searchOpen" />
+    <!-- In the shell's header, which every module shares -->
+    <Teleport
+      defer
+      to="#platform-header-center"
+    >
+      <ShellSearchButton @search="searchOpen = true" />
+    </Teleport>
   </div>
 </template>
