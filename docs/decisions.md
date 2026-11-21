@@ -199,6 +199,20 @@ Details, runner rules and resource estimates are in [architecture.md](architectu
 
 **Why:** The agent you talk to should reach all of Corral and work whether or not Factory is the app in question; and the next apps (Docs) need agents without writing runner code.
 
+### D37 — The Corral MCP: every app's tools, for agents inside Corral and outside it
+
+**Decision:** Every app publishes its agent tools through `@corral/app-tools` (D35), and any agent can use them, whether a run on a runner or an MCP client outside Corral (the user's own Claude Code, say). Both reach the same tools through the same lookup and call. The only difference is who vouches for the caller. The design and the order of the build are in [mcp.md](mcp.md). **Not built yet.**
+
+- **A registry in Stable.** An app attaching to Stable registers its tools URL and its catalogue's hash. Reins, Factory and the gateway read every app's tools from Stable. This replaces `CORRAL_APP_TOOLS`.
+- **Toolsets.** Every tool belongs to a named toolset (`wiki.read`, `factory.board.read`). A run gets the toolsets its starting app chooses for its role. An outside client gets the ones its token grants. The owning app checks the toolset again on every call.
+- **Every call names its caller.** `AppToolContext.caller` is either a run (`app`, `runId`, `role`, `agentId`), which the starting app fills in after checking the run's lease, or an outside client (`tokenId`, `tokenName`, `client`, `sessionId`), which the gateway fills in from the token and the MCP session. Apps may log calls with their caller (the living wiki audits its queries this way).
+- **Inside Corral** nothing changes in transport: the runner's per-run loopback MCP server, calls forwarded over Stable to the app that started the run, which checks the lease (D8) before calling the owning app.
+- **Outside Corral** a new **MCP gateway** (`packages/mcp-gateway`, standalone as `apps/mcp`, embedded in the Factory server for tests and the demo) serves MCP over Streamable HTTP on its own tunnel hostname. A request needs both a **Corral token** (created, granted toolsets, listed and revoked in Settings, stored hashed in the `corral` schema) and a **Cloudflare Access service token**. The token check is one interface, so OAuth can replace it when Corral is hosted for more than one user.
+- **No confirm cards outside Corral.** A tool whose `confirm` is `always`, or a `maybe` call that needs a card, is refused for an outside caller with a message saying to do it from Corral. An outside agent's request isn't the human's approval (D30).
+- The gateway is the second thing reachable from outside, after `web` (D12).
+
+**Why:** The documentation store (the living wiki) is worth most when every agent can read it, including the ones the user runs outside Corral. Keeping one catalogue, one call path and one caller identity means an app describes its tools once, the owning app can enforce who may call what, and every call can be audited. Two independent keys on the gateway mean one leaked token isn't enough to get in.
+
 ### D32 — The web app uses shadcn-nuxt, not Nuxt UI
 
 **Decision:** `apps/web` is built on shadcn-vue through the `shadcn-nuxt` module, with shadcn preset `a31Y6GXo`. The server and runner are unaffected.
@@ -217,7 +231,7 @@ Details, runner rules and resource estimates are in [architecture.md](architectu
 - The **server** is the only process that reads or writes Factory's database and blob store, and the only one that decides GitHub actions. Each app on Stable opens only its own stores (D34); Stable keeps only its enrolled machines, in its own data directory.
 - **GitHub calls go through the runner's `gh`.** The server sends each REST or GraphQL call to a runner as a `github` setup job, which runs `gh api`, so the GitHub login never leaves the runner container (D2, D12). GitHub actions therefore need a runner online. This includes reading CI logs for developers (D29).
 - The **runner** owns its local disk (clone, worktrees, spool) and is the only thing that pushes, and only to branches it holds a lease for. **Exception:** task integration and rebase operations (D27) hold no task lease. They push candidates to `corral/candidates/<operation>` or `corral/epic-rebase/<operation>` and advance the task's branch under the operation journal, with a compare-and-swap on the expected head.
-- **Agents** reach Corral only through per-run MCP tools, and never run `gh`. **web** only talks to the server API.
+- **Agents** reach Corral only through MCP tools: per-run ones on the runner, or the MCP gateway for agents outside Corral (D37). They never run `gh`. **web** only talks to the server API.
 - Evidence and transcripts are immutable, content-addressed blobs; the database stores pointers. PRs link to Corral's evidence page instead of embedding images.
 
 The full table, disk layout and the known push limitation are in [architecture.md § Storage](architecture.md#storage-d8).
