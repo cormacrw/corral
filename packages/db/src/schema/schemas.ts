@@ -8,7 +8,7 @@ import { pgSchema } from 'drizzle-orm/pg-core'
 export const corral = pgSchema('corral')
 export const factory = pgSchema('factory')
 // Reins, the agent app (D36); its tables were Factory's Plan
-export const plan = pgSchema('reins')
+export const reins = pgSchema('reins')
 export const stable = pgSchema('stable')
 
 export const SCHEMAS = ['factory', 'reins', 'stable', 'corral'] as const

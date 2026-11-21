@@ -3,7 +3,7 @@ import { eq, sql } from 'drizzle-orm'
 import { randomUUID } from 'node:crypto'
 import { afterAll, describe, expect, it } from 'vitest'
 import type { Database, DatabaseHandle } from './client.ts'
-import { acceptanceCriteria, evidence, agents, attachments, epicDependencies, epics, planEpics, planTasks, plans, planMessages, planSessions, projects, runs, taskDependencies, tasks, users } from './schema.ts'
+import { acceptanceCriteria, evidence, agents, attachments, epicDependencies, epics, planEpics, planTasks, plans, messages, conversations, projects, runs, taskDependencies, tasks, users } from './schema.ts'
 import { createTestDatabase, databaseFixture } from './testing.ts'
 
 const human: Actor = { kind: 'human', userId: '00000000-0000-4000-8000-000000000001' }
@@ -79,7 +79,7 @@ describe.each([
 
   it('checks approval tuples and preserves approval when superseded', async () => {
     const project = await insertProject()
-    const [session] = await db.insert(planSessions).values({ projectId: project.id, title: 'Plan', createdBy: human }).returning()
+    const [session] = await db.insert(conversations).values({ projectId: project.id, title: 'Plan', createdBy: human }).returning()
     const base = { sessionId: session!.id, projectId: project.id, title: 'Plan', version: 1 }
     const insert = (values: Partial<typeof plans.$inferInsert>) => db.insert(plans).values({ ...base, ...values })
     await expectViolation(insert({ status: 'approved' }), 'plans_approval_tuple')
@@ -99,7 +99,7 @@ describe.each([
     const project = await insertProject()
     const task = await insertTask(project.id, 1)
     const [epic] = await db.insert(epics).values({ projectId: project.id, title: 'Epic', createdBy: human }).returning()
-    const [session] = await db.insert(planSessions).values({ projectId: project.id, title: 'Plan', createdBy: human }).returning()
+    const [session] = await db.insert(conversations).values({ projectId: project.id, title: 'Plan', createdBy: human }).returning()
     const [plan] = await db.insert(plans).values({ sessionId: session!.id, projectId: project.id, epicId: epic!.id, version: 1, title: 'Plan' }).returning()
     const revision = { title: 'Staged', description: '', type: 'task' as const, priority: 'medium' as const, humanReview: false, acceptanceCriteria: [], epicId: epic!.id, dependsOn: [] }
     for (const change of ['added', 'changed', 'unchanged'] as const) {
@@ -120,25 +120,25 @@ describe.each([
 
   it('keeps plan message roles, kinds and question fields consistent on new rows, without validating history', async () => {
     const project = await insertProject()
-    const [session] = await db.insert(planSessions).values({ projectId: project.id, title: 'Plan', createdBy: human }).returning()
-    const message = (values: Partial<typeof planMessages.$inferInsert>) => db.insert(planMessages).values({ sessionId: session!.id, role: 'pm', text: 'Hello', ...values })
+    const [session] = await db.insert(conversations).values({ projectId: project.id, title: 'Plan', createdBy: human }).returning()
+    const message = (values: Partial<typeof messages.$inferInsert>) => db.insert(messages).values({ sessionId: session!.id, role: 'pm', text: 'Hello', ...values })
 
     await message({ role: 'human' })
     await message({ kind: 'error' })
     await message({ kind: 'question', recommendation: 'Yes', options: ['Yes', 'No'] })
-    await expectViolation(message({ role: 'system' as 'pm' }), 'plan_messages_role_kind')
-    await expectViolation(message({ kind: 'note' as 'message' }), 'plan_messages_role_kind')
-    await expectViolation(message({ role: 'human', kind: 'question' }), 'plan_messages_role_kind')
-    await expectViolation(message({ role: 'human', recommendation: 'Yes' }), 'plan_messages_question_fields')
-    await expectViolation(message({ role: 'human', options: ['Yes', 'No'] }), 'plan_messages_question_fields')
-    await expectViolation(message({ kind: 'error', recommendation: 'Yes' }), 'plan_messages_question_fields')
+    await expectViolation(message({ role: 'system' as 'pm' }), 'messages_role_kind')
+    await expectViolation(message({ kind: 'note' as 'message' }), 'messages_role_kind')
+    await expectViolation(message({ role: 'human', kind: 'question' }), 'messages_role_kind')
+    await expectViolation(message({ role: 'human', recommendation: 'Yes' }), 'messages_question_fields')
+    await expectViolation(message({ role: 'human', options: ['Yes', 'No'] }), 'messages_question_fields')
+    await expectViolation(message({ kind: 'error', recommendation: 'Yes' }), 'messages_question_fields')
 
     const constraints = await db.execute(sql`
       select conname, convalidated from pg_constraint
-      where conrelid = 'plan_messages'::regclass and contype = 'c' order by conname`) as unknown as { rows: { conname: string, convalidated: boolean }[] }
+      where conrelid = 'messages'::regclass and contype = 'c' order by conname`) as unknown as { rows: { conname: string, convalidated: boolean }[] }
     expect(constraints.rows).toEqual([
-      { conname: 'plan_messages_question_fields', convalidated: false },
-      { conname: 'plan_messages_role_kind', convalidated: false }
+      { conname: 'messages_question_fields', convalidated: false },
+      { conname: 'messages_role_kind', convalidated: false }
     ])
   })
 
@@ -154,7 +154,7 @@ describe.each([
         'acceptance_criteria', 'agents', 'attachments', 'audit_log', 'comments', 'deployments', 'design_versions', 'epic_dependencies', 'epic_review_rounds', 'epics', 'evidence', 'inbox_messages', 'inbox_reads', 'perf_samples', 'plan_epics', 'plan_tasks', 'plans',
         'projects', 'pull_request_guides', 'reviews', 'runs', 'settings', 'task_dependencies', 'task_design_pins', 'task_integration_operations', 'task_submissions', 'tasks'
       ],
-      reins: ['plan_messages', 'plan_sessions'],
+      reins: ['agent', 'conversations', 'messages', 'turns'],
       stable: ['join_tokens', 'machines']
     })
   })
@@ -360,16 +360,16 @@ describe.each([
     const [r] = await db.insert(runs).values(run).returning()
     await expectViolation(db.update(runs).set({ projectId: b.id }).where(eq(runs.id, r!.id)), 'runs_task_same_project_fk')
     await expectViolation(db.update(tasks).set({ projectId: b.id, number: 9 }).where(eq(tasks.id, ta.id)), 'runs_task_same_project_fk')
-    const [session] = await db.insert(planSessions).values({ projectId: a.id, title: 'S', createdBy: human }).returning()
+    const [session] = await db.insert(conversations).values({ projectId: a.id, title: 'S', createdBy: human }).returning()
     const plan = { projectId: a.id, sessionId: session!.id, title: 'P', version: 1 }
     await expectViolation(db.insert(plans).values({ ...plan, projectId: b.id }), 'plans_session_same_project_fk')
     const [p] = await db.insert(plans).values(plan).returning()
     await expectViolation(db.update(plans).set({ projectId: b.id }).where(eq(plans.id, p!.id)), 'plans_session_same_project_fk')
-    await expectViolation(db.update(planSessions).set({ projectId: b.id }).where(eq(planSessions.id, session!.id)), 'plans_session_same_project_fk')
+    await expectViolation(db.update(conversations).set({ projectId: b.id }).where(eq(conversations.id, session!.id)), 'plans_session_same_project_fk')
     // A global session plans for any project, and PM runs need no project
-    const [global] = await db.insert(planSessions).values({ title: 'Global', createdBy: human }).returning()
+    const [global] = await db.insert(conversations).values({ title: 'Global', createdBy: human }).returning()
     await db.insert(plans).values([{ ...plan, sessionId: global!.id }, { ...plan, sessionId: global!.id, projectId: b.id, version: 2 }])
-    await expectViolation(db.update(planSessions).set({ projectId: a.id }).where(eq(planSessions.id, global!.id)), 'plans_session_same_project_fk')
+    await expectViolation(db.update(conversations).set({ projectId: a.id }).where(eq(conversations.id, global!.id)), 'plans_session_same_project_fk')
     await db.insert(runs).values({ projectId: null, agentId: agent!.id, role: 'pm', planSessionId: global!.id })
     const criteria = await db.insert(acceptanceCriteria).values([ta, tb, other].map(t => ({ taskId: t.id, text: 'Criterion', position: 0 }))).returning()
     const base = { taskId: ta.id, runId: r!.id, round: 0, kind: 'note' as const, note: 'Proof', size: 0 }
@@ -388,7 +388,7 @@ describe.each([
     expect((await db.select().from(evidence).where(eq(evidence.id, e!.id)))[0]).toMatchObject({ taskId: ta.id, criterionId: null })
     await db.insert(evidence).values(base)
     const [pm] = await db.insert(runs).values({ projectId: a.id, agentId: agent!.id, role: 'pm', planSessionId: session!.id }).returning()
-    await db.delete(planSessions).where(eq(planSessions.id, session!.id))
+    await db.delete(conversations).where(eq(conversations.id, session!.id))
     expect(await db.select().from(plans).where(eq(plans.id, p!.id))).toEqual([])
     expect((await db.select().from(runs).where(eq(runs.id, pm!.id)))[0]).toMatchObject({ planSessionId: null, taskId: null })
     await db.update(runs).set({ summary: 'Session deleted' }).where(eq(runs.id, pm!.id))
@@ -397,7 +397,7 @@ describe.each([
     expect(await db.select().from(evidence).where(eq(evidence.id, e!.id))).toEqual([])
     const [fresh] = await db.insert(runs).values({ ...run, taskId: other.id }).returning()
     await db.insert(evidence).values({ ...base, taskId: other.id, runId: fresh!.id })
-    const [next] = await db.insert(planSessions).values({ projectId: a.id, title: 'New', createdBy: human }).returning()
+    const [next] = await db.insert(conversations).values({ projectId: a.id, title: 'New', createdBy: human }).returning()
     await db.insert(plans).values({ ...plan, sessionId: next!.id })
     await db.delete(projects).where(eq(projects.id, a.id))
   })

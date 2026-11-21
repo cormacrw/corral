@@ -16,9 +16,8 @@ import { ACTIVE_RUN_STATES, DEFAULT_AGENT_RUNTIME, DESIGNER_RUN_OUTCOMES, DEVELO
 import { createdAt, sqlList, updatedAt } from './columns.ts'
 import { agentRole, runOutcome, runState } from './enums.ts'
 import { epics } from './epics.ts'
-// Import cycle with plans.ts: runs.planSessionId and planMessages.runId go
-// opposite ways. See schema.ts.
-import { planSessions } from './plans.ts'
+// A historical PM run belongs to a Reins conversation (D36)
+import { conversations } from './reins.ts'
 import { projects } from './projects.ts'
 // Import cycle with tasks.ts: see the note there
 import { tasks } from './tasks.ts'
@@ -72,11 +71,9 @@ export const runs = factory.table('runs', {
   leaseEpoch: integer(),
   // The agent CLI's own session, so PM turns can resume it (D9)
   agentSessionId: text(),
-  // PM turns belong to a plan session instead of a task
-  planSessionId: uuid().references((): AnyPgColumn => planSessions.id, { onDelete: 'set null' }),
-  // A PM turn waiting for one of Juno's slots keeps its job here until it's
-  // sent to the runner (D13), so it survives a restart
-  pmJob: jsonb(),
+  // PM turns belonged to a conversation instead of a task. Reins runs them
+  // now (D36); these are Factory's PM runs from before.
+  planSessionId: uuid().references((): AnyPgColumn => conversations.id, { onDelete: 'set null' }),
   // The commit a developer run pushed, or a reviewer run reviewed
   headSha: text(),
   // Inputs at dispatch, for detecting completed failures with no progress.

@@ -38,6 +38,11 @@ async function migrationsBefore(tag: string): Promise<string> {
   return dir
 }
 
+// A run row without the pm_job column 0071 dropped
+function withoutPmJob(run: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(run).filter(([column]) => column !== 'pm_job'))
+}
+
 // The migration that adds tasks.kind and epic_review_rounds
 const TASK_KIND_MIGRATION = '0062_gorgeous_expediter'
 // The migration that adds parent tasks
@@ -151,10 +156,11 @@ describe('migrations', () => {
     const { db } = await startServerOn(driver, before, async (seeded) => {
       await seeded.execute(sql`insert into projects (name, slug, prefix, repository, default_branch) values ('Test app', 'test-app', 'TA', 'cormacrw/test-app', 'main')`)
       await seeded.execute(sql`insert into epics (project_id, title, review_state, created_by) select id, 'Approved', 'ready_to_merge', '{"kind":"system","component":"server"}'::jsonb from projects`)
-      await seeded.execute(sql`insert into agents (name, role) values ('Juno', 'pm')`)
-      await seeded.execute(sql`insert into runs (project_id, agent_id, role, state, ended_at)
-        select p.id, a.id, 'pm', s.state::run_state, case when s.state = 'completed' then now() end
-        from projects p, agents a, (values ('queued'), ('running'), ('completed')) s(state)`)
+      // Integration reviews: live PM runs would have ended in 0071
+      await seeded.execute(sql`insert into agents (name, role) values ('Vera', 'reviewer')`)
+      await seeded.execute(sql`insert into runs (project_id, agent_id, epic_id, role, state, ended_at)
+        select p.id, a.id, e.id, 'reviewer', s.state::run_state, case when s.state = 'completed' then now() end
+        from projects p, agents a, epics e, (values ('queued'), ('running'), ('completed')) s(state)`)
     })
     expect((await db.execute(sql`select review_state::text from epics`)).rows).toEqual([{ review_state: 'ready_to_merge' }])
     expect((await db.execute(sql`select state::text from runs order by number`)).rows).toEqual([{ state: 'queued' }, { state: 'running' }, { state: 'completed' }])
@@ -183,16 +189,17 @@ describe('migrations', () => {
         union all select id, 'pm', 'message', 'Legacy recommendation', 'Keep this' from plan_sessions`)
       legacy.rows = (await db.execute(sql`select * from plan_messages order by id`)).rows
     })
-    expect((await db.execute(sql`select * from plan_messages order by id`)).rows).toEqual(legacy.rows.map(row => expect.objectContaining(row)))
+    // 0071 renamed the table, keeping its rows and its constraints NOT VALID
+    expect((await db.execute(sql`select * from messages order by id`)).rows).toEqual(legacy.rows.map(row => expect.objectContaining(row)))
     // One warning: routine notices stay out of the server's output
     expect(warnings[0]).toContain('Database warning: Historical plan message violations')
     for (const row of legacy.rows) {
       expect(warnings[0]).toContain(String(row.id))
       expect(warnings[0]).toContain(String(row.session_id))
     }
-    expect((await db.execute(sql`select convalidated from pg_constraint where conname in ('plan_messages_role_kind', 'plan_messages_question_fields')`)).rows)
+    expect((await db.execute(sql`select convalidated from pg_constraint where conname in ('messages_role_kind', 'messages_question_fields')`)).rows)
       .toEqual([{ convalidated: false }, { convalidated: false }])
-    await expect(db.execute(sql`update plan_messages set text = 'Changed'`)).rejects.toThrow()
+    await expect(db.execute(sql`update messages set text = 'Changed'`)).rejects.toThrow()
   })
 
   it.for([
@@ -213,7 +220,7 @@ describe('migrations', () => {
     await db.execute(sql`insert into acceptance_criteria (task_id, position, text) select id, 0, 'Criterion' from tasks where title = 'B'`)
     await db.execute(sql`insert into evidence (task_id, criterion_id, run_id, round, kind, note, size) select t.id, c.id, r.id, 0, 'note', 'Proof', 0 from tasks t, acceptance_criteria c, runs r where t.title = 'A'`)
     await db.execute(sql`insert into evidence (criterion_id, run_id, round, kind, note, size) select c.id, r.id, 0, 'note', 'Null owner', 0 from acceptance_criteria c, runs r`)
-    const snapshot = async () => (await db.execute(sql`select jsonb_build_object('runs', (select jsonb_agg(to_jsonb(r) - 'retry_context' - 'fix_kind' - 'operation_id' - 'behaviour_changed' - 're_reviewed' - 'cache_write_tokens' - 'session_start' order by r.id) from runs r), 'plans', (select jsonb_agg(p order by p.id) from plans p), 'evidence', (select jsonb_agg(e order by e.id) from evidence e)) as records`)).rows
+    const snapshot = async () => (await db.execute(sql`select jsonb_build_object('runs', (select jsonb_agg(to_jsonb(r) - 'retry_context' - 'fix_kind' - 'operation_id' - 'behaviour_changed' - 're_reviewed' - 'cache_write_tokens' - 'session_start' - 'pm_job' order by r.id) from runs r), 'plans', (select jsonb_agg(p order by p.id) from plans p), 'evidence', (select jsonb_agg(e order by e.id) from evidence e)) as records`)).rows
     const old = await snapshot()
     const error = await migrate(migrationsFolder).then(() => null, (e: unknown) => e)
     expect(error).not.toBeNull()
@@ -335,7 +342,7 @@ describe('migrations', () => {
     const runs = (await db.execute(sql`select * from runs order by id`)).rows
     await migrate(migrationsFolder)
     expect((await db.execute(sql`select * from agents order by name`)).rows).toEqual(agents)
-    expect((await db.execute(sql`select * from runs order by id`)).rows).toEqual(runs.map(run => ({ ...run, timings: null, review: null, conflicted_files: null, retry_context: null, cache_write_tokens: null, session_start: null, fix_kind: null, operation_id: null, behaviour_changed: null, re_reviewed: null })))
+    expect((await db.execute(sql`select * from runs order by id`)).rows).toEqual(runs.map(run => ({ ...withoutPmJob(run), timings: null, review: null, conflicted_files: null, retry_context: null, cache_write_tokens: null, session_start: null, fix_kind: null, operation_id: null, behaviour_changed: null, re_reviewed: null })))
     await db.execute(sql`insert into agents (name, role) values ('Iris', 'designer')`)
     expect((await db.execute(sql`select role from agents where name = 'Iris'`)).rows).toEqual([{ role: 'designer' }])
   })
@@ -609,7 +616,8 @@ describe('migrations', () => {
 
     await migrate(db, { migrationsFolder })
 
-    const sessions = await db.execute(sql`select title, unread, closed_at from plan_sessions`)
+    // Reins' conversations since 0071
+    const sessions = await db.execute(sql`select title, unread, closed_at from conversations`)
     expect(sessions.rows).toEqual([{ title: 'S', unread: true, closed_at: null }])
   })
 
@@ -812,6 +820,43 @@ describe('migrations', () => {
     expect(await snapshot()).toEqual({ ...original, epics: original.epics.map(epic => ({ ...kept(epic), approved_head_sha: null, approved_base_sha: null, sync_error: null, sync_retried_at: null, task_id: null, merged_at: null })) })
     expect((await db.execute(sql`select integration_protocol from tasks`)).rows).toEqual([{ integration_protocol: 0 }])
     expect((await db.execute(sql`select * from task_submissions`)).rows).toEqual([])
+  })
+
+  it.for([
+    { driver: 'pglite' as const },
+    { driver: 'postgres' as const }
+  ])('0071 gives Reins the conversations, their messages and Juno, and ends live PM runs on $driver (D36)', { timeout: 60_000 }, async ({ driver }, context) => {
+    requireDatabase(driver, context)
+    const before = await migrationsBefore('0071_reins_server')
+    cleanup.push(() => rm(before, { recursive: true, force: true }))
+    const { db, migrate } = await open(driver)
+    await migrate(before)
+    const actor = sql`'{"kind":"human","userId":"00000000-0000-4000-8000-000000000001"}'::jsonb`
+    await db.execute(sql`insert into projects (name, slug, prefix, repository, default_branch) values ('P', 'p', 'PA', 'o/r', 'main')`)
+    await db.execute(sql`insert into agents (name, role, runtime, paused) values ('Juno', 'pm', 'codex', true), ('Atlas', 'developer', 'claude-code', false)`)
+    await db.execute(sql`insert into plan_sessions (project_id, title, agent_session_id, created_by) select id, 'Login', 'agent-1', ${actor} from projects`)
+    await db.execute(sql`insert into runs (project_id, agent_id, role, state, plan_session_id, pm_job, lease_epoch)
+      select s.project_id, a.id, 'pm', st::run_state, s.id, case when st = 'queued' then '{"prompt":"Hi"}'::jsonb end, 1
+      from plan_sessions s, agents a, unnest(array['queued', 'running']) st where a.role = 'pm'`)
+    await db.execute(sql`insert into runs (project_id, agent_id, role, state, plan_session_id, ended_at, lease_epoch)
+      select s.project_id, a.id, 'pm', 'completed', s.id, now(), 1 from plan_sessions s, agents a where a.role = 'pm'`)
+    await db.execute(sql`insert into plan_messages (session_id, role, kind, text, run_id)
+      select s.id, 'pm', 'message', 'Done', r.id from plan_sessions s, runs r where r.state = 'completed'`)
+    const messages = (await db.execute(sql`select * from plan_messages`)).rows
+
+    await migrate(migrationsFolder)
+
+    expect((await db.execute(sql`select title, agent_session_id from conversations`)).rows).toEqual([{ title: 'Login', agent_session_id: 'agent-1' }])
+    expect((await db.execute(sql`select * from messages`)).rows).toEqual(messages)
+    expect((await db.execute(sql`select name, runtime, paused from reins.agent`)).rows).toEqual([{ name: 'Juno', runtime: 'codex', paused: true }])
+    // Factory no longer runs PM turns: a waiting or live one ended, history stays
+    expect((await db.execute(sql`select state::text from runs order by number`)).rows).toEqual([{ state: 'interrupted' }, { state: 'interrupted' }, { state: 'completed' }])
+    // A message's turn may be a Reins turn, so a deleted run leaves it be
+    await db.execute(sql`delete from runs where state = 'completed'`)
+    expect((await db.execute(sql`select run_id from messages`)).rows).toEqual([{ run_id: messages[0]!.run_id }])
+    // A project's conversation still holds only that project's plans
+    await db.execute(sql`insert into projects (name, slug, prefix, repository, default_branch) values ('Q', 'q', 'QA', 'o/q', 'main')`)
+    await expect(db.execute(sql`insert into plans (session_id, project_id, version, title) select c.id, p.id, 1, 'Plan' from conversations c, projects p where p.slug = 'q'`)).rejects.toThrow()
   })
 
   // A database at `before` holding what `seed` wrote, then opened the way the

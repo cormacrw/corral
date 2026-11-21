@@ -1,7 +1,6 @@
 import { sql } from 'drizzle-orm'
-import { DEFAULT_AGENT_RUNTIME, PLAN_CHANGES, PLAN_MESSAGE_KINDS_BY_ROLE, type Actor, type PlanMessageKind, type PlanMessageRole, type PmAction, type PlanTaskContent } from '@corral/core'
+import { PLAN_CHANGES, type Actor, type PlanTaskContent } from '@corral/core'
 import {
-  boolean,
   check,
   index,
   integer,
@@ -10,75 +9,27 @@ import {
   text,
   timestamp,
   unique,
-  uuid,
-  type AnyPgColumn
+  uuid
 } from 'drizzle-orm/pg-core'
-import { actor, createdAt, sqlList, sqlLiteral, updatedAt } from './columns.ts'
+import { createdAt, sqlList } from './columns.ts'
 import { planChange, planStatus } from './enums.ts'
 import { epics } from './epics.ts'
 import { projects } from './projects.ts'
-// Import cycle with runs.ts: see the note there
-import { runs } from './runs.ts'
+// Reins' conversations key Factory's proposals (D36): one database, so the
+// foreign key crosses schemas
+import { conversations } from './reins.ts'
 import { tasks } from './tasks.ts'
-import { factory, plan } from './schemas.ts'
-
-// A conversation with the PM (D9, D30, design/plan.md), global or in one project.
-// The agent CLI's session ID is only a cache: the messages here are the
-// source of truth, and a lost session is reseeded from them.
-export const planSessions = plan.table('plan_sessions', {
-  id: uuid().primaryKey().defaultRandom(),
-  parentSessionId: uuid().references((): AnyPgColumn => planSessions.id, { onDelete: 'set null' }),
-  projectId: uuid().references(() => projects.id, { onDelete: 'cascade' }),
-  title: text().notNull(),
-  agentSessionId: text(),
-  // The PM's runtime for this session (D18), picked in the composer and
-  // locked once it has messages: an agent session ID only resumes on the
-  // vendor that made it
-  runtime: text().notNull().default(DEFAULT_AGENT_RUNTIME),
-  // Set when a PM turn finishes (and for the epic delivery summary, D11);
-  // cleared when the human opens the session or sends a message
-  unread: boolean().notNull().default(false),
-  // Set when its plan is approved; a new human message reopens it
-  closedAt: timestamp({ withTimezone: true }),
-  createdBy: actor('created_by'),
-  createdAt: createdAt(),
-  updatedAt: updatedAt()
-}, t => [index().on(t.projectId, t.updatedAt), unique('sessions_project_id_unique').on(t.projectId, t.id)])
-
-export const planMessages = plan.table('plan_messages', {
-  senderSessionId: uuid().references(() => planSessions.id, { onDelete: 'set null' }),
-  senderTitle: text(),
-  id: uuid().primaryKey().defaultRandom(),
-  sessionId: uuid().notNull().references(() => planSessions.id, { onDelete: 'cascade' }),
-  // Questions are PM messages flagged as such
-  role: text().$type<PlanMessageRole>().notNull(),
-  kind: text().$type<PlanMessageKind>().notNull().default('message'),
-  text: text().notNull(),
-  pendingAction: jsonb().$type<PmAction>(),
-  // A question's suggested answer and answer choices (ask_question)
-  recommendation: text(),
-  options: jsonb().$type<string[]>(),
-  planId: uuid().references((): AnyPgColumn => plans.id, { onDelete: 'set null' }),
-  runId: uuid().references(() => runs.id, { onDelete: 'set null' }),
-  createdAt: createdAt()
-}, t => [
-  index().on(t.sessionId, t.createdAt),
-  index().on(t.runId),
-  // The migration diagnoses history, then adds these NOT VALID for future writes.
-  // History stays as written and toMessage reads it
-  check('plan_messages_role_kind', sql.join(Object.entries(PLAN_MESSAGE_KINDS_BY_ROLE).map(([role, kinds]) => kinds.length === 1
-    ? sql`(${t.role} = ${sqlLiteral(role)} and ${t.kind} = ${sqlLiteral(kinds[0]!)})`
-    : sql`(${t.role} = ${sqlLiteral(role)} and ${t.kind} in ${sqlList(kinds)})`), sql` or `)),
-  check('plan_messages_question_fields', sql`${t.kind} = 'question' or (${t.recommendation} is null and ${t.options} is null)`)
-])
+import { factory } from './schemas.ts'
 
 // A versioned plan from propose_plan; its tasks live in Backlog until a
-// human approves the plan (D9, D10). A global session can plan for any project,
-// a project's session only for that project. A foreign key can't say that, so
-// migration 0060 enforces it with triggers on plans and plan_sessions.
+// human approves the plan (D9, D10). Proposals stay Factory's, keyed by the
+// Reins conversation they were proposed in (D36). A global conversation can
+// plan for any project, a project's only for that project. A foreign key can't
+// say that, so migrations 0060 and 0071 enforce it with triggers on plans and
+// conversations.
 export const plans = factory.table('plans', {
   id: uuid().primaryKey().defaultRandom(),
-  sessionId: uuid().notNull().references(() => planSessions.id, { onDelete: 'cascade' }),
+  sessionId: uuid().notNull().references(() => conversations.id, { onDelete: 'cascade' }),
   projectId: uuid().notNull().references(() => projects.id, { onDelete: 'cascade' }),
   epicId: uuid().references(() => epics.id, { onDelete: 'set null' }),
   version: integer().notNull(),
