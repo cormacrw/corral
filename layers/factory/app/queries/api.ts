@@ -1,4 +1,4 @@
-import type { ApiErrorBody, CreateAgentInput, CreateProjectInput, CreateTaskInput, EndpointBody, EndpointParamName, EndpointParams, EndpointQuery, EndpointResponse, WebEndpoint, EpicReviewActionInput, FlowMetricsQuery, HumanTransitionInput, InboxActionInput, InboxReadInput, PatchAgentInput, PatchEpicInput, PatchProfileInput, PatchProjectInput, PatchTaskInput, PerfWindow } from '@corral/contracts'
+import type { ApiErrorBody, CreateAgentInput, CreateMcpTokenInput, CreateProjectInput, CreateTaskInput, EndpointBody, EndpointParamName, EndpointParams, EndpointQuery, EndpointResponse, WebEndpoint, EpicReviewActionInput, FlowMetricsQuery, HumanTransitionInput, InboxActionInput, InboxReadInput, PatchAgentInput, PatchEpicInput, PatchProfileInput, PatchProjectInput, PatchTaskInput, PerfWindow } from '@corral/contracts'
 import { ApiError, describeApiError } from './client'
 import type { FactoryEndpoint } from './endpoints'
 import type { RunFilter } from './keys'
@@ -117,6 +117,13 @@ export const api = {
     patch: (id: string, input: PatchAgentInput) => call('PATCH /agents/:id', { params: { id }, body: input }),
     setAvatar: (id: string, image: Blob) => call('PUT /agents/:id/avatar', { params: { id }, body: image }),
     clearAvatar: (id: string) => call('DELETE /agents/:id/avatar', { params: { id } })
+  },
+  // Settings → MCP: tokens for agents outside Corral (D37)
+  mcp: {
+    settings: () => call('GET /mcp'),
+    tokens: () => call('GET /mcp/tokens'),
+    create: (input: CreateMcpTokenInput) => call('POST /mcp/tokens', { body: input }),
+    revoke: (id: string) => call('DELETE /mcp/tokens/:id', { params: { id } })
   },
   me: {
     get: () => call('GET /me'),

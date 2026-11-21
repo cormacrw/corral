@@ -11,7 +11,7 @@ function registeredApp() {
   })
   // createApp destructures deps at registration, but handlers alone use them.
   const inert = Object.fromEntries([
-    'db', 'events', 'actor', 'runner', 'orchestrator', 'blobs', 'transcripts', 'plans', 'releaseNotes'
+    'db', 'events', 'actor', 'runner', 'orchestrator', 'blobs', 'transcripts', 'plans', 'releaseNotes', 'mcp', 'gateway'
   ].map(key => [key, deps])) as unknown as AppDeps
   return createServerApp(inert).app
 }

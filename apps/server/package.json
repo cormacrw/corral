@@ -15,6 +15,7 @@
     "@corral/contracts": "workspace:*",
     "@corral/core": "workspace:*",
     "@corral/db": "workspace:*",
+    "@corral/mcp-gateway": "workspace:*",
     "@corral/reins": "workspace:*",
     "@corral/stable": "workspace:*",
     "@hono/node-server": "^2.1.5",
@@ -26,6 +27,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@corral/tsconfig": "workspace:*",
     "@types/node": "catalog:",
     "@types/ws": "^8.18.2",

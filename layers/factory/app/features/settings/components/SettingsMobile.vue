@@ -14,7 +14,7 @@ const { data: runner } = useQuery(runnerQuery())
 const { data: agents } = useQuery(agentsQuery())
 const install = useInstall()
 const name = computed(() => profile.value?.name || 'You')
-const row = (section: 'profile' | 'runner' | 'performance') => {
+const row = (section: 'profile' | 'runner' | 'performance' | 'mcp') => {
   const { label, icon } = settingsSection(section)!
   return { to: settingsPath(section), label, icon }
 }
@@ -65,6 +65,13 @@ const runnerStatus = computed(() => `${runner.value?.online ? 'Online' : 'Offlin
         <SettingsRow
           v-bind="row('performance')"
           data-testid="settings-performance"
+        />
+      </li>
+      <li>
+        <SettingsRow
+          v-bind="row('mcp')"
+          description="Tokens for agents outside Corral"
+          data-testid="settings-mcp"
         />
       </li>
     </ul>

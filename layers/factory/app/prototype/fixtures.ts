@@ -1,6 +1,8 @@
 import { DEFAULT_AGENT_RUNTIME, deliveryCounts, isOnBoard, isTaskDone, needsStatusReason, parentStage, type EpicRebaseDecision } from '@corral/core'
 import corralThumbnail from '#layers/factory/app/assets/images/corral-thumbnail.svg'
 import type {
+  McpSettings,
+  McpToken,
   Agent,
   AuditEntry,
   CliStatus,
@@ -1131,3 +1133,22 @@ export const perfSummaries: Record<PerfWindow, PerfSummary> = {
     vitals: { LCP: 4310, INP: 540, CLS: 0.08 }
   }
 }
+
+// Settings → MCP (D37): where outside agents connect, and one token in use
+export const mcpSettings: McpSettings = {
+  url: 'https://mcp.corral.example/mcp',
+  toolsets: [
+    { toolset: 'factory.read', app: 'factory', tools: [
+      { name: 'list_projects', description: 'Every project, with its settings.' },
+      { name: 'list_tasks', description: 'A project\'s tasks, by status.' },
+      { name: 'get_task', description: 'One task with its criteria and comments.' }
+    ] },
+    { toolset: 'stable.read', app: 'stable', tools: [
+      { name: 'stable_list_machines', description: 'Every machine on the Stable runner network.' }
+    ] }
+  ]
+}
+
+export const mcpTokens: McpToken[] = [
+  { id: 'mcp-token-1', name: 'Laptop Claude Code', hint: 'x7Qa', toolsets: ['factory.read'], createdAt: ago(60 * 24 * 3), lastUsedAt: ago(12), lastClient: 'cursor' }
+]

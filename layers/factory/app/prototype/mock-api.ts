@@ -395,6 +395,20 @@ const routes: MockRoutes = {
   'PUT /me/avatar': async ({ body }) => patchProfile({ avatarUrl: await dataUrl(body) }),
   'DELETE /me/avatar': () => patchProfile({ avatarUrl: null }),
 
+  'GET /mcp': () => f.mcpSettings,
+  'GET /mcp/tokens': () => f.mcpTokens,
+  'POST /mcp/tokens': ({ body }) => {
+    const secret = `corral_prototype${Math.random().toString(36).slice(2, 14)}`
+    const token = { id: `mcp-token-${f.mcpTokens.length + 1}`, name: body.name, hint: secret.slice(-4), toolsets: body.toolsets, createdAt: new Date().toISOString(), lastUsedAt: null, lastClient: null }
+    f.mcpTokens.push(token)
+    return { token, secret }
+  },
+  'DELETE /mcp/tokens/:id': ({ params }) => {
+    const index = f.mcpTokens.findIndex(token => token.id === params.id)
+    if (index < 0) notFound()
+    f.mcpTokens.splice(index, 1)
+  },
+
   'GET /runs': ({ query }) => f.runs.filter(r =>
     (!query.agentId || r.agentId === query.agentId)
     && (!query.taskId || r.taskId === query.taskId)

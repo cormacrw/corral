@@ -24,6 +24,8 @@ export interface GatewayToken {
 // Access service token is Cloudflare's to check, before a request gets here.
 export interface GatewayAuth {
   authenticate(request: Request): Promise<GatewayToken | null>
+  // A session opened, by the client named here, for Settings to show
+  opened?(token: GatewayToken, client: string | null): Promise<void>
 }
 
 export interface McpGatewayOptions {
@@ -103,7 +105,13 @@ export class McpGateway {
     await this.#offer(session)
     await session.server.connect(session.transport)
     const response = await session.transport.handleRequest(request)
-    if (!session.transport.sessionId || !this.#sessions.has(session.transport.sessionId)) await session.server.close()
+    if (!session.transport.sessionId || !this.#sessions.has(session.transport.sessionId)) {
+      await session.server.close()
+      return response
+    }
+    await this.#d.auth.opened?.(token, session.server.server.getClientVersion()?.name ?? null).catch((error: unknown) => {
+      console.warn(`Recording an MCP session failed: ${error instanceof Error ? error.message : String(error)}`)
+    })
     return response
   }
 

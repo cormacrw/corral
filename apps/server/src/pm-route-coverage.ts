@@ -37,6 +37,7 @@ export const pmRouteExclusions: Record<string, string> = {
   'POST /api/reins/app/ready': 'Factory asks whether a turn could start before approving a design; not an agent operation.',
   'POST /api/reins/app/conversations': 'Factory starts recovery triage and design-build conversations; the agent starts threads with start_thread.',
   'POST /api/reins/app/conversations/:id/plan-approved': 'Factory closes a conversation whose plan was approved; part of approve_plan.',
+  'ALL /mcp': 'The MCP gateway for agents outside Corral (D37): it serves the same tools Juno has, to a token; not an operation of its own.',
   'ALL /api/*': 'Raw-path design-file middleware: serves sandboxed prototype bytes and rejects traversal before URL normalization; otherwise calls next. Not a general API endpoint.',
   ...Object.fromEntries(apiRoutes.flatMap(([route, spec]) => spec.noPm !== undefined ? [[route, spec.noPm]] : []))
 }

@@ -18,6 +18,9 @@ interface ServerConfig {
   // registers its agent tools there with Stable (D37). Unset: other apps
   // don't get Factory's tools.
   factoryUrl: string | undefined
+  // Where agents outside Corral connect to the MCP gateway (CORRAL_MCP_URL),
+  // shown in Settings → MCP. Unset: <CORRAL_FACTORY_URL>/mcp, if that's set.
+  mcpUrl: string | undefined
   // The standalone Reins server (D36), which needs the app token. Unset:
   // Reins runs inside this process, as in tests and the demo.
   reinsUrl: string | undefined
@@ -64,6 +67,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     stable: stableUrl ? { url: stableUrl, appToken: env.CORRAL_STABLE_APP_TOKEN! } : undefined,
     appToken: env.CORRAL_STABLE_APP_TOKEN || undefined,
     factoryUrl: env.CORRAL_FACTORY_URL ? parseUrl('CORRAL_FACTORY_URL', env.CORRAL_FACTORY_URL) : undefined,
+    mcpUrl: env.CORRAL_MCP_URL ? parseUrl('CORRAL_MCP_URL', env.CORRAL_MCP_URL) : env.CORRAL_FACTORY_URL ? `${parseUrl('CORRAL_FACTORY_URL', env.CORRAL_FACTORY_URL)}/mcp` : undefined,
     runnerListen: env.CORRAL_RUNNER_LISTEN ? parseListen(env.CORRAL_RUNNER_LISTEN) : undefined,
     dataDir: resolve(env.CORRAL_SERVER_DATA_DIR || join(homedir(), '.corral', 'server')),
     host: env.CORRAL_SERVER_HOST || '127.0.0.1',

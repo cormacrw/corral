@@ -50,6 +50,11 @@ export const keys = {
     all: () => ['agents'] as const,
     list: () => [...keys.agents.all(), 'list'] as const
   },
+  mcp: {
+    all: () => ['mcp'] as const,
+    settings: () => [...keys.mcp.all(), 'settings'] as const,
+    tokens: () => [...keys.mcp.all(), 'tokens'] as const
+  },
   runs: {
     all: () => ['runs'] as const,
     lists: () => [...keys.runs.all(), 'list'] as const,

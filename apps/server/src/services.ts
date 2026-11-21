@@ -7,6 +7,7 @@ import { ReleaseNotes } from './deployments.ts'
 import type { EventBus } from './events.ts'
 import type { GitHubClient } from './github.ts'
 import { RunnerGitHub } from './runner-github.ts'
+import { McpTokens } from './mcp-tokens.ts'
 import { Orchestrator } from './orchestrator.ts'
 import { PerformanceSamples } from './performance.ts'
 import { RunnerHub } from './runner-hub.ts'
@@ -16,6 +17,7 @@ import { Enrollment, StableHub } from '@corral/stable'
 import { StableAppClient } from '@corral/stable/client'
 import { stableTools } from '@corral/stable/tools'
 import { AppToolbox, catalogueHash } from '@corral/app-tools'
+import { McpGateway } from '@corral/mcp-gateway'
 import type { Actor } from '@corral/core'
 import { Reins, REINS_APP, reinsInProcess, reinsOverHttp } from '@corral/reins'
 import { AGENT_CONTRACT } from '@corral/stable/agent-contract'
@@ -44,6 +46,8 @@ export interface ServiceOptions {
   // Where other apps reach this server, registered with Stable as where
   // Factory's agent tools are (D37). Without it no other app gets them.
   factoryUrl?: string | undefined
+  // Where agents outside Corral connect to the MCP gateway, for Settings (D37)
+  mcpUrl?: string | undefined
   // The standalone Reins server (D36). Without it Reins runs in this process.
   reins?: { url: string, appToken: string } | undefined
   // How long a conversation's CLI process outlives its turn (embedded Reins)
@@ -53,6 +57,8 @@ export interface ServiceOptions {
 export type Services = Omit<AppDeps, 'db' | 'events' | 'actor'> & {
   github: GitHubClient
   stableLink: StableAppClient | null
+  // The MCP gateway for agents outside Corral, served at /mcp (D37)
+  gateway: McpGateway
   // Reins' own link to the Stable service, when it's embedded here and Stable isn't
   reinsStableLink: StableAppClient | null
 }
@@ -116,5 +122,7 @@ export function createServices(options: ServiceOptions, owner: Actor): Services 
     }
   }
   new InboxMessages(db, events, runner)
-  return { runner, stableLink, reinsStableLink, reins: embeddedReins, orchestrator, blobs, transcripts, github, releaseNotes, performance: new PerformanceSamples(db, options.slowRequestMs) }
+  const mcp = new McpTokens({ db, toolbox, url: options.mcpUrl ?? null, ...(options.now && { now: options.now }) })
+  const gateway = new McpGateway({ toolbox, auth: mcp })
+  return { runner, stableLink, reinsStableLink, reins: embeddedReins, orchestrator, blobs, transcripts, github, releaseNotes, mcp, gateway, performance: new PerformanceSamples(db, options.slowRequestMs) }
 }

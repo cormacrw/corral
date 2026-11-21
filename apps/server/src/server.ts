@@ -77,6 +77,8 @@ export function createServerApp(deps: AppDeps, options: ListenerOptions = {}) {
   if (!options.runnerOnly) {
     // Factory's tools for any app's agent (D36), read once a call comes in
     root.route('/api/agent-tools', appToolRoutes(FACTORY_TOOLS_APP, () => deps.orchestrator.appTools, options.appToken))
+    // The MCP gateway for agents outside Corral (D37), which checks its own tokens
+    root.all('/mcp', context => deps.gateway.handle(context.req.raw))
     // What standalone Reins asks of Factory about its conversations (D36)
     root.route(FACTORY_LINK_PATH, reinsLinkRoutes(() => deps.orchestrator.forReins, options.appToken))
     // Reins in this process unless it runs standalone (D36), as Stable is above

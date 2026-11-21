@@ -295,6 +295,9 @@ importers:
       '@corral/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@corral/mcp-gateway':
+        specifier: workspace:*
+        version: link:../../packages/mcp-gateway
       '@corral/reins':
         specifier: workspace:*
         version: link:../../packages/reins
@@ -326,6 +329,9 @@ importers:
       '@corral/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig
+      '@modelcontextprotocol/sdk':
+        specifier: ^1.32.2
+        version: 1.32.2(supports-color@10.2.2)(zod@4.6.7)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.5

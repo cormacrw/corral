@@ -149,7 +149,7 @@ describe.each([
       where table_schema in ('public', 'corral', 'factory', 'reins', 'stable') order by table_schema, table_name`) as unknown as { rows: { table_schema: string, table_name: string }[] }
     const bySchema = Object.groupBy(result.rows, r => r.table_schema)
     expect(Object.fromEntries(Object.entries(bySchema).map(([schema, rows]) => [schema, rows!.map(r => r.table_name)]))).toEqual({
-      corral: ['users'],
+      corral: ['mcp_tokens', 'users'],
       factory: [
         'acceptance_criteria', 'agents', 'attachments', 'audit_log', 'comments', 'deployments', 'design_versions', 'epic_dependencies', 'epic_review_rounds', 'epics', 'evidence', 'inbox_messages', 'inbox_reads', 'perf_samples', 'plan_epics', 'plan_tasks', 'plans',
         'projects', 'pull_request_guides', 'reviews', 'runs', 'settings', 'task_dependencies', 'task_design_pins', 'task_integration_operations', 'task_submissions', 'tasks'

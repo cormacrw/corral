@@ -124,7 +124,7 @@ claude mcp add --transport http corral https://mcp.<domain>/mcp \
 2. **Registry:** `app.tools` and `tools` on the app protocol, `ToolRegistry` on the hub and the client, `AppToolbox.follow`. Factory registers `CORRAL_FACTORY_URL`, and `CORRAL_APP_TOOLS` goes. **Done.**
 3. **Toolsets per role in Factory:** developers, designers and reviewers get other apps' tools beside their role tools, by toolset (`wiki.read`). **Done.**
 4. **The gateway:** `McpGateway` in `packages/mcp-gateway`, with the token check behind `GatewayAuth` and the confirm refusal; apps may attach to Stable without runner code. **Done.** Agents outside Corral only read Factory (§4).
-5. **Tokens:** the `corral.mcp_tokens` migration, the `GatewayAuth` that checks them, Settings → MCP, last-used tracking, and the gateway embedded in the Factory server at `/mcp`.
+5. **Tokens:** `corral.mcp_tokens` (migration 0072; the secret's hash, its last four characters, toolsets, when and by which client it last opened a session), `McpTokens` in the Factory server as the gateway's `GatewayAuth`, `GET /api/mcp` and `/api/mcp/tokens` (list, create, revoke), Settings → MCP, and the gateway at `/mcp` on the Factory server. `CORRAL_MCP_URL` says where clients connect; `pnpm dev` sets it to the server's `/mcp`. **Done.**
 6. **Standalone:** `apps/mcp`, `pnpm dev`, Compose, the tunnel hostname and its Access policy, and the client setup in `docs/operations/`.
 
 The living wiki (its sources, staging, librarian and query audit) builds on steps 1–3 and is designed separately.

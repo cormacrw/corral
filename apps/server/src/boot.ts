@@ -55,6 +55,7 @@ export async function boot(options: BootOptions): Promise<Booted> {
       services.reins?.stop()
       services.stableLink?.close()
       services.reinsStableLink?.close()
+      await services.gateway.close()
       await Promise.all(servers.map(server => server.close()))
       await services.performance.stop()
     }

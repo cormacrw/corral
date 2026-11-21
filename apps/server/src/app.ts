@@ -20,6 +20,8 @@ import { registerEndpoints } from '@corral/contracts/endpoint-routes'
 import type { Reins } from '@corral/reins'
 import { apiTiming, type PerformanceSamples } from './performance.ts'
 import { ApiFailure, fromDatabaseError, notFound, requireHuman } from './errors.ts'
+import type { McpGateway } from '@corral/mcp-gateway'
+import type { McpTokens } from './mcp-tokens.ts'
 import { checkThumbnail, readThumbnail, thumbnailHash } from './thumbnails.ts'
 import { byteRange } from './byte-range.ts'
 import { createAttachment, readAttachment } from './attachments.ts'
@@ -92,6 +94,9 @@ export interface AppDeps {
   releaseNotes: ReleaseNotes
   // Reins in this process, when CORRAL_REINS_URL is unset (D36)
   reins: Reins | null
+  // Tokens for agents outside Corral, and the gateway they connect to (D37)
+  mcp: McpTokens
+  gateway: Pick<McpGateway, 'handle'>
 }
 
 const taskNumber = (value: string) => {
@@ -100,7 +105,7 @@ const taskNumber = (value: string) => {
   return number
 }
 
-export function createApp({ db, events, actor, runner, orchestrator, github, blobs, transcripts, releaseNotes, performance, reins }: AppDeps) {
+export function createApp({ db, events, actor, runner, orchestrator, github, blobs, transcripts, releaseNotes, performance, reins, mcp }: AppDeps) {
   const repos = new RepoCatalog(db, runner)
   const guides = new PullRequestGuides({ db, github, runner })
 
@@ -327,6 +332,23 @@ export function createApp({ db, events, actor, runner, orchestrator, github, blo
     'GET /designs/:versionId/files': (_, c) => c.redirect(`${c.req.path}/`, 301),
     'GET /me': () => getProfile(db, ownerId()),
     'PATCH /me': ({ body }) => orchestrator.commands.patchProfile(ownerId(), body),
+    // Only the human hands out or takes back an outside agent's access (D37)
+    'GET /mcp': () => {
+      ownerId()
+      return mcp.settings()
+    },
+    'GET /mcp/tokens': () => {
+      ownerId()
+      return mcp.list()
+    },
+    'POST /mcp/tokens': ({ body }) => {
+      ownerId()
+      return mcp.create(body)
+    },
+    'DELETE /mcp/tokens/:id': ({ params }) => {
+      ownerId()
+      return mcp.revoke(params.id)
+    },
     'PUT /me/avatar': {
       use: [avatarBodyLimit],
       handle: async (_, c) => {

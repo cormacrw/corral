@@ -1,7 +1,7 @@
 # Settings
 
 **Canvas frames:** `App shell · Settings`, `Settings (component)`
-**Route:** `/settings/:section` (`profile`, `agents`, `runner`, `performance`, `appearance`)
+**Route:** `/settings/:section` (`profile`, `agents`, `runner`, `performance`, `mcp`, `appearance`)
 **Scope:** global. These settings apply to every project. Per-project settings are in [project-settings.md](project-settings.md).
 
 **Status: stub.** The structure is set. Most controls don't save yet in the design.
@@ -45,6 +45,16 @@ Pictures are optional; without one, an avatar shows initials. The browser crops 
 - **Web Vitals:** LCP, INP and CLS p75, each with a Good / Needs improvement / Poor badge from Google's thresholds (LCP 2.5 s / 4 s, INP 200 ms / 500 ms, CLS 0.1 / 0.25).
 - **Slow rows:** a route or page whose p95 is above `CORRAL_SLOW_REQUEST_MS` has a tinted row and a "Slow" badge.
 - **Empty state:** "No samples yet", explaining that data appears as the app is used.
+
+### MCP
+
+Tokens that let agents outside Corral, such as Claude Code on a laptop, use Corral's tools through the MCP gateway (D37, [mcp.md](../mcp.md)).
+
+- **Header:** "MCP" with what tokens are for, that each gets only the toolsets picked for it, that they can read Factory but not change it, and that they can't confirm anything. **New token** (in the mobile page header on phones).
+- **Connect at:** the gateway's address (`CORRAL_MCP_URL`, or `<CORRAL_FACTORY_URL>/mcp`) with a copy button, or how to set it when unknown.
+- **One row per token:** a key icon, its name, the last four characters of its secret, its toolsets as badges, "Made {time ago} · Connected {time ago} from {client}" (or "Never connected"), and **Revoke**. Revoke asks first ("Agents using it are cut off at once") and takes effect on the agent's next request.
+- **Empty state:** "No tokens yet. Make one for each agent or machine, so you can revoke it on its own."
+- **New token** dialog (drawer on phones): a name and a checkbox per toolset a token can grant, each listing its tools. `factory.act` and tools that always take a card aren't offered. **Make token** then shows the secret once, with Copy and the `claude mcp add --transport http corral <address> --header "Authorization: Bearer …"` command, and notes the Cloudflare service-token headers. Only the secret's hash is kept.
 
 ### Appearance
 

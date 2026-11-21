@@ -5,6 +5,7 @@ import { approveDesignInput, type DesignVersion } from './designs.ts'
 import { patchEpicInput, setEpicDependenciesInput, type Epic, type EpicDetail, type EpicHistoryEntry } from './epics.ts'
 import { flowMetricsQuery, type FlowMetrics, type WorkspaceFlow } from './flow-metrics.ts'
 import { epicReviewActionInput, inboxActionInput, inboxReadInput, type EpicReview, type Inbox, type PlanThreadItem } from './inbox.ts'
+import { createMcpTokenInput, type CreatedMcpToken, type McpSettings, type McpToken } from './mcp.ts'
 import { uploadAttachmentQuery, type Attachment } from './media.ts'
 import { perfSummaryQuery, type PerfSummary } from './performance.ts'
 import { approvePlanInput, patchPlanSessionInput, patchReinsAgentInput, planMessageInput, pmActionDecisionInput, startPlanSessionInput, type DraftSession, type Plan, type PlanMessage, type PlanSession, type PlanSessionDetail, type ReinsAgent } from './plans.ts'
@@ -143,6 +144,11 @@ export const endpoints = {
   'GET /designs/:versionId/files': { noPm: 'Browser redirect to the sandboxed prototype bundle; get_design supplies the bundle over the agent transport.' },
   'GET /me': { response: reply<Profile>(), web: true, noPm: 'The human profile, not an agent identity; PM must not impersonate the human.' },
   'PATCH /me': { body: patchProfileInput, response: reply<Profile>(), web: true, noPm: 'Human-only profile settings; PM must not change the human identity.' },
+  // Settings → MCP: tokens for agents outside Corral (D37)
+  'GET /mcp': { response: reply<McpSettings>(), web: true, noPm: 'Where outside agents connect and what a token can grant; only the human hands out access.' },
+  'GET /mcp/tokens': { response: reply<McpToken[]>(), web: true, noPm: 'MCP tokens are the human\'s to manage; an agent never handles another agent\'s access.' },
+  'POST /mcp/tokens': { body: createMcpTokenInput, response: reply<CreatedMcpToken>(), status: 201, web: true, noPm: 'Creating access for an outside agent is the human\'s decision, and the secret must only reach them.' },
+  'DELETE /mcp/tokens/:id': { response: reply<void>(), status: 204, web: true, noPm: 'Revoking an outside agent\'s access is the human\'s decision.' },
   'PUT /me/avatar': { body: raw<Blob>(), response: reply<Profile>(), web: true, noPm: 'Human profile avatar upload; PM must not change the human identity.' },
   'DELETE /me/avatar': { response: reply<Profile>(), web: true, noPm: 'Human profile avatar removal; PM must not change the human identity.' },
   'GET /me/avatar': { noPm: 'Browser human-profile image download.' },

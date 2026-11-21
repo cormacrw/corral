@@ -48,6 +48,8 @@ const env = {
   CORRAL_SERVER_HOST: host,
   CORRAL_SERVER_PORT: String(serverPort),
   CORRAL_SERVER_URL: serverUrl,
+  // Agents on this machine reach the MCP gateway on the server directly (D37)
+  CORRAL_MCP_URL: process.env.CORRAL_MCP_URL || `${serverUrl}/mcp`,
   CORRAL_WEB_PORT: String(webPort),
   // Links in PR bodies point at the web app (D8: PRs link to Corral's evidence page)
   CORRAL_PUBLIC_URL: process.env.CORRAL_PUBLIC_URL || `http://localhost:${webPort}`,
