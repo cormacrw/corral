@@ -14,7 +14,7 @@ const PROJECT_ICONS: Partial<Record<ProjectPage, string>> = { 'board': 'i-hugeic
 
 export function searchPages(projects: Project[], agents: Agent[]): SearchPage[] {
   return [
-    { label: SECTIONS.plan.label, icon: 'i-hugeicons-message-01', to: SECTIONS.plan.to },
+    { label: SECTIONS.reins.label, icon: 'i-hugeicons-horse-head', to: SECTIONS.reins.to },
     { label: SECTIONS.inbox.label, icon: 'i-hugeicons-inbox', to: SECTIONS.inbox.to },
     { label: SECTIONS.settings.label, icon: 'i-hugeicons-settings-01', to: settingsPath('profile') },
     ...projects.flatMap(p => [

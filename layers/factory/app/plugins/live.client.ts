@@ -27,10 +27,10 @@ export default defineNuxtPlugin({
     watch(() => shell.inboxCount, (count) => {
       badges.value = { ...badges.value, inbox: count }
     }, { immediate: true })
-    // Plan's: open conversations waiting on you
+    // Reins': open conversations waiting on you
     const { threads } = usePlanThreads()
     watch(() => shell.planSessions.filter(s => threads.value.includes(s.id) && planAttention(s)).length, (count) => {
-      badges.value = { ...badges.value, plan: count }
+      badges.value = { ...badges.value, reins: count }
     }, { immediate: true })
   }
 })

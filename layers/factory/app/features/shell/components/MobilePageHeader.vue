@@ -22,10 +22,10 @@ const projectPage = computed(() => {
 // session, and takes the full height: no runner status or tab bar
 const planSession = computed(() => {
   const [section, id] = parts.value
-  if (section !== 'plan' || !id) return null
+  if (section !== 'reins' || !id) return null
   const session = shell.planSessions.find(s => s.id === id) ?? pending.entries.value[id]?.session
   const project = shell.projects.find(p => p.id === session?.projectId)
-  return { title: session?.title ?? 'Plan', eyebrow: project?.name ?? 'Global', back: SECTIONS.plan.to, backLabel: 'Back to Plan', dot: project ? projectColor(project) : null }
+  return { title: session?.title ?? 'Reins', eyebrow: project?.name ?? 'Global', back: SECTIONS.reins.to, backLabel: 'Back to Reins', dot: project ? projectColor(project) : null }
 })
 // An Inbox item is its own screen: the task above where it sits in the
 // list, a back button to the list, and the action bar at the bottom in place of

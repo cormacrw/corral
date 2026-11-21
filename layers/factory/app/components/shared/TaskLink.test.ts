@@ -13,7 +13,7 @@ afterEach(() => {
 
 async function render(mobile = false, host = false, sheets = false) {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:all(.*)*', component: { template: '<div />' } }] })
-  await router.push('/plan/session')
+  await router.push('/reins/session')
   vi.stubGlobal('computed', computed)
   vi.stubGlobal('useRoute', () => router.currentRoute.value)
   vi.stubGlobal('useRouter', () => router)
@@ -32,7 +32,7 @@ it.each([[false, true, false], [true, false, true]])('keeps the thread with a de
   expect(wrapper.get('a').attributes('href')).toBe('/tasks/COR-12')
   await wrapper.get('a').trigger('click', { button: 0 })
   await flushPromises()
-  expect(router.currentRoute.value.fullPath).toBe('/plan/session?task=COR-12')
+  expect(router.currentRoute.value.fullPath).toBe('/reins/session?task=COR-12')
   wrapper.unmount()
 })
 
@@ -50,6 +50,6 @@ it.each([{ ctrlKey: true }, { metaKey: true }, { button: 1 }])('leaves modified 
   wrapper.get('a').element.dispatchEvent(event)
   await flushPromises()
   expect(event.defaultPrevented).toBe(false)
-  expect(router.currentRoute.value.fullPath).toBe('/plan/session')
+  expect(router.currentRoute.value.fullPath).toBe('/reins/session')
   wrapper.unmount()
 })

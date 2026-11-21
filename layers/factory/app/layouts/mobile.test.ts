@@ -60,7 +60,7 @@ describe('mobile layout', () => {
     ['/projects/corral/pull-requests', '/projects/corral', 'Back to the project', 'Pull requests'],
     ['/projects/corral/settings', '/projects/corral', 'Back to the project', 'Settings'],
     ['/projects/corral', '/projects', 'Back to Projects', 'Overview'],
-    ['/plan/session-1', '/plan', 'Back to Plan', 'Plan'],
+    ['/reins/session-1', '/reins', 'Back to Reins', 'Reins'],
     ['/inbox/item-1', '/inbox', 'Back to Inbox', 'Inbox'],
     ['/settings/profile', '/settings', 'Back to Settings', 'Profile'],
     ['/settings/agents', '/settings', 'Back to Settings', 'Agents'],
@@ -73,7 +73,7 @@ describe('mobile layout', () => {
     expect(wrapper.get('h1').text()).toBe(title)
   })
 
-  it.each(['Home', 'Plan', 'Inbox', 'Projects', 'Settings'])('selects the %s tab on its root and adds no header of its own', (title) => {
+  it.each(['Home', 'Reins', 'Inbox', 'Projects', 'Settings'])('selects the %s tab on its root and adds no header of its own', (title) => {
     route.path = route.fullPath = `/${title.toLowerCase()}`
     const wrapper = mount(MobileLayout, { global, slots: { default: () => h(AppPanel, () => h('p', 'Content')) } })
     expect(wrapper.find('[data-testid="mobile-page-header"]').exists()).toBe(false)
@@ -91,7 +91,7 @@ describe('mobile layout', () => {
   })
 
   it('renders working actions in the compact row', async () => {
-    route.path = route.fullPath = '/plan/session-1'
+    route.path = route.fullPath = '/reins/session-1'
     const click = vi.fn()
     const wrapper = mount(MobilePageHeader, {
       global, props: { compact: true },
@@ -101,7 +101,7 @@ describe('mobile layout', () => {
     expect(click).toHaveBeenCalledOnce()
   })
 
-  it.each(['/plan/session-1', '/inbox/item-1', '/tasks/COR-1', '/stable/agents/atlas/run-1'])('leaves full-height screens without a shell header or tab bar on %s', (path) => {
+  it.each(['/reins/session-1', '/inbox/item-1', '/tasks/COR-1', '/stable/agents/atlas/run-1'])('leaves full-height screens without a shell header or tab bar on %s', (path) => {
     route.path = route.fullPath = path
     const wrapper = mount(MobileLayout, { global })
     expect(wrapper.find('header').exists()).toBe(false)

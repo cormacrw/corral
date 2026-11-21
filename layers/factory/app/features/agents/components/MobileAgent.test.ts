@@ -73,7 +73,7 @@ describe('mobile agent navigation', () => {
     const current: Run = { ...pm, id: 'live', state: 'running', endedAt: null, outcome: null, planSessionId: 'live-session', projectId: 'project-a' }
     const previous: Run = { ...pm, id: 'past', planSessionId: 'past-session', projectId: 'project-b' }
     expect(links([current, previous])).toEqual([
-      '/plan/live-session?project=project-a', '/plan/past-session?project=project-b'
+      '/reins/live-session?project=project-a', '/reins/past-session?project=project-b'
     ])
   })
 

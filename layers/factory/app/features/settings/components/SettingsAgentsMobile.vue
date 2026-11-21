@@ -52,7 +52,7 @@ watch([() => route.hash, () => agents.value?.map(agent => agent.id).join(',')], 
         v-if="agent.role === 'pm'"
         class="font-medium text-foreground"
       >
-        One turn per Plan session
+        One turn per Reins conversation
       </p>
       <div
         v-else

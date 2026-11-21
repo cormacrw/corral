@@ -35,7 +35,7 @@ function thread(movesOn: boolean) {
   let state!: ReturnType<typeof usePlanThread>
   const push = vi.fn(async (path: string) => void calls.push(`push ${path}`))
   mount(defineComponent({ setup() {
-    state = usePlanThread(() => 's1', { moveOn: () => movesOn ? () => push('/plan') : null })
+    state = usePlanThread(() => 's1', { moveOn: () => movesOn ? () => push('/reins') : null })
     return () => h('div')
   } }), { global: { plugins: [[VueQueryPlugin, { queryClient: testQueryClient() }]] } })
   return { state, push }
@@ -46,7 +46,7 @@ describe('approving a plan', () => {
     const { state } = thread(true)
     expect(await state.approve(plan(), to)).toBe(true)
     expect(api.plan.approve).toHaveBeenCalledWith('p1', to)
-    expect(calls).toEqual(['close', 'push /plan'])
+    expect(calls).toEqual(['close', 'push /reins'])
     // Counts the tasks it made, not the removed one
     expect(toast.add).toHaveBeenCalledWith(expect.objectContaining({ color: 'success', description: expect.stringContaining('2') }))
   })

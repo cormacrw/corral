@@ -67,11 +67,11 @@ describe('PlanDrafts', () => {
 
   it('links the session header to the session, and each draft to the session with it in focus', () => {
     const wrapper = mount(PlanDrafts, { props: { sessions }, global })
-    expect(wrapper.findAll('[data-testid="plan-drafts-header"]').map(a => a.attributes('href'))).toEqual(['/plan/s-1', '/plan/s-3'])
+    expect(wrapper.findAll('[data-testid="plan-drafts-header"]').map(a => a.attributes('href'))).toEqual(['/reins/s-1', '/reins/s-3'])
     expect(wrapper.findAll('[data-testid="plan-drafts-draft"]').map(a => a.attributes('href'))).toEqual([
-      '/plan/s-1?task=COR-13',
-      '/plan/s-1?task=COR-14',
-      '/plan/s-3?task=COR-16'
+      '/reins/s-1?task=COR-13',
+      '/reins/s-1?task=COR-14',
+      '/reins/s-3?task=COR-16'
     ])
   })
 
@@ -79,6 +79,6 @@ describe('PlanDrafts', () => {
     const wrapper = mount(PlanDrafts, { props: { sessions }, global })
     await wrapper.findAll('[data-testid="plan-drafts-draft"]')[2]!.trigger('click')
     await wrapper.findAll('[data-testid="plan-drafts-header"]')[0]!.trigger('click')
-    expect(push.mock.calls).toEqual([['/plan/s-3?task=COR-16'], ['/plan/s-1']])
+    expect(push.mock.calls).toEqual([['/reins/s-3?task=COR-16'], ['/reins/s-1']])
   })
 })

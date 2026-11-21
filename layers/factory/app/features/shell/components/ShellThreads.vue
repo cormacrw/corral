@@ -12,7 +12,7 @@ const STATUS_DOT: Record<string, string> = { needs_approval: 'bg-primary', quest
 <template>
   <div
     v-if="threads.length"
-    aria-label="Open Plan threads"
+    aria-label="Open Reins conversations"
     :class="['flex flex-col gap-0.5', nested && 'ms-3.5 max-h-64 overflow-y-auto overscroll-contain border-s ps-2']"
   >
     <div

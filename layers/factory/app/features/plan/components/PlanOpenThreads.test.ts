@@ -36,7 +36,7 @@ describe('PlanOpenThreads', () => {
 
   it('links each row to its session', () => {
     const wrapper = mount(PlanOpenThreads, { props: { sessions }, global })
-    expect(wrapper.findAll('[data-testid="plan-open-thread"]').map(a => a.attributes('href'))).toEqual(['/plan/Newest', '/plan/Failing', '/plan/Quiet', '/plan/Older'])
+    expect(wrapper.findAll('[data-testid="plan-open-thread"]').map(a => a.attributes('href'))).toEqual(['/reins/Newest', '/reins/Failing', '/reins/Quiet', '/reins/Older'])
   })
 
   it('drops a thread once it closes, and hides when none are open', async () => {

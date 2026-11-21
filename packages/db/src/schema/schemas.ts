@@ -7,9 +7,10 @@ import { pgSchema } from 'drizzle-orm/pg-core'
 // Tables come from here only, never pgTable, so none lands in `public`.
 export const corral = pgSchema('corral')
 export const factory = pgSchema('factory')
-export const plan = pgSchema('plan')
+// Reins, the agent app (D36); its tables were Factory's Plan
+export const plan = pgSchema('reins')
 export const stable = pgSchema('stable')
 
-export const SCHEMAS = ['factory', 'plan', 'stable', 'corral'] as const
+export const SCHEMAS = ['factory', 'reins', 'stable', 'corral'] as const
 // Each schema, then public for the extensions and functions older migrations made
 export const SEARCH_PATH = [...SCHEMAS, 'public'].join(', ')

@@ -3,7 +3,7 @@ import { pickPlanTagline } from '#layers/factory/app/features/plan/utils/plan-ta
 
 // Plan, new session (design/plan.md)
 const route = useRoute()
-useSeoMeta({ title: 'Plan · Corral' })
+useSeoMeta({ title: 'Reins · Corral' })
 // One tagline per visit. Crossing the phone breakpoint swaps the layout and
 // remounts this page, so the pick lives in state until the route is left. A
 // plain string, so clearing it on the way out can't change the heading.

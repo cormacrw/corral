@@ -182,7 +182,7 @@ Details, runner rules and resource estimates are in [architecture.md](architectu
 
 ### D35 — One Corral database, a schema per app; Plan's agent works across every app
 
-**Decision:** Corral has one database. Each app keeps its tables in its own Postgres schema: `factory`, `plan` (conversations and messages), `stable` (enrolled machines and join tokens), and `corral` for what every app shares (people). Plan is a top-level module, and its agent uses every app's tools, not only Factory's.
+**Decision:** Corral has one database. Each app keeps its tables in its own Postgres schema: `factory`, `reins` (Reins' conversations and messages, D36; first named `plan`), `stable` (enrolled machines and join tokens), and `corral` for what every app shares (people). Plan is a top-level module, and its agent uses every app's tools, not only Factory's.
 
 - **One database, separate schemas.** Foreign keys may cross schemas, since it's one database: Factory's runs and proposed plans still point at Plan's conversations. Every connection puts all the schemas on its search path, so raw SQL and older triggers find tables unqualified. Drizzle defines each table in its app's schema (`packages/db/src/schema/schemas.ts`), and migration 0069 moved the existing tables out of `public`. Migrations stay one stream, run by whichever app starts first under an advisory lock.
 - **Every process opens it.** The Stable service stores its machines there (it used to keep a JSON file). `pnpm dev` starts one embedded Postgres in `.corral/postgres` that every process shares, replacing the per-checkout PGlite of D14 for development. Tests and `pnpm dev:demo` still use PGlite, with Stable inside the Factory server.

@@ -1252,7 +1252,7 @@ export const perfSummaries: Record<PerfWindow, PerfSummary> = {
       { name: '/projects/[slug]/board', count: 502, p50Ms: 330, p95Ms: 1460 },
       { name: '/inbox/[[itemId]]', count: 866, p50Ms: 190, p95Ms: 710 },
       { name: '/tasks/[ref]', count: 1422, p50Ms: 150, p95Ms: 420 },
-      { name: '/plan/[sessionId]', count: 318, p50Ms: 130, p95Ms: 380 },
+      { name: '/reins/[sessionId]', count: 318, p50Ms: 130, p95Ms: 380 },
       { name: '/settings/[[section]]', count: 57, p50Ms: 65, p95Ms: 140 }
     ],
     vitals: { LCP: 4310, INP: 540, CLS: 0.08 }

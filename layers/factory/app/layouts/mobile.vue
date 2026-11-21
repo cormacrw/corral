@@ -54,7 +54,7 @@ const tabs = computed(() => chrome.value.tabs.map(tab => ({
   ...SECTIONS[tab.section],
   icon: tab.icon,
   active: tab.active,
-  dot: tab.section === 'plan' && planUnread.value,
+  dot: tab.section === 'reins' && planUnread.value,
   badge: tab.section === 'inbox' ? shell.inboxCount : 0
 })))
 </script>

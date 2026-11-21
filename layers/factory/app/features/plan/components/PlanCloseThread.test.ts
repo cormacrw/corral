@@ -49,7 +49,7 @@ it('requires confirmation and returns to a new session after closing the current
   await flushPromises()
   expect(close).toHaveBeenCalledWith('s1')
   expect(remove).toHaveBeenCalledWith('s1')
-  expect(push).toHaveBeenCalledWith('/plan')
+  expect(push).toHaveBeenCalledWith('/reins')
 })
 it('does not navigate when closing another thread and lets the human cancel', async () => {
   const view = setup('other')

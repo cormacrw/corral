@@ -48,7 +48,7 @@ it('explains an empty queue without saying the work is finished', async () => {
 
 it('sends a link to a read Plan reply to its conversation, with no decision to make', async () => {
   const { wrapper } = await show('session-1')
-  expect(wrapper.findAll('a').map(a => a.attributes('href'))).toEqual(['/plan/session-1'])
+  expect(wrapper.findAll('a').map(a => a.attributes('href'))).toEqual(['/reins/session-1'])
 })
 
 it('sends a link to a resolved task to the task', async () => {

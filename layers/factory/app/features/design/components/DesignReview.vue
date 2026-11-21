@@ -111,7 +111,7 @@ const VIEWPORT_ITEMS = [{ label: 'Desktop', value: 'desktop', icon: 'i-hugeicons
         />
         <span class="me-auto">Approving v{{ selected.version }} started planning its build.</span>
         <AppButton
-          label="Open Plan session"
+          label="Open in Reins"
           trailing-icon="i-hugeicons-arrow-right-02"
           variant="link"
           size="sm"

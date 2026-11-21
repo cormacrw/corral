@@ -210,10 +210,10 @@ describe('Plan conversation', () => {
     vi.mocked(api.plan.session).mockResolvedValue(current)
     const wrapper = await open(current.id, mobile)
     const nav = wrapper.get('[aria-label="Related threads"]')
-    expect(nav.get('a[href="/plan/parent-thread"]').text()).toContain('Coordinator')
-    expect(nav.get('a[href="/plan/child-thread"]').text()).toContain('Routing check')
+    expect(nav.get('a[href="/reins/parent-thread"]').text()).toContain('Coordinator')
+    expect(nav.get('a[href="/reins/child-thread"]').text()).toContain('Routing check')
     const message = wrapper.get('[data-message-id="agent-message"]')
-    expect(message.get('a[href="/plan/parent-thread"]').text()).toContain('Coordinator')
+    expect(message.get('a[href="/reins/parent-thread"]').text()).toContain('Coordinator')
     expect(message.text()).toContain('Please check the entry point.')
   })
 
@@ -239,7 +239,7 @@ describe('Plan conversation', () => {
     await action('Back to prompt').trigger('click')
     await flushPromises()
     expect(restored.value).toMatchObject({ taskRef: 'TA-1' })
-    expect(push).toHaveBeenCalledWith('/plan')
+    expect(push).toHaveBeenCalledWith('/reins')
   })
 
   it('loads the selected session, marks it read and opens its plan', async () => {

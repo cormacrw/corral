@@ -25,11 +25,11 @@ const title = computed(() => shellTitle(route.path, shell.projects, shell.agents
     <ShellBanners />
 
     <UiSidebarProvider class="relative min-h-0 flex-1">
-      <!-- The sidebar of the module the page belongs to: Factory's own, Plan's
+      <!-- The sidebar of the module the page belongs to: Factory's own, Reins'
            conversations, Stable's for the agent pages shown under it, and none
            for the Inbox -->
       <ShellSidebar v-if="moduleId === 'factory'" />
-      <PlanSidebar v-else-if="moduleId === 'plan'" />
+      <PlanSidebar v-else-if="moduleId === 'reins'" />
       <StableSidebar v-else-if="moduleId === 'stable'" />
 
       <div class="flex min-h-0 min-w-0 flex-1 flex-col">
