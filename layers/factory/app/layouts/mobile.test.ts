@@ -41,7 +41,7 @@ describe('mobile layout', () => {
   })
 
   it('returns from an agent to Home without selecting a tab and keeps Agent settings', () => {
-    route.path = route.fullPath = '/agents/atlas'
+    route.path = route.fullPath = '/stable/agents/atlas'
     const wrapper = mount(MobileLayout, { global, slots: { default: () => h(AppPanel, () => h(MobilePageHeader)) } })
     expect(wrapper.get('[data-testid="mobile-page-header"] [aria-label="Back to Home"]').attributes('href')).toBe('/home')
     expect(wrapper.get('[data-testid="mobile-page-header"] [aria-label="Agent settings"]').attributes('href')).toBe('/settings/agents')
@@ -101,7 +101,7 @@ describe('mobile layout', () => {
     expect(click).toHaveBeenCalledOnce()
   })
 
-  it.each(['/plan/session-1', '/inbox/item-1', '/tasks/COR-1', '/agents/atlas/run-1'])('leaves full-height screens without a shell header or tab bar on %s', (path) => {
+  it.each(['/plan/session-1', '/inbox/item-1', '/tasks/COR-1', '/stable/agents/atlas/run-1'])('leaves full-height screens without a shell header or tab bar on %s', (path) => {
     route.path = route.fullPath = path
     const wrapper = mount(MobileLayout, { global })
     expect(wrapper.find('header').exists()).toBe(false)

@@ -1,13 +1,11 @@
 <script setup lang="ts">
-import { ROLE_LABELS } from '@corral/core'
 import { planAttention } from '#layers/factory/app/features/plan/utils/plan-attention'
-import { isWorking } from '#layers/factory/app/utils/labels'
-import { ADD_PROJECT_PATH, agentPath, PROJECT_PAGES, projectPath, SECTIONS } from '#layers/factory/app/utils/routes'
+import { ADD_PROJECT_PATH, PROJECT_PAGES, projectPath, SECTIONS } from '#layers/factory/app/utils/routes'
 
-// The app shell's navigation (design/app-shell.md): global nav, projects,
-// and agents. Machines are in Stable, settings in the module rail, and
-// search and your avatar in the shell's header.
-const { shell, counts, isActive, isExpanded, toggle, statusOf } = useSidebarData()
+// Factory's sidebar (design/app-shell.md): Home, Plan and projects. The
+// Inbox and Settings are in the module rail, agents and machines under
+// Stable, and search and your avatar in the shell's header.
+const { shell, counts, isActive, isExpanded, toggle } = useSidebarData()
 const { sessions: threads } = useOpenPlanSessions()
 const route = useRoute()
 
@@ -31,12 +29,6 @@ const counted = (page: string): page is 'board' | 'backlog' => COUNTED.has(page 
               :active="isActive(SECTIONS.home.to)"
             />
             <ShellNavItem
-              :to="SECTIONS.agents.to"
-              :label="SECTIONS.agents.label"
-              icon="i-hugeicons-user-multiple"
-              :active="route.path === SECTIONS.agents.to"
-            />
-            <ShellNavItem
               :to="SECTIONS.plan.to"
               :label="SECTIONS.plan.label"
               icon="i-hugeicons-message-01"
@@ -45,13 +37,6 @@ const counted = (page: string): page is 'board' | 'backlog' => COUNTED.has(page 
               :badge-label="`${attentionCount} threads need attention`"
             />
             <ShellThreads />
-            <ShellNavItem
-              :to="SECTIONS.inbox.to"
-              :label="SECTIONS.inbox.label"
-              icon="i-hugeicons-inbox"
-              :active="isActive(SECTIONS.inbox.to)"
-              :badge="shell.inboxCount"
-            />
           </UiSidebarMenu>
         </nav>
       </UiSidebarGroup>
@@ -121,38 +106,6 @@ const counted = (page: string): page is 'board' | 'backlog' => COUNTED.has(page 
                 </UiSidebarMenuSubButton>
               </UiSidebarMenuSubItem>
             </UiSidebarMenuSub>
-          </UiSidebarMenuItem>
-        </UiSidebarMenu>
-      </UiSidebarGroup>
-
-      <UiSidebarGroup>
-        <UiSidebarGroupLabel>Agents</UiSidebarGroupLabel>
-        <UiSidebarMenu>
-          <UiSidebarMenuItem
-            v-for="agent in shell.agents"
-            :key="agent.id"
-          >
-            <UiSidebarMenuButton
-              as-child
-              :tooltip="`${agent.name} · ${ROLE_LABELS[agent.role]}`"
-              :is-active="isActive(agentPath(agent.name))"
-              class="group-data-[collapsible=icon]:p-1.5!"
-            >
-              <NuxtLink :to="agentPath(agent.name)">
-                <!-- Nav icon size, so rows stay one height and fit when collapsed -->
-                <AgentAvatar
-                  :name="agent.name"
-                  :working="isWorking(agent)"
-                  size="2xs"
-                />
-                <span class="min-w-0 truncate">{{ agent.name }} <span class="text-muted-foreground">· {{ ROLE_LABELS[agent.role] }}</span></span>
-                <span
-                  v-if="statusOf(agent)"
-                  class="ms-auto min-w-0 truncate text-xs text-muted-foreground"
-                  :title="statusOf(agent)"
-                >{{ statusOf(agent) }}</span>
-              </NuxtLink>
-            </UiSidebarMenuButton>
           </UiSidebarMenuItem>
         </UiSidebarMenu>
       </UiSidebarGroup>

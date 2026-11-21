@@ -10,12 +10,12 @@ describe('shellTitle', () => {
     expect(title('/projects/corral')).toBe('Corral')
     expect(title('/projects/corral/board')).toContain('Corral')
     expect(title('/tasks/COR-3')).toBe('COR-3')
-    expect(title('/agents/atlas/run-1')).toBe('Atlas')
+    expect(title('/stable/agents/atlas/run-1')).toBe('Atlas')
   })
 
   it('falls back to the slug for a project that isn\'t loaded, and never echoes an unknown agent', () => {
     expect(title('/projects/gone/backlog')).toContain('gone')
-    expect(title('/agents/nobody')).not.toContain('nobody')
+    expect(title('/stable/agents/nobody')).not.toContain('nobody')
   })
 
   it('titles nested pages after their section', () => {

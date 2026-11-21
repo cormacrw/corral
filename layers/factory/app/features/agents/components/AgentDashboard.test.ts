@@ -63,7 +63,7 @@ it('pins a live run first with a Live badge and opens a run from Recent runs', a
   expect(rows[1]!.find('[data-testid="project-dot"]').exists()).toBe(true)
   expect(rows[1]!.text()).toContain('Hit its time limit')
   await rows[1]!.trigger('click')
-  expect(push).toHaveBeenCalledWith('/agents/victor/done')
+  expect(push).toHaveBeenCalledWith('/stable/agents/victor/done')
 })
 
 it('gives the Avg tile a sparkline only with 2 or more days of finished runs', () => {

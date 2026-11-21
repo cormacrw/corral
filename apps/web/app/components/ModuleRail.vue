@@ -8,6 +8,7 @@ const SETTINGS = { id: 'settings', to: '/settings', label: 'Settings', icon: 'i-
 
 const { modules, active } = useModules()
 const { peek, release } = useSidebarPeek()
+const badges = useModuleBadges()
 const route = useRoute()
 const inSettings = computed(() => route.path === SETTINGS.to || route.path.startsWith(`${SETTINGS.to}/`))
 const lastPath = useState<Record<string, string>>('module-rail-last', () => ({}))
@@ -38,10 +39,17 @@ const itemClass = (current: boolean) => ['flex size-14 shrink-0 flex-col items-c
       :aria-current="item.current ? 'true' : undefined"
       :class="[itemClass(item.current), item.id === 'settings' && 'mt-auto']"
     >
-      <Icon
-        :name="item.icon"
-        class="size-5"
-      />
+      <span class="relative">
+        <Icon
+          :name="item.icon"
+          class="size-5"
+        />
+        <span
+          v-if="badges[item.id]"
+          class="absolute -end-2.5 -top-1.5 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] leading-4 font-semibold text-primary-foreground tabular-nums"
+          :aria-label="`${badges[item.id]} need you`"
+        >{{ badges[item.id]! > 99 ? '99+' : badges[item.id] }}</span>
+      </span>
       <span class="w-full truncate text-center text-[11px] leading-none font-medium">{{ item.label }}</span>
     </NuxtLink>
   </nav>

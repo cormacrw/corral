@@ -14,6 +14,8 @@ const missing = useProjectMissing(currentSlug)
 const flyoutHosted = computed(() => Boolean(route.meta.taskFlyout) && !missing.value)
 provideFlyoutHost({ docked: () => flyoutHosted.value })
 const searchOpen = ref(false)
+const { active } = useModules()
+const moduleId = computed(() => active.value?.id)
 // Below the sidebar's breakpoint it is an overlay, and this bar names the page
 const title = computed(() => shellTitle(route.path, shell.projects, shell.agents))
 </script>
@@ -23,7 +25,10 @@ const title = computed(() => shellTitle(route.path, shell.projects, shell.agents
     <ShellBanners />
 
     <UiSidebarProvider class="relative min-h-0 flex-1">
-      <ShellSidebar />
+      <!-- The sidebar of the module the page belongs to: Factory's own, Stable's
+           for the agent pages shown under it, and none for the Inbox -->
+      <ShellSidebar v-if="moduleId === 'factory'" />
+      <StableSidebar v-else-if="moduleId === 'stable'" />
 
       <div class="flex min-h-0 min-w-0 flex-1 flex-col">
         <header

@@ -1,12 +1,8 @@
 <script setup lang="ts">
-import { STABLE_SECTIONS } from '#layers/stable/app/utils/stable-routes'
-
 // Stable's shell: its own sidebar on the web, right of the module rail. A
 // phone has no rail, so its header bar switches modules instead (D17).
 const device = useDevice()
-const route = useRoute()
 const { modules, active } = useModules()
-const isActive = (to: string) => route.path === to || route.path.startsWith(`${to}/`)
 const switchTo = computed(() => modules.value
   .filter(module => module.id !== active.value?.id)
   .map(module => ({ label: module.label, icon: module.icon, to: module.to })))
@@ -53,41 +49,7 @@ const switchTo = computed(() => modules.value
     class="flex h-full flex-col bg-background text-foreground"
   >
     <UiSidebarProvider class="relative min-h-0 flex-1">
-      <AppModuleSidebar>
-        <UiSidebarContent>
-          <UiSidebarGroup>
-            <nav aria-label="Stable">
-              <UiSidebarMenu class="gap-0.5">
-                <UiSidebarMenuItem
-                  v-for="section in STABLE_SECTIONS"
-                  :key="section.to"
-                >
-                  <UiSidebarMenuButton
-                    as-child
-                    :tooltip="section.label"
-                    :is-active="isActive(section.to)"
-                  >
-                    <NuxtLink
-                      :to="section.to"
-                      :aria-current="isActive(section.to) ? 'page' : undefined"
-                    >
-                      <Icon :name="section.icon" />
-                      <span>{{ section.label }}</span>
-                    </NuxtLink>
-                  </UiSidebarMenuButton>
-                </UiSidebarMenuItem>
-              </UiSidebarMenu>
-            </nav>
-          </UiSidebarGroup>
-        </UiSidebarContent>
-        <UiSidebarFooter>
-          <div class="flex items-center justify-end gap-2 group-data-[collapsible=icon]:flex-col">
-            <AppColorModeButton />
-            <UiSidebarTrigger />
-          </div>
-        </UiSidebarFooter>
-        <UiSidebarRail />
-      </AppModuleSidebar>
+      <StableSidebar />
 
       <div class="flex min-h-0 min-w-0 flex-1 flex-col">
         <!-- Below the sidebar's breakpoint it is an overlay, opened from here -->

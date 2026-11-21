@@ -94,12 +94,12 @@ it('shows the runs list beside the run on the web, with Activity back to the das
   const wrapper = mountAgent({ name: 'Juno', runId: runs[0]!.id }, false, push)
   expect(wrapper.find('[data-testid="dashboard"]').exists()).toBe(false)
   expect(wrapper.find('[data-testid="child"]').exists()).toBe(true)
-  expect(wrapper.get('[data-testid="agent-activity-link"]').attributes('to')).toBe('/agents/juno')
+  expect(wrapper.get('[data-testid="agent-activity-link"]').attributes('to')).toBe('/stable/agents/juno')
   const items = wrapper.findAll('li button')
   expect(items).toHaveLength(runs.length)
   expect(items[0]!.find('[data-testid="project-dot"]').exists()).toBe(true)
   await items[1]!.trigger('click')
-  expect(push).toHaveBeenCalledWith(`/agents/juno/${runs[1]!.id}`)
+  expect(push).toHaveBeenCalledWith(`/stable/agents/juno/${runs[1]!.id}`)
 })
 
 it('gives each run its own composer and transcript on mobile', async () => {

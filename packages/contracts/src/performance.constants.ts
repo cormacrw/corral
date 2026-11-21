@@ -10,7 +10,7 @@ export const PAGE_PATTERNS = [
   '/inbox', '/inbox/[itemId]',
   '/settings', '/settings/[section]', '/settings/profile', '/settings/agents',
   '/settings/runner', '/settings/performance', '/settings/appearance',
-  '/agents', '/agents/[name]/[[runId]]',
+  '/stable/agents', '/stable/agents/[name]/[[runId]]',
   '/stable'
 ] as const
 

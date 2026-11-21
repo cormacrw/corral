@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { computed, defineComponent, h, nextTick, reactive, readonly, ref, watch } from 'vue'
 import { useModules } from '#layers/ui/app/composables/useModules'
 import { useSidebarPeek } from '#layers/ui/app/composables/useSidebarPeek'
+import { useModuleBadges } from '#layers/ui/app/composables/useModuleBadges'
 
 // Two layers' registrations, as Nuxt merges them, out of rail order
 const appConfig = {
@@ -25,6 +26,7 @@ vi.stubGlobal('useState', (key: string, init: () => unknown) => {
 })
 vi.stubGlobal('useModules', useModules)
 vi.stubGlobal('useSidebarPeek', useSidebarPeek)
+vi.stubGlobal('useModuleBadges', useModuleBadges)
 
 const { default: ModuleRail } = await import('./ModuleRail.vue')
 
@@ -38,7 +40,7 @@ afterEach(() => {
   route.path = route.fullPath = '/projects/corral/board'
 })
 
-const links = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('nav a').map(a => ({ label: a.text(), href: a.attributes('href'), current: a.attributes('aria-current') === 'true' }))
+const links = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('nav a').map(a => ({ label: a.find('span.truncate').text(), href: a.attributes('href'), current: a.attributes('aria-current') === 'true' }))
 
 describe('module rail', () => {
   it('lists every registered module in order, with the route\'s module current', () => {
@@ -89,5 +91,12 @@ describe('module rail', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('shows the count a module keeps on its button', async () => {
+    const wrapper = mount(ModuleRail, { global })
+    useModuleBadges().value = { stable: 3 }
+    await nextTick()
+    expect(wrapper.findAll('nav a').map(a => a.text())).toEqual(['Factory', '3Stable', 'Settings'])
   })
 })

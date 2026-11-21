@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { projectColor } from '#layers/factory/app/utils/labels'
-import { mobileTitle, projectPage as projectSubPage, projectPath, SECTIONS, settingsPath, settingsSection as sectionOf } from '#layers/factory/app/utils/routes'
+import { mobileTitle, projectPage as projectSubPage, projectPath, SECTIONS, settingsPath, settingsSection as sectionOf, pathParts } from '#layers/factory/app/utils/routes'
 import { usePlanStarts } from '#layers/factory/app/queries/plan'
 
 defineProps<{ compact?: boolean }>()
 const route = useRoute()
 const shell = useShell()
 const pending = usePlanStarts()
-const parts = computed(() => route.path.split('/').filter(Boolean))
+const parts = computed(() => pathParts(route.path))
 
 // A project's own pages (Board, Backlog, Pull requests, Settings) name the project above
 // the page and go back to its overview

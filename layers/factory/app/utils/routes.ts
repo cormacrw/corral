@@ -7,7 +7,8 @@ import type { Agent, Project } from '@corral/contracts'
 
 export const SECTIONS = {
   home: { label: 'Home', to: '/home' },
-  agents: { label: 'Agents', to: '/agents' },
+  // Agents show under Stable (D34); the pages are still Factory's
+  agents: { label: 'Agents', to: '/stable/agents' },
   plan: { label: 'Plan', to: '/plan' },
   inbox: { label: 'Inbox', to: '/inbox' },
   projects: { label: 'Projects', to: '/projects' },
@@ -45,7 +46,7 @@ export const SETTINGS_SECTIONS = [
 type SettingsSection = typeof SETTINGS_SECTIONS[number]['section']
 
 export const projectPath = (slug: string, page?: ProjectPage) => `/projects/${slug}${page ? `/${page}` : ''}`
-export const agentPath = (name: string) => `/agents/${name.toLowerCase()}`
+export const agentPath = (name: string) => `${SECTIONS.agents.to}/${name.toLowerCase()}`
 export const settingsPath = (section: SettingsSection) => `/settings/${section}`
 export const runPath = (agent: string, runId: string) => `${agentPath(agent)}/${runId}`
 // A new Plan conversation, about a project when given one
@@ -62,9 +63,14 @@ export const projectPage = (page: string | undefined) => PROJECT_PAGES.find(p =>
 export const settingsSection = (section: string | undefined) => SETTINGS_SECTIONS.find(s => s.section === section)
 const agentName = (agents: Pick<Agent, 'name'>[], id: string) => agents.find(a => a.name.toLowerCase() === id)?.name ?? 'Agent'
 
-// A path's parts: /projects/<slug>/<page>, /agents/<name>/<run>, ...
+// A path's parts: /projects/<slug>/<page>, /stable/agents/<name>/<run>, ...
+// Agents live under Stable's prefix but are Factory's section.
+export function pathParts(path: string) {
+  const parts = path.split('/').filter(Boolean)
+  return parts[0] === 'stable' && parts[1] === 'agents' ? parts.slice(1) : parts
+}
 function routeParts(path: string) {
-  const [section, id, page] = path.split('/').filter(Boolean)
+  const [section, id, page] = pathParts(path)
   return { section, id, page }
 }
 
@@ -97,7 +103,7 @@ export function mobileTitle(path: string, agents: Pick<Agent, 'name'>[]): string
 
 // How the phone shell frames a path
 export function mobileChrome(path: string) {
-  const parts = path.split('/').filter(Boolean)
+  const parts = pathParts(path)
   const under = (prefix: string) => path === prefix || path.startsWith(`${prefix}/`)
   const tabs = MOBILE_TABS.map(tab => ({ ...tab, active: under(SECTIONS[tab.section].to) || tab.also.some(p => p === '/' ? path === '/' : under(p)) }))
   return {

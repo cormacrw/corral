@@ -1,5 +1,5 @@
 import { connectQueries } from '#layers/factory/app/queries/live'
-import { startShell } from '#layers/factory/app/queries/shell'
+import { startShell, useShell } from '#layers/factory/app/queries/shell'
 import { useLive } from '#layers/factory/app/queries/stream'
 
 // Factory's live data, for the whole app whichever module is on screen, so
@@ -19,5 +19,11 @@ export default defineNuxtPlugin({
       startShell(client)
     })
     nuxtApp.hooks.hookOnce('app:mounted', () => live.connect())
+    // The Inbox's rail button shows what needs you, on every module's pages
+    const badges = useModuleBadges()
+    const shell = useShell()
+    watch(() => shell.inboxCount, (count) => {
+      badges.value = { ...badges.value, inbox: count }
+    }, { immediate: true })
   }
 })

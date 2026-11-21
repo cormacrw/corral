@@ -7,11 +7,13 @@ import { moduleFor, type AppModule } from '#layers/ui/app/utils/modules'
 
 // First run: with no projects, everything leads to onboarding; once the
 // server has one, onboarding is over on every device (design/onboarding.md).
-// Only Factory's own pages: another module, such as Stable for adding the
-// first machine, opens whether or not Factory has a project.
+// Only Factory's own pages, and its Inbox: another module, such as Stable for
+// adding the first machine, opens whether or not Factory has a project.
+const FACTORY_MODULES = new Set(['factory', 'inbox'])
+
 export default defineNuxtRouteMiddleware(async (to) => {
   const modules = (useAppConfig().modules ?? []) as AppModule[]
-  const inFactory = (path: string) => moduleFor(path, modules)?.id === 'factory'
+  const inFactory = (path: string) => FACTORY_MODULES.has(moduleFor(path, modules)?.id ?? '')
   if (!inFactory(to.path)) return
   const client = useQueryClient()
   let projects = client.getQueryData<Project[]>(keys.projects.list())

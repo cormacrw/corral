@@ -78,10 +78,10 @@ describe('mobile agent navigation', () => {
   })
 
   it('keeps transcripts for unlinked PM turns and other roles even with a session ID', () => {
-    expect(links([{ ...pm, planSessionId: null }])).toEqual([`/agents/juno/${pm.id}`])
+    expect(links([{ ...pm, planSessionId: null }])).toEqual([`/stable/agents/juno/${pm.id}`])
     for (const role of ['developer', 'designer', 'reviewer'] as const) {
       const other = run(role)
-      expect(links([{ ...other, planSessionId: 'session' }])).toEqual([`/agents/juno/${other.id}`])
+      expect(links([{ ...other, planSessionId: 'session' }])).toEqual([`/stable/agents/juno/${other.id}`])
     }
   })
 })
