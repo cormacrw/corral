@@ -1,10 +1,9 @@
 import { isGlobalPmJob, type RunExit, type RunJob, type ServerMessage } from '@corral/contracts'
-import { errorText, isAuthoringRole, roleTakesMessages, shortSha } from '@corral/core'
+import { errorText, isAuthoringRole, roleTakesMessages, shortSha, type RunPhase } from '@corral/core'
 import { mkdir } from 'node:fs/promises'
-import { constants } from 'node:os'
 import type { AgentExit, AgentProcess, McpServer, ParsedLineHandler, RuntimeOptions, RuntimeRegistry } from '@corral/stable-runner/agent-runtime'
 import type { ParsedLine } from '@corral/stable-runner/parsed-line'
-import { terminate } from '@corral/stable-runner/agent-process'
+import { exitSignal, terminate } from '@corral/stable-runner/agent-process'
 import { SAVE_WORK_TIMEOUT_MS } from './budgets.ts'
 import type { RunnerConfig } from './config.ts'
 import { removeScratch } from './designs.ts'
@@ -13,10 +12,10 @@ import type { ToolServer } from './mcp.ts'
 import { newAgentState, runUsage, type Run, type StopReason } from './run.ts'
 import { RunOutbox, type RunConnection } from './run-outbox.ts'
 import { readProjectText, RESUME_TO_REPORT_PROMPT, systemPrompt, wipMessage } from './run-prompt.ts'
-import { RunSpool } from './run-spool.ts'
-import { RunTimer } from './run-timings.ts'
+import { RunSpool } from '@corral/stable-runner/spool'
+import { RunTimer } from '@corral/stable-runner/timings'
 import { RunTools } from './run-tools.ts'
-import { WarmSessions, type WarmSession } from './warm-sessions.ts'
+import { WarmSessions, type WarmSession } from '@corral/stable-runner/warm-sessions'
 import { headSha, prepareWorkspace, saveStoppedWork } from './workspace.ts'
 
 // Runs on this runner (flows.md §2 steps 3–5, PRD §8.6): assign, start,
@@ -29,6 +28,8 @@ import { headSha, prepareWorkspace, saveStoppedWork } from './workspace.ts'
 // its turn. A developer run stopped before it reported saves its uncommitted
 // work as a WIP commit on the task branch, after the agent is gone and before
 // the server hears the run ended, so the retry continues from it.
+
+export { exitSignal } from '@corral/stable-runner/agent-process'
 
 const OUTCOME_EXIT_GRACE_MS = 20_000
 
@@ -45,7 +46,7 @@ export class RunManager {
   #runtimes: RuntimeRegistry
   #connection: RunConnection
   #tools: RunTools
-  #warm: WarmSessions
+  #warm = new WarmSessions<Run>()
   #runs = new Map<string, Run>()
 
   constructor(config: RunnerConfig, connection: RunConnection, tools: ToolServer, runtimes: RuntimeRegistry) {
@@ -53,7 +54,6 @@ export class RunManager {
     this.#runtimes = runtimes
     this.#connection = connection
     this.#tools = new RunTools(connection, tools)
-    this.#warm = new WarmSessions(config.pmWarmSeconds)
   }
 
   // Sent with hello and every heartbeat, so the server can renew leases and
@@ -115,7 +115,8 @@ export class RunManager {
   assign(job: RunJob): void {
     if (this.#runs.has(job.runId)) return
     const runtime = this.#runtimes.get(job.runtime) ?? null
-    const warm = this.#warm.keeps(job, runtime)
+    // Only runtimes with a streaming session can keep one warm
+    const warm = job.role === 'pm' && job.planSessionId !== null && this.#config.pmWarmSeconds > 0 && runtime?.spawnSession !== undefined
     const run: Run = {
       job,
       runtime,
@@ -125,7 +126,7 @@ export class RunManager {
       initialHeadSha: null,
       outbox: new RunOutbox(this.#connection, job, () => this.#finished(run)),
       spool: null,
-      timer: new RunTimer(),
+      timer: new RunTimer<RunPhase>(),
       tools: { outcomeAccepted: false, reporting: null, outcomeCall: null, pushes: 0 },
       stop: null,
       lease: { confirmedUntil: 0, revoked: false },
@@ -271,7 +272,7 @@ export class RunManager {
     }
 
     // The session's warm process takes the message, in the checkout just reset to fresh code
-    const warm = run.warm ? await this.#warm.take(job) : null
+    const warm = run.warm ? await this.#warm.take(job.planSessionId!, { sessionId: job.agentSessionId, runtime: job.runtime, model: job.model }) : null
     if (warm) {
       this.#startTimeout(run)
       run.agent.sessionId = warm.sessionId
@@ -432,14 +433,14 @@ export class RunManager {
 
   // A PM session's process, kept warm for its next turns (D9). Tool calls and
   // output go to whichever turn it is answering.
-  async #spawnWarm(run: Run, spawn: SpawnOptions): Promise<WarmSession> {
-    let warm: WarmSession | null = null
+  async #spawnWarm(run: Run, spawn: SpawnOptions): Promise<WarmSession<Run>> {
+    let warm: WarmSession<Run> | null = null
     const tools = this.#tools.serve(run.job, () => warm?.run ?? null)
     try {
       const options = await this.#options(run, { ...spawn, mcpServers: tools.mcpServers }, (raw, parsed) => {
         if (warm?.run) this.#onLine(warm.run, raw, parsed)
       })
-      warm = this.#warm.add(run.job, run.runtime!.spawnSession!(options), tools.unregister)
+      warm = this.#warm.add(run.job.planSessionId!, { runtime: run.job.runtime, model: run.job.model }, run.runtime!.spawnSession!(options), this.#config.pmWarmSeconds, tools.unregister)
       return warm
     } catch (error) {
       // The route belongs to a process that never started
@@ -526,12 +527,4 @@ export class RunManager {
     if (note) run.outbox.post({ type: 'run.events', runId: job.runId, leaseEpoch: job.leaseEpoch, events: [{ type: 'system', text: note }] })
     return saved.pushed ? saved.sha : null
   }
-}
-
-// The signal that killed the agent. A CLI that handles the signal, or a shell
-// in front of it, exits with 128 + the signal number instead of dying by it.
-export function exitSignal(exit: AgentExit): string | null {
-  if (exit.signal) return exit.signal
-  if (exit.code === null || exit.code <= 128) return null
-  return Object.entries(constants.signals).find(([, number]) => number === exit.code! - 128)?.[0] ?? null
 }

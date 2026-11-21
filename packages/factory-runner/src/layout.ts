@@ -1,6 +1,5 @@
 import type { RunJob } from '@corral/contracts'
-import { errorText, UUID_SOURCE, type AgentRole } from '@corral/core'
-import { readFile, stat } from 'node:fs/promises'
+import { UUID_SOURCE, type AgentRole } from '@corral/core'
 import { join } from 'node:path'
 
 // The runner's data dir (architecture.md, Layout on disk). Each kind of folder
@@ -16,33 +15,10 @@ import { join } from 'node:path'
 //   scratch/pm-<projectId|global>-<planSessionId>  a warm PM session's
 //   spool/<runId>.jsonl          a run's raw transcript
 //   turbo-cache/<projectId>      a project's shared Turbo cache
+//   agents/<app>/…               other apps' agent turns (stable-runner agent/workspace.ts)
 
-export async function exists(path: string): Promise<boolean> {
-  return stat(path).then(() => true, () => false)
-}
-
-// A file's text, or null when there is no such file. Any other failure is
-// raised: an unreadable file must not pass for a missing one.
-export async function readIfExists(path: string): Promise<string | null> {
-  return readFile(path, 'utf8').catch((error: unknown) => {
-    const code = (error as NodeJS.ErrnoException).code
-    if (code === 'ENOENT' || code === 'ENOTDIR') return null
-    throw new Error(`Could not read ${path}: ${errorText(error)}`, { cause: error })
-  })
-}
-
-export function reposDir(dataDir: string): string {
-  return join(dataDir, 'repos')
-}
-
-export function barePath(dataDir: string, repository: string): string {
-  return join(reposDir(dataDir), `${repository.replace('/', '__')}.git`)
-}
-
-// The repository whose barePath a clone folder is, or null for anything else
-export function cloneRepository(folder: string): string | null {
-  return folder.endsWith('.git') ? folder.slice(0, -'.git'.length).replace('__', '/') : null
-}
+export { barePath, cloneRepository, reposDir } from '@corral/stable-runner/repos'
+export { exists, readIfExists } from '@corral/stable-runner/util'
 
 export function worktreesDir(dataDir: string): string {
   return join(dataDir, 'worktrees')

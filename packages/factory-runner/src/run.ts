@@ -1,9 +1,12 @@
 import type { RunEvent, RunExit, RunJob } from '@corral/contracts'
+import type { RunPhase } from '@corral/core'
 import type { AgentLauncher, AgentProcess, AgentSession } from '@corral/stable-runner/agent-runtime'
 import type { RunOutbox } from './run-outbox.ts'
-import type { RunSpool } from './run-spool.ts'
-import type { RunTimer } from './run-timings.ts'
+import type { RunSpool } from '@corral/stable-runner/spool'
+import type { RunTimer } from '@corral/stable-runner/timings'
 import type { ToolOutcome } from './mcp.ts'
+
+export { runUsage } from '@corral/stable-runner/usage'
 
 // One run on this runner, shared by the run manager and the parts it uses:
 // the outbox, the spool, the agent tools and the warm PM sessions.
@@ -35,7 +38,7 @@ export interface Run {
   outbox: RunOutbox
   // Open from the start of the agent work until the run ends
   spool: RunSpool | null
-  timer: RunTimer
+  timer: RunTimer<RunPhase>
   tools: ToolState
   // Set when the server, the timeout or a runner shutdown asked for the process
   // to die. The first one wins: it's what cut the run off. keepWork: the stop
@@ -97,17 +100,4 @@ export function newAgentState(sessionId: string | null): AgentState {
     usage: null,
     usageBase: null
   }
-}
-
-// Each process counts from zero, but the server stores the run's total
-export function runUsage(agent: AgentState, usage: UsageEvent): UsageEvent {
-  const base = agent.usageBase
-  agent.usage = {
-    ...usage,
-    inputTokens: usage.inputTokens + (base?.inputTokens ?? 0),
-    cacheReadTokens: usage.cacheReadTokens + (base?.cacheReadTokens ?? 0),
-    outputTokens: usage.outputTokens + (base?.outputTokens ?? 0),
-    ...(usage.cacheWriteTokens === undefined ? {} : { cacheWriteTokens: usage.cacheWriteTokens + (base?.cacheWriteTokens ?? 0) })
-  }
-  return agent.usage
 }

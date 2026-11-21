@@ -1,6 +1,6 @@
 import { errorText } from './util.ts'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { tmpdir } from 'node:os'
+import { constants, tmpdir } from 'node:os'
 import { basename } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import type { AgentExit, AgentProcess, SessionOptions } from './agent-runtime.ts'
@@ -223,4 +223,12 @@ export async function askOnce(bin: string, args: string[], prompt: string, timeo
   const answer = result.stdout.trim()
   if (result.code !== 0 || !answer) throw new Error(result.stderr.trim() || `${basename(bin)} exited with code ${result.code}`)
   return answer
+}
+
+// The signal that killed the agent. A CLI that handles the signal, or a shell
+// in front of it, exits with 128 + the signal number instead of dying by it.
+export function exitSignal(exit: AgentExit): string | null {
+  if (exit.signal) return exit.signal
+  if (exit.code === null || exit.code <= 128) return null
+  return Object.entries(constants.signals).find(([, number]) => number === exit.code! - 128)?.[0] ?? null
 }

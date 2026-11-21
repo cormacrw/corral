@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { RunTimer } from './run-timings.ts'
+import { RunTimer } from './timings.ts'
 
 function clock() {
   const time = { now: 1000 }

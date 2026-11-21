@@ -1,20 +1,26 @@
-import type { RunEvent } from '@corral/contracts'
-import type { RunPhase, RunTimings } from '@corral/core'
+import type { RunEvent } from '@corral/stable/events'
 
-// Times one run for run.ended. The run is always in exactly one phase, so the
-// phases add up to the total. A phase entered during another pauses it: a
-// push inside report_outcome comes out of the agent's time. Time outside any
-// named phase counts as `other`.
+// What a run's time went on: each phase, and each tool's calls
+export interface Timings<P extends string = string> {
+  totalMs: number
+  phases: { phase: P, durationMs: number }[]
+  tools: { tool: string, count: number, totalMs: number, maxMs: number }[]
+}
+
+// Times one run or agent turn for its end message, in the app's own phases.
+// The run is always in exactly one phase, so the phases add up to the total.
+// A phase entered during another pauses it: a push inside report_outcome
+// comes out of the agent's time. Time outside any named phase counts as `other`.
 //
 // Tool calls are paired from the neutral RunEvents, so every runtime is timed
 // the same way. A call with no result by the end of the run ran until then.
 
-export class RunTimer {
+export class RunTimer<P extends string = string> {
   #now: () => number
   #startedAt: number
   #mark: number
-  #active: RunPhase[] = ['other']
-  #phases = new Map<RunPhase, number>([['other', 0]])
+  #active: (P | 'other')[] = ['other']
+  #phases = new Map<P | 'other', number>([['other', 0]])
   #openCalls = new Map<string, { tool: string, startedAt: number }>()
   #tools = new Map<string, { count: number, totalMs: number, maxMs: number }>()
 
@@ -24,7 +30,7 @@ export class RunTimer {
     this.#mark = this.#startedAt
   }
 
-  async during<T>(phase: RunPhase, work: () => Promise<T>): Promise<T> {
+  async during<T>(phase: P, work: () => Promise<T>): Promise<T> {
     this.#accrue()
     this.#active.push(phase)
     try {
@@ -50,7 +56,7 @@ export class RunTimer {
     }
   }
 
-  finish(): RunTimings {
+  finish(): Timings<P | 'other'> {
     this.#accrue()
     const end = this.#now()
     for (const call of this.#openCalls.values()) this.#record(call.tool, end - call.startedAt)

@@ -1,13 +1,17 @@
 import { isGlobalPmJob, type RunJob } from '@corral/contracts'
-import { mkdir, readFile, rm } from 'node:fs/promises'
+import { mkdir, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { PUSH_TIMEOUT_MS } from './budgets.ts'
 import { FALLBACK_COMMITTER, type GitAuthor } from './config.ts'
 import { git } from '@corral/stable-runner/exec'
+import { addWorktree, checkoutOrAdd, discardWorktree, hasUncommittedChanges, headSha, keptWorktree } from '@corral/stable-runner/worktrees'
 import { exists, globalSessionPath, pmWorktreePath, workspaceKey, worktreePath } from './layout.ts'
 import { openRepo, remoteRef, type Repo } from './repos.ts'
 
-// The checkouts agents work in, and the git work on them the runner does itself
+// The checkouts Factory's agents work in, and the git work on them the runner
+// does itself. The generic worktree steps are @corral/stable-runner/worktrees.
+
+export { headSha, removeWorktree } from '@corral/stable-runner/worktrees'
 
 interface Workspace {
   path: string
@@ -30,9 +34,6 @@ export async function prepareWorkspace(dataDir: string, job: RunJob): Promise<Pr
 }
 
 type Prepared = { workspace: Workspace, error: null } | { workspace: null, error: string }
-
-// A checkout of a large repository under load can take minutes
-const CHECKOUT_TIMEOUT_MS = 10 * 60_000
 
 async function checkOut(dataDir: string, repo: Repo, job: RunJob): Promise<Prepared> {
   const bare = repo.bare
@@ -76,55 +77,6 @@ async function checkOut(dataDir: string, repo: Repo, job: RunJob): Promise<Prepa
   return prepared(path, await addWorktree(bare, path, [path, '-B', job.branch, start]))
 }
 
-// A read-only checkout at `ref`, reusing the worktree that's there. Returns an
-// error message or null.
-async function checkoutOrAdd(bare: string, path: string, ref: string): Promise<string | null> {
-  if (!(await keptWorktree(bare, path))) return addWorktree(bare, path, ['--detach', path, ref])
-  const result = await git(['checkout', '--detach', '--force', ref], { cwd: path, timeoutMs: CHECKOUT_TIMEOUT_MS })
-  return result.code === 0 ? null : result.stderr.trim() || 'git worktree add failed'
-}
-
-async function addWorktree(bare: string, path: string, args: string[]): Promise<string | null> {
-  const result = await git(['worktree', 'add', ...args], { cwd: bare, timeoutMs: CHECKOUT_TIMEOUT_MS })
-  if (result.code === 0) return null
-  // Half a checkout must not pass for a kept worktree next time
-  await discardWorktree(bare, path)
-  return result.stderr.trim() || 'git worktree add failed'
-}
-
-// Whether the folder is a worktree to reuse. One `git worktree add` never
-// finished is discarded: the agent would miss files, and a WIP commit would
-// record them as deleted.
-async function keptWorktree(bare: string, path: string): Promise<boolean> {
-  if (!(await exists(path))) return false
-  if (!(await unfinishedWorktree(path))) return true
-  await discardWorktree(bare, path)
-  return false
-}
-
-// `git worktree add` locks a worktree with this reason until it has finished
-// checking out. Anything it can't vouch for counts as finished, so a working
-// tree that might hold uncommitted changes is never removed by mistake: a
-// timeout says nothing, and neither does a lock someone took on purpose.
-async function unfinishedWorktree(path: string): Promise<boolean> {
-  if (!(await exists(join(path, '.git')))) return true
-  const head = await git(['rev-parse', '--verify', '--quiet', 'HEAD'], { cwd: path })
-  if (head.code === null) return false
-  if (head.code !== 0) return true
-  const lock = await git(['rev-parse', '--git-path', 'locked'], { cwd: path })
-  if (lock.code !== 0) return false
-  const reason = await readFile(resolve(path, lock.stdout.trim()), 'utf8').catch(() => null)
-  return reason?.trim() === 'initializing'
-}
-
-// Called with the repo lock held. Two --force: the first ignores changes, the
-// second the lock an unfinished `worktree add` left.
-async function discardWorktree(bare: string, path: string): Promise<void> {
-  await git(['worktree', 'remove', '--force', '--force', path], { cwd: bare })
-  await rm(path, { recursive: true, force: true })
-  await git(['worktree', 'prune'], { cwd: bare })
-}
-
 // A worktree kept from an earlier run can be behind the WIP commit a stopped
 // run pushed from another runner. It moves forward only: anything else would
 // drop commits, or the WIP commit on the next push.
@@ -134,11 +86,6 @@ async function catchUp(path: string, sha: string): Promise<string | null> {
   const forward = await git(['merge', '--ff-only', sha], { cwd: path })
   if (forward.code === 0) return null
   return `Could not continue from WIP commit ${sha}: ${forward.stderr.trim() || 'git merge failed'}`
-}
-
-export async function headSha(worktree: string, timeoutMs?: number): Promise<string | null> {
-  const result = await git(['rev-parse', 'HEAD'], { cwd: worktree, ...(timeoutMs === undefined ? {} : { timeoutMs }) })
-  return result.code === 0 ? result.stdout.trim() : null
 }
 
 // Where HEAD forked from a branch; null when they share no history
@@ -196,27 +143,6 @@ export async function saveStoppedWork(worktree: string, branch: string, message:
   const pushed = await pushBranch(worktree, branch, remaining())
   if (pushed.sha === null) return { sha: await headSha(worktree), pushed: false, error: pushed.error }
   return { sha: pushed.sha, pushed: true, error: null }
-}
-
-async function hasUncommittedChanges(worktree: string, timeoutMs?: number): Promise<boolean> {
-  const status = await git(['status', '--porcelain'], { cwd: worktree, ...(timeoutMs === undefined ? {} : { timeoutMs }) })
-  return status.code !== 0 || status.stdout.trim().length > 0
-}
-
-// Removes a worktree unless it holds uncommitted work (PRD §7.4). Returns
-// whether it was removed.
-export function removeWorktree(repo: Repo, path: string, force = false): Promise<boolean> {
-  return repo.withLock(async () => {
-    if (!(await exists(path))) {
-      await repo.git(['worktree', 'prune'])
-      return true
-    }
-    if (!force && await hasUncommittedChanges(path)) return false
-    const result = await repo.git(['worktree', 'remove', '--force', path])
-    if (result.code !== 0) await rm(path, { recursive: true, force: true })
-    await repo.git(['worktree', 'prune'])
-    return true
-  })
 }
 
 // Status only runs where the folder has its own working .git: git would
