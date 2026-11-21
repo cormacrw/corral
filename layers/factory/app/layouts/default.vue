@@ -8,7 +8,7 @@ const shell = useShell()
 const route = useRoute()
 const currentSlug = computed(() => typeof route.params.slug === 'string' ? route.params.slug : null)
 // The one docked flyout for pages that set the taskFlyout meta, kept here so it
-// lives through navigation. Inbox and Plan host their own: theirs fills its plan
+// lives through navigation. Inbox and Reins host their own: theirs fills its plan
 // slot from page state, and the Inbox swaps it with the selected item.
 const missing = useProjectMissing(currentSlug)
 const flyoutHosted = computed(() => Boolean(route.meta.taskFlyout) && !missing.value)
@@ -25,12 +25,14 @@ const title = computed(() => shellTitle(route.path, shell.projects, shell.agents
     <ShellBanners />
 
     <UiSidebarProvider class="relative min-h-0 flex-1">
-      <!-- The sidebar of the module the page belongs to: Factory's own, Reins'
-           conversations, Stable's for the agent pages shown under it, and none
-           for the Inbox -->
-      <ShellSidebar v-if="moduleId === 'factory'" />
-      <PlanSidebar v-else-if="moduleId === 'reins'" />
-      <StableSidebar v-else-if="moduleId === 'stable'" />
+      <!-- The sidebar of the module the page belongs to: Factory's own,
+           Stable's for the agent pages shown under it, and none for the Inbox.
+           A module that uses this shell for its own pages brings its own
+           (Reins' layout). -->
+      <slot name="sidebar">
+        <ShellSidebar v-if="moduleId === 'factory'" />
+        <StableSidebar v-else-if="moduleId === 'stable'" />
+      </slot>
 
       <div class="flex min-h-0 min-w-0 flex-1 flex-col">
         <header

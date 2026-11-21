@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { projectColor } from '#layers/factory/app/utils/labels'
 import { mobileTitle, projectPage as projectSubPage, projectPath, SECTIONS, settingsPath, settingsSection as sectionOf, pathParts } from '#layers/factory/app/utils/routes'
-import { usePlanStarts } from '#layers/factory/app/queries/plan'
-
-defineProps<{ compact?: boolean }>()
+// `page` is how a page outside Factory's own routes names itself, such as a
+// Reins conversation: its title, what's above it, and where back goes
+const props = defineProps<{ compact?: boolean, page?: { title: string, eyebrow: string, back: string, backLabel: string, dot: string | null } | null }>()
 const route = useRoute()
 const shell = useShell()
-const pending = usePlanStarts()
 const parts = computed(() => pathParts(route.path))
 
 // A project's own pages (Board, Backlog, Pull requests, Settings) name the project above
@@ -18,15 +17,6 @@ const projectPage = computed(() => {
   const project = shell.projects.find(p => p.slug === slug)
   return { title: sub.label, eyebrow: project?.name ?? slug, back: projectPath(slug), backLabel: 'Back to the project', dot: project ? projectColor(project) : null }
 })
-// A Plan conversation names its project and session, goes back to a new
-// session, and takes the full height: no runner status or tab bar
-const planSession = computed(() => {
-  const [section, id] = parts.value
-  if (section !== 'reins' || !id) return null
-  const session = shell.planSessions.find(s => s.id === id) ?? pending.entries.value[id]?.session
-  const project = shell.projects.find(p => p.id === session?.projectId)
-  return { title: session?.title ?? 'Reins', eyebrow: project?.name ?? 'Global', back: SECTIONS.reins.to, backLabel: 'Back to Reins', dot: project ? projectColor(project) : null }
-})
 // An Inbox item is its own screen: the task above where it sits in the
 // list, a back button to the list, and the action bar at the bottom in place of
 // the tab bar
@@ -36,7 +26,7 @@ const inboxItem = computed(() => {
   if (section !== 'inbox' || !id) return null
   return { title: mobileHeader.value?.title || 'Inbox', eyebrow: mobileHeader.value?.eyebrow ?? 'Inbox', back: SECTIONS.inbox.to, backLabel: 'Back to Inbox', dot: null }
 })
-const subPage = computed(() => projectPage.value ?? planSession.value ?? inboxItem.value)
+const subPage = computed(() => props.page ?? projectPage.value ?? inboxItem.value)
 // Agent and project overview screens have their own settings action
 const agentPage = computed(() => parts.value[0] === 'agents' && parts.value.length === 2)
 // Settings lists its sections at /settings, and each section is its own

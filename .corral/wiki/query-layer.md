@@ -6,7 +6,7 @@ Only `app/queries/` talks to the server. The transport (`api.ts`, and the stream
 
 ## Shell data
 
-`shell.ts` holds one long-lived observer each for projects, agents, runner, status, profile, Plan sessions and the inbox count. `app.vue` starts it after the first navigation. Because those observers never unmount, navigating refetches none of them, whatever `staleTime` says; they refetch on events and reconnect. Pages read them through `useShell()`, a reactive object (`shell.projects`, `shell.loaded`, ...) that is empty until the shell starts. It's read-only: change this data with a mutation, or `setQueryData` for an optimistic edit as `ConcurrencyStepper` does.
+`shell.ts` holds one long-lived observer each for projects, agents, runner, status, profile and the inbox count (Reins keeps its sessions in its own `queries/shell.ts`). `app.vue` starts it after the first navigation. Because those observers never unmount, navigating refetches none of them, whatever `staleTime` says; they refetch on events and reconnect. Pages read them through `useShell()`, a reactive object (`shell.projects`, `shell.loaded`, ...) that is empty until the shell starts. It's read-only: change this data with a mutation, or `setQueryData` for an optimistic edit as `ConcurrencyStepper` does.
 
 The setup middleware runs in the first navigation, before mount. Only `/` and `/setup` wait for it: they make a single `fetchProjectsOnce()`, caching the list only if it is an array, without the query's retries, so an unreachable server doesn't hold up a cold launch. Any other path opens at once and checks in the background with `fetchQuery(projectsQuery())`, which the shell's observer shares, then redirects from wherever the human is by then. `app/spa-loading-template.html` holds the shell's background until mount, reading `--background` so it follows colour mode and the dark neutral.
 
@@ -110,13 +110,15 @@ On SSE reconnect, everything is invalidated and active queries refetch. Inactive
 
 `mountWithQuery` in `mount-with-query.ts` mounts a component with a `QueryClient`.
 
-## Plan conversations
+## Reins conversations
+
+These live in `layers/reins` with their own client and keys (`reinsKeys`); their events still come on Factory's stream and reach Reins' cache through `connectReins` (`layers/reins/app/queries/events.ts`), which also reads a reply to the thread on screen before it lands. See frontend-structure.md.
 
 Plan, Inbox Plan panes, session navigation, drafts and finished turn steps now read queries. `plan.message` and `plan.updated` update the shared session detail even while its thread is unmounted. Session snapshots preserve messages, plan revisions and metadata that arrived during the request, so an older response cannot briefly hide a live reply. Conversation scrolling watches the session ID and message/transcript counts individually; read echoes and metadata updates do not move the log.
 
-`usePlanStarts` (`queries/plan.ts`) keeps starts in the cache under `keys.plan.starts()` and seeds the session before navigation, so the reconciled POST result is written even after navigation away, and events update a start through the same `eventDependencies` writes as its session. Only starting/failed entries override the query; accepted threads use the shared session cache. Server human messages remove the temporary bubble, including when an event beats the POST response. See [optimistic-plan-starts.md](optimistic-plan-starts.md).
+`usePlanStarts` (Reins' `queries/conversations.ts`) keeps starts in the cache under `reinsKeys.starts()` and seeds the session before navigation, so the reconciled POST result is written even after navigation away, and events update a start through the same `applyReinsEvent` writes as its session. Only starting/failed entries override the query; accepted threads use the shared session cache. Server human messages remove the temporary bubble, including when an event beats the POST response. See [optimistic-plan-starts.md](optimistic-plan-starts.md).
 
-Reading goes through one `markRead` mutation (`queries/inbox.ts`) for every item kind: it patches unread flags in place before the request, without invalidating queries, and a failure refetches the Inbox. A `plan.session` echo with the same `updatedAt` keeps the session's list position. Approvals and thread closes use mutations to invalidate Plan and Inbox queries; approval also invalidates task lists.
+Reading goes through one `markRead` mutation (`queries/inbox.ts`) for every item kind, a conversation's through Reins' Inbox source: it patches unread flags in place before the request, without invalidating queries, and a failure refetches the Inbox. A `plan.session` echo with the same `updatedAt` keeps the session's list position. Approvals and thread closes use mutations to invalidate Plan and Inbox queries; approval also invalidates task lists.
 
 ## Inbox
 

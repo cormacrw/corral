@@ -65,7 +65,6 @@ async function mountItem({ selected, data = inbox(), mobile = false, docked = nu
   vi.stubGlobal('useRouter', () => ({ replace }))
   vi.stubGlobal('useTaskFlyout', () => flyout)
   vi.stubGlobal('useDevice', () => ({ isMobile: vue.ref(mobile) }))
-  vi.stubGlobal('usePlanThreadDelete', () => ({ pending: vue.ref([]), remove: vi.fn() }))
   vi.stubGlobal('useMobileHeader', () => vue.ref(null))
   vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
   let served = data

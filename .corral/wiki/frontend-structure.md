@@ -7,11 +7,20 @@ The web app is one Nuxt app made of [Nuxt layers](https://nuxt.com/docs/guide/go
 | Package | Folder | What it holds |
 |---|---|---|
 | `@corral/web` | `apps/web` | The shell: `app.vue`, the header with the Corral logo (`PlatformHeader`), the module rail, the installable app's head and `public/`, the `/api` proxy, the Dockerfile. `extends` the layers below. |
-| `@corral/layer-factory` | `layers/factory` | Corral as it was: features, pages, queries, layouts, the prototype fixtures. The default module, so it keeps the root URLs (`/`, `/projects/…`, `/inbox`, `/plan`, `/settings/…`). |
+| `@corral/layer-reins` | `layers/reins` | Reins (D36), talking to Juno, at `/reins`: the conversations (`features/plan`), their Inbox panes (`features/attention`), its sidebar and layout, and its own API client for `/api/reins`. |
+| `@corral/layer-factory` | `layers/factory` | Corral as it was: features, pages, queries, layouts, the prototype fixtures. The default module, so it keeps the root URLs (`/`, `/projects/…`, `/inbox`, `/settings/…`). |
 | `@corral/layer-stable` | `layers/stable` | The machines that run agents, at `/stable`, with its own API client for `/api/stable`. |
 | `@corral/layer-ui` | `layers/ui` | The shared base: stock shadcn-vue, the `App*` composites, tone, the theme CSS and fonts, icons, colour mode, the query client and the module registry. |
 
-A layer may use the ones below it, never above: Factory imports Stable's machine helpers (`lib/machines.ts`, `utils/stable-routes.ts`), Stable and Factory use ui, and nothing but the shell imports the shell. Factory is a client of Stable, as its server is.
+A layer may use the ones below it, never above: Reins → Factory → Stable → ui. Reins imports Factory (a conversation shows Factory's tasks, plans, flyouts, `TaskLink`, `RunTranscript`), Factory imports Stable's machine helpers (`lib/machines.ts`, `utils/stable-routes.ts`), Stable and Factory use ui, and nothing but the shell imports the shell. Factory is a client of Stable, as its server is.
+
+**Where Factory shows Reins.** Factory never imports Reins. Where it shows Reins' data it offers an extension point, and Reins' plugin (`plugins/reins.client.ts`) fills it:
+
+- The Inbox's items: `addInboxSource` (Factory's `queries/inbox.ts`). The Inbox query fetches Factory's `/api/inbox` and each source's items (Reins' `GET /api/reins/attention`), merges them into Needs you newest first by `at` and adds them to `count`, so the rail badge, the list and per-project counts agree. An item both list shows once; a source that fails (or 404s, until Reins serves it) adds nothing. Reading an item of a source's type goes through the source.
+- The Inbox's panes: `provideInboxThreads` (`features/inbox/composables/useInboxThreads.ts`): the desktop and phone panes for a conversation, its delete with Undo, and where a conversation gone from the Inbox can still be read.
+- The sidebar: Factory's `default` layout has a `sidebar` slot. Reins' `reins` layout renders Factory's `default` with `PlanSidebar` in it on the web, and Factory's `mobile` layout on a phone, where Reins keeps its tab.
+- `MobilePageHeader` takes a `page` prop, for a page such as a conversation to name itself.
+- Drafts and proposed plans are Factory's (D36): `draftsQuery` and `keys.drafts` stay in Factory; the Backlog reads them, not Reins' sessions.
 
 **Imports.** Inside a layer, `~` and `@` mean the app that extends it, not the layer, so layers import each other and themselves with `#layers/<name>/app/…` (from `$meta.name` in each `nuxt.config.ts`). Lint fails on `~/` or `@/` in a layer. The one exception is stock shadcn-vue, which imports `@/components/ui/…`: the ui layer sets `@` to its own `app/` for the whole app, so those files stay untouched. Paths in a layer's `nuxt.config.ts` are absolute for the same reason.
 
@@ -29,7 +38,9 @@ To add a module (Docs, say): create `layers/docs` with a `package.json` (`@corra
 
 ### Data
 
-The ui layer installs one TanStack Query client (`plugins/query.client.ts`, named `query`); each module keeps its own keys and its own API client in its `app/queries/`, the only code that talks to its server (lint enforces it for every layer). Factory's plugin `factory-live` connects its event stream and starts its long-lived shell queries for the whole app, so returning to Factory shows current data. Stable has no events yet, so its status polls every 5 s, and every 2 s while Add machine waits for a new one. Each module answers from its own fixtures in the prototype (`app/prototype/mock-api.ts`); Factory's runner fixtures are Stable's.
+The ui layer installs one TanStack Query client (`plugins/query.client.ts`, named `query`); each module keeps its own keys and its own API client in its `app/queries/`, the only code that talks to its server (lint enforces it for every layer). Factory's plugin `factory-live` connects its event stream and starts its long-lived shell queries for the whole app, so returning to Factory shows current data. Stable has no events yet, so its status polls every 5 s, and every 2 s while Add machine waits for a new one. Each module answers from its own fixtures in the prototype (`app/prototype/mock-api.ts`); Factory's runner fixtures are Stable's, and Reins' conversations use Factory's plans and tasks.
+
+Reins has its own client (`queries/api.ts`, `/api/reins`, typed with the contract types in `queries/endpoints.ts`), keys (`reinsKeys`, under `['reins']`) and a long-lived sessions observer for the rail count (`queries/shell.ts`). It has no event stream yet: `plan.session`, `plan.message` and `plan.updated` still arrive on Factory's, and `connectReins` (`queries/events.ts`) subscribes to that stream and writes them into Reins' cache, sharing Factory's coalescing queue. Factory's `eventDependencies` list those types only to subscribe the stream. Factory's `api` is typed to `FactoryEndpoint` (the contracts' web endpoints less `/plan/**`).
 
 ## Inside a layer
 
@@ -49,5 +60,5 @@ Coloured text uses `text-brand`, not `text-primary`: the preset's dark primary i
 
 The dark picker works by indirection. `.dark` in `theme.css` reads surfaces from a `--surface-*` ramp, and each `[data-dark-neutral]` rule in `dark-neutrals.css` repoints the ramp at a Tailwind palette.
 
-**Pages shown under another module.** Factory's agent pages live under `/stable/agents` (`layers/factory/app/pages/stable/agents`), so the rail shows them in Stable, but they keep Factory's layout, data and flyout. Factory's `default` layout shows the sidebar of the module the route belongs to: `ShellSidebar` for Factory, `StableSidebar` for Stable, none for the Inbox. Factory registers the Inbox as a module of its own, and `useModuleBadges` puts its count on the rail; `moved.global.ts` redirects old `/agents/…` and `/plan/…` links (Plan is Reins, D36).
+**Pages shown under another module.** Factory's agent pages live under `/stable/agents` (`layers/factory/app/pages/stable/agents`), so the rail shows them in Stable, but they keep Factory's layout, data and flyout. Factory's `default` layout shows the sidebar of the module the route belongs to: `ShellSidebar` for Factory, `StableSidebar` for Stable, none for the Inbox; a layout that wraps it, as Reins' does, fills its `sidebar` slot. Factory registers the Inbox as a module of its own, and `useModuleBadges` puts its count on the rail; `moved.global.ts` redirects old `/agents/…` and `/plan/…` links (Plan is Reins, D36).
 

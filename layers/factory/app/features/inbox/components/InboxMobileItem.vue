@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { InboxPanelContext } from '#layers/factory/app/features/inbox/composables/useInboxPanel'
 import { useInboxView, type EpicInboxItem } from '#layers/factory/app/features/inbox/composables/useInboxView'
+import { useInboxThreads } from '#layers/factory/app/features/inbox/composables/useInboxThreads'
 import { isOwnPane } from '#layers/factory/app/utils/inbox-kinds'
 import { inboxItemLink } from '#layers/factory/app/utils/labels'
 
@@ -9,6 +10,7 @@ import { inboxItemLink } from '#layers/factory/app/utils/labels'
 // are the Option D panel under the focused header.
 const props = defineProps<{ epicItem: EpicInboxItem | null, epicGone?: boolean, ctx: InboxPanelContext }>()
 const { list, inbox, error, selected } = useInboxView()
+const threads = useInboxThreads()
 const panel = ref<{ send: () => Promise<boolean> } | null>(null)
 defineExpose({ send: () => panel.value?.send() ?? Promise.resolve(false) })
 
@@ -21,8 +23,9 @@ const taskLink = computed(() => {
 </script>
 
 <template>
-  <InboxMobilePlanThread
-    v-if="selected?.type === 'plan_thread'"
+  <component
+    :is="threads.mobilePane"
+    v-if="selected?.type === 'plan_thread' && threads"
     :item="selected"
   />
   <div

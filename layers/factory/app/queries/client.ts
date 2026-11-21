@@ -1,4 +1,5 @@
 import type { ApiErrorBody } from '@corral/contracts'
+import { transitionReason } from '@corral/core'
 
 // An API failure, with the server's structured error when there is one. Pages
 // tell failures apart with this; the transport itself stays in app/queries.
@@ -10,6 +11,31 @@ export class ApiError extends Error {
     super(message)
     this.status = status
     this.body = body
+  }
+}
+
+// What a failure says, from the server's error. Reins' client uses it too:
+// its server answers errors in the same shape.
+export function describeApiError(status: number, error: ApiErrorBody['error'] | null): string {
+  if (!error) return `Request failed (${status})`
+  switch (error.code) {
+    case 'not_found': return 'Not found'
+    case 'runner_offline': return 'The runner is offline'
+    case 'corral_updating': return 'Corral is updating; try again in a few minutes'
+    case 'run_not_live': return error.reason
+    case 'invalid_input': {
+      // The first issue says what to fix, e.g. "The image is over 2 MB"
+      const first = Array.isArray(error.issues) ? (error.issues[0] as { message?: unknown } | undefined)?.message : undefined
+      return typeof first === 'string' ? first : 'Some of the input is invalid'
+    }
+    case 'forbidden': return 'Only a human can do that'
+    case 'conflict': return error.constraint ? `Conflict: ${error.constraint.replaceAll('_', ' ')}` : 'Conflict'
+    case 'transition_rejected': return transitionReason(error.reason)
+    case 'invalid_dependencies': return `Invalid dependencies: ${JSON.stringify(error.problems)}`
+    case 'plan_not_approvable': return error.problems.map(p => p.message).join(' ')
+    case 'no_pull_request': return 'This task has no pull request yet'
+    case 'pull_request_unavailable': return `GitHub couldn't return PR #${error.number}: ${error.message}`
+    default: return `Request failed (${status})`
   }
 }
 

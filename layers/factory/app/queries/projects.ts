@@ -16,6 +16,8 @@ export const flowQuery = (slug: string, window: FlowMetricsQuery['window']) => q
   queryFn: () => api.projects.flow(slug, window),
   placeholderData: (previous, query) => query && partialMatchKey(query.queryKey, keys.projects.flow(slug)) ? previous : undefined
 })
+// A project's Drafts, by the Reins conversation whose plan proposed them
+export const draftsQuery = (slug: string) => queryOptions({ queryKey: keys.drafts.project(slug), queryFn: () => api.projects.drafts(slug) })
 export const workspaceFlowQuery = (window: FlowMetricsQuery['window']) => queryOptions({
   queryKey: keys.projects.workspaceFlow(window),
   queryFn: () => api.projects.workspaceFlow(window)
