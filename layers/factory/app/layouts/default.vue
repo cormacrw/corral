@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { provideFlyoutHost } from '#layers/factory/app/composables/useTaskFlyout'
-import { shellTitle } from '#layers/factory/app/utils/routes'
+import { SECTIONS, shellTitle } from '#layers/factory/app/utils/routes'
 
 // The app shell (design/app-shell.md). The sidebar sits beside the page, under
 // any status banner, rather than covering the viewport and hiding it.
@@ -16,6 +16,8 @@ provideFlyoutHost({ docked: () => flyoutHosted.value })
 const searchOpen = ref(false)
 const { active } = useModules()
 const moduleId = computed(() => active.value?.id)
+// Settings sit at the foot of the rail with a sidebar of their own
+const inSettings = computed(() => route.path === SECTIONS.settings.to || route.path.startsWith(`${SECTIONS.settings.to}/`))
 // Below the sidebar's breakpoint it is an overlay, and this bar names the page
 const title = computed(() => shellTitle(route.path, shell.projects, shell.agents))
 </script>
@@ -25,12 +27,13 @@ const title = computed(() => shellTitle(route.path, shell.projects, shell.agents
     <ShellBanners />
 
     <UiSidebarProvider class="relative min-h-0 flex-1">
-      <!-- The sidebar of the module the page belongs to: Factory's own,
+      <!-- The sidebar of the module the page belongs to: Settings', Factory's own,
            Stable's for the agent pages shown under it, and none for the Inbox.
            A module that uses this shell for its own pages brings its own
            (Reins' layout). -->
       <slot name="sidebar">
-        <ShellSidebar v-if="moduleId === 'factory'" />
+        <SettingsSidebar v-if="inSettings" />
+        <ShellSidebar v-else-if="moduleId === 'factory'" />
         <StableSidebar v-else-if="moduleId === 'stable'" />
       </slot>
 
