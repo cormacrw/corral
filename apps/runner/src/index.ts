@@ -1,5 +1,6 @@
 import { printReady, shortenHome } from '@corral/contracts/banner'
 import { loadConfig, startFactory } from '@corral/factory-runner'
+import { agentCapability } from '@corral/stable-runner/agent'
 import { StableConnection } from '@corral/stable-runner/connection'
 import { Credentials } from '@corral/stable-runner/credential'
 import { gitAuthorWarning } from '@corral/stable-runner/config'
@@ -11,7 +12,8 @@ import { UpdateStatus } from '@corral/stable-runner/update-status'
 
 // A runner on the Stable network (D34): one connection to Stable, the agent
 // CLIs every app shares, and each app's code as a capability. Another app's
-// runner code is one more start…() call here.
+// runner code is one more start…() call here; an app that only runs agent
+// turns gets the generic agent capability instead (D36).
 const config = loadConfig(process.env, await detectResources())
 const warning = gitAuthorWarning(config)
 if (warning) console.warn(`Warning: ${warning}`)
@@ -39,7 +41,11 @@ const connection = new StableConnection(config.stableUrl, { runnerId, name: conf
   }
 }, credentials, new UpdateStatus(config.dataDir, config.buildSha, config.autoUpdate))
 
-const apps = [await startFactory(connection, config, runtimes)]
+const apps = [
+  await startFactory(connection, config, runtimes),
+  // Reins, the agent for all of Corral (docs/reins.md): its turns need no runner code of its own
+  await agentCapability('reins', { connection, config, runtimes })
+]
 connection.start()
 
 // Docker sends SIGTERM on stop: agents get the grace period, then each app

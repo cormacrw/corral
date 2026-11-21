@@ -1,0 +1,17 @@
+import type { RunEvent } from '@corral/stable/events'
+
+type UsageEvent = Extract<RunEvent, { type: 'usage' }>
+
+// Each process counts from zero, but the app stores the run's total: usage
+// so far, and what the run's earlier processes had reached
+export function runUsage(agent: { usage: UsageEvent | null, usageBase: UsageEvent | null }, usage: UsageEvent): UsageEvent {
+  const base = agent.usageBase
+  agent.usage = {
+    ...usage,
+    inputTokens: usage.inputTokens + (base?.inputTokens ?? 0),
+    cacheReadTokens: usage.cacheReadTokens + (base?.cacheReadTokens ?? 0),
+    outputTokens: usage.outputTokens + (base?.outputTokens ?? 0),
+    ...(usage.cacheWriteTokens === undefined ? {} : { cacheWriteTokens: usage.cacheWriteTokens + (base?.cacheWriteTokens ?? 0) })
+  }
+  return agent.usage
+}

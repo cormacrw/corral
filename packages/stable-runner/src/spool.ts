@@ -1,8 +1,9 @@
 import { createWriteStream, type WriteStream } from 'node:fs'
 import { rm } from 'node:fs/promises'
 
-// A run's raw agent output on disk for the run's length (spool/<runId>.jsonl).
-// The transcript the server keeps is built from run.events, so this copy
+// A run's raw agent output on disk for the run's length (Factory's
+// spool/<runId>.jsonl, an agent turn's agents/<app>/spool/<turnId>.jsonl).
+// The transcript the app keeps is built from the run's events, so this copy
 // stopping costs nothing but itself.
 export class RunSpool {
   readonly path: string

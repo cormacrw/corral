@@ -1,4 +1,5 @@
 import { CLI_IDS, RUN_PHASES, TASK_TYPES, type RunTimings } from '@corral/core'
+import { appToolSpecSchema } from '@corral/stable/agent'
 import { runEventSchema } from '@corral/stable/events'
 import { z } from 'zod'
 import { agentToolSchema } from './tool-definitions.ts'
@@ -57,8 +58,7 @@ const taskJobContext = {
 }
 // Another app's tool, offered to the PM alongside Factory's (D35); the runner
 // serves it from its JSON Schema and forwards each call by name
-const appToolSpecSchema = z.object({ app: z.string(), name: z.string().regex(/^[a-z][a-z0-9]*(_[a-z0-9]+)+$/), description: z.string(), inputSchema: z.record(z.string(), z.unknown()), confirm: z.enum(['never', 'always', 'maybe']) })
-export type AppToolSpec = z.infer<typeof appToolSpecSchema>
+export type { AppToolSpec } from '@corral/stable/agent'
 
 const pmRunJobSchema = z.object({
   ...runJobCommon, projectId: z.string().nullable(), role: z.literal('pm'), planSessionId: z.string().min(1), appTools: z.array(appToolSpecSchema).optional(),

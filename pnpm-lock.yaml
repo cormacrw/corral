@@ -855,9 +855,15 @@ importers:
       '@corral/stable':
         specifier: workspace:*
         version: link:../stable
+      '@modelcontextprotocol/sdk':
+        specifier: ^1.32.2
+        version: 1.32.2(supports-color@10.2.2)(zod@4.6.7)
       ws:
         specifier: ^8.22.0
         version: 8.22.0
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@corral/tsconfig':
         specifier: workspace:*

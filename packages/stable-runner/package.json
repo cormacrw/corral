@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./agent": "./src/agent/index.ts",
     "./*": "./src/*.ts"
   },
   "scripts": {
@@ -13,7 +14,9 @@
   },
   "dependencies": {
     "@corral/stable": "workspace:*",
-    "ws": "^8.22.0"
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "ws": "^8.22.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@corral/tsconfig": "workspace:*",
