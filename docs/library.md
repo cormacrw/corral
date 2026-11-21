@@ -1,0 +1,73 @@
+# Library: the living documentation store (D38)
+
+Library is the app that keeps Corral's knowledge current. Integrations bring raw information into **staging**; an agent, the **librarian**, turns it into a store of **pages** and keeps them up to date; every agent reads the pages through the Corral MCP (D37); and every read is **logged**, so the librarian can see what readers look for and reorganise. It's the "central documentation store" D34 planned, and a module of the web app, **Library**, where people read it too.
+
+```
+GitHub PRs ─┐                       ┌──────────── librarian turns (Stable agent capability, role pm) ──┐
+code on main┴─▶ sources ─▶ staged items ─▶ librarian ─▶ pages (+ revisions) ─▶ library.read ─▶ every agent
+                 (sync)    library.items    library.curate        library.pages        │          (D37)
+                                                                                       └─▶ query log ─▶ librarian
+```
+
+## Sources and staging
+
+A **source** is one kind of information from one repository. A source kind is a module with one function, `sync(context, cursor) → { items, cursor }`; adding Slack or Jira later means adding a module and registering it. Two kinds exist:
+
+| Kind | What it stages | Cursor |
+|---|---|---|
+| `github_prs` | Each pull request (open, merged or closed) as one item, keyed by its number; its title, body, state, author, branches, merge time and changed files. A PR whose content changed is staged again. | The newest `updated_at` seen |
+| `code` | The default branch moving: a `code_snapshot` the first time (the librarian surveys the repository), then a `code_change` per move, with the commits and changed files between the two heads | The head SHA |
+
+- **GitHub through the runner.** Library never holds a GitHub credential (D8). It asks a runner for each read with a `github` job of the agent capability (`gh api -X GET`, read-only).
+- **Staging** (`library.items`) is idempotent: an item is keyed by its source and external id, and a content hash says whether it changed. A changed item goes back to `pending`.
+- **Sync** runs every `CORRAL_LIBRARY_SYNC_MINUTES` (default 15) and on **Sync now**. After a sync, pending items start a librarian turn if none is running.
+
+## The librarian
+
+An agent turn on Stable's runners, through the agent capability registered for app `library` (D36), on a runner taking `pm`. Its workspace is a read-only checkout of the source's repository at its default branch, so it reads the code itself; nothing of the code is copied into tables. One turn runs at a time.
+
+Its tools are `library.read` and `library.curate`:
+
+| Tool | |
+|---|---|
+| `library_staged` | Pending items, oldest first |
+| `library_mark` | Marks items `absorbed` or `discarded`, with a note |
+| `library_write_page` | Creates or replaces a page: path, title, summary, and sections, each with a status and the items it came from |
+| `library_move_page`, `library_delete_page` | Reorganise |
+| `library_query_log` | What readers searched for and read, searches that found nothing, pages never read |
+| `library_search`, `library_read`, `library_list` | As every reader has them |
+
+It has full say over how pages are organised: paths, splits, merges, what a page covers.
+
+### Fact and work in progress
+
+Every **section** of a page has a status:
+
+| Status | Means | From |
+|---|---|---|
+| `established` | What the code on the default branch does | The code, merged PRs |
+| `in_progress` | Being built: not on the default branch yet | Open PRs |
+| `proposed` | Discussed or planned, not started | Later sources (Slack, Jira) |
+| `superseded` | No longer true; kept while readers may look for it | A later change |
+
+When a PR merges, the librarian moves what it described from `in_progress` to `established`; a PR closed unmerged takes its sections out or marks them `superseded`. Each section names the staged items it came from.
+
+## Pages
+
+`library.pages` holds the current version: a path (`architecture/runner-network`), title, summary and sections. Every write adds a row to `library.page_revisions` with the turn that wrote it and why. Search is Postgres full text over title, summary and sections, ranked, behind `library_search`; how it ranks can change without readers noticing.
+
+## Readers and the query log
+
+`library.read` (`library_search`, `library_read`, `library_list`, `library_feedback`) is given to Factory's developers, designers and reviewers (D37) and can be granted to agents outside Corral in Settings → MCP. Juno gets every toolset. Every call is logged in `library.queries` through `@corral/app-tools`' call hook, with its caller (a run, or a token and its client), the query, the pages returned and their ranks; reads link back to the search that led to them within a session. `library_feedback` lets a reader say a page helped or something was missing.
+
+## The Library module
+
+`layers/library`, a module in the rail:
+
+- **Pages** (`/library`): the page tree by path, with search; a page shows its sections with their statuses and links to the PRs and commits they came from, and its revisions.
+- **Sources** (`/library/sources`): each source with its last sync, its staged items by status, the librarian's turns, **Add source** (a repository) and **Sync now**.
+- **Reads** (`/library/reads`): the query log, as the librarian sees it.
+
+## Processes
+
+`packages/library` is the server (routes, sources, staging, pages, librarian turns), embedded in the Factory server when `CORRAL_LIBRARY_URL` is unset (tests, the demo) and standalone as `apps/library` (port 4600) otherwise, in `pnpm dev` and Compose. Its tables are in the `library` schema. It registers its tools with Stable's registry (D37).

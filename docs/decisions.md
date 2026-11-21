@@ -221,6 +221,20 @@ Details, runner rules and resource estimates are in [architecture.md](architectu
 
 **Why:** The documentation store (the living wiki) is worth most when every agent can read it, including the ones the user runs outside Corral. Keeping one catalogue, one call path and one caller identity means an app describes its tools once, the owning app can enforce who may call what, and every call can be audited. Two independent keys on the gateway mean one leaked token isn't enough to get in.
 
+### D38 — Library: the living documentation store
+
+**Decision:** **Library** is an app on Stable, and a module of the web app. Sources stage raw information; an agent, the **librarian**, keeps a store of pages from it; every agent reads the pages through the Corral MCP (D37), and every read is logged for the librarian. The design is in [library.md](library.md).
+
+- **Sources** start with GitHub pull requests and the code on the default branch. A source kind is one `sync` function; staging is idempotent by source and external id, and a changed item is staged again.
+- **GitHub reads go through a runner's `gh`** with the agent capability's read-only `github` job (D8): Library never holds a credential.
+- **The code isn't copied.** The librarian reads it from a read-only checkout; the code source stages only that the default branch moved, and what changed.
+- **Fact and work in progress** are a status on each section of a page: `established` (on the default branch), `in_progress` (open PRs), `proposed`, `superseded`, each naming the items it came from.
+- **The librarian organises the pages as it sees fit**, through `library.curate`, and reads the query log. One turn at a time, on runners taking `pm`.
+- **Readers** get `library.read`: Factory's developers, designers and reviewers, Juno, and agents outside Corral given it in Settings → MCP.
+- `packages/library` is the server, embedded in the Factory server when `CORRAL_LIBRARY_URL` is unset and standalone as `apps/library` otherwise; its tables are in the `library` schema (D35). The repository's own `.corral/wiki/` stays where it is: it's code, so the librarian reads it like the rest.
+
+**Why:** Agents keep re-learning the same things from the code and from PRs. One store that an agent curates, that tells what's built from what's being built, and that learns from how it's read, gives every agent, in Corral or out, the same current picture.
+
 ### D32 — The web app uses shadcn-nuxt, not Nuxt UI
 
 **Decision:** `apps/web` is built on shadcn-vue through the `shadcn-nuxt` module, with shadcn preset `a31Y6GXo`. The server and runner are unaffected.
