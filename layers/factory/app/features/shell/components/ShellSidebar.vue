@@ -2,10 +2,11 @@
 import { ROLE_LABELS } from '@corral/core'
 import { planAttention } from '#layers/factory/app/features/plan/utils/plan-attention'
 import { isWorking } from '#layers/factory/app/utils/labels'
-import { ADD_PROJECT_PATH, agentPath, PROJECT_PAGES, projectPath, SECTIONS, settingsPath } from '#layers/factory/app/utils/routes'
+import { ADD_PROJECT_PATH, agentPath, PROJECT_PAGES, projectPath, SECTIONS } from '#layers/factory/app/utils/routes'
 
 // The app shell's navigation (design/app-shell.md): global nav, projects,
-// and agents; machines are in Stable. Search is in the shell's header (ShellSearchButton).
+// and agents. Machines are in Stable, settings in the module rail, and
+// search and your avatar in the shell's header.
 const { shell, counts, isActive, isExpanded, toggle, statusOf } = useSidebarData()
 const { sessions: threads } = useOpenPlanSessions()
 const route = useRoute()
@@ -155,26 +156,10 @@ const counted = (page: string): page is 'board' | 'backlog' => COUNTED.has(page 
           </UiSidebarMenuItem>
         </UiSidebarMenu>
       </UiSidebarGroup>
-
-      <UiSidebarGroup class="mt-auto">
-        <UiSidebarMenu>
-          <ShellNavItem
-            :to="settingsPath('profile')"
-            :label="SECTIONS.settings.label"
-            icon="i-hugeicons-settings-01"
-            :active="isActive(SECTIONS.settings.to)"
-          />
-        </UiSidebarMenu>
-      </UiSidebarGroup>
     </UiSidebarContent>
 
     <UiSidebarFooter>
-      <div class="flex items-center gap-2 group-data-[collapsible=icon]:flex-col">
-        <AgentAvatar
-          name="You"
-          size="sm"
-        />
-        <span class="flex-1 truncate text-sm group-data-[collapsible=icon]:hidden">You</span>
+      <div class="flex items-center justify-end gap-2">
         <AppColorModeButton />
         <UiSidebarTrigger />
       </div>

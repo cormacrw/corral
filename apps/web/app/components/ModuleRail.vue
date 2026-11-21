@@ -1,20 +1,27 @@
 <script setup lang="ts">
 // The module rail: one labelled icon per registered module, left of the
-// module's own sidebar (.corral/wiki/frontend-structure.md). Going back to a
-// module opens the page you left it on; its own icon, once you're in it, opens
-// its start. With the sidebar collapsed, hovering the rail slides it out.
+// module's own sidebar (.corral/wiki/frontend-structure.md), with Settings at
+// its foot. Going back to a module opens the page you left it on; its own
+// icon, once you're in it, opens its start. With the sidebar collapsed,
+// hovering the rail slides it out.
+const SETTINGS = { id: 'settings', to: '/settings', label: 'Settings', icon: 'i-hugeicons-settings-01' }
+
 const { modules, active } = useModules()
 const { peek, release } = useSidebarPeek()
 const route = useRoute()
+const inSettings = computed(() => route.path === SETTINGS.to || route.path.startsWith(`${SETTINGS.to}/`))
 const lastPath = useState<Record<string, string>>('module-rail-last', () => ({}))
 watch(() => route.fullPath, (path) => {
-  if (active.value) lastPath.value = { ...lastPath.value, [active.value.id]: path }
+  // Settings aren't a module's page to come back to
+  if (active.value && !inSettings.value) lastPath.value = { ...lastPath.value, [active.value.id]: path }
 }, { immediate: true })
 const items = computed(() => modules.value.map(module => ({
   ...module,
-  current: module.id === active.value?.id,
-  href: module.id === active.value?.id ? module.to : lastPath.value[module.id] ?? module.to
+  current: module.id === active.value?.id && !inSettings.value,
+  href: module.id === active.value?.id && !inSettings.value ? module.to : lastPath.value[module.id] ?? module.to
 })))
+const settings = computed(() => ({ ...SETTINGS, href: SETTINGS.to, current: inSettings.value }))
+const itemClass = (current: boolean) => ['flex size-14 shrink-0 flex-col items-center justify-center gap-1 rounded-lg px-1 transition-colors', current ? 'bg-sidebar-accent text-sidebar-accent-foreground' : 'text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground']
 </script>
 
 <template>
@@ -25,11 +32,11 @@ const items = computed(() => modules.value.map(module => ({
     @mouseleave="release"
   >
     <NuxtLink
-      v-for="item in items"
+      v-for="item in [...items, settings]"
       :key="item.id"
       :to="item.href"
       :aria-current="item.current ? 'true' : undefined"
-      :class="['flex size-14 flex-col items-center justify-center gap-1 rounded-lg px-1 transition-colors', item.current ? 'bg-sidebar-accent text-sidebar-accent-foreground' : 'text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground']"
+      :class="[itemClass(item.current), item.id === 'settings' && 'mt-auto']"
     >
       <Icon
         :name="item.icon"

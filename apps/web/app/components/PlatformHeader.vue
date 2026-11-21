@@ -1,8 +1,10 @@
 <script setup lang="ts">
 // The header across every module on the web, above the module rail: the
-// product's name on the left, and a centre the current module fills through
+// product's name on the left, a centre the current module fills through
 // <Teleport defer to="#platform-header-center"> (Factory puts its search
-// there). .corral/wiki/frontend-structure.md
+// there), and you on the right, opening your profile. The profile still
+// lives in Factory, so its avatar comes from there for now.
+// .corral/wiki/frontend-structure.md
 </script>
 
 <template>
@@ -18,5 +20,15 @@
       id="platform-header-center"
       class="flex min-w-0 justify-center"
     />
+    <NuxtLink
+      to="/settings/profile"
+      aria-label="Your profile"
+      class="justify-self-end rounded-full"
+    >
+      <AgentAvatar
+        name="You"
+        size="sm"
+      />
+    </NuxtLink>
   </header>
 </template>

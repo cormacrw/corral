@@ -16,7 +16,7 @@ vi.stubGlobal('onMounted', onMounted)
 vi.stubGlobal('onUnmounted', onUnmounted)
 
 const { default: App } = await import('./app.vue')
-const global = { stubs: { NuxtLayout: true, NuxtPage: true, InstallSheet: true, ModuleRail: true } }
+const global = { stubs: { NuxtLayout: true, NuxtPage: true, InstallSheet: true, ModuleRail: true, PlatformHeader: true } }
 
 function gesture(type: string): boolean {
   return document.dispatchEvent(new Event(type, { cancelable: true, bubbles: true }))

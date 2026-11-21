@@ -45,8 +45,17 @@ describe('module rail', () => {
     const wrapper = mount(ModuleRail, { global })
     expect(links(wrapper)).toEqual([
       { label: 'Factory', href: '/home', current: true },
-      { label: 'Stable', href: '/stable', current: false }
+      { label: 'Stable', href: '/stable', current: false },
+      { label: 'Settings', href: '/settings', current: false }
     ])
+  })
+
+  it('marks Settings, not the module that serves it, and keeps that module\'s last page', async () => {
+    const wrapper = mount(ModuleRail, { global })
+    route.path = route.fullPath = '/settings/profile'
+    await flushPromises()
+    expect(links(wrapper).filter(l => l.current).map(l => l.label)).toEqual(['Settings'])
+    expect(links(wrapper).find(l => l.label === 'Factory')?.href).toBe('/projects/corral/board')
   })
 
   it('follows the route into another module', async () => {
@@ -62,7 +71,8 @@ describe('module rail', () => {
     await flushPromises()
     expect(links(wrapper)).toEqual([
       { label: 'Factory', href: '/projects/corral/board', current: false },
-      { label: 'Stable', href: '/stable', current: true }
+      { label: 'Stable', href: '/stable', current: true },
+      { label: 'Settings', href: '/settings', current: false }
     ])
   })
 
