@@ -1,4 +1,5 @@
 import type { RunnerInfo } from '@corral/contracts'
+import { DEFAULT_AGENT_RUNTIME } from '@corral/core'
 import { schema } from '@corral/db'
 import { eq } from 'drizzle-orm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -114,16 +115,13 @@ describe('multiple runners', () => {
     expect(await (await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan offline' })).json()).toEqual({ error: { code: 'runner_offline' } })
     // A turn already accepted by the service waits across a connection gap.
     const [session] = await t.db.insert(schema.conversations).values({ projectId: project.id, title: 'Queued turn', createdBy: t.actor }).returning()
-    const runId = await t.orchestrator.pm.startPmRun(session!, {
-      role: 'pm', projectId: project.id, repository: project.repository, defaultBranch: project.defaultBranch,
-      taskId: null, taskRef: null, branch: null, headSha: null, planSessionId: session!.id,
-      agentSessionId: null, runtime: 'claude-code', model: null, timeoutSeconds: 600, prompt: 'Wait for an online runner', fallbackPrompt: null
-    })
-    const [waiting] = await t.db.select().from(schema.runs).where(eq(schema.runs.id, runId))
-    expect(waiting).toMatchObject({ state: 'queued', runnerId: null })
-    expect(waiting!.pmJob).not.toBeNull()
+    // A Reins turn (D36), held with its prompt until a runner can take it
+    const queued = await t.reins!.turns.queueIn(t.db, session!.id, { runtime: DEFAULT_AGENT_RUNTIME, model: null, prompt: 'Wait for an online runner', fallbackPrompt: null })
+    await t.reins!.turns.dispatch()
+    const [waiting] = await t.db.select().from(schema.turns).where(eq(schema.turns.id, queued.id))
+    expect(waiting).toMatchObject({ state: 'queued', runnerId: null, prompt: 'Wait for an online runner' })
     const back = await connect('B')
-    await back.next('run.assign', m => m.job.runId === waiting!.id)
-    expect((await t.db.select().from(schema.runs).where(eq(schema.runs.id, waiting!.id)))[0]).toMatchObject({ runnerId: 'B', pmJob: null })
+    expect(await back.nextTurn(m => m.runId === waiting!.id)).toMatchObject({ prompt: 'Wait for an online runner' })
+    expect((await t.db.select().from(schema.turns).where(eq(schema.turns.id, waiting!.id)))[0]).toMatchObject({ state: 'running', runnerId: 'B', prompt: null })
   }, 30000)
 })

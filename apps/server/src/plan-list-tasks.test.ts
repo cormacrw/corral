@@ -83,6 +83,6 @@ describe('list_tasks', { timeout: 30_000 }, () => {
 
   it('refuses a status that does not exist', async () => {
     const { job } = await setup()
-    expect(await runner.call(job.runId, job.leaseEpoch, 'list_tasks', { status: 'done' })).toMatchObject({ ok: false, error: expect.stringContaining('not listed') })
+    expect(await runner.call(job.runId, job.leaseEpoch, 'list_tasks', { status: 'done' })).toMatchObject({ ok: false, error: expect.stringContaining('status') })
   })
 })

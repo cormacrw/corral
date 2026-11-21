@@ -1,8 +1,9 @@
 import { databaseFixture } from '@corral/db/testing'
 import type { PlanSessionDetail } from '@corral/contracts'
+import { callTool } from '@corral/app-tools'
 import { schema } from '@corral/db'
-import { eq } from 'drizzle-orm'
-import { afterAll, expect, it } from 'vitest'
+import { and, eq, ne } from 'drizzle-orm'
+import { afterAll, expect, it, vi } from 'vitest'
 import { createTestApp, type TestApp } from './test-app.ts'
 import { FakeRunner } from './fake-runner.ts'
 
@@ -23,7 +24,7 @@ it('closes atomically, stops the PM, preserves accepted work and reopens cleanly
   const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan work' }).then(r => r.json()) as PlanSessionDetail
   const job = await runner.nextTurn(m => m.planSessionId === created.id)
   runner.send({ type: 'run.started', runId: job.runId, leaseEpoch: job.leaseEpoch, agentSessionId: 'close-session' })
-  await expect.poll(async () => (await t.db.select().from(schema.runs).where(eq(schema.runs.id, job.runId)))[0]!.state).toBe('running')
+  await expect.poll(async () => (await t.db.select().from(schema.turns).where(eq(schema.turns.id, job.runId)))[0]!.startedAt).not.toBeNull()
   const proposed = await runner.call(job.runId, job.leaseEpoch, 'propose_plan', {
     title: 'Work', tasks: ['Draft', 'Ready', 'Backlog', 'In progress'].map((title, i) => ({
       key: `t${i}`, title, description: 'Build it', type: 'task', acceptanceCriteria: ['Works']
@@ -39,13 +40,15 @@ it('closes atomically, stops the PM, preserves accepted work and reopens cleanly
   const detail = await t.request('GET', `/api/reins/sessions/${created.id}`).then(r => r.json()) as PlanSessionDetail
   expect((await t.request('POST', `/api/reins/sessions/${created.id}/close`)).status).toBe(200)
   expect(await runner.next('run.stop', m => m.runId === job.runId)).toMatchObject({ runId: job.runId })
-  expect((await t.db.select().from(schema.runs).where(eq(schema.runs.id, job.runId)))[0]!.state).toBe('interrupted')
+  expect((await t.db.select().from(schema.turns).where(eq(schema.turns.id, job.runId)))[0]!.state).toBe('ended')
   expect(await runner.call(job.runId, job.leaseEpoch, 'propose_plan', { title: 'Late', tasks: [] })).toMatchObject({ ok: false })
-  // An already-dispatched tool must also refuse to write after close,
-  // even if it passed the orchestrator's fence before the run stopped.
-  await expect(t.orchestrator.pmTools.call(created.id, job.runId, 'propose_plan', {
-    title: 'Late proposal', tasks: [{ key: 'late', title: 'Late draft', type: 'task', description: 'Build it', acceptanceCriteria: ['Works'] }]
-  }, t.actor)).rejects.toThrow('This Plan turn has stopped')
+  // A call already past Reins' fence when the turn stopped must also refuse
+  // to write: Factory's tool checks the turn itself
+  expect(await callTool(t.orchestrator.appTools, {
+    tool: 'propose_plan',
+    input: { title: 'Late proposal', tasks: [{ key: 'late', title: 'Late draft', type: 'task', description: 'Build it', acceptanceCriteria: ['Works'] }] },
+    context: { conversationId: created.id, projectId: project.id, actor: { kind: 'agent', role: 'pm', runId: job.runId } }
+  })).toMatchObject({ ok: false, error: expect.stringContaining('This turn has stopped') })
   const after = await t.db.select().from(schema.tasks).where(eq(schema.tasks.projectId, project.id))
   expect(after.find(r => r.title === 'Draft')!.deletedAt).not.toBeNull()
   const deleted = await t.db.select().from(schema.auditLog).where(eq(schema.auditLog.taskId, rows.find(r => r.title === 'Draft')!.id))
@@ -132,13 +135,26 @@ it('detaches accepted dependents from discarded drafts instead of blocking them'
   expect(t.events).toContainEqual({ type: 'task.updated', task: expect.objectContaining({ id: accepted!.id, status: 'ready', dependsOn: [] }) })
 })
 
-it('refuses a delayed first turn after close even with a stale open session snapshot', async () => {
-  const [session] = await t.db.insert(schema.conversations).values({ title: 'Delayed child', createdBy: t.actor }).returning()
-  await t.reins!.conversations.close(session!.id, t.actor)
-  await expect(t.orchestrator.pm.startPmRun(session!, {
-    role: 'pm', projectId: null, repository: '', defaultBranch: '', taskId: null, taskRef: null,
-    branch: null, headSha: null, planSessionId: session!.id, agentSessionId: null,
-    runtime: 'claude-code', model: null, timeoutSeconds: 60, prompt: 'Delayed first message', fallbackPrompt: null
-  })).rejects.toMatchObject({ body: { code: 'conflict', constraint: 'plan_session_closed' } })
-  expect(await t.db.select().from(schema.runs).where(eq(schema.runs.planSessionId, session!.id))).toEqual([])
+it('stops a first turn that was being queued while the thread closed', async () => {
+  const project = await t.createProject()
+  let release!: () => void
+  const gate = new Promise<void>(resolve => release = resolve)
+  const turns = t.reins!.turns
+  const queue = turns.queueIn.bind(turns)
+  const spy = vi.spyOn(turns, 'queueIn').mockImplementation(async (...args) => {
+    await gate
+    return queue(...args)
+  })
+  try {
+    const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Delayed first message' }).then(r => r.json()) as PlanSessionDetail
+    await expect.poll(() => spy.mock.calls.length).toBe(1)
+    const closing = t.request('POST', `/api/reins/sessions/${created.id}/close`)
+    release()
+    expect((await closing).status).toBe(200)
+    expect(await t.db.select().from(schema.turns).where(and(eq(schema.turns.conversationId, created.id), ne(schema.turns.state, 'ended')))).toEqual([])
+    expect(await t.reins!.conversations.get(created.id)).toMatchObject({ closed: true, activeRunId: null })
+  } finally {
+    release()
+    spy.mockRestore()
+  }
 })

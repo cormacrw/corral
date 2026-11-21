@@ -170,12 +170,25 @@ export class Turns {
     return this.available(runtime).length > 0
   }
 
+  // Whether any runner is connected, with the runtime when one is given,
+  // whatever it takes now: a turn then waits as `queued` until one can (D9)
+  reachable(runtime?: string): boolean {
+    return this.#status.runners.some(r => this.isOnline(r.id) && (!runtime || r.runtimes.includes(runtime)))
+  }
+
   #name(runnerId: string | null): string | null {
     return runnerId ? this.#status.runners.find(r => r.id === runnerId)?.name ?? null : null
   }
 
+  // A socket that fails to write is a message not sent: one bad send must
+  // not strand the turns placed with it
   #send(runnerId: string, message: AgentAppMessage): boolean {
-    return this.#session?.send(runnerId, message) ?? false
+    try {
+      return this.#session?.send(runnerId, message) ?? false
+    } catch (error) {
+      console.error(`Sending ${message.type} to runner ${runnerId} failed`, error)
+      return false
+    }
   }
 
   // Reins' live turns per runner, so other apps see the slots taken
@@ -397,7 +410,11 @@ export class Turns {
       return
     }
     if (message.type === 'agent.started') {
-      const turn = await this.#fenced(message.turnId, message.epoch, runnerId)
+      const live = await this.#fenced(message.turnId, message.epoch, runnerId)
+      // Sent while the socket was down, for a turn Reins took as lost: it did
+      // start, and the conversation resumes its session next time
+      const lost = live ? null : await this.find(message.turnId)
+      const turn = live ?? (lost && lost.epoch === message.epoch && lost.runnerId === runnerId && (lost.exit as { kind?: string } | null)?.kind === 'lost' ? lost : null)
       if (!turn) return
       const [started] = await db.update(turns).set({ startedAt: turn.startedAt ?? this.#d.now(), agentSessionId: message.agentSessionId }).where(eq(turns.id, turn.id)).returning()
       await this.#handlers?.started(started!, message.agentSessionId)
@@ -492,7 +509,9 @@ export class Turns {
   async sweep(): Promise<void> {
     const expired = await this.#d.db.select().from(turns).where(and(eq(turns.state, 'running'), lt(turns.leaseExpiresAt, this.#d.now())))
     for (const turn of expired) {
-      await this.#end(turn, { kind: 'lost', reason: 'Its runner stopped reporting it' }, { error: 'The turn was lost: its runner stopped reporting it', stopped: true })
+      const ended = await this.#end(turn, { kind: 'lost', reason: 'Its runner stopped reporting it' }, { error: 'The turn was lost: its runner stopped reporting it', stopped: true })
+      // In case it was only slow: whatever it says now is ignored anyway
+      if (ended && turn.runnerId) this.#send(turn.runnerId, { type: 'agent.stop', turnId: turn.id, reason: 'Its lease expired: the runner stopped reporting it' })
     }
   }
 

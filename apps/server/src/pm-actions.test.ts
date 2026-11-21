@@ -1,4 +1,4 @@
-import type { Inbox, PlanSessionDetail, RunJob } from '@corral/contracts'
+import type { Inbox, PlanSessionDetail } from '@corral/contracts'
 import { schema } from '@corral/db'
 import { and, eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -17,7 +17,7 @@ describe('confirm-required PM actions', () => {
 
   beforeAll(async () => {
     t = await createTestApp('pglite', { listen: true })
-    await t.db.update(schema.agents).set({ name: pmName }).where(eq(schema.agents.role, 'pm'))
+    await t.db.update(schema.reinsAgent).set({ name: pmName })
     runner = await FakeRunner.connect(t.server!.url)
     const project = await t.createProject()
     await t.request('PATCH', `/api/projects/${project.slug}`, { paused: true })
@@ -46,12 +46,9 @@ describe('confirm-required PM actions', () => {
     expect(await runner.call(job.runId, job.leaseEpoch, 'delete_task', {})).toMatchObject({ ok: false })
     expect(await runner.call(job.runId, job.leaseEpoch, 'delete_task', { taskRef: 'OTHER-1' })).toMatchObject({ ok: false })
     const id = await propose(task.ref)
-    expect((await detail()).messages.find(m => m.id === id)).toMatchObject({ kind: 'confirmation', pendingAction: { status: 'pending', summary: expect.stringContaining(task.ref), input: { taskRef: task.ref } } })
+    // The card is Reins': Factory's tool, and Factory's binding for Confirm (D36)
+    expect((await detail()).messages.find(m => m.id === id)).toMatchObject({ kind: 'confirmation', pendingAction: { status: 'pending', app: 'factory', tool: 'delete_task', summary: expect.stringContaining(task.ref), input: { taskRef: task.ref }, prepared: { targetId: task.id } } })
     expect((await t.request('GET', `/api/projects/${slug}/tasks/${task.number}`)).status).toBe(200)
-    const [proposed] = await t.db.select().from(auditLog).where(eq(auditLog.action, 'pm.action_proposed'))
-    expect(proposed).toMatchObject({ actor: { kind: 'agent', role: 'pm', runId: job.runId }, detail: { actionId: id, sessionId: session.id, input: { taskRef: task.ref } } })
-    const beforeInbox = await (await t.request('GET', '/api/inbox')).json() as Inbox
-    expect(beforeInbox.activity.find(item => item.id === `pm-${proposed!.id}`)).toMatchObject({ taskId: task.id, taskRef: task.ref })
     // Racing requests and retries run the action once.
     const results = await Promise.all([resolve(id, 'confirm'), resolve(id, 'confirm')])
     expect(results.map(r => r.status)).toEqual([200, 200])
@@ -60,15 +57,14 @@ describe('confirm-required PM actions', () => {
     const deleted = await t.db.select().from(auditLog).where(eq(auditLog.action, 'task.deleted'))
     expect(deleted).toHaveLength(1)
     expect(deleted[0]!.actor).toMatchObject({ kind: 'human', viaPm: { runId: job.runId, sessionId: session.id } })
-    const confirmed = await t.db.select().from(auditLog).where(eq(auditLog.action, 'pm.action_confirmed'))
+    // Factory audits the confirmed call as the human's, through Juno's turn
+    const confirmed = await t.db.select().from(auditLog).where(eq(auditLog.action, 'pm.tool_called'))
     expect(confirmed).toHaveLength(1)
-    expect(confirmed[0]).toMatchObject({ actor: t.actor, detail: { actionId: id, sessionId: session.id, proposer: { kind: 'agent', runId: job.runId }, result: expect.stringContaining(task.ref) } })
+    expect(confirmed[0]).toMatchObject({ actor: { ...t.actor, viaPm: { sessionId: session.id, runId: job.runId } }, detail: { sessionId: session.id, runId: job.runId, tool: 'delete_task', ok: true, summary: expect.stringContaining(task.ref) } })
     const inbox = await (await t.request('GET', '/api/inbox')).json() as Inbox
-    for (const entry of [proposed!, confirmed[0]!]) {
-      expect(inbox.activity.find(item => item.id === `pm-${entry.id}`)).toMatchObject({
-        taskId: null, taskRef: null, project: { slug }, body: expect.stringContaining(`/plan/${session.id}`)
-      })
-    }
+    expect(inbox.activity.find(item => item.id === `pm-${confirmed[0]!.id}`)).toMatchObject({
+      taskId: null, taskRef: null, project: { slug }, body: expect.stringContaining(`/reins/${session.id}`)
+    })
     expect(inbox.activity).toContainEqual(expect.objectContaining({ sender: { name: pmName, role: 'pm' }, body: expect.stringContaining(session.id) }))
   })
 
@@ -82,19 +78,17 @@ describe('confirm-required PM actions', () => {
     expect((await t.request('GET', `/api/projects/${slug}/tasks/${task.number}`)).status).toBe(404)
     const inbox = await (await t.request('GET', '/api/inbox')).json() as Inbox
     const activity = inbox.activity.filter(item => item.subject.includes(task.ref))
-    expect(activity).toHaveLength(2)
-    for (const item of activity) expect(item).toMatchObject({ taskId: null, taskRef: null, project: { slug }, body: expect.stringContaining(`/plan/${session.id}`) })
+    expect(activity).toHaveLength(1)
+    for (const item of activity) expect(item).toMatchObject({ taskId: null, taskRef: null, project: { slug }, body: expect.stringContaining(`/reins/${session.id}`) })
   })
 
-  it('Cancel leaves the target unchanged, records the decision, and cannot subsequently confirm it', async () => {
+  it('Cancel leaves the target unchanged, says so in the conversation, and cannot subsequently confirm it', async () => {
     const task = await t.createTask(slug, { title: 'Keep this page' })
     const id = await propose(task.ref)
     expect(await (await resolve(id, 'cancel')).json()).toMatchObject({ pendingAction: { status: 'cancelled' } })
     expect(await (await resolve(id, 'confirm')).json()).toMatchObject({ pendingAction: { status: 'cancelled' } })
     expect((await t.request('GET', `/api/projects/${slug}/tasks/${task.number}`)).status).toBe(200)
     expect((await detail()).messages).toContainEqual(expect.objectContaining({ kind: 'action_result', text: expect.stringContaining(task.ref) }))
-    const [cancelled] = await t.db.select().from(auditLog).where(eq(auditLog.action, 'pm.action_cancelled'))
-    expect(cancelled).toMatchObject({ actor: t.actor, detail: { actionId: id, sessionId: session.id, runId: job.runId } })
   })
 
   it('revalidates deleted and newly immutable targets and persists the card error without running', async () => {
@@ -106,9 +100,8 @@ describe('confirm-required PM actions', () => {
       const before = await t.db.select().from(auditLog).where(eq(auditLog.taskId, task.id))
       expect(await (await resolve(id, 'confirm')).json()).toMatchObject({ pendingAction: { status: 'failed', error: expect.stringContaining(invalidation === 'deleted' ? 'no longer exists' : 'Merged tasks cannot') } })
       const after = await t.db.select().from(auditLog).where(eq(auditLog.taskId, task.id))
-      expect(after.length).toBe(before.length + (invalidation === 'merged' ? 1 : 0))
-      const failures = await t.db.select().from(auditLog).where(eq(auditLog.action, 'pm.action_failed'))
-      expect(failures).toContainEqual(expect.objectContaining({ detail: expect.objectContaining({ actionId: id }) }))
+      // Nothing ran, so the task's history is as it was; the card says why
+      expect(after.length).toBe(before.length)
       const [row] = await t.db.select().from(tasks).where(eq(tasks.id, task.id))
       expect(invalidation === 'deleted' ? !row || row.deletedAt !== null : row!.status === 'merged' && row!.deletedAt === null).toBe(true)
       expect((await detail()).messages.find(m => m.id === id)?.pendingAction?.status).toBe('failed')

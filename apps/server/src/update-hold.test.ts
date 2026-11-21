@@ -1,13 +1,12 @@
 import { requireDatabase } from '@corral/db/testing'
-import type { PlanSessionDetail, RunJob } from '@corral/contracts'
+import type { PlanSessionDetail } from '@corral/contracts'
 import { schema } from '@corral/db'
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Orchestrator } from './orchestrator.ts'
 import { createTestApp, type TestApp } from './test-app.ts'
-import { FakeRunner } from './fake-runner.ts'
+import { FakeRunner, type TurnJob } from './fake-runner.ts'
 
-const { agents, runs, tasks } = schema
+const { agents, runs, tasks, turns } = schema
 
 describe('two-phase update hold', () => {
   let t: TestApp
@@ -29,13 +28,14 @@ describe('two-phase update hold', () => {
     await t.runner.requestOn('r1', { kind: 'detect_clis' })
   }
   const hold = () => t.request('POST', '/api/update-hold').then(r => r.json())
-  async function row(id: string) {
-    return (await t.db.select().from(runs).where(eq(runs.id, id)))[0]!
+  // Juno's turns are Reins' (D36): the hold neither holds nor counts them
+  async function turn(id: string) {
+    return (await t.db.select().from(turns).where(eq(turns.id, id)))[0]!
   }
-  async function end(job: RunJob) {
+  async function end(job: TurnJob) {
     runner.send({ type: 'run.ended', runId: job.runId, leaseEpoch: job.leaseEpoch, exit: { kind: 'exited', code: 0 }, headSha: null })
     await vi.waitFor(async () => {
-      expect((await row(job.runId)).state).toBe('completed')
+      expect((await turn(job.runId)).state).toBe('ended')
       const session = await t.request('GET', `/api/reins/sessions/${job.planSessionId}`).then(r => r.json()) as PlanSessionDetail
       expect(session.activeRunId).toBeNull()
     }, { timeout: 5000 })
@@ -53,79 +53,41 @@ describe('two-phase update hold', () => {
     return queued
   }
 
-  it.each(['developer', 'reviewer'] as const)('starts Plan turns and question replies while a %s drains; counts PM until it ends', async (role) => {
+  it.each(['developer', 'reviewer'] as const)('starts Reins turns and question replies while a %s drains, and never counts them', async (role) => {
     const project = await t.createProject()
     const task = await t.createTask(project.slug)
     const [agent] = await t.db.select().from(agents).where(eq(agents.role, role))
     const [worker] = await t.db.insert(runs).values({ agentId: agent!.id, projectId: project.id, taskId: task.id, role, state: 'running', leaseEpoch: 1 }).returning()
     expect(await hold()).toEqual({ busy: 1 })
     const session = await startSession(project.id)
-    const job = (await runner.next('run.assign', m => m.job.runId === session.activeRunId)).job
-    runner.send({ type: 'run.started', runId: job.runId, leaseEpoch: job.leaseEpoch, agentSessionId: 'pm-session' })
-    await vi.waitFor(async () => expect((await row(job.runId)).state).toBe('running'), { timeout: 5000 })
-    expect(await hold()).toEqual({ busy: 2 })
+    const job = await runner.nextTurn(m => m.runId === session.activeRunId)
+    await t.runStarted(runner, job, 'pm-session')
+    expect(await hold()).toEqual({ busy: 1 })
     expect(await runner.call(job.runId, job.leaseEpoch, 'ask_question', { question: 'Which format?' })).toMatchObject({ ok: true })
     await end(job)
-    // Question replies use the same message endpoint as Plan chat.
+    // Question replies use the same message endpoint as chat
     expect((await t.request('POST', `/api/reins/sessions/${session.id}/messages`, { text: 'CSV please' })).status).toBe(201)
     const reply = await runner.nextTurn(m => m.planSessionId === session.id && m.runId !== job.runId)
-    runner.send({ type: 'run.started', runId: reply.runId, leaseEpoch: reply.leaseEpoch, agentSessionId: 'pm-session' })
-    await vi.waitFor(async () => expect((await row(reply.runId)).state).toBe('running'), { timeout: 5000 })
+    await t.runStarted(runner, reply, 'pm-session')
     await t.db.update(runs).set({ state: 'completed', endedAt: new Date() }).where(eq(runs.id, worker!.id))
-    expect(await hold()).toEqual({ busy: 1 })
-    expect(await hold()).toEqual({ busy: 1 })
+    // The deploy may go ahead while Juno's turn runs
+    expect(await hold()).toEqual({ busy: 0 })
     await end(reply)
     expect(await hold()).toEqual({ busy: 0 })
   })
 
-  it.each(['release', 'restart'] as const)('saves finishing-phase messages and question replies with held jobs, then starts them on %s', async (resume) => {
-    const project = await t.createProject()
-    const question = await startSession(project.id)
-    const first = (await runner.next('run.assign', m => m.job.runId === question.activeRunId)).job
-    expect(await runner.call(first.runId, first.leaseEpoch, 'ask_question', { question: 'Which format?' })).toMatchObject({ ok: true })
-    await end(first)
-    expect(await hold()).toEqual({ busy: 0 })
-    const fresh = await startSession(project.id)
-    expect((await t.request('POST', `/api/reins/sessions/${question.id}/messages`, { text: 'CSV please' })).status).toBe(201)
-    const answered = await t.request('GET', `/api/reins/sessions/${question.id}`).then(r => r.json()) as PlanSessionDetail
-    expect(answered.messages.at(-1)).toMatchObject({ role: 'human', text: 'CSV please' })
-    const ids = [fresh.activeRunId!, answered.activeRunId!]
-    for (const id of ids) expect(await row(id)).toMatchObject({ state: 'queued', pmJob: expect.objectContaining({ role: 'pm' }) })
-    await t.orchestrator.scheduler.schedule()
-    expect(await hold()).toEqual({ busy: 0 })
-    await delivered()
-    expect(runner.received.filter(m => m.type === 'run.assign' && ids.includes(m.job.runId))).toHaveLength(0)
-    expect(await t.request('GET', '/api/status').then(r => r.json())).toMatchObject({ stopped: false, updating: true })
-    if (resume === 'release') {
-      await t.request('DELETE', '/api/update-hold')
-    } else {
-      t.orchestrator.stop()
-      // A fresh server orchestrator on the persisted DB has no in-memory hold.
-      const restarted = new Orchestrator({ db: t.db, events: t.bus, runner: t.runner, github: t.github, blobs: t.blobs, transcripts: t.transcripts, releaseNotes: t.releaseNotes, publicUrl: 'http://corral.test' })
-      await restarted.init()
-      expect(restarted.controls.status).toEqual({ stopped: false, updating: false })
-      await restarted.onConnected([], 'r1')
-      await restarted.scheduler.schedule()
-      restarted.stop()
-    }
-    for (const id of ids) {
-      await runner.next('run.assign', m => m.job.runId === id)
-      expect((await row(id)).pmJob).toBeNull()
-    }
-  })
-
-  it('keeps PM dispatch open while a merge is in flight, then queues without another hold poll', async () => {
+  it('starts Reins turns once the hold has drained, and while a merge is in flight', async () => {
     const project = await t.createProject()
     const merging = vi.spyOn(t.orchestrator.merges, 'inFlight', 'get').mockReturnValue(1)
     try {
       expect(await hold()).toEqual({ busy: 1 })
-      const session = await startSession(project.id)
-      const job = (await runner.next('run.assign', m => m.job.runId === session.activeRunId)).job
-      await end(job)
+      const during = await startSession(project.id)
+      await end(await runner.nextTurn(m => m.runId === during.activeRunId))
       merging.mockReturnValue(0)
-      const queued = await startSession(project.id)
-      expect(await row(queued.activeRunId!)).toMatchObject({ state: 'queued', pmJob: expect.any(Object) })
       expect(await hold()).toEqual({ busy: 0 })
+      const after = await startSession(project.id)
+      await end(await runner.nextTurn(m => m.runId === after.activeRunId))
+      expect(await t.request('GET', '/api/status').then(r => r.json())).toMatchObject({ stopped: false, updating: true })
     } finally {
       merging.mockRestore()
     }

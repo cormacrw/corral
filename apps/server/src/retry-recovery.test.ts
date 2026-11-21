@@ -1,14 +1,14 @@
-import type { Inbox, RunJob, TaskInboxItem } from '@corral/contracts'
+import type { ActionableInboxItem, Inbox, PlanThreadItem, RunJob, TaskInboxItem } from '@corral/contracts'
 import { schema } from '@corral/db'
 import { databaseFixture } from '@corral/db/testing'
-import { asc, eq, inArray } from 'drizzle-orm'
+import { asc, eq } from 'drizzle-orm'
 import { afterAll, describe, expect, it } from 'vitest'
 import { createTestApp, type TestApp } from './test-app.ts'
 import { humanInput, triageCap } from './retry-recovery.ts'
 import { STOP } from './run-stops.ts'
-import { FakeRunner } from './fake-runner.ts'
+import { FakeRunner, type TurnJob } from './fake-runner.ts'
 
-const { tasks, runs, agents } = schema
+const { tasks, runs, agents, turns } = schema
 
 describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (driver) => {
   let t: TestApp
@@ -46,20 +46,31 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     const pm = await runner.nextTurn(m => m.planSessionId === stop.sessionId)
     return { ...setup, pm, stop }
   }
-  const mine = async (projectId: string) => (await t.request('GET', '/api/inbox').then(r => r.json()) as Inbox).needsYou.filter(i => i.project?.id === projectId)
+  // Needs you as the web shows it: Factory's items and Reins' waiting
+  // conversations (D36), newest first
+  const needsYou = async (): Promise<ActionableInboxItem[]> => {
+    const factory = (await t.request('GET', '/api/inbox').then(r => r.json()) as Inbox).needsYou
+    const reins = await t.request('GET', '/api/reins/attention').then(r => r.json()) as PlanThreadItem[]
+    return [...factory, ...reins].sort((a, b) => b.at.localeCompare(a.at))
+  }
+  const mine = async (projectId: string) => (await needsYou()).filter(i => i.project?.id === projectId)
+  // Triage is a Reins conversation: its turns, not Factory runs (D36)
+  const triageTurns = (conversationId: string) => t.db.select().from(turns).where(eq(turns.conversationId, conversationId))
+  const turnState = async (turnId: string) => (await t.db.select().from(turns).where(eq(turns.id, turnId)))[0]!
   const act = (taskId: string, input: object) => t.request('POST', `/api/inbox/${taskId}/actions`, input)
 
   it('stops after two unchanged failures, persists one visible PM turn and resumes on a target change', async () => {
     const { task, project, pm } = await stopped()
     for (let i = 0; i < 3; i++) await t.orchestrator.scheduler.schedule()
     const history = await t.db.select().from(runs).where(eq(runs.taskId, task.id)).orderBy(asc(runs.number))
-    expect(history.map(r => r.role)).toEqual(['developer', 'developer', 'pm'])
+    expect(history.map(r => r.role)).toEqual(['developer', 'developer'])
+    expect(await triageTurns(pm.planSessionId)).toHaveLength(1)
     // Stopping triage must not be mistaken for new human task input or
     // cause another automatic PM turn for this episode.
-    await t.request('POST', `/api/runs/${pm.runId}/stop`)
+    await t.reins!.turns.stop(pm.runId, 'Stopped by the human', { human: true })
     await t.orchestrator.scheduler.schedule()
     expect((await row(task.id)).retryStop).not.toBeNull()
-    expect((await t.db.select().from(runs).where(eq(runs.taskId, task.id))).filter(r => r.role === 'pm')).toHaveLength(1)
+    expect(await triageTurns(pm.planSessionId)).toHaveLength(1)
     expect(pm.prompt).toContain(task.ref)
     expect(await mine(task.projectId)).toMatchObject([{ id: task.id, type: 'stopped' }])
     t.clock.now = new Date(t.clock.now.getTime() + 6 * 60_000)
@@ -79,10 +90,9 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     await runner.next('run.assign', m => m.job.taskId === task.id)
     const expired = new Date(t.clock.now.getTime() - 1000)
     await t.db.update(tasks).set({ leaseExpiresAt: expired }).where(eq(tasks.id, task.id))
-    await t.db.update(runs).set({ leaseExpiresAt: expired }).where(eq(runs.id, pm.runId))
-    await t.orchestrator.onHeartbeat([{ runId: pm.runId, leaseEpoch: pm.leaseEpoch }], 'recovery', t.clock.now.getTime())
-    const [renewed] = await t.db.select().from(runs).where(eq(runs.id, pm.runId))
-    expect(renewed!.leaseExpiresAt!.getTime()).toBeGreaterThan(t.clock.now.getTime())
+    await t.db.update(turns).set({ leaseExpiresAt: expired }).where(eq(turns.id, pm.runId))
+    await t.reins!.turns.peer.runnerHeartbeat('recovery', [{ runId: pm.runId, leaseEpoch: pm.leaseEpoch }], t.clock.now.getTime())
+    expect((await turnState(pm.runId)).leaseExpiresAt!.getTime()).toBeGreaterThan(t.clock.now.getTime())
     expect((await row(task.id)).leaseExpiresAt).toEqual(expired)
   })
 
@@ -97,7 +107,8 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     const items = await mine(task.projectId)
     expect(items).toMatchObject([{ id: task.id, taskId: task.id, type: 'stopped', body: expect.stringContaining('The parser uses the wrong field') }])
     expect(items).toHaveLength(1)
-    expect((await t.db.select().from(runs).where(eq(runs.taskId, task.id)).orderBy(asc(runs.number))).map(r => r.role)).toEqual(['developer', 'developer', 'pm'])
+    expect((await t.db.select().from(runs).where(eq(runs.taskId, task.id)).orderBy(asc(runs.number))).map(r => r.role)).toEqual(['developer', 'developer'])
+    expect(await triageTurns(pm.planSessionId)).toHaveLength(1)
   })
 
   it('says triage found nothing when no PM comment exists, and ignores findings from an earlier stop', async () => {
@@ -120,7 +131,7 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
   it('keeps a stopped task in Needs you when triage fails', async () => {
     const { task, pm, stop } = await stopped()
     runner.send({ type: 'run.ended', runId: pm.runId, leaseEpoch: pm.leaseEpoch, exit: { kind: 'exited', code: 1 }, headSha: null })
-    await expect.poll(async () => (await t.db.select().from(runs).where(eq(runs.id, pm.runId)))[0]!.state).toBe('failed')
+    await expect.poll(async () => (await turnState(pm.runId)).state).toBe('ended')
     await t.orchestrator.scheduler.schedule()
     const items = await mine(task.projectId)
     expect(items.map(i => i.id).sort()).toEqual([stop.sessionId, task.id].sort())
@@ -173,7 +184,7 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
   it('keeps an agent_review stop visible when triage fails', async () => {
     const { task, project, pm, stop } = await stoppedInReview()
     runner.send({ type: 'run.ended', runId: pm.runId, leaseEpoch: pm.leaseEpoch, exit: { kind: 'exited', code: 1 }, headSha: null })
-    await expect.poll(async () => (await t.db.select().from(runs).where(eq(runs.id, pm.runId)))[0]!.state).toBe('failed')
+    await expect.poll(async () => (await turnState(pm.runId)).state).toBe('ended')
     await t.orchestrator.scheduler.schedule()
     const items = await mine(project.id)
     expect(items.map(i => i.id).sort()).toEqual([stop.sessionId, task.id].sort())
@@ -200,7 +211,8 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     expect(await row(task.id)).toMatchObject({ status: 'backlog', retryStop: null })
     await t.orchestrator.scheduler.schedule()
     expect(await mine(task.projectId)).toEqual([])
-    expect((await t.db.select().from(runs).where(eq(runs.taskId, task.id)).orderBy(asc(runs.number))).map(r => r.role)).toEqual(['developer', 'developer', 'pm'])
+    expect((await t.db.select().from(runs).where(eq(runs.taskId, task.id)).orderBy(asc(runs.number))).map(r => r.role)).toEqual(['developer', 'developer'])
+    expect(await triageTurns(pm.planSessionId)).toHaveLength(1)
   })
 
   it('carries a stopped task on with human direction, leaving the failed-run counter alone', async () => {
@@ -223,20 +235,19 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     const { task, pm, stop } = await stopped()
     const question = { question: 'Blocked: the repository is archived. Recovery cannot write to it. Decision: unarchive or move the work?', recommendation: 'Unarchive the test repository and retry.', options: ['Unarchive and retry', 'Cancel the work'], retryOptions: ['Unarchive and retry'] }
     expect(await runner.call(pm.runId, pm.leaseEpoch, 'ask_question', question)).toMatchObject({ ok: true })
-    const inbox = await t.request('GET', '/api/inbox').then(r => r.json()) as Inbox
-    expect(inbox.needsYou.find(i => i.id === stop.sessionId)).toMatchObject({ question: expect.objectContaining({ text: question.question, recommendation: question.recommendation }) })
+    expect((await needsYou()).find(i => i.id === stop.sessionId)).toMatchObject({ question: expect.objectContaining({ text: question.question, recommendation: question.recommendation }) })
     runner.send({ type: 'run.events', runId: pm.runId, leaseEpoch: pm.leaseEpoch, events: [{ type: 'message', text: 'Waiting for your recovery decision.' }] })
     runner.send({ type: 'run.ended', runId: pm.runId, leaseEpoch: pm.leaseEpoch, exit: { kind: 'exited', code: 0 }, headSha: null })
-    await expect.poll(async () => (await t.db.select().from(runs).where(eq(runs.id, pm.runId)))[0]!.state).toBe('completed')
+    await expect.poll(async () => (await turnState(pm.runId)).state).toBe('ended')
     expect((await t.request('POST', `/api/reins/sessions/${stop.sessionId}/messages`, { text: 'Unarchive and retry' })).status).toBe(201)
     await t.orchestrator.scheduler.schedule()
     expect((await runner.next('run.assign', m => m.job.taskId === task.id)).job.role).toBe('developer')
   })
 
-  async function finishPm(pm: RunJob, text = 'PM findings are on the task; no plan or question.') {
+  async function finishPm(pm: TurnJob, text = 'PM findings are on the task; no plan or question.') {
     runner.send({ type: 'run.events', runId: pm.runId, leaseEpoch: pm.leaseEpoch, events: [{ type: 'message', text }] })
     runner.send({ type: 'run.ended', runId: pm.runId, leaseEpoch: pm.leaseEpoch, exit: { kind: 'exited', code: 0 }, headSha: null })
-    await expect.poll(async () => (await t.db.select().from(runs).where(eq(runs.id, pm.runId)))[0]!.state).toBe('completed')
+    await expect.poll(async () => (await turnState(pm.runId)).state).toBe('ended')
   }
 
   // A cap reached outside any run, as the merge and integration paths do
@@ -252,32 +263,26 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     const { project, task } = await capped()
     expect((await row(task.id)).retryStop).toMatchObject({ runId: null, capped: true, sessionId: null })
     expect(await mine(project.id)).toMatchObject([{ id: task.id, type: 'failed' }])
-    await t.db.update(agents).set({ paused: true }).where(eq(agents.role, 'pm'))
+    // Juno is paused in Reins: the triage turn waits, holding its prompt
+    expect((await t.request('PATCH', '/api/reins/agent', { paused: true })).status).toBe(200)
     await t.orchestrator.scheduler.schedule()
     const { sessionId } = (await row(task.id)).retryStop!
-    expect((await t.db.select().from(runs).where(eq(runs.planSessionId, sessionId!)))).toMatchObject([{ role: 'pm', state: 'queued' }])
+    expect(await triageTurns(sessionId!)).toMatchObject([{ state: 'queued', runnerId: null }])
     expect(await mine(project.id)).toMatchObject([{ id: task.id, type: 'failed' }])
-    await t.db.update(agents).set({ paused: false }).where(eq(agents.role, 'pm'))
-    await t.orchestrator.scheduler.schedule()
+    expect((await t.request('PATCH', '/api/reins/agent', { paused: false })).status).toBe(200)
     const pm = await runner.nextTurn(m => m.planSessionId === sessionId)
     expect(await mine(project.id)).toEqual([])
     expect(await runner.call(pm.runId, pm.leaseEpoch, 'add_comment', { taskRef: task.ref, body: 'The base branch was force-pushed.' })).toMatchObject({ ok: true })
     await finishPm(pm)
     for (let i = 0; i < 2; i++) await t.orchestrator.scheduler.schedule()
-    expect(await t.db.select().from(runs).where(eq(runs.taskId, task.id))).toHaveLength(1)
+    expect(await t.db.select().from(runs).where(eq(runs.taskId, task.id))).toEqual([])
+    expect(await triageTurns(sessionId!)).toHaveLength(1)
     expect(await mine(project.id)).toMatchObject([{ id: task.id, type: 'failed', body: expect.stringContaining('The base branch was force-pushed.') }])
   })
 
-  describe('with no PM agent', () => {
-    const withoutPm = async <T>(work: () => Promise<T>) => {
-      // Agents with runs can't be deleted
-      const pms = await t.db.update(agents).set({ role: 'reviewer' }).where(eq(agents.role, 'pm')).returning()
-      try {
-        return await work()
-      } finally {
-        await t.db.update(agents).set({ role: 'pm' }).where(inArray(agents.id, pms.map(pm => pm.id)))
-      }
-    }
+  // Reins always has its agent now (D36): these stops end before any triage starts
+  describe('before triage', () => {
+    const withoutPm = <T>(work: () => Promise<T>) => work()
 
     it('keeps a stop visible and releases it on human input', async () => withoutPm(async () => {
       const project = await t.createProject()
@@ -331,9 +336,9 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     expect(await row(task.id)).toMatchObject({ status: 'failed', failedRuns: 1, retryStop: { runId: job.runId } })
     expect((await t.db.select().from(runs).where(eq(runs.taskId, task.id))).filter(r => r.role === 'developer')).toHaveLength(1)
     const continuation = await runner.nextTurn(m => m.planSessionId === stop.sessionId)
-    expect((await t.request('GET', '/api/inbox').then(r => r.json()) as Inbox).needsYou.filter(i => i.project?.id === task.projectId)).toMatchObject([{ id: task.id, type: 'failed' }])
+    expect((await mine(task.projectId))).toMatchObject([{ id: task.id, type: 'failed' }])
     await finishPm(continuation)
-    expect((await t.request('GET', '/api/inbox').then(r => r.json()) as Inbox).needsYou.filter(i => i.project?.id === task.projectId)).toMatchObject([{ id: task.id, type: 'failed' }])
+    expect((await mine(task.projectId))).toMatchObject([{ id: task.id, type: 'failed' }])
     // A matching word after the pending question has been answered is not authorization.
     expect((await t.request('POST', `/api/reins/sessions/${stop.sessionId}/messages`, { text: 'Retry' })).status).toBe(201)
     expect((await row(task.id)).status).toBe('failed')
@@ -355,16 +360,16 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     const pm = await runner.nextTurn(m => m.planSessionId === stop.sessionId)
     const findings = 'The parser supports both formats. Resolve the format requirement before another attempt.'
     expect(await runner.call(pm.runId, pm.leaseEpoch, 'add_comment', { taskRef: task.ref, body: findings })).toMatchObject({ ok: true })
-    expect((await t.request('GET', '/api/inbox').then(r => r.json()) as Inbox).needsYou.filter(i => i.project?.id === task.projectId)).toEqual([])
+    expect((await mine(task.projectId))).toEqual([])
     await finishPm(pm)
     for (let i = 0; i < 2; i++) {
       await t.orchestrator.scheduler.schedule()
-      const mine = (await t.request('GET', '/api/inbox').then(r => r.json()) as Inbox).needsYou.filter(i => i.project?.id === task.projectId)
-      expect(mine).toMatchObject([{ id: task.id, taskId: task.id, type: kind === 'capped' ? 'failed' : 'question', body: expect.stringContaining(findings) }])
-      expect(mine).toHaveLength(1)
-      expect(mine[0]).toMatchObject({ message: expect.stringContaining('The parser supports both formats') })
+      const items = await mine(task.projectId)
+      expect(items).toMatchObject([{ id: task.id, taskId: task.id, type: kind === 'capped' ? 'failed' : 'question', body: expect.stringContaining(findings) }])
+      expect(items).toHaveLength(1)
+      expect(items[0]).toMatchObject({ message: expect.stringContaining('The parser supports both formats') })
     }
-    expect((await t.db.select().from(runs).where(eq(runs.taskId, task.id))).filter(r => r.role === 'pm')).toHaveLength(1)
+    expect(await triageTurns(stop.sessionId!)).toHaveLength(1)
   })
 
   it('keeps a pending follow-up plan actionable instead of duplicating its capped task', async () => {
@@ -374,9 +379,9 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     const pm = await runner.nextTurn(m => m.planSessionId === stop.sessionId)
     expect(await runner.call(pm.runId, pm.leaseEpoch, 'propose_plan', { title: 'Repair the parser', summary: 'Fix the implementation before retrying.', tasks: [{ key: 'parser', title: 'Repair the parser', type: 'bug', description: 'Read the configured target branch.', acceptanceCriteria: ['Reads the configured target branch.'] }] })).toMatchObject({ ok: true })
     await finishPm(pm)
-    const mine = (await t.request('GET', '/api/inbox').then(r => r.json()) as Inbox).needsYou.filter(i => i.project?.id === task.projectId)
-    expect(mine).toMatchObject([{ id: stop.sessionId, type: 'plan_thread', status: 'needs_approval' }])
-    expect(mine).toHaveLength(1)
+    const items = await mine(task.projectId)
+    expect(items).toMatchObject([{ id: stop.sessionId, type: 'plan_thread', status: 'needs_approval' }])
+    expect(items).toHaveLength(1)
     expect(await row(task.id)).toMatchObject({ status: 'failed', failedRuns: 1, retryStop: { runId: job.runId } })
   })
 
@@ -387,7 +392,7 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     await t.orchestrator.scheduler.schedule()
     expect((await row(task.id)).retryStop).toBeNull()
     expect(await t.db.select().from(runs).where(eq(runs.taskId, task.id))).toEqual([])
-    expect((await t.request('GET', '/api/inbox').then(r => r.json()) as Inbox).needsYou.filter(i => i.project?.id === project.id)).toMatchObject([{ id: task.id, type: 'failed' }])
+    expect((await mine(project.id))).toMatchObject([{ id: task.id, type: 'failed' }])
   })
 
   it('records a new cap reached by a reconnected exit and triages it once', async () => {
@@ -398,8 +403,9 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     await t.orchestrator.onRunMessage({ type: 'run.ended', runId: job.runId, leaseEpoch: job.leaseEpoch, exit: { kind: 'exited', code: 1 }, headSha: null }, 'recovery')
     await t.orchestrator.scheduler.schedule()
     expect(await row(task.id)).toMatchObject({ status: 'failed', failedRuns: 1, retryStop: { capped: true, sessionId: expect.any(String) } })
+    const { sessionId } = (await row(task.id)).retryStop!
     await t.orchestrator.scheduler.schedule()
-    expect((await t.db.select().from(runs).where(eq(runs.taskId, task.id))).filter(r => r.role === 'pm')).toHaveLength(1)
+    expect(await triageTurns(sessionId!)).toHaveLength(1)
   })
 
   it('backs off unchanged-target polling while human task input remains immediate', async () => {
@@ -489,8 +495,9 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     t.github.setBranch(project.repository, 'main', 'changed-at-cap')
     await t.orchestrator.scheduler.schedule()
     await t.orchestrator.scheduler.schedule()
-    expect((await row(task.id)).status).toBe('failed')
-    expect((await t.db.select().from(runs).where(eq(runs.taskId, task.id))).filter(r => r.role === 'pm')).toHaveLength(1)
+    const stop = await row(task.id)
+    expect(stop.status).toBe('failed')
+    expect(await triageTurns(stop.retryStop!.sessionId!)).toHaveLength(1)
   })
 
   it('also stops ordinary process failures when both unchanged heads are known', async () => {

@@ -24,6 +24,19 @@ export const pmRouteExclusions: Record<string, string> = {
   'ALL /api/agent-tools/*': 'App-token check in front of Factory\'s agent tools for other apps (D36); not an endpoint.',
   'GET /api/agent-tools': 'Lists Factory\'s PM tools for other apps\' agents (D36); the PM already has them.',
   'POST /api/agent-tools/call': 'Calls one of Factory\'s PM tools for another app\'s agent (D36): the same tools, through the same runner, not a separate operation.',
+  // Reins and Factory asking each other about conversations (D36), with the app token
+  'ALL /api/reins-link/*': 'App-token check in front of what Reins asks Factory about its conversations (D36); not an endpoint.',
+  'GET /api/reins-link/conversations/:id/plans': 'Reins reads a conversation\'s proposed plans for its own read_thread and detail; not an operation of its own.',
+  'POST /api/reins-link/conversations/:id/closable': 'Reins checks close_thread may discard nothing; part of close_thread, not an operation of its own.',
+  'POST /api/reins-link/conversations/:id/closing': 'Reins discards a closing conversation\'s Drafts; part of close_thread and the human\'s Close thread.',
+  'POST /api/reins-link/conversations/:id/question': 'Reins records a recovery question\'s retry options; part of ask_question.',
+  'POST /api/reins-link/conversations/:id/answer': 'Reins passes on a human\'s answer; only the human\'s message may release a stop.',
+  'POST /api/reins-link/plans/:id/approve': 'Reins forwards the human\'s approval from its own route; Juno approves with approve_plan.',
+  'POST /api/reins-link/plans/:id/discard': 'Reins forwards the human\'s discard; close_thread deliberately refuses threads with proposals.',
+  'ALL /api/reins/app/*': 'App-token check in front of what Factory asks Reins (D36); not an endpoint.',
+  'POST /api/reins/app/ready': 'Factory asks whether a turn could start before approving a design; not an agent operation.',
+  'POST /api/reins/app/conversations': 'Factory starts recovery triage and design-build conversations; the agent starts threads with start_thread.',
+  'POST /api/reins/app/conversations/:id/plan-approved': 'Factory closes a conversation whose plan was approved; part of approve_plan.',
   'ALL /api/*': 'Raw-path design-file middleware: serves sandboxed prototype bytes and rejects traversal before URL normalization; otherwise calls next. Not a general API endpoint.',
   ...Object.fromEntries(apiRoutes.flatMap(([route, spec]) => spec.noPm !== undefined ? [[route, spec.noPm]] : []))
 }

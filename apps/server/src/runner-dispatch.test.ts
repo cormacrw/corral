@@ -3,7 +3,7 @@ import { schema } from '@corral/db'
 import { eq } from 'drizzle-orm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createTestApp, type TestApp } from './test-app.ts'
-import { FakeRunner } from './fake-runner.ts'
+import { FakeRunner, turnJob, type TurnJob } from './fake-runner.ts'
 
 const { agents, runs, tasks } = schema
 
@@ -129,13 +129,15 @@ describe('runner capacity, runtimes and roles', () => {
     await delivered('A')
     expect(assigns(a)).toHaveLength(0)
     expect(await taskRow(design.id)).toMatchObject({ status: 'ready', leaseRunId: null })
-    const [turn] = await t.db.select().from(runs).where(eq(runs.planSessionId, created.id))
+    // Juno's turn is Reins' (D36), held until a runner takes `pm`
+    const [turn] = await t.db.select().from(schema.turns).where(eq(schema.turns.conversationId, created.id))
     expect(turn).toMatchObject({ state: 'queued', runnerId: null })
+    expect(a.received.filter(m => m.type === 'agent.start')).toHaveLength(0)
 
     // B takes every role: Plan carries on there, and so does the design
     const b = await connect('B')
-    const pm = await b.next('run.assign', m => m.job.role === 'pm')
-    expect(pm.job.planSessionId).toBe(created.id)
+    const pm = await b.nextTurn()
+    expect(pm.planSessionId).toBe(created.id)
     const developer = await b.next('run.assign', m => m.job.taskId === design.id)
     expect(developer.job.taskType).toBe('design')
 
@@ -262,14 +264,23 @@ describe('runner capacity, runtimes and roles', () => {
     const b = await connect('B')
     const project = await t.createProject({ repository: 'cormacrw/test-app' })
     const created = await (await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan a login feature' })).json() as PlanSessionDetail
-    const [home, firstTurn] = await assignedOn([a, b], j => j.role === 'pm')
+    // Whichever runner Reins placed the first turn on (D36)
+    const placed = await vi.waitFor(() => {
+      for (const runner of [a, b]) {
+        const start = runner.received.find(m => m.type === 'agent.start')
+        if (start?.type === 'agent.start') return [runner, turnJob(start)] as const
+      }
+      throw new Error('Not placed yet')
+    }, { timeout: 5000 })
+    const [home, firstTurn] = placed
+    home.received.splice(home.received.indexOf(firstTurn.start), 1)
     const away = home === a ? b : a
 
-    async function endTurn(runner: FakeRunner, job: RunJob, sessionId: string) {
+    async function endTurn(runner: FakeRunner, job: TurnJob, sessionId: string) {
       runner.send({ type: 'run.started', runId: job.runId, leaseEpoch: job.leaseEpoch, agentSessionId: sessionId })
       runner.send({ type: 'run.events', runId: job.runId, leaseEpoch: job.leaseEpoch, events: [{ type: 'message', text: 'Noted.' }] })
       runner.send({ type: 'run.ended', runId: job.runId, leaseEpoch: job.leaseEpoch, exit: { kind: 'exited', code: 0 }, headSha: null })
-      await vi.waitFor(async () => expect((await t.db.select().from(runs).where(eq(runs.id, job.runId)))[0]!.state).toBe('completed'), { timeout: 5000 })
+      await vi.waitFor(async () => expect((await t.db.select().from(schema.turns).where(eq(schema.turns.id, job.runId)))[0]!.state).toBe('ended'), { timeout: 5000 })
     }
     await endTurn(home, firstTurn, 'pm-session')
     // Both runners are free; each follow-up still goes to the first turn's runner
@@ -280,6 +291,7 @@ describe('runner capacity, runtimes and roles', () => {
       await endTurn(home, turn, 'pm-session')
     }
     expect(assigns(away)).toHaveLength(0)
+    expect(away.received.filter(m => m.type === 'agent.start')).toHaveLength(0)
 
     // Its runner goes away: the next turn cold-starts elsewhere from the saved conversation
     home.close()

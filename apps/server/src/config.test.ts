@@ -15,7 +15,8 @@ describe('loadConfig', () => {
       buildSha: 'development',
       slowRequestMs: 500,
       slowQueryMs: 200,
-      appTools: []
+      appTools: [],
+      warmSeconds: 300
     })
   })
 
@@ -41,8 +42,15 @@ describe('loadConfig', () => {
       slowRequestMs: 10,
       slowQueryMs: 0,
       appToken: 'shared',
-      appTools: []
+      appTools: [],
+      warmSeconds: 300
     })
+  })
+
+  it('links to a standalone Reins only with the app token, and reads the warm time', () => {
+    expect(() => loadConfig({ CORRAL_REINS_URL: 'http://reins:4400' })).toThrow(/CORRAL_STABLE_APP_TOKEN/)
+    expect(loadConfig({ CORRAL_REINS_URL: 'http://reins:4400', CORRAL_STABLE_APP_TOKEN: 'shared', CORRAL_PM_WARM_SECONDS: '0' })).toMatchObject({ reinsUrl: 'http://reins:4400', warmSeconds: 0 })
+    expect(() => loadConfig({ CORRAL_PM_WARM_SECONDS: 'soon' })).toThrow(/CORRAL_PM_WARM_SECONDS/)
   })
 
   it('runs as a demo only when CORRAL_DEMO is 1', () => {

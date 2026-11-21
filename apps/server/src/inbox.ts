@@ -188,7 +188,8 @@ async function openTasks(db: Executor, taskId?: string) {
   // Triage is a Reins conversation (D36), read from the same database
   const sessions = recoveryIds.length ? await db.select().from(conversations).where(inArray(conversations.id, recoveryIds)) : []
   const recovery = new Map((await conversationStates(db, sessions)).map(state => [state.session.id, state]))
-  const activeTriage = await liveTurns(db, recoveryIds)
+  // Only the first turn is the triage; later ones answer the human
+  const activeTriage = (await liveTurns(db, recoveryIds)).filter(t => t.first)
   // A turn with no runner may never start while Juno is paused or no runner can take it
   const triageOf = (placed: boolean) => new Set(candidates.flatMap(({ task }) => {
     const sessionId = stopOf(task)?.sessionId

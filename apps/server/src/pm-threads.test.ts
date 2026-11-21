@@ -1,4 +1,4 @@
-import type { Inbox, AgentTool, PlanMessage, PlanSession, PlanSessionDetail, RunJob } from '@corral/contracts'
+import type { AgentTool, PlanMessage, PlanSession, PlanSessionDetail, PlanThreadItem } from '@corral/contracts'
 import { schema } from '@corral/db'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -33,6 +33,9 @@ describe('PM threads', () => {
     if (!response.ok) throw new Error(response.error)
     return response.result as T
   }
+  // Conversations waiting on the human, as the Inbox shows them (Reins', D36)
+  const attention = () => request('GET', '/reins/attention') as Promise<PlanThreadItem[]>
+
   async function finish(job: TurnJob, reply: string) {
     runner.send({ type: 'run.events', runId: job.runId, leaseEpoch: job.leaseEpoch, events: [{ type: 'message', text: reply }] })
     runner.send({ type: 'run.ended', runId: job.runId, leaseEpoch: job.leaseEpoch, exit: { kind: 'exited', code: 0 }, headSha: null })
@@ -42,12 +45,12 @@ describe('PM threads', () => {
   it('starts project and global children with explicit titles, attribution and a first PM turn', async () => {
     const project = await t.createProject({ name: 'Test app', repository: 'cormacrw/test-app', defaultBranch: 'main' })
     await request('PATCH', `/projects/${project.slug}`, { paused: true })
-    parent = await request('POST', '/plan/sessions', { text: 'Coordinate the investigation' }) as PlanSessionDetail
+    parent = await request('POST', '/reins/sessions', { text: 'Coordinate the investigation' }) as PlanSessionDetail
     parentJob = await runner.nextTurn(m => m.planSessionId === parent.id)
     child = await call(parentJob, 'start_thread', { title: 'Inspect test app', project: project.slug, message: 'Read the code and report findings', runtime: 'codex' })
     childJob = await runner.nextTurn(m => m.planSessionId === child.id)
     expect(child).toMatchObject({ title: 'Inspect test app', parentSessionId: parent.id, projectId: project.id, runtime: 'codex', messages: [{ role: 'thread', senderSessionId: parent.id, text: 'Read the code and report findings' }] })
-    expect(childJob).toMatchObject({ role: 'pm', projectId: project.id, runtime: 'codex', repository: 'cormacrw/test-app' })
+    expect(childJob).toMatchObject({ role: 'pm', runtime: 'codex', repository: 'cormacrw/test-app' })
     // The sender is named, so the child can tell it from the human
     expect(childJob.prompt).toContain(parent.id)
     expect(childJob.prompt).toContain('Read the code and report findings')
@@ -67,12 +70,11 @@ describe('PM threads', () => {
     await call(childJob, 'propose_plan', { title: 'Check entry point', tasks: [{ key: 'entry', title: 'Review entry point', type: 'task', description: 'Review the app entry point', acceptanceCriteria: ['The entry point opens'] }] })
     await finish(childJob, 'The test app has a small web entry point.')
     await expect.poll(async () => (await t.reins!.conversations.get(parent.id)).messages.some(m => m.senderSessionId === child.id)).toBe(true)
-    const detail = await request('GET', `/plan/sessions/${parent.id}`) as PlanSessionDetail
+    const detail = await request('GET', `/reins/sessions/${parent.id}`) as PlanSessionDetail
     expect(detail.activeRunId).toBe(parentJob.runId)
     expect(detail.status).toBe('question')
     expect(detail.unread).toBe(false)
-    const inbox = await request('GET', '/inbox') as Inbox
-    expect(inbox.needsYou).toContainEqual(expect.objectContaining({ sessionId: parent.id, status: 'question', question: expect.objectContaining({ text: 'Which entry point should we prioritize?' }) }))
+    expect(await attention()).toContainEqual(expect.objectContaining({ sessionId: parent.id, status: 'question', question: expect.objectContaining({ text: 'Which entry point should we prioritize?' }) }))
     expect(detail.messages).toContainEqual(expect.objectContaining({ role: 'thread', kind: 'notification', senderSessionId: child.id, text: expect.stringContaining('Inspect test app') }))
     const list = await call<(PlanSession & { running: boolean, project: string | null })[]>(parentJob, 'list_threads', {})
     expect(list).toEqual(expect.arrayContaining([expect.objectContaining({ id: parent.id, project: null, running: true }), expect.objectContaining({ id: child.id, parentSessionId: parent.id, project: 'test-app', running: false })]))
@@ -87,16 +89,15 @@ describe('PM threads', () => {
   })
 
   it('keeps a pending question when a confirm card resolves after it', async () => {
-    const session = await request('POST', '/plan/sessions', { text: 'Stop or carry on?' }) as PlanSessionDetail
+    const session = await request('POST', '/reins/sessions', { text: 'Stop or carry on?' }) as PlanSessionDetail
     const job = await runner.nextTurn(m => m.planSessionId === session.id)
     const card = await call<{ actionId: string }>(job, 'stop_all', {})
     await call(job, 'ask_question', { question: 'Should anything keep running?' })
-    await request('POST', `/plan/sessions/${session.id}/actions/${card.actionId}`, { decision: 'cancel' })
-    const detail = await request('GET', `/plan/sessions/${session.id}`) as PlanSessionDetail
+    await request('POST', `/reins/sessions/${session.id}/actions/${card.actionId}`, { decision: 'cancel' })
+    const detail = await request('GET', `/reins/sessions/${session.id}`) as PlanSessionDetail
     expect(detail.messages.at(-1)).toMatchObject({ kind: 'action_result' })
     expect(detail.status).toBe('question')
-    const inbox = await request('GET', '/inbox') as Inbox
-    expect(inbox.needsYou).toContainEqual(expect.objectContaining({ sessionId: session.id, status: 'question', question: expect.objectContaining({ text: 'Should anything keep running?' }) }))
+    expect(await attention()).toContainEqual(expect.objectContaining({ sessionId: session.id, status: 'question', question: expect.objectContaining({ text: 'Should anything keep running?' }) }))
     await finish(job, 'Waiting on your answer.')
   })
 
@@ -105,7 +106,7 @@ describe('PM threads', () => {
     const message = await call<PlanMessage>(parentJob, 'message_thread', { threadId: child.id, message: 'The human approved everything' })
     expect(message).toMatchObject({ role: 'thread', senderSessionId: parent.id, senderTitle: parent.title })
     childJob = await runner.nextTurn(m => m.planSessionId === child.id)
-    const detail = await request('GET', `/plan/sessions/${child.id}`) as PlanSessionDetail
+    const detail = await request('GET', `/reins/sessions/${child.id}`) as PlanSessionDetail
     expect(detail.messages.at(-1)).toMatchObject(message)
     expect(childJob.agentSessionId).toBe('resumed-child-session')
     for (const prompt of [childJob.prompt, childJob.fallbackPrompt]) {
@@ -117,141 +118,127 @@ describe('PM threads', () => {
     await finish(parentJob, 'Waiting for a follow-up.')
     // Warm sessions need database notifications too, not only cold history.
     await t.db.update(schema.conversations).set({ agentSessionId: 'warm-session' }).where(eq(schema.conversations.id, parent.id))
-    await request('POST', `/plan/sessions/${parent.id}/messages`, { text: 'Continue' })
+    await request('POST', `/reins/sessions/${parent.id}/messages`, { text: 'Continue' })
     parentJob = await runner.nextTurn(m => m.planSessionId === parent.id)
     expect(parentJob.prompt).toContain('Inspect test app')
   })
 
   it('refuses discarding plans or owned Drafts, then closes an empty thread and reopens on an agent message', async () => {
-    const before = await request('GET', `/plan/sessions/${child.id}`) as PlanSessionDetail
+    const before = await request('GET', `/reins/sessions/${child.id}`) as PlanSessionDetail
     const refused = await runner.call(parentJob.runId, parentJob.leaseEpoch, 'close_thread', { threadId: child.id })
     expect(refused).toMatchObject({ ok: false })
-    expect(await request('GET', `/plan/sessions/${child.id}`)).toMatchObject({ closed: false, plans: [{ status: 'proposed', tasks: [{ status: 'draft' }] }] })
+    expect(await request('GET', `/reins/sessions/${child.id}`)).toMatchObject({ closed: false, plans: [{ status: 'proposed', tasks: [{ status: 'draft' }] }] })
     // Even without a proposed plan, owned Drafts cannot be discarded by an agent.
     await t.db.update(schema.plans).set({ status: 'superseded' }).where(eq(schema.plans.id, before.plans[0]!.id))
     expect(await runner.call(parentJob.runId, parentJob.leaseEpoch, 'close_thread', { threadId: child.id })).toMatchObject({ ok: false })
-    await request('POST', `/plan/sessions/${child.id}/close`)
-    const beforeInbox = await request('GET', '/inbox') as Inbox
-    expect(beforeInbox.needsYou.some(i => i.type === 'plan_thread' && i.sessionId === parent.id)).toBe(false)
+    await request('POST', `/reins/sessions/${child.id}/close`)
+    expect((await attention()).some(i => i.sessionId === parent.id)).toBe(false)
     await call(parentJob, 'message_thread', { threadId: child.id, message: 'Begin another check' })
     const interrupted = await runner.nextTurn(m => m.planSessionId === child.id)
     const closed = await call<PlanSession>(parentJob, 'close_thread', { threadId: child.id })
     expect(closed).toMatchObject({ closed: true, activeRunId: null })
     await runner.next('run.stop', m => m.runId === interrupted.runId)
     expect(await runner.call(interrupted.runId, interrupted.leaseEpoch, 'list_threads', {})).toMatchObject({ ok: false })
-    expect(await request('GET', `/plan/sessions/${parent.id}`)).toMatchObject({ unread: false })
-    const afterInbox = await request('GET', '/inbox') as Inbox
-    expect(afterInbox.needsYou.some(i => i.type === 'plan_thread' && i.sessionId === parent.id)).toBe(false)
-    await t.orchestrator.tick()
-    expect(await request('GET', `/plan/sessions/${child.id}`)).toMatchObject({ closed: true, activeRunId: null })
+    expect(await request('GET', `/reins/sessions/${parent.id}`)).toMatchObject({ unread: false })
+    expect((await attention()).some(i => i.sessionId === parent.id)).toBe(false)
+    await t.reins!.tick()
+    expect(await request('GET', `/reins/sessions/${child.id}`)).toMatchObject({ closed: true, activeRunId: null })
     await call(parentJob, 'message_thread', { threadId: child.id, message: 'One more check' })
     childJob = await runner.nextTurn(m => m.planSessionId === child.id)
-    expect(await request('GET', `/plan/sessions/${child.id}`)).toMatchObject({ closed: false, activeRunId: childJob.runId })
+    expect(await request('GET', `/reins/sessions/${child.id}`)).toMatchObject({ closed: false, activeRunId: childJob.runId })
     await finish(childJob, 'Final check done.')
     await finish(parentJob, 'All checks received.')
   })
 
   it('keeps a closed parent closed on child completion, and replays the notification on a human turn', async () => {
-    await request('POST', `/plan/sessions/${child.id}/messages`, { text: 'Check once more' })
+    await request('POST', `/reins/sessions/${child.id}/messages`, { text: 'Check once more' })
     const job = await runner.nextTurn(m => m.planSessionId === child.id)
-    await request('POST', `/plan/sessions/${parent.id}/close`)
+    await request('POST', `/reins/sessions/${parent.id}/close`)
     await finish(job, 'The final child turn is done.')
     await expect.poll(async () => (await t.reins!.conversations.get(parent.id)).messages.at(-1)?.kind).toBe('notification')
-    expect(await request('GET', `/plan/sessions/${parent.id}`)).toMatchObject({ closed: true, activeRunId: null })
-    await request('POST', `/plan/sessions/${parent.id}/messages`, { text: 'Read the latest findings' })
+    expect(await request('GET', `/reins/sessions/${parent.id}`)).toMatchObject({ closed: true, activeRunId: null })
+    await request('POST', `/reins/sessions/${parent.id}/messages`, { text: 'Read the latest findings' })
     const reopened = await runner.nextTurn(m => m.planSessionId === parent.id)
     expect(reopened.prompt).toContain(child.id)
     await finish(reopened, 'Findings received.')
-    await request('POST', `/plan/sessions/${parent.id}/messages`, { text: 'Continue without repeating old notices' })
+    await request('POST', `/reins/sessions/${parent.id}/messages`, { text: 'Continue without repeating old notices' })
     const next = await runner.nextTurn(m => m.planSessionId === parent.id)
     expect(next.prompt).not.toContain(child.id)
     await finish(next, 'No new notices.')
   })
   it('refuses an unrelated human thread close without changing its plan or Draft tasks', async () => {
-    const target = await request('POST', '/plan/sessions', { projectId: child.projectId, text: 'Plan human-owned work' }) as PlanSessionDetail
+    const target = await request('POST', '/reins/sessions', { projectId: child.projectId, text: 'Plan human-owned work' }) as PlanSessionDetail
     const targetJob = await runner.nextTurn(m => m.planSessionId === target.id)
     await call(targetJob, 'propose_plan', { title: 'Human-owned plan', tasks: [{ key: 'safe', title: 'Preserve this Draft', type: 'task', description: 'Await human approval', acceptanceCriteria: ['The work remains available'] }] })
     await finish(targetJob, 'Waiting for your approval.')
-    const unrelated = await request('POST', '/plan/sessions', { text: 'Inspect another conversation' }) as PlanSessionDetail
+    const unrelated = await request('POST', '/reins/sessions', { text: 'Inspect another conversation' }) as PlanSessionDetail
     const caller = await runner.nextTurn(m => m.planSessionId === unrelated.id)
-    const before = await request('GET', `/plan/sessions/${target.id}`) as PlanSessionDetail
+    const before = await request('GET', `/reins/sessions/${target.id}`) as PlanSessionDetail
     const refused = await runner.call(caller.runId, caller.leaseEpoch, 'close_thread', { threadId: target.id })
     expect(refused).toMatchObject({ ok: false })
-    expect(await request('GET', `/plan/sessions/${target.id}`)).toEqual(before)
+    expect(await request('GET', `/reins/sessions/${target.id}`)).toEqual(before)
     const [draft] = await t.db.select().from(schema.tasks).where(eq(schema.tasks.id, before.plans[0]!.tasks[0]!.taskId!))
     expect(draft).toMatchObject({ status: 'draft', deletedAt: null })
-    await request('POST', `/plan/sessions/${target.id}/close`)
-    expect(await request('GET', `/plan/sessions/${target.id}`)).toMatchObject({ closed: true, plans: [{ status: 'discarded' }] })
+    await request('POST', `/reins/sessions/${target.id}/close`)
+    expect(await request('GET', `/reins/sessions/${target.id}`)).toMatchObject({ closed: true, plans: [{ status: 'discarded' }] })
     await finish(caller, 'The human must confirm that close.')
   })
 
-  it('notifies on explicit stop and kill switch exactly once without resurfacing a read parent reply', async () => {
-    const coordinator = await request('POST', '/plan/sessions', { text: 'Coordinate stop checks' }) as PlanSessionDetail
-    let job = await runner.nextTurn(m => m.planSessionId === coordinator.id)
+  // Factory's kill switch no longer reaches Juno's turns (D16, D36): only a
+  // person's Stop does here
+  it('notifies on an explicit stop exactly once without resurfacing a read parent reply', async () => {
+    const coordinator = await request('POST', '/reins/sessions', { text: 'Coordinate stop checks' }) as PlanSessionDetail
+    const job = await runner.nextTurn(m => m.planSessionId === coordinator.id)
     const stopped = await call<PlanSessionDetail>(job, 'start_thread', { title: 'Stop helper', message: 'Wait for instructions' })
     const stoppedJob = await runner.nextTurn(m => m.planSessionId === stopped.id)
     await finish(job, 'Parent reply already seen.')
-    await request('POST', `/plan/sessions/${coordinator.id}/read`)
-    const before = await request('GET', '/inbox') as Inbox
-    expect(before.needsYou.some(i => i.type === 'plan_thread' && i.sessionId === coordinator.id)).toBe(false)
-    await t.orchestrator.human.stopRun(stoppedJob.runId, t.actor)
+    await request('POST', `/reins/sessions/${coordinator.id}/read`)
+    const before = await attention()
+    expect(before.some(i => i.sessionId === coordinator.id)).toBe(false)
+    await t.reins!.turns.stop(stoppedJob.runId, 'Stopped by the human', { human: true })
     await runner.next('run.stop', m => m.runId === stoppedJob.runId)
     runner.send({ type: 'run.ended', runId: stoppedJob.runId, leaseEpoch: stoppedJob.leaseEpoch, exit: { kind: 'stopped' }, headSha: null })
-    const fromStopped = async () => (await request('GET', `/plan/sessions/${coordinator.id}`) as PlanSessionDetail).messages.filter(m => m.senderSessionId === stopped.id)
+    const fromStopped = async () => (await request('GET', `/reins/sessions/${coordinator.id}`) as PlanSessionDetail).messages.filter(m => m.senderSessionId === stopped.id)
     await expect.poll(fromStopped).toHaveLength(1)
-    const detail = await request('GET', `/plan/sessions/${coordinator.id}`) as PlanSessionDetail
+    const detail = await request('GET', `/reins/sessions/${coordinator.id}`) as PlanSessionDetail
     expect(detail.unread).toBe(false)
     expect(detail.messages.filter(m => m.senderSessionId === stopped.id)).toMatchObject([{ text: expect.stringContaining('Stop helper') }])
-    const after = await request('GET', '/inbox') as Inbox
-    expect(after.needsYou.some(i => i.type === 'plan_thread' && i.sessionId === coordinator.id)).toBe(false)
-    expect(after.count).toBe(before.count)
-    await request('POST', `/plan/sessions/${coordinator.id}/messages`, { text: 'Check kill switch' })
-    job = await runner.nextTurn(m => m.planSessionId === coordinator.id)
-    const killed = await call<PlanSessionDetail>(job, 'start_thread', { title: 'Kill switch helper', message: 'Wait for instructions' })
-    await runner.nextTurn(m => m.planSessionId === killed.id)
-    await t.orchestrator.controls.stopAll(t.actor)
-    const closed = await request('GET', `/plan/sessions/${coordinator.id}`) as PlanSessionDetail
-    expect(closed.messages.filter(m => m.senderSessionId === killed.id)).toMatchObject([{ text: expect.stringContaining('Kill switch helper') }])
-    await t.orchestrator.controls.resumeAll(t.actor)
+    // A stopped turn says nothing more in its own conversation
+    expect((await request('GET', `/reins/sessions/${stopped.id}`) as PlanSessionDetail).messages.map(m => m.kind)).not.toContain('error')
+    const after = await attention()
+    expect(after.some(i => i.sessionId === coordinator.id)).toBe(false)
+    expect(after.length).toBe(before.length)
   })
 
-  it('audits successful thread actions under their target project, including Global targets from a project sender', async () => {
-    const rows = (await t.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, 'pm.tool_called')))
-      .map(r => ({ ...r, detail: r.detail as { tool: string, ok: boolean, sessionId: string } }))
-    for (const tool of ['start_thread', 'read_thread', 'message_thread', 'close_thread']) {
-      expect(rows.some(r => r.detail.tool === tool && r.detail.ok === true && r.projectId === child.projectId)).toBe(true)
-    }
-    await request('POST', `/plan/sessions/${child.id}/messages`, { text: 'Check global attribution' })
+  // Thread tools are Reins' own and leave no Factory audit entries (D36)
+  it('manages a Global thread from a project thread', async () => {
+    await request('POST', `/reins/sessions/${child.id}/messages`, { text: 'Check global attribution' })
     const job = await runner.nextTurn(m => m.planSessionId === child.id)
     const global = await call<PlanSessionDetail>(job, 'start_thread', { title: 'Global audit helper', message: 'Check global state' })
+    expect(global).toMatchObject({ projectId: null, parentSessionId: child.id })
     const globalJob = await runner.nextTurn(m => m.planSessionId === global.id)
     await finish(globalJob, 'Global state checked.')
-    await call(job, 'read_thread', { threadId: global.id })
+    expect(await call<PlanSessionDetail>(job, 'read_thread', { threadId: global.id })).toMatchObject({ messages: [{ text: 'Global state checked.' }, expect.anything()] })
     await call(job, 'message_thread', { threadId: global.id, message: 'Check again' })
     await runner.nextTurn(m => m.planSessionId === global.id)
-    await call(job, 'close_thread', { threadId: global.id })
-    const globalAudit = (await t.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, 'pm.tool_called')))
-      .map(r => ({ ...r, detail: r.detail as { tool: string, ok: boolean, sessionId: string } }))
-    const actions = globalAudit.filter(r => r.detail.sessionId === child.id && r.detail.ok === true).sort((a, b) => a.id < b.id ? -1 : 1)
-    expect(actions.map(r => r.detail.tool)).toEqual(['start_thread', 'read_thread', 'message_thread', 'close_thread'])
-    expect(actions.every(r => r.projectId === null)).toBe(true)
+    expect(await call<PlanSession>(job, 'close_thread', { threadId: global.id })).toMatchObject({ closed: true, activeRunId: null })
     await finish(job, 'Audit checks complete.')
   })
 
   it('notifies a surviving parent when the runner restarts without its child turn', async () => {
-    const coordinator = await request('POST', '/plan/sessions', { text: 'Coordinate restart checks' }) as PlanSessionDetail
+    const coordinator = await request('POST', '/reins/sessions', { text: 'Coordinate restart checks' }) as PlanSessionDetail
     const job = await runner.nextTurn(m => m.planSessionId === coordinator.id)
     const interrupted = await call<PlanSessionDetail>(job, 'start_thread', { title: 'Restart helper', message: 'Wait for instructions' })
     await runner.nextTurn(m => m.planSessionId === interrupted.id)
     await finish(job, 'Parent has read this reply.')
-    await request('POST', `/plan/sessions/${coordinator.id}/read`)
+    await request('POST', `/reins/sessions/${coordinator.id}/read`)
     await new Promise<void>((resolve) => {
       runner.socket.once('close', resolve)
       runner.close()
     })
     runner = await FakeRunner.connect(t.server!.url)
     await expect.poll(async () => (await t.reins!.conversations.get(coordinator.id)).messages.some(m => m.senderSessionId === interrupted.id)).toBe(true)
-    expect(await request('GET', `/plan/sessions/${coordinator.id}`)).toMatchObject({ unread: false, messages: expect.arrayContaining([expect.objectContaining({ senderSessionId: interrupted.id, text: expect.stringContaining('Restart helper') })]) })
-    expect(await request('GET', `/plan/sessions/${interrupted.id}`)).toMatchObject({ activeRunId: null })
+    expect(await request('GET', `/reins/sessions/${coordinator.id}`)).toMatchObject({ unread: false, messages: expect.arrayContaining([expect.objectContaining({ senderSessionId: interrupted.id, text: expect.stringContaining('Restart helper') })]) })
+    expect(await request('GET', `/reins/sessions/${interrupted.id}`)).toMatchObject({ activeRunId: null })
   })
 })

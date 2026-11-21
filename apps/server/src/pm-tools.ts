@@ -15,7 +15,7 @@ import { ToolError } from './tool-error.ts'
 // publishes it as Factory's app tools for Juno in Reins and any other app's
 // agent (D36). The tools that work on the conversation itself are Reins' own.
 
-const { projects } = schema
+const { projects, tasks } = schema
 
 // The PM tools that are Reins' and not Factory's, and why: they work on the
 // conversation, which is Reins' to own (D36)
@@ -216,7 +216,11 @@ export class PmToolRunner {
 
   async audit(site: PmCallSite, tool: string, raw: unknown, actor: Actor, outcome: AuditOutcome, done: Omit<PmToolResult, 'result'> = {}): Promise<void> {
     const { target } = done
-    await appendAudit(this.#db, { projectId: done.projectId === undefined ? site.conversation.projectId : done.projectId, taskId: target?.taskId ?? null, actor },
+    const named = done.projectId === undefined ? site.conversation.projectId : done.projectId
+    // A confirmed delete_project took its project, and the entry can't name it
+    const [project] = named ? await this.#db.select({ id: projects.id }).from(projects).where(eq(projects.id, named)) : []
+    const [task] = target ? await this.#db.select({ id: tasks.id }).from(tasks).where(eq(tasks.id, target.taskId)) : []
+    await appendAudit(this.#db, { projectId: project?.id ?? null, taskId: task?.id ?? null, actor },
       auditEvent('pm.tool_called', { sessionId: site.conversation.id, runId: site.runId, tool, input: target ? { ...raw as object, taskRef: target.taskRef } : raw, targetId: target?.taskId ?? null, ...outcome }))
   }
 

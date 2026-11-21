@@ -136,8 +136,8 @@ export class Conversations {
 
   // A turn needs a runner taking the agent's work, and the agent not paused
   async assertTurnPossible(runtime?: AgentRuntime): Promise<void> {
-    if (!this.#d.turns.online()) throw new ApiFailure(503, { code: 'runner_offline' })
-    if (runtime && !this.#d.turns.online(runtime)) {
+    if (!this.#d.turns.reachable()) throw new ApiFailure(503, { code: 'runner_offline' })
+    if (runtime && !this.#d.turns.reachable(runtime)) {
       throw new ApiFailure(400, { code: 'invalid_input', issues: [{ path: ['runtime'], message: `No runner has the ${AGENT_RUNTIMES[runtime]} CLI signed in, so the ${runtime} runtime can’t be used` }] })
     }
     if (agentHeld(await ensureAgent(this.#d.db), this.#d.now())) throw new ApiFailure(409, { code: 'conflict', constraint: 'pm_paused' })

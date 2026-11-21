@@ -1,11 +1,11 @@
-import type { PlanSession, PlanSessionDetail, RunJob } from '@corral/contracts'
+import type { PlanSession, PlanSessionDetail } from '@corral/contracts'
 import { schema } from '@corral/db'
-import { and, eq } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createTestApp, type TestApp } from './test-app.ts'
 import { FakeRunner, type TurnJob } from './fake-runner.ts'
 
-const { agents, auditLog, conversations } = schema
+const { agents, conversations, reinsAgent } = schema
 
 // Each Plan session picks the PM's runtime, locked once it has messages (D18)
 describe('plan session runtime', () => {
@@ -70,8 +70,8 @@ describe('plan session runtime', () => {
 
     await t.request('POST', `/api/reins/sessions/${created.id}/messages`, { text: 'Looks close' })
     expect(await pmJob(created.id)).toMatchObject({ runtime: 'codex', agentSessionId: 'codex-thread-1' })
-    const [pm] = await t.db.select().from(agents).where(eq(agents.role, 'pm'))
-    expect(pm!.runtime).toBe('claude-code')
+    const [juno] = await t.db.select().from(reinsAgent)
+    expect(juno!.runtime).toBe('claude-code')
   })
 
   it('locks the runtime once the session has messages', async () => {
@@ -86,29 +86,30 @@ describe('plan session runtime', () => {
     expect((await t.request('PATCH', `/api/reins/sessions/${created.id}`, { runtime: 'claude-code' })).status).toBe(200)
   })
 
-  it('changes the runtime of a session with no messages yet, and audits it', async () => {
+  it('changes the runtime of a session with no messages yet', async () => {
     const project = await t.createProject()
     const [row] = await t.db.insert(conversations).values({ projectId: project.id, title: 'Empty', createdBy: t.actor }).returning()
     const res = await t.request('PATCH', `/api/reins/sessions/${row!.id}`, { runtime: 'codex' })
     expect(res.status).toBe(200)
     expect(await res.json()).toMatchObject({ runtime: 'codex' })
-    const [audit] = await t.db.select().from(auditLog).where(and(eq(auditLog.projectId, project.id), eq(auditLog.action, 'plan.runtime')))
-    expect(audit?.detail).toMatchObject({ sessionId: row!.id, from: 'claude-code', to: 'codex' })
+    expect((await t.db.select().from(conversations).where(eq(conversations.id, row!.id)))[0]!.runtime).toBe('codex')
   })
 
   it('refuses an unknown runtime, or one whose CLI the runner doesn\'t have', async () => {
     const project = await t.createProject()
     expect((await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Hi', runtime: 'gemini' })).status).toBe(400)
-    const onJob = runner.onJob
-    runner.onJob = job => job.kind === 'detect_clis' ? { kind: 'detect_clis', clis: [{ id: 'claude', version: '2.0.0', signedIn: true }, { id: 'codex', version: null, signedIn: false }] } : onJob(job)
+    // Reins reads the runtimes each runner signed in from its hello
+    runner.close()
+    await expect.poll(() => t.reins!.turns.online()).toBe(false)
+    const claudeOnly = await FakeRunner.connect(t.server!.url, [], 'r-claude', { runtimes: ['claude-code'] })
     try {
-      await t.request('GET', '/api/setup/clis')
+      await expect.poll(() => t.reins!.turns.online()).toBe(true)
       const res = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Hi', runtime: 'codex' })
       expect(res.status).toBe(400)
-      expect(JSON.stringify(await res.json())).toContain('Codex CLI')
+      expect(JSON.stringify(await res.json())).toContain('codex')
     } finally {
-      runner.onJob = onJob
-      await t.request('GET', '/api/setup/clis')
+      claudeOnly.close()
+      runner = await FakeRunner.connect(t.server!.url)
     }
     expect(await t.db.select().from(conversations).where(eq(conversations.projectId, project.id))).toEqual([])
   })

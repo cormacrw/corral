@@ -475,7 +475,7 @@ async function storefrontStuck(t: Seeder, shop: Project): Promise<void> {
 // The PM's one triage turn for a Blocked or Failed task: a comment on the
 // task and a question for the human in its recovery conversation
 async function triage(t: Seeder, task: Task, input: { question: string, recommendation: string, options: string[], retryOptions: string[], comment: string, reply: string }): Promise<void> {
-  const job = await t.job(job => job.role === 'pm' && job.prompt.includes(`Automatic recovery for ${task.ref} `))
+  const job = await t.turn(job => job.prompt.includes(`Automatic recovery for ${task.ref} `))
   await t.started(job)
   await t.call(job, 'add_comment', { taskRef: task.ref, body: input.comment })
   await t.call(job, 'ask_question', { question: input.question, recommendation: input.recommendation, options: input.options, retryOptions: input.retryOptions })

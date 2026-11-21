@@ -1,4 +1,4 @@
-import type { PlanSessionDetail, RunJob } from '@corral/contracts'
+import type { PlanSessionDetail } from '@corral/contracts'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { FakeRunner, type TurnJob } from './fake-runner.ts'
 import { createTestApp, type TestApp } from './test-app.ts'
@@ -25,10 +25,12 @@ describe('the PM with other apps\' tools', () => {
     await t?.close()
   })
 
-  it('is offered Stable\'s tools with its turn', () => {
-    expect(job.role === 'pm' && job.appTools?.map(tool => `${tool.app}.${tool.name}:${tool.confirm}`)).toEqual([
+  it('is offered Stable\'s tools with its turn, after Reins\' and Factory\'s', () => {
+    const offered = job.start.tools.map(tool => `${tool.app}.${tool.name}:${tool.confirm}`)
+    expect(offered.filter(tool => tool.startsWith('stable.'))).toEqual([
       'stable.stable_list_machines:never', 'stable.stable_update_machine:always', 'stable.stable_forget_machine:always'
     ])
+    expect(offered).toEqual(expect.arrayContaining(['reins.ask_question:never', 'factory.list_tasks:never', 'factory.delete_task:always']))
   })
 
   it('lists the machines straight away', async () => {

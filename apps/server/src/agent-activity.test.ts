@@ -1,10 +1,10 @@
-import { toolRefusal, type RunJob } from '@corral/contracts'
+import { toolRefusal } from '@corral/contracts'
 import { schema } from '@corral/db'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { agentActivity } from './agent-activity.ts'
 import { createTestApp, type TestApp } from './test-app.ts'
-import { FakeRunner } from './fake-runner.ts'
+import { FakeRunner, type TurnJob } from './fake-runner.ts'
 
 const { agents, epics, runs } = schema
 
@@ -12,7 +12,7 @@ const { agents, epics, runs } = schema
 describe('get_agent_activity', () => {
   let t: TestApp
   let runner: FakeRunner
-  let pm: RunJob
+  let pm: TurnJob
   let developer: typeof agents.$inferSelect
   let reviewer: typeof agents.$inferSelect
 
@@ -137,29 +137,4 @@ describe('get_agent_activity', () => {
       expect(await runner.call(job.runId, job.leaseEpoch, 'get_agent_activity', {})).toMatchObject({ ok: false, error: toolRefusal(role, 'get_agent_activity') })
     }
   })
-})
-
-it('lists its own active global PM turn without a project as Global', { timeout: 30_000 }, async () => {
-  const t = await createTestApp('pglite', { listen: true })
-  let runner: FakeRunner | undefined
-  try {
-    runner = await FakeRunner.connect(t.server!.url)
-    const response = await t.request('POST', '/api/reins/sessions', { projectId: null, text: 'What am I working on globally?' })
-    expect(response.status).toBe(201)
-    const session = await response.json() as { id: string }
-    const job = await runner.nextTurn(m => m.planSessionId === session.id)
-    expect(job).toMatchObject({ role: 'pm', projectId: null })
-    await t.runStarted(runner, job, 'global-pm')
-    const reply = await runner.call(job.runId, job.leaseEpoch, 'get_agent_activity', {})
-    expect(reply.ok).toBe(true)
-    if (!reply.ok) throw new Error(reply.error)
-    const activity = reply.result as Awaited<ReturnType<typeof agentActivity>>
-    expect(activity.agents.find(a => a.role === 'pm')).toMatchObject({
-      status: 'busy', activeRunCount: 1,
-      activeRuns: [{ number: job.runNumber, role: 'pm', state: 'running', project: 'Global', task: null, epic: null }]
-    })
-  } finally {
-    runner?.close()
-    await t.close()
-  }
 })

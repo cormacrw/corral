@@ -28,6 +28,7 @@ Short implementation notes written while building. Not binding: `docs/README.md`
 - [Flow metrics](flow-metrics.md)
 - [Frontend structure](frontend-structure.md)
 - [The Stable network: why it's shaped this way](stable-network.md)
+- [The Reins server: why it's shaped this way](reins-server.md)
 - [One database, a schema per app](app-schemas.md)
 - [Demo data (`pnpm dev:demo`)](demo-data.md)
 - [Criteria checked by a human](human-checked-criteria.md)

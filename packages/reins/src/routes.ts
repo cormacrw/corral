@@ -54,6 +54,12 @@ export function reinsRoutes(reins: () => Reins, options: { appToken?: string | u
     'POST /reins/sessions/:id/close': ({ params }) => r().conversations.close(params.id, r().actor),
     'POST /reins/sessions/:id/read': ({ params }) => r().conversations.markRead(params.id),
     'GET /reins/turns/:id/transcript': ({ params }) => r().turns.transcript(params.id),
+    'POST /reins/turns/:id/stop': async ({ params }) => {
+      const turn = await r().turns.find(params.id)
+      if (!turn) throw new ApiFailure(404, { code: 'not_found' })
+      if (!await r().turns.stop(turn.id, 'Stopped by the human', { human: true })) throw new ApiFailure(409, { code: 'conflict', constraint: 'run_not_active' })
+      return r().conversations.publish(turn.conversationId, null)
+    },
     'GET /reins/attention': () => attention(r().db),
     'GET /reins/agent': async () => toReinsAgent(r().db, await ensureAgent(r().db)),
     'PATCH /reins/agent': async ({ body }) => {

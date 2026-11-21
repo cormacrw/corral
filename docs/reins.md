@@ -25,18 +25,34 @@ Active turns go in hello and heartbeats as the app's `activeRuns` (`runId` = tur
 
 ## 2. The Reins server
 
-`packages/reins` (routes, services, Stable peer; embeddable like Stable, so the Factory server hosts it in tests and the demo) and `apps/reins` (standalone, port 4400).
+`packages/reins` (routes, services, Stable peer; embeddable like Stable, so the Factory server hosts it when `CORRAL_REINS_URL` is unset: tests, the demo, and for now `pnpm dev` and the deployment) and `apps/reins` (standalone, port 4400: `CORRAL_DATABASE_URL`, `CORRAL_STABLE_URL`, `CORRAL_STABLE_APP_TOKEN`, `CORRAL_FACTORY_URL`, `CORRAL_APP_TOOLS`, `CORRAL_PM_WARM_SECONDS`).
 
-- **Schema `reins`**: `conversations` (was `plan.plan_sessions`), `messages` (was `plan.plan_messages`), `turns` (new: one row per agent turn, its state, runner, epoch, agent session id, exit, usage, transcript), `agent` (Juno's name, runtime, model, paused, avatar). The migration moves the rows; historical PM runs stay in `factory.runs` as history, and `messages.run_id` loses its foreign key.
-- **API** `/api/reins/**`: conversations (list, start, read, patch, close, read receipt), messages, card decisions, agent settings, `GET /attention` (conversations waiting on the human, for the Inbox), and an app-token route other apps use to start a conversation (Factory's recovery triage).
-- **Tools**: Reins' own (`ask_question`, `list_threads`, `read_thread`, `close_thread`…) plus every app's catalogue through `AppToolbox`. Cards are Reins': `pendingAction { app, tool, input, summary }`, and Confirm calls the tool again with `confirmed: true`.
-- **Turns**: queue → place on a Stable runner taking `pm` (affinity to the conversation's last runner, as now) → `agent.start` → events stored on the turn → ended. Fallback prompt from the saved conversation when the runner changed. Titles via the `ask` job.
+- **Schema `reins`** (migration 0071): `conversations` (was `plan_sessions`), `messages` (was `plan_messages`), `turns` (one row per agent turn: state `queued`/`running`/`ended`, runner, epoch, agent session id, runtime and model, the prompts while queued, lease, exit, error, timings, usage, and its transcript as a JSON array, since Reins has no blob store), `agent` (Juno's name, runtime, model, pause, usage-limit hold, avatar pointer). The migration renamed the tables and their constraints, copied Juno from Factory's PM agent, and ended Factory's queued and running PM runs; historical PM runs stay in `factory.runs`, and `messages.run_id` lost its foreign key (old messages name a Factory run, new ones a turn). Column names are unchanged (`session_id`, `parent_session_id`).
+- **API**: see the routes below. The shapes are `/api/plan/**`'s, under `/api/reins/**`.
+- **Tools**: Reins' own (`ask_question`, `start_thread`, `list_threads`, `read_thread`, `message_thread`, `close_thread`) plus every app's catalogue through `AppToolbox`. Cards are Reins': `pendingAction { app, tool, input, summary, prepared }`, and Confirm calls the tool again with `confirmed: true` and the same `prepared`. A card from before Reins is confirmed with `prepared` rebuilt from its target and summary. `propose_plan`'s result carries `attachment: { app: 'factory', kind: 'plan', id, text }`, which Reins saves as the message showing the plan. `attach_evidence` isn't offered: the agent capability doesn't read files from the turn's scratch folder for a tool.
+- **Turns**: queue → place on a Stable runner taking `pm` with the runtime (affinity to the conversation's last runner; free slots are the runner's less `slotsInUseElsewhere` less Reins' own, reported with `setInUse`) → `agent.start` with Reins' system prompt (the built-in PM instructions and notes; `.corral/agents/pm.md` and the project brief are no longer read from the checkout) → events stored on the turn → ended. Reconciled on runner connect and heartbeat; a turn whose runner stops listing it ends when its lease lapses. Fallback prompt from the saved conversation when the runner changed; warm sessions keyed by conversation. Titles via the `ask` job.
+- **Pause**: Juno's own (`PATCH /api/reins/agent { paused }`, and a usage limit holds it until the reset). Factory's kill switch and update hold don't reach Reins (D16).
+
+### Routes (`/api/reins`)
+
+| Route | |
+|---|---|
+| `GET /sessions`, `POST /sessions`, `GET /sessions/:id`, `PATCH /sessions/:id` | Conversations: list, start, read (with Factory's plans), runtime before the first message |
+| `POST /sessions/:id/messages`, `/actions/:actionId`, `/close`, `/read` | Message (starts a turn), card decision, close, read receipt |
+| `POST /plans/:id/approve`, `POST /plans/:id/discard` | Forwarded to Factory, which keeps proposals |
+| `GET /turns/:id/transcript`, `POST /turns/:id/stop` | A turn's transcript; the human's Stop. Factory's `GET /api/runs/:id/transcript` also answers for an embedded Reins turn |
+| `GET /attention` | Open conversations waiting on the human, as the Inbox's `plan_thread` items (a bare array) |
+| `GET /agent`, `PATCH /agent` | Juno's settings and pause |
+| `GET /events` | Reins' SSE when standalone; embedded, its events go through Factory's `GET /api/events` |
+| `/app/ready`, `/app/conversations`, `/app/conversations/:id/plan-approved` | Other apps, with the app token: may a turn start, start a conversation (idempotent by id), a plan's approval closed one |
+
+Factory serves `/api/reins-link/**` (app token) for standalone Reins: a conversation's plans, may it close, closing it (Drafts and proposals discarded), approve and discard a plan, and recovery questions and answers.
 
 ## 3. Factory keeps its data, offers tools
 
 - Factory publishes its PM tools at `/api/agent-tools` (`@corral/app-tools`): the handlers of `pm-board-tools`, `pm-direct-tools`, `pm-calls`, `pm-decisions`, reading `{ conversationId, projectId, actor }` instead of a plan session row. Their confirm and gate policies become the tool's `confirm`/summary.
 - **Proposals stay Factory's** (`plans`, `plan_tasks`, `plan_epics`, keyed by conversation id). `propose_plan` returns the plan; Reins stores it on the message as `attachment: { app: 'factory', kind: 'plan', id }`, and the Reins UI renders Factory's plan card, approving through Factory's API.
-- Factory stops running PM turns: `PmDispatch`, plan sessions, the `pm` run role path and `/api/plan/**` go. Recovery triage asks Reins to start a conversation. The Inbox lists Factory's items; the web merges in Reins' `/attention`.
+- Factory stops running PM turns: `PmDispatch`, plan sessions, PM cards, the `pm` run role path and `/api/plan/**` went. Recovery triage and a design's build ask Reins to start a conversation, with an id derived from the stop or the design version, so asking twice starts one. `approve_plan` checks Reins' messages for the human's reply. The Inbox lists Factory's items; the web merges in Reins' `/attention`. Factory's agents page keeps its PM entry working: its row stays (historical runs need it), but it shows and edits Reins' agent (name, runtime, pause) and counts its live turns.
 
 ## 4. Web
 
@@ -47,6 +63,6 @@ Active turns go in hello and heartbeats as the app's `activeRuns` (`runId` = tur
 1. Rename: the `plan` schema becomes `reins`, the module and routes become Reins, and Juno's instructions say Reins. Data preserved.
 2. Generic agent turns in `stable-runner` (section 1), with Factory's PM path still in place.
 3. Factory's PM tools published as app tools (section 3, first bullet).
-4. The Reins server (section 2), embedded in the Factory server first.
-5. Factory stops running PM turns; recovery and Inbox switch to Reins.
+4. The Reins server (section 2), embedded in the Factory server first. **Done.**
+5. Factory stops running PM turns; recovery and Inbox switch to Reins. **Done.** Not yet: SSE for a standalone Reins reaches the web only through `/api/reins/events`, which the web doesn't read yet.
 6. `layers/reins`; then `apps/reins` standalone, Compose and `pnpm dev`.

@@ -39,7 +39,7 @@ describe('list_runs and get_run', () => {
     expect(res.status).toBe(201)
     pm = await runner.nextTurn()
     runner.send({ type: 'run.started', runId: pm.runId, leaseEpoch: pm.leaseEpoch, agentSessionId: 'sess' })
-    await vi.waitFor(async () => expect((await t.db.select().from(runs).where(eq(runs.id, pm.runId)))[0]?.state).toBe('running'), { timeout: 5000 })
+    await vi.waitFor(async () => expect((await t.db.select().from(schema.turns).where(eq(schema.turns.id, pm.runId)))[0]?.startedAt).not.toBeNull(), { timeout: 5000 })
 
     // A failed epic review in another project: it has no task to search from
     const other = await t.createProject({ name: 'Another project' })
@@ -125,8 +125,9 @@ describe('list_runs and get_run', () => {
   })
 
   it('filters by project and status, and lists active runs', async () => {
+    // Juno's turn is Reins', not one of Factory's runs (D36)
     const { runs: active } = await result('list_runs', { status: 'active' })
-    expect(active.map((r: { id: string }) => r.id)).toEqual([pm.runId])
+    expect(active).toEqual([])
     const { runs: none } = await result('list_runs', { project: (await t.createProject()).slug })
     expect(none).toEqual([])
     expect(await call('list_runs', { taskRef: 'NOPE-1' })).toMatchObject({ ok: false, error: expect.stringContaining('NOPE-1') })
@@ -145,7 +146,7 @@ describe('list_runs and get_run', () => {
   it('refuses these tools to developer, designer and reviewer runs', async () => {
     const project = await t.createProject()
     const task = await t.createTask(project.slug)
-    const [{ runnerId }] = await t.db.select({ runnerId: runs.runnerId }).from(runs).where(eq(runs.id, pm.runId)) as [{ runnerId: string }]
+    const runnerId = 'r1'
     for (const role of ['developer', 'designer', 'reviewer'] as const) {
       const agent = (await t.db.select().from(agents)).find(a => a.role === role)!
       const [row] = await t.db.insert(runs).values({ agentId: agent.id, projectId: project.id, taskId: task.id, role, state: 'running', startedAt: new Date(), leaseEpoch: 7, runnerId, leaseExpiresAt: new Date(Date.now() + 60_000) }).returning()

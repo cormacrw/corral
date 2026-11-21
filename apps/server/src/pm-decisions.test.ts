@@ -1,4 +1,4 @@
-import type { Agent, Inbox, PlanSessionDetail, RunJob } from '@corral/contracts'
+import type { Agent, Inbox, PlanSessionDetail } from '@corral/contracts'
 import { schema } from '@corral/db'
 import { and, eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -19,7 +19,7 @@ describe('PM tools for the Inbox, designs and agents', () => {
 
   beforeAll(async () => {
     t = await createTestApp('pglite', { listen: true })
-    await t.db.update(schema.agents).set({ name: pmName }).where(eq(schema.agents.role, 'pm'))
+    await t.db.update(schema.reinsAgent).set({ name: pmName })
     runner = await FakeRunner.connect(t.server!.url)
     const project = await t.createProject()
     await t.request('PATCH', `/api/projects/${project.slug}`, { paused: true })
@@ -124,8 +124,9 @@ describe('PM tools for the Inbox, designs and agents', () => {
       expect(await statusOf(gated.id)).toMatchObject({ humanReview: true })
       await resolve(card.actionId, 'confirm')
       expect(await statusOf(gated.id)).toMatchObject({ humanReview: false, title: 'Renamed' })
-      const [confirmed] = await t.db.select().from(auditLog).where(and(eq(auditLog.taskId, gated.id), eq(auditLog.action, 'pm.action_confirmed')))
-      expect(confirmed).toBeTruthy()
+      // Factory audits the confirmed call as the human's, through Juno's turn
+      const calls = await t.db.select().from(auditLog).where(eq(auditLog.action, 'pm.tool_called'))
+      expect(calls.find(e => (e.detail as { tool?: string, ok?: boolean, input?: { taskRef?: string } }).tool === 'update_task' && (e.detail as { input?: { taskRef?: string } }).input?.taskRef === gated.ref)).toMatchObject({ actor: { kind: 'human', viaPm: { runId: job.runId } }, detail: { ok: true } })
     })
 
     it('stays direct when it raises a gate or leaves it alone', async () => {
@@ -449,11 +450,11 @@ describe('PM tools for the Inbox, designs and agents', () => {
 
     it('can approve again after the build could not start', async () => {
       const created = await design()
-      const [pm] = await t.db.select().from(schema.agents).where(eq(schema.agents.role, 'pm'))
-      await t.db.update(schema.agents).set({ paused: true }).where(eq(schema.agents.id, pm!.id))
+      // Juno is Reins' agent (D36): pausing it holds the build's first turn back
+      await t.db.update(schema.reinsAgent).set({ paused: true })
       const failed = await propose('approve_design', { taskRef: created.ref, version: 1 })
       expect(await (await resolve(failed.actionId, 'confirm')).json()).toMatchObject({ pendingAction: { status: 'failed', error: expect.stringContaining('paused') } })
-      await t.db.update(schema.agents).set({ paused: false }).where(eq(schema.agents.id, pm!.id))
+      await t.db.update(schema.reinsAgent).set({ paused: false })
       const retry = await propose('approve_design', { taskRef: created.ref, version: 1 })
       expect(await (await resolve(retry.actionId, 'confirm')).json()).toMatchObject({ pendingAction: { status: 'confirmed' } })
     })
@@ -510,7 +511,8 @@ describe('PM tools for the Inbox, designs and agents', () => {
 
     it('list_agents matches the agents page and update_agent changes what it shows', async () => {
       expect(await call('list_agents', {})).toMatchObject({ ok: true, result: await agents() })
-      const developer = (await agents()).find(a => a.role === 'developer')!
+      // The designer: the developer may have claimed a task while a test above had the project resumed
+      const developer = (await agents()).find(a => a.role === 'designer')!
       expect(await call('update_agent', { agentId: developer.id })).toMatchObject({ ok: false })
       expect(await call('update_agent', { agentId: developer.id, name: 'Quinn', concurrency: 3, runtime: 'codex', role: 'pm' })).toMatchObject({ ok: false })
       expect(await call('update_agent', { agentId: developer.id, name: 'Quinn', concurrency: 3, runtime: 'codex' })).toMatchObject({ ok: true, result: { name: 'Quinn', concurrency: 3, runtime: 'codex' } })

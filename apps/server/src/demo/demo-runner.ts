@@ -6,7 +6,7 @@ import { demoGuideAnswer } from './demo-guide.ts'
 const PM_REPLY = 'This is a demo instance (`pnpm dev:demo`), so I don\'t run here and nothing you send reaches an agent. Run `pnpm dev` with a runner to plan for real.'
 
 // The runner a demo instance connects to itself, so pages don't show the
-// runner as offline. It only takes PM turns, answering each with a note that
+// runner as offline. It only takes Juno's turns (role pm, D36), answering each with a note that
 // this is a demo, and answers setup jobs from canned data. Developers,
 // designers and reviewers are never offered to it, so no agent ever starts.
 export async function startDemoRunner(serverUrl: string, repositories: () => Promise<string[]>): Promise<() => void> {
@@ -31,8 +31,10 @@ export async function startDemoRunner(serverUrl: string, repositories: () => Pro
     }
   }
   runner.subscribe((message) => {
-    if (message.type === 'run.assign') {
-      const { runId, leaseEpoch } = message.job
+    // Juno's turns are Reins' (D36): agent.start, answered as run.* for the
+    // turn, which the fake runner speaks to Reins in its own protocol
+    if (message.type === 'agent.start') {
+      const { turnId: runId, epoch: leaseEpoch } = message
       active.set(runId, leaseEpoch)
       runner.send({ type: 'run.started', runId, leaseEpoch, agentSessionId: null })
       runner.send({ type: 'run.events', runId, leaseEpoch, events: [{ type: 'message', text: PM_REPLY }] })
@@ -50,7 +52,7 @@ export async function startDemoRunner(serverUrl: string, repositories: () => Pro
     runner.received.length = 0
   })
   const heartbeat = setInterval(() => {
-    runner.send({ type: 'heartbeat', sentAt: Date.now(), activeRuns: [...active].map(([runId, leaseEpoch]) => ({ runId, leaseEpoch })) })
+    runner.send({ type: 'heartbeat', sentAt: Date.now(), activeRuns: [], turns: [...active].map(([runId, leaseEpoch]) => ({ runId, leaseEpoch })) })
   }, RUNNER_HEARTBEAT_MS)
   return () => {
     clearInterval(heartbeat)

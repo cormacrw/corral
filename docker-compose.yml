@@ -72,6 +72,9 @@ services:
       CORRAL_PUBLIC_URL: ${CORRAL_PUBLIC_URL:-http://localhost:3000}
       CORRAL_SLOW_REQUEST_MS: ${CORRAL_SLOW_REQUEST_MS:-500}
       CORRAL_SLOW_QUERY_MS: ${CORRAL_SLOW_QUERY_MS:-200}
+      # Reins runs inside the server until it has its own service (D36):
+      # seconds a conversation's agent process stays warm between turns; 0 turns it off
+      CORRAL_PM_WARM_SECONDS: ${CORRAL_PM_WARM_SECONDS:-300}
     # 4100 (the HTTP API) is deliberately not published
     volumes:
       - server-data:/data/server

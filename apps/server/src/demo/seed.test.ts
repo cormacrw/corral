@@ -1,4 +1,4 @@
-import type { Inbox } from '@corral/contracts'
+import type { Inbox, PlanThreadItem } from '@corral/contracts'
 import { schema } from '@corral/db'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -20,7 +20,10 @@ it('seeds every board state, the Inbox items and a GitHub that reloads', async (
       expect(statuses, status).toContain(status)
     }
     const inbox = await seeder.request<Inbox>('GET', '/api/inbox')
-    expect(inbox.needsYou.map(i => i.type)).toEqual(expect.arrayContaining(['epic_review', 'human_review', 'plan_thread']))
+    expect(inbox.needsYou.map(i => i.type)).toEqual(expect.arrayContaining(['epic_review', 'human_review']))
+    // Conversations waiting on the human are Reins', merged into the Inbox by the web (D36)
+    const waiting = await seeder.request<PlanThreadItem[]>('GET', '/api/reins/attention')
+    expect(waiting.map(i => i.status)).toEqual(expect.arrayContaining(['question', 'needs_approval']))
     expect(inbox.activity.some(i => i.type === 'release_notes')).toBe(true)
     // A design waiting on the human
     expect((await seeder.db.select().from(schema.designVersions)).some(d => d.status === 'submitted')).toBe(true)

@@ -1,5 +1,5 @@
 import type { Deployment, PlanSessionDetail, ServerEvent, Task } from '@corral/contracts'
-import { markdownToRichText } from '@corral/core'
+import { DEFAULT_AGENT_RUNTIME, markdownToRichText } from '@corral/core'
 import { schema } from '@corral/db'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -107,20 +107,22 @@ describe('release notes', () => {
     ])
   })
 
-  it('uses the PM agent\'s runtime, on a runner that has it', async () => {
+  // Juno's runtime is Reins' since D36, so the notes take the default runtime
+  it('uses the default runtime, on a runner that has it', async () => {
     await t.db.update(agents).set({ runtime: 'codex' }).where(eq(agents.role, 'pm'))
     const codex = await FakeRunner.connect(t.server!.url, [], 'codex-runner', { runtimes: ['codex'] })
     runner.close()
     await expect.poll(() => t.runner.status().runners.find(r => r.id === 'r1')?.online).toBe(false)
     const deployment = await deploy(sha('9'), [{ sha: sha('9'), subject: 'Change' }])
-    const job = await notesJob(codex)
-    expect(job.job).toMatchObject({ runtime: 'codex' })
-    answer(job.jobId, '- Change', codex)
+    // Only a runner with the default runtime gets the job
+    expect(codex.received.some(m => m.type === 'job.request' && m.job.kind === 'release_notes')).toBe(false)
+    runner = await FakeRunner.connect(t.server!.url)
+    const job = await notesJob()
+    expect(job.job).toMatchObject({ runtime: DEFAULT_AGENT_RUNTIME })
+    answer(job.jobId, '- Change')
     await expect.poll(async () => (await row(deployment.id)).notesStatus).toBe('ready')
     codex.close()
-    await expect.poll(() => t.runner.online).toBe(false)
-    await t.db.update(agents).set({ runtime: 'claude-code' }).where(eq(agents.role, 'pm'))
-    runner = await FakeRunner.connect(t.server!.url)
+    await t.db.update(agents).set({ runtime: DEFAULT_AGENT_RUNTIME }).where(eq(agents.role, 'pm'))
   })
 
   it('waits for the runner when it is offline, and when it drops mid-job', async () => {
@@ -162,7 +164,7 @@ describe('release notes', () => {
     const deployment = await deploy(sha('d'), [{ sha: sha('d'), subject: 'Busy' }])
     const job = await notesJob()
     const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan something' }).then(r => r.json()) as PlanSessionDetail
-    expect(await runner.nextTurn(m => m.planSessionId === created.id).role).toBe('pm')
+    expect((await runner.nextTurn(m => m.planSessionId === created.id)).role).toBe('pm')
     expect((await row(deployment.id)).notesStatus).toBe('pending')
     answer(job.jobId, '- Busy')
     await expect.poll(async () => (await row(deployment.id)).notesStatus).toBe('ready')

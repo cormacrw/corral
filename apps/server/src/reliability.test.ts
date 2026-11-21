@@ -84,6 +84,11 @@ describe('server reliability', () => {
 
   describe('a run.ended replayed after reconnecting', () => {
     const lost = (job: { runId: string }) => expect.poll(async () => (await run(job.runId)).state).toBe('interrupted')
+    // Juno's turns are Reins' (D36): the runner reconnects to Reins listing
+    // none, and Reins takes the turn as lost with it
+    const turn = async (id: string) => (await t.db.select().from(schema.turns).where(eq(schema.turns.id, id)))[0]!
+    const reconnected = () => t.reins!.turns.peer.runnerConnected('r1', [])
+    const lostTurn = (job: { runId: string }) => expect.poll(async () => (await turn(job.runId)).exit).toMatchObject({ kind: 'lost' })
     const ended = (job: { runId: string, leaseEpoch: number }, exit: Extract<RunnerMessage, { type: 'run.ended' }>['exit'], extra = {}) =>
       runner.send({ type: 'run.ended', runId: job.runId, leaseEpoch: job.leaseEpoch, exit, headSha: null, ...extra })
 
@@ -136,20 +141,21 @@ describe('server reliability', () => {
       const project = await t.createProject()
       const session = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan it' }).then(r => r.json()) as PlanSessionDetail
       const job = await runner.nextTurn(m => m.planSessionId === session.id)
-      await t.orchestrator.onConnected([], 'r1')
-      await lost(job)
+      await reconnected()
+      await lostTurn(job)
       runner.send({ type: 'run.started', runId: job.runId, leaseEpoch: job.leaseEpoch, agentSessionId: 'pm-session' })
       runner.send({ type: 'run.events', runId: job.runId, leaseEpoch: job.leaseEpoch, events: [{ type: 'message', text: 'Here is the plan' }] })
       ended(job, { kind: 'exited', code: 0 })
-      await expect.poll(async () => (await run(job.runId)).state).toBe('completed')
-      expect(await run(job.runId)).toMatchObject({ summary: 'Here is the plan', error: null, agentSessionId: 'pm-session' })
-      const replayed = t.runner.handled(job.runId, 'run.ended')
+      await expect.poll(async () => (await turn(job.runId)).error).toBeNull()
+      expect(await turn(job.runId)).toMatchObject({ exit: { kind: 'exited' }, agentSessionId: 'pm-session' })
+      const [conversation] = await t.db.select().from(schema.conversations).where(eq(schema.conversations.id, session.id))
+      expect(conversation!.agentSessionId).toBe('pm-session')
+      const replayed = t.reins!.turns.handled(job.runId, 'agent.ended')
       runner.send({ type: 'run.events', runId: job.runId, leaseEpoch: job.leaseEpoch, events: [{ type: 'message', text: 'Here is the plan' }] })
       ended(job, { kind: 'exited', code: 0 })
       await replayed
       const said = await t.db.select().from(schema.messages).where(and(eq(schema.messages.runId, job.runId), eq(schema.messages.kind, 'message')))
       expect(said.map(m => m.text)).toEqual(['Here is the plan'])
-      expect(await t.transcripts.spooled()).not.toContain(job.runId)
     })
 
     it('clears the failure of a PM turn taken as lost once its real reply is replayed', async () => {
@@ -157,12 +163,12 @@ describe('server reliability', () => {
       const session = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan it' }).then(r => r.json()) as PlanSessionDetail
       const job = await runner.nextTurn(m => m.planSessionId === session.id)
       const status = async () => (await t.request('GET', `/api/reins/sessions/${session.id}`).then(r => r.json()) as PlanSessionDetail).status
-      await t.orchestrator.onConnected([], 'r1')
-      await lost(job)
+      await reconnected()
+      await lostTurn(job)
       await expect.poll(status).toBe('failed')
       runner.send({ type: 'run.events', runId: job.runId, leaseEpoch: job.leaseEpoch, events: [{ type: 'message', text: 'Here is the plan' }] })
       ended(job, { kind: 'exited', code: 0 })
-      await expect.poll(async () => (await run(job.runId)).state).toBe('completed')
+      await expect.poll(async () => (await turn(job.runId)).exit).toMatchObject({ kind: 'exited' })
       await expect.poll(status).toBe('none')
     })
 

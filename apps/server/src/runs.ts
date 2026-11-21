@@ -1,7 +1,7 @@
 import { runLifecycleSchema, type Agent, type CreateAgentInput, type Evidence, type PatchAgentInput, type Review, type Run, type RunEvent } from '@corral/contracts'
 import { ACTIVE_RUN_STATES, AGENT_ROLES, taskRef, type Actor, type AgentRole, type RunState } from '@corral/core'
 import { schema, type Executor } from '@corral/db'
-import { and, count, desc, eq, gte, inArray, type SQL } from 'drizzle-orm'
+import { and, count, desc, eq, gte, inArray, ne, type SQL } from 'drizzle-orm'
 import { appendAudit, auditEvent } from './audit.ts'
 import { ApiFailure, notFound } from './errors.ts'
 import { avatarUrl } from './avatars.ts'
@@ -122,7 +122,11 @@ export async function listAgents(db: Executor): Promise<Agent[]> {
   const active = await db.select({ agentId: runs.agentId, n: count() }).from(runs)
     .where(inArray(runs.state, [...ACTIVE_RUN_STATES]))
     .groupBy(runs.agentId)
-  return rows.map(a => ({
+  // Juno is Reins' agent now (D36): the PM's entry shows Reins' settings and
+  // live turns, read from the same database; Factory's row keeps its history
+  const [juno] = await db.select().from(schema.reinsAgent).orderBy(schema.reinsAgent.createdAt).limit(1)
+  const [turns] = juno ? await db.select({ n: count() }).from(schema.turns).where(ne(schema.turns.state, 'ended')) : []
+  return rows.map(a => a.role === 'pm' && juno ? { ...a, name: juno.name, runtime: juno.runtime, paused: juno.paused, pausedUntil: juno.pausedUntil, live: turns?.n ?? 0 } : { ...a, live: null }).map(a => ({
     id: a.id,
     name: a.name,
     role: a.role,
@@ -131,7 +135,7 @@ export async function listAgents(db: Executor): Promise<Agent[]> {
     paused: a.paused,
     wakeIntervalSeconds: a.wakeIntervalSeconds,
     pausedUntil: a.pausedUntil?.toISOString() ?? null,
-    activeRuns: active.find(x => x.agentId === a.id)?.n ?? 0,
+    activeRuns: a.live ?? active.find(x => x.agentId === a.id)?.n ?? 0,
     avatarUrl: avatarUrl(`agents/${a.id}`, a.avatarBlob)
   }))
 }
@@ -178,6 +182,11 @@ export async function patchAgent(db: Executor, agentId: string, input: PatchAgen
     }
     // Resuming also ends a usage-limit wait, so the human can overrule it (D3)
     await tx.update(agents).set({ ...input, ...(input.paused === false && { pausedUntil: null }), updatedAt: new Date() }).where(eq(agents.id, agentId))
+    // The agents page's PM is Juno, whose settings are Reins' (D36)
+    if (current.role === 'pm') {
+      const { name, runtime, paused } = input
+      await tx.update(schema.reinsAgent).set({ ...(name !== undefined && { name }), ...(runtime !== undefined && { runtime }), ...(paused !== undefined && { paused, ...(!paused && { pausedUntil: null }) }), updatedAt: new Date() })
+    }
     const detail = { agentId, changed: Object.keys(input) }
     const event = input.paused === undefined
       ? auditEvent('agent.updated', detail)

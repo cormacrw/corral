@@ -1,4 +1,4 @@
-import type { Inbox, PlanMessage, PlanSessionDetail, Project, RunEvent, RunJob } from '@corral/contracts'
+import type { Inbox, PlanMessage, PlanSessionDetail, Project, RunEvent } from '@corral/contracts'
 import { schema } from '@corral/db'
 import { eq, ne } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -51,7 +51,7 @@ describe('PM tools for projects, runs and the factory', () => {
 
   beforeAll(async () => {
     t = await createTestApp('pglite', { listen: true })
-    await t.db.update(schema.agents).set({ name: pmName }).where(eq(schema.agents.role, 'pm'))
+    await t.db.update(schema.reinsAgent).set({ name: pmName })
     runner = await FakeRunner.connect(t.server!.url)
     project = await t.createProject({ repository: 'cormacrw/test-app', defaultBranch: 'main' })
     await t.request('PATCH', `/api/projects/${project.slug}`, { paused: true })
@@ -71,16 +71,18 @@ describe('PM tools for projects, runs and the factory', () => {
   }
   const resolve = (sessionId: string, id: string, decision: 'confirm' | 'cancel') => t.request('POST', `/api/reins/sessions/${sessionId}/actions/${id}`, { decision })
   const inbox = async () => (await t.request('GET', '/api/inbox')).json() as Promise<Inbox>
-  // Whether Activity shows the audit entry recorded for a confirm card's step
-  async function shownInActivity(action: string, actionId: string) {
-    const rows = await t.db.select().from(auditLog).where(eq(auditLog.action, action))
-    const row = rows.find(r => (r.detail as { actionId?: string }).actionId === actionId)
+  // The audit entry Factory recorded for a confirmed card's call (D36), if any
+  async function confirmedCall(tool: string, sessionId = session.id) {
+    const rows = await t.db.select().from(auditLog).where(eq(auditLog.action, 'pm.tool_called'))
+    return rows.filter(r => (r.detail as { tool?: string, sessionId?: string }).tool === tool && (r.detail as { sessionId?: string }).sessionId === sessionId && (r.actor as { kind: string }).kind === 'human').at(-1)
+  }
+  async function shownInActivity(row: { id: number | string } | undefined) {
     return row !== undefined && (await inbox()).activity.some(a => a.id === `pm-${row.id}`)
   }
   async function liveRun(status: 'running' | 'interrupted' = 'running') {
     const task = await t.createTask(project.slug, { title: `Work ${crypto.randomUUID()}` })
-    const [pm] = await t.db.select().from(runs).where(eq(runs.id, job.runId))
-    const [run] = await t.db.insert(runs).values({ agentId: pm!.agentId, projectId: project.id, taskId: task.id, role: 'developer', state: status, leaseEpoch: 1, runnerId: pm!.runnerId, summary: 'x'.repeat(5000), startedAt: new Date(), endedAt: status === 'running' ? null : new Date(), outcome: null }).returning()
+    const [developer] = await t.db.select().from(schema.agents).where(eq(schema.agents.role, 'developer'))
+    const [run] = await t.db.insert(runs).values({ agentId: developer!.id, projectId: project.id, taskId: task.id, role: 'developer', state: status, leaseEpoch: 1, runnerId: 'r1', summary: 'x'.repeat(5000), startedAt: new Date(), endedAt: status === 'running' ? null : new Date(), outcome: null }).returning()
     await t.db.update(tasks).set({ leaseRunId: run!.id, leaseEpoch: 1, leaseRole: 'developer', leaseExpiresAt: new Date(Date.now() + 60_000) }).where(eq(tasks.id, task.id))
     return { task, run: run! }
   }
@@ -100,7 +102,7 @@ describe('PM tools for projects, runs and the factory', () => {
     expect(updated).toMatchObject({ actor: { kind: 'agent', role: 'pm', runId: job.runId, sessionId: session.id } })
     const item = (await inbox()).activity.find(a => a.preview.includes('reviewRoundCap'))
     expect(item).toMatchObject({ type: 'activity', taskRef: null, sender: { name: pmName, role: 'pm' }, project: { id: project.id } })
-    expect(item).toMatchObject({ body: expect.stringContaining(`/plan/${session.id}`) })
+    expect(item).toMatchObject({ body: expect.stringContaining(`/reins/${session.id}`) })
   })
 
   it('create_project needs every repository check to pass', async () => {
@@ -151,7 +153,7 @@ describe('PM tools for projects, runs and the factory', () => {
     expect(await result('get_status')).toMatchObject({ stopped: status.stopped, updating: status.updating, online: hub.online, protocol: hub.protocol, runners: [expect.objectContaining({ id: (status.runners as { id: string }[])[0]!.id })] })
   })
 
-  it('requires confirmation before holding, then lets the human lift a latched hold', async () => {
+  it('requires confirmation before holding, and the hold doesn\'t hold Juno\'s turns (D16, D36)', async () => {
     await t.db.update(runs).set({ state: 'interrupted', outcome: null, endedAt: new Date() }).where(ne(runs.role, 'pm'))
     const proposed = await result<{ actionId: string, confirmationPending: boolean }>('set_update_hold')
     expect(proposed.confirmationPending).toBe(true)
@@ -161,26 +163,17 @@ describe('PM tools for projects, runs and the factory', () => {
     expect(t.orchestrator.controls.status.updating).toBe(true)
     runner.send({ type: 'run.ended', runId: job.runId, leaseEpoch: job.leaseEpoch, exit: { kind: 'exited', code: 0 }, headSha: null })
     await vi.waitFor(async () => {
-      const [ended] = await t.db.select().from(runs).where(eq(runs.id, job.runId))
-      expect(ended!.state).toBe('completed')
+      const [ended] = await t.db.select().from(schema.turns).where(eq(schema.turns.id, job.runId))
+      expect(ended!.state).toBe('ended')
     }, { timeout: 5000 })
-    const queued = await (await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Wait for update' })).json() as PlanSessionDetail
-    await vi.waitFor(async () => {
-      const current = await (await t.request('GET', `/api/reins/sessions/${queued.id}`)).json() as PlanSessionDetail
-      queued.activeRunId = current.activeRunId
-      expect(queued.activeRunId).not.toBeNull()
-    }, { timeout: 5000 })
-    await t.orchestrator.scheduler.schedule()
-    const [held] = await t.db.select().from(runs).where(eq(runs.id, queued.activeRunId!))
-    expect(held).toMatchObject({ state: 'queued', pmJob: expect.any(Object) })
-    expect(await (await t.request('GET', `/api/runs/${queued.activeRunId}`)).json()).toMatchObject({ state: 'queued' })
-    expect(await (await t.request('GET', '/api/status')).json()).toMatchObject({ updating: true })
-    expect(await (await t.request('DELETE', '/api/update-hold')).json()).toMatchObject({ updating: false })
-    const assignment = await runner.next('run.assign', m => m.job.runId === queued.activeRunId)
-    job = assignment.job
-    session = queued
-    runner.send({ type: 'run.started', runId: job.runId, leaseEpoch: job.leaseEpoch, agentSessionId: 'after-update-hold' })
+    // A new conversation's turn starts at once: it's Reins', which Factory's hold doesn't hold
+    const during = await startSession(project, 'Keep going during the update')
+    job = during.job
+    session = during.session
+    // Nothing of Juno's counts as busy for the deploy
+    expect(await (await t.request('POST', '/api/update-hold')).json()).toMatchObject({ busy: 0 })
     expect(await result('clear_update_hold')).toMatchObject({ updating: false })
+    expect(await (await t.request('GET', '/api/status')).json()).toMatchObject({ updating: false })
   })
 
   it('audits every call with the PM session and shows reads and failures in Activity', async () => {
@@ -193,8 +186,8 @@ describe('PM tools for projects, runs and the factory', () => {
     const failure = rows.find(r => detail(r).tool === 'get_project' && detail(r).runId === job.runId && !detail(r).ok)
     const activity = (await inbox()).activity
     const read = activity.find(a => a.id === `pm-${status!.id}`)
-    expect(read).toMatchObject({ taskRef: null, sender: { name: pmName, role: 'pm' }, body: expect.stringContaining(`/plan/${session.id}`) })
-    expect(activity.find(a => a.id === `pm-${failure!.id}`)).toMatchObject({ body: expect.stringContaining(`/plan/${session.id}`) })
+    expect(read).toMatchObject({ taskRef: null, sender: { name: pmName, role: 'pm' }, body: expect.stringContaining(`/reins/${session.id}`) })
+    expect(activity.find(a => a.id === `pm-${failure!.id}`)).toMatchObject({ body: expect.stringContaining(`/reins/${session.id}`) })
   })
 
   async function propose(tool: Parameters<FakeRunner['call']>[2], input: unknown = {}, via = job) {
@@ -205,30 +198,28 @@ describe('PM tools for projects, runs and the factory', () => {
     const { run } = await liveRun()
     const id = await propose('stop_run', { runId: run.id })
     expect((await t.db.select().from(runs).where(eq(runs.id, run.id)))[0]!.state).toBe('running')
-    expect(await shownInActivity('pm.action_proposed', id)).toBe(true)
     expect(await (await resolve(session.id, id, 'cancel')).json()).toMatchObject({ pendingAction: { status: 'cancelled' } })
     expect((await t.db.select().from(runs).where(eq(runs.id, run.id)))[0]!.state).toBe('running')
-    expect(await shownInActivity('pm.action_cancelled', id)).toBe(true)
+    expect(await confirmedCall('stop_run')).toBeUndefined()
     const again = await propose('stop_run', { runId: run.id })
     expect(await (await resolve(session.id, again, 'confirm')).json()).toMatchObject({ pendingAction: { status: 'confirmed' } })
     expect((await t.db.select().from(runs).where(eq(runs.id, run.id)))[0]!.state).toBe('interrupted')
     const [stopped] = await t.db.select().from(auditLog).where(eq(auditLog.action, 'run.stopped'))
     expect(stopped!.actor).toMatchObject({ kind: 'human', viaPm: { sessionId: session.id, runId: job.runId } })
-    expect(await shownInActivity('pm.action_confirmed', again)).toBe(true)
+    expect(await shownInActivity(await confirmedCall('stop_run'))).toBe(true)
     expect(await call('stop_run', { runId: run.id })).toMatchObject({ ok: false })
 
     const { run: raced } = await liveRun()
     const stale = await propose('stop_run', { runId: raced.id })
     await t.db.update(runs).set({ state: 'failed', endedAt: new Date() }).where(eq(runs.id, raced.id))
     expect(await (await resolve(session.id, stale, 'confirm')).json()).toMatchObject({ pendingAction: { status: 'failed' } })
-    expect(await shownInActivity('pm.action_failed', stale)).toBe(true)
   })
 
   it('delete_project binds the card to the project, not its slug', async () => {
     const other = await t.createProject()
     const id = await propose('delete_project', { project: other.slug })
     const { messages } = await (await t.request('GET', `/api/reins/sessions/${session.id}`)).json() as { messages: PlanMessage[] }
-    expect(messages.find(m => m.id === id)?.pendingAction).toMatchObject({ status: 'pending', targetId: other.id, summary: expect.stringContaining(other.name) })
+    expect(messages.find(m => m.id === id)?.pendingAction).toMatchObject({ status: 'pending', app: 'factory', prepared: { targetId: other.id }, summary: expect.stringContaining(other.name) })
     expect((await t.request('GET', `/api/projects/${other.slug}`)).status).toBe(200)
     await t.request('DELETE', `/api/projects/${other.slug}`, { confirm: other.name })
     const replacement = await t.createProject({ slug: other.slug, name: 'Replacement' })
@@ -249,10 +240,10 @@ describe('PM tools for projects, runs and the factory', () => {
     const deleted = (await t.db.select().from(auditLog).where(eq(auditLog.action, 'project.deleted'))).find(r => (r.detail as { projectId: string }).projectId === doomed.id)
     expect(deleted!.actor).toMatchObject({ kind: 'human', viaPm: { sessionId: own.session.id } })
     // The card's own conversation went with the project, so nothing links to it
-    const confirmed = (await t.db.select().from(auditLog).where(eq(auditLog.action, 'pm.action_confirmed'))).find(r => (r.detail as { actionId?: string }).actionId === id)
+    const confirmed = await confirmedCall('delete_project', own.session.id)
     const item = (await inbox()).activity.find(a => a.id === `pm-${confirmed!.id}`)
     expect(item).toMatchObject({ taskRef: null })
-    expect(item).not.toMatchObject({ body: expect.stringContaining('/plan/') })
+    expect(item).not.toMatchObject({ body: expect.stringContaining('/reins/') })
   })
 
   it('stop_all and resume_all act only after Confirm', async () => {
@@ -264,8 +255,8 @@ describe('PM tools for projects, runs and the factory', () => {
     const confirmStop = await propose('stop_all')
     expect(await (await resolve(session.id, confirmStop, 'confirm')).json()).toMatchObject({ pendingAction: { status: 'confirmed' } })
     expect((await (await t.request('GET', '/api/status')).json() as { stopped: boolean }).stopped).toBe(true)
-    // The stop ended this PM turn, and the earlier card still works
-    await vi.waitFor(async () => expect((await t.db.select().from(runs).where(eq(runs.id, job.runId)))[0]!.state).toBe('interrupted'), { timeout: 5000 })
+    // Factory's kill switch stops Factory's runs; Juno's turn is Reins' and goes on (D36)
+    expect((await t.db.select().from(schema.turns).where(eq(schema.turns.id, job.runId)))[0]!.state).toBe('running')
     expect(await (await resolve(session.id, resume, 'confirm')).json()).toMatchObject({ pendingAction: { status: 'confirmed' } })
     expect((await (await t.request('GET', '/api/status')).json() as { stopped: boolean }).stopped).toBe(false)
   })

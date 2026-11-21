@@ -1,6 +1,5 @@
 import { AppToolbox, type AppToolContext } from '@corral/app-tools'
 import type { Inbox, PlanSessionDetail, Project } from '@corral/contracts'
-import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { FakeRunner } from './fake-runner.ts'
 import { createTestApp, TEST_APP_TOKEN, type TestApp } from './test-app.ts'
@@ -28,7 +27,9 @@ describe('Factory\'s agent tools', () => {
     await t.request('PATCH', `/api/projects/${project.slug}`, { paused: true })
     await t.request('PATCH', `/api/projects/${other.slug}`, { paused: true })
     session = await (await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan the login work' })).json() as PlanSessionDetail
-    agent = { conversationId: session.id, projectId: project.id, actor: { kind: 'agent', role: 'pm', runId: randomUUID(), sessionId: session.id } }
+    // Juno's turn in it: a plan is only saved while the turn proposing it is live
+    const turn = await runner.turn(session.id)
+    agent = { conversationId: session.id, projectId: project.id, actor: { kind: 'agent', role: 'pm', runId: turn.runId, sessionId: session.id } }
   })
 
   afterAll(async () => {
@@ -106,7 +107,7 @@ describe('Factory\'s agent tools', () => {
       title: 'Login', summary: 'Email login first',
       tasks: [{ key: 'login', title: 'Add login', type: 'task', description: 'Email and password', acceptanceCriteria: ['Signs in'] }]
     }, agent)
-    expect(proposed).toMatchObject({ ok: true, result: { planId: expect.any(String), version: 1, title: 'Login', summary: 'Email login first' } })
+    expect(proposed).toMatchObject({ ok: true, result: { planId: expect.any(String), version: 1, title: 'Login', summary: 'Email login first', attachment: { app: 'factory', kind: 'plan', text: 'Email login first' } } })
     const detail = await (await t.request('GET', `/api/reins/sessions/${session.id}`)).json() as PlanSessionDetail
     expect(detail.plans[0]).toMatchObject({ id: (proposed as { result: { planId: string } }).result.planId, status: 'proposed' })
   })

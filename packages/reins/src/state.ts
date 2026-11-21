@@ -135,10 +135,14 @@ export async function findConversation(db: Executor, conversationId: string): Pr
 
 // Conversations' live turns, with whether a runner has each yet: one
 // waiting with no runner may never start while Juno is paused or no runner
-// can take it
-export async function liveTurns(db: Executor, conversationIds: string[]): Promise<{ id: string, conversationId: string, placed: boolean }[]> {
+// can take it. `first`: the conversation's first turn, which for one another
+// app started (recovery triage) is that app's; later ones answer messages.
+export async function liveTurns(db: Executor, conversationIds: string[]): Promise<{ id: string, conversationId: string, placed: boolean, first: boolean }[]> {
   if (conversationIds.length === 0) return []
-  const rows = await db.select({ id: turns.id, conversationId: turns.conversationId, runnerId: turns.runnerId }).from(turns)
-    .where(and(inArray(turns.conversationId, conversationIds), ne(turns.state, 'ended')))
-  return rows.map(r => ({ id: r.id, conversationId: r.conversationId, placed: r.runnerId !== null }))
+  const rows = await db.select({ id: turns.id, conversationId: turns.conversationId, runnerId: turns.runnerId, createdAt: turns.createdAt }).from(turns)
+    .where(inArray(turns.conversationId, conversationIds)).orderBy(turns.createdAt)
+  const firsts = new Set(conversationIds.map(id => rows.find(r => r.conversationId === id)?.id))
+  const live = await db.select({ id: turns.id }).from(turns).where(and(inArray(turns.conversationId, conversationIds), ne(turns.state, 'ended')))
+  const liveIds = new Set(live.map(r => r.id))
+  return rows.filter(r => liveIds.has(r.id)).map(r => ({ id: r.id, conversationId: r.conversationId, placed: r.runnerId !== null, first: firsts.has(r.id) }))
 }

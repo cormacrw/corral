@@ -69,13 +69,4 @@ describe('run lifecycle', () => {
     })
     expect(await listRuns(t.db, { projectId: project.id, active: true })).toEqual([])
   })
-
-  it('clears a waiting PM job when a turn ends', async () => {
-    const project = await t.createProject()
-    const [agent] = await t.db.select().from(schema.agents).where(eq(schema.agents.role, 'pm')).limit(1)
-    const [row] = await t.db.insert(schema.runs).values({ agentId: agent!.id, projectId: project.id, role: 'pm', state: 'queued', pmJob: { role: 'pm' } as never }).returning()
-    await endRunIn(t.db, row!, { state: 'failed', outcome: 'failed', error: 'x' }, new Date(0))
-    const [ended] = await t.db.select().from(schema.runs).where(eq(schema.runs.id, row!.id))
-    expect(ended).toMatchObject({ pmJob: null, endedAt: new Date(0), outcome: 'failed', error: 'x' })
-  })
 })

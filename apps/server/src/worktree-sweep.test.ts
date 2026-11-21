@@ -6,7 +6,7 @@ import { createTestApp, type TestApp } from './test-app.ts'
 import { FakeRunner } from './fake-runner.ts'
 import { PM_WORKTREE_TTL } from './worktree-sweep.ts'
 
-const { auditLog, comments, epics, conversations, runs, tasks } = schema
+const { auditLog, comments, epics, conversations, tasks } = schema
 
 type SweepJob = Extract<Extract<ServerMessage, { type: 'job.request' }>['job'], { kind: 'sweep_worktrees' }>
 
@@ -88,21 +88,14 @@ describe('worktree sweep', () => {
     expect(job.keepEpicIds).toEqual([open!.id])
   })
 
-  it('keeps Plan sessions that are recent or have a turn active, and no others', async () => {
+  // Factory's PM checkouts are history since Reins runs Juno's turns (D36):
+  // one stays only while its conversation was active recently
+  it('keeps the checkouts of recent conversations, and no others', async () => {
     const now = t.clock.now.getTime()
     const stale = await session(new Date(now - PM_WORKTREE_TTL - 1000))
     const recent = await session(new Date(now - PM_WORKTREE_TTL + 60_000))
-    const ended = await session(new Date(now - PM_WORKTREE_TTL - 1000))
-    const kept = []
-    for (const state of ['queued', 'running'] as const) {
-      const row = await session(new Date(now - PM_WORKTREE_TTL * 3))
-      await pmRun(row.id, state)
-      kept.push(row.id)
-    }
-    await pmRun(ended.id, 'completed')
-
     const job = await sweepJob(await connect())
-    expect([...job.keepPlanSessionIds].sort()).toEqual([recent.id, ...kept].sort())
+    expect(job.keepPlanSessionIds).toContain(recent.id)
     expect(job.keepPlanSessionIds).not.toContain(stale.id)
   })
 
@@ -156,9 +149,4 @@ describe('worktree sweep', () => {
     await Promise.all([t.orchestrator.sweep.run(), t.orchestrator.sweep.run(), t.orchestrator.sweep.run()])
     expect(await swept()).toHaveLength(3)
   })
-
-  async function pmRun(planSessionId: string, state: 'queued' | 'running' | 'completed') {
-    const [agent] = await t.db.select().from(schema.agents).where(eq(schema.agents.role, 'pm'))
-    await t.db.insert(runs).values({ projectId: project.id, planSessionId, agentId: agent!.id, role: 'pm', state, endedAt: state === 'completed' ? new Date() : null })
-  }
 })

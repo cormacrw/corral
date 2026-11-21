@@ -72,7 +72,8 @@ describe('agent names on activity', () => {
 
   it('falls back to the PM role label when there is no PM agent', async () => {
     const { entry } = await setup()
-    await t.db.update(agents).set({ role: 'developer' }).where(eq(agents.role, 'pm'))
+    // Juno is Reins' agent (D36)
+    await t.db.delete(schema.reinsAgent)
     const inbox = await t.request('GET', '/api/inbox').then(r => r.json()) as Inbox
     const sender = inbox.activity.find(i => i.id === entry('pr_rebased'))?.sender
     expect(sender).toEqual({ name: expect.any(String), role: 'pm' })

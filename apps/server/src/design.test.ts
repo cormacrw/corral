@@ -291,18 +291,16 @@ describe('design tasks submit versions instead of a PR', () => {
     expect(listed[0]).toMatchObject({ version: 1, planSessionId: session!.id })
 
     // The human's first message names the design and version, with the note,
-    // and its PM turn is queued like any other
+    // and its turn, in Reins (D36), is queued like any other
     const messages = await t.db.select().from(conversationMessages).where(eq(conversationMessages.sessionId, session!.id))
     expect(messages).toHaveLength(1)
     expect(messages[0]).toMatchObject({ role: 'human' })
     expect(messages[0]!.text).toContain(task.ref)
     expect(messages[0]!.text).toContain('get_design')
     expect(messages[0]!.text).toContain('Ship the desktop layout first.')
-    const pmRuns = await t.db.select().from(runs).where(and(eq(runs.planSessionId, session!.id), eq(runs.role, 'pm')))
-    expect(pmRuns).toHaveLength(1)
-    await t.orchestrator.scheduler.schedule()
+    expect(await t.db.select().from(schema.turns).where(eq(schema.turns.conversationId, session!.id))).toHaveLength(1)
     const pm = await runner.nextTurn(m => m.planSessionId === session!.id)
-    expect(pm).toMatchObject({ role: 'pm', taskId: null, projectId: project.id })
+    expect(pm).toMatchObject({ role: 'pm', repository: project.repository })
     expect(pm.prompt).toContain(task.ref)
 
     // The PM reads the approved version
@@ -315,7 +313,7 @@ describe('design tasks submit versions instead of a PR', () => {
     expect((await t.request('POST', path)).status).toBe(200)
     expect(await sessions()).toHaveLength(1)
     expect(await t.db.select().from(conversationMessages).where(eq(conversationMessages.sessionId, session!.id))).toHaveLength(1)
-    expect(await t.db.select().from(runs).where(and(eq(runs.planSessionId, session!.id), eq(runs.role, 'pm')))).toHaveLength(1)
+    expect(await t.db.select().from(schema.turns).where(eq(schema.turns.conversationId, session!.id))).toHaveLength(1)
     expect((await versionsOf(task))[0]).toMatchObject({ planSessionId: session!.id })
   })
 

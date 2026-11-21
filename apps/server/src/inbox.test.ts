@@ -1,9 +1,9 @@
-import type { Inbox, PlanSessionDetail, PlanThreadItem, RunJob } from '@corral/contracts'
+import type { Inbox, PlanSessionDetail, PlanThreadItem } from '@corral/contracts'
 import { schema } from '@corral/db'
 import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createTestApp, type TestApp } from './test-app.ts'
-import { FakeRunner } from './fake-runner.ts'
+import { FakeRunner, type TurnJob } from './fake-runner.ts'
 
 const { agents, auditLog, messages: conversationMessages, conversations, plans, planEpics, planTasks, tasks } = schema
 
@@ -23,11 +23,19 @@ describe('plan threads in the inbox', () => {
     await t?.close()
   })
 
-  const inbox = async () => t.request('GET', '/api/inbox').then(r => r.json()) as Promise<Inbox>
+  // Factory's Inbox lists no conversations since Reins took them (D36); the
+  // web merges in Reins' GET /reins/attention, as this does
+  const factoryInbox = async () => t.request('GET', '/api/inbox').then(r => r.json()) as Promise<Inbox>
+  const inbox = async (): Promise<Inbox> => {
+    const box = await factoryInbox()
+    const threads = await t.request('GET', '/api/reins/attention').then(r => r.json()) as PlanThreadItem[]
+    const needsYou = [...box.needsYou, ...threads].sort((a, b) => b.at.localeCompare(a.at))
+    return { ...box, needsYou, count: needsYou.length }
+  }
   const now = Date.now()
   const at = (minutes: number) => new Date(now - minutes * 60_000)
 
-  async function endTurn(job: RunJob, reply: string) {
+  async function endTurn(job: TurnJob, reply: string) {
     runner.send({ type: 'run.events', runId: job.runId, leaseEpoch: job.leaseEpoch, events: [{ type: 'message', text: reply }] })
     runner.send({ type: 'run.ended', runId: job.runId, leaseEpoch: job.leaseEpoch, exit: { kind: 'exited', code: 0 }, headSha: null })
     await expect.poll(async () => (await t.request('GET', `/api/reins/sessions/${job.planSessionId}`).then(r => r.json()) as PlanSessionDetail).activeRunId).toBeNull()
@@ -82,6 +90,8 @@ describe('plan threads in the inbox', () => {
     expect(mine.filter(i => i.type === 'plan_thread').every(i => !('body' in i))).toBe(true)
     expect(before.count).toBe(before.needsYou.length)
     expect([...before.activity, ...before.resolved].some(i => (i as { type: string }).type === 'plan_thread')).toBe(false)
+    // Factory's own Inbox lists only its own items
+    expect((await factoryInbox()).needsYou.filter(i => i.project?.id === project.id).map(i => i.subject)).toEqual(['Review task', 'Blocked task'])
 
     // Reading changes nothing listed or counted, here or on a waiting thread
     await t.request('POST', `/api/reins/sessions/${unread.id}/read`)
@@ -194,7 +204,7 @@ describe('plan threads in the inbox', () => {
     const project = await t.createProject()
     const [row] = await t.db.insert(conversations).values({ projectId: project.id, title: 'Old thread', createdBy: t.actor }).returning()
     // Rows written before the constraints: the migration leaves them unchecked
-    await t.db.execute(sql`alter table plan_messages drop constraint plan_messages_role_kind, drop constraint plan_messages_question_fields`)
+    await t.db.execute(sql`alter table messages drop constraint messages_role_kind, drop constraint messages_question_fields`)
     await t.db.insert(conversationMessages).values([
       { sessionId: row!.id, role: 'human', kind: 'question' as 'message', text: 'Old human', recommendation: 'Stale', options: ['Stale'], createdAt: at(4) },
       { sessionId: row!.id, role: 'pm', kind: 'retired' as 'message', text: 'Old PM kind', recommendation: 'Stale', createdAt: at(3) },
@@ -202,7 +212,7 @@ describe('plan threads in the inbox', () => {
       { sessionId: row!.id, role: 'pm', kind: 'error', text: 'Old error', createdAt: at(1) },
       { sessionId: row!.id, role: 'human', kind: 'question' as 'message', text: 'Old answer', createdAt: at(0) }
     ])
-    await t.db.execute(sql`alter table plan_messages add constraint plan_messages_role_kind check ((role = 'human' and kind = 'message') or (role = 'pm' and kind in ('message', 'question', 'error'))) not valid, add constraint plan_messages_question_fields check (kind = 'question' or (recommendation is null and options is null)) not valid`)
+    await t.db.execute(sql`alter table messages add constraint messages_role_kind check ((role = 'human' and kind = 'message') or (role = 'pm' and kind in ('message', 'question', 'error'))) not valid, add constraint messages_question_fields check (kind = 'question' or (recommendation is null and options is null)) not valid`)
 
     const res = await t.request('GET', `/api/reins/sessions/${row!.id}`)
     expect(res.status).toBe(200)
