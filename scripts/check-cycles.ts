@@ -11,7 +11,7 @@ const root = resolve(import.meta.dirname, '..')
 // The schema's tables reference each other, which Drizzle allows inside
 // `references(() => ...)` callbacks (packages/db/src/schema.ts explains the rules)
 const ALLOWED = [
-  ['packages/db/src/schema/epics.ts', 'packages/db/src/schema/plans.ts', 'packages/db/src/schema/runs.ts', 'packages/db/src/schema/tasks.ts']
+  ['packages/db/src/schema/epics.ts', 'packages/db/src/schema/plans.ts', 'packages/db/src/schema/reins.ts', 'packages/db/src/schema/runs.ts', 'packages/db/src/schema/tasks.ts']
 ]
 
 const IMPORT = /(?:import|export)\s[^'"]*?from\s+['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g
