@@ -62,9 +62,9 @@ const TOOL: Record<string, string> = { library_search: 'Searched', library_read:
         <div
           v-if="read.tool === 'library_search'"
           class="text-xs"
-          :class="read.results.length ? 'text-muted-foreground' : 'text-warning'"
+          :class="read.results.some(r => r.rank > 0) ? 'text-muted-foreground' : 'text-warning'"
         >
-          {{ read.results.length ? `Found ${read.results.map(r => r.path).join(', ')}` : 'Found nothing' }}
+          {{ !read.results.length ? 'Found nothing' : read.results.some(r => r.rank > 0) ? `Found ${read.results.map(r => r.path).join(', ')}` : `Only loose matches: ${read.results.map(r => r.path).join(', ')}` }}
         </div>
         <div
           v-if="read.note"

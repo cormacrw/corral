@@ -66,7 +66,8 @@ export class Reads {
     const after = gte(reads.createdAt, since)
     const notLibrarian = sql`coalesce(${reads.caller}->>'app', '') <> ${LIBRARIAN_APP}`
     const empty = await this.#db.select({ query: reads.query, n: count() }).from(reads)
-      .where(and(after, notLibrarian, eq(reads.tool, 'library_search'), sql`jsonb_array_length(${reads.results}) = 0`))
+      // Only loose matches (rank 0) count as finding nothing: full text missed
+      .where(and(after, notLibrarian, eq(reads.tool, 'library_search'), sql`coalesce((select max((r->>'rank')::float) from jsonb_array_elements(${reads.results}) r), 0) = 0`))
       .groupBy(reads.query).orderBy(desc(count())).limit(20)
     const searches = await this.#db.select({ query: reads.query, n: count() }).from(reads)
       .where(and(after, notLibrarian, eq(reads.tool, 'library_search'))).groupBy(reads.query).orderBy(desc(count())).limit(20)

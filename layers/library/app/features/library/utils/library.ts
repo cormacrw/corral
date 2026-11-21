@@ -25,4 +25,9 @@ export function pageFolders(pages: readonly LibraryPageSummary[]): { folder: str
   return [...folders].sort(([a], [b]) => a === '' ? -1 : b === '' ? 1 : a.localeCompare(b)).map(([folder, pages]) => ({ folder, pages }))
 }
 
-export const folderLabel = (folder: string) => folder ? folder.replaceAll('-', ' ').replace(/^./, c => c.toUpperCase()) : 'Start here'
+// A folder's name as a heading; a two-letter one (ui, ci) reads as an acronym
+export function folderLabel(folder: string): string {
+  if (!folder) return 'Start here'
+  if (folder.length <= 2) return folder.toUpperCase()
+  return folder.replaceAll('-', ' ').replace(/^./, c => c.toUpperCase())
+}

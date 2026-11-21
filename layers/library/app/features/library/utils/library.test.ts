@@ -1,6 +1,6 @@
 import type { LibraryPageSummary } from '@corral/contracts'
 import { describe, expect, it } from 'vitest'
-import { pageFolders } from './library'
+import { folderLabel, pageFolders } from './library'
 
 const page = (path: string): LibraryPageSummary => ({ path, title: path, summary: '', revision: 1, updatedAt: '', statuses: {} })
 
@@ -12,5 +12,9 @@ describe('pageFolders', () => {
       ['apps', ['apps/web']],
       ['architecture', ['architecture/stable', 'architecture/reins']]
     ])
+  })
+
+  it('names folders as headings', () => {
+    expect(['', 'ui', 'dev', 'architecture', 'dev-tools'].map(folderLabel)).toEqual(['Start here', 'UI', 'Dev', 'Architecture', 'Dev tools'])
   })
 })
