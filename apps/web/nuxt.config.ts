@@ -1,34 +1,25 @@
-import tailwindcss from '@tailwindcss/vite'
 import { DEFAULT_SERVER_URL } from '@corral/contracts/client'
-import { darkNeutralInit } from './app/utils/dark-neutral'
+import { darkNeutralInit } from '../../layers/ui/app/utils/dark-neutral'
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
+
+// The shell (.corral/wiki/frontend-structure.md): one app made of module
+// layers. It owns app.vue, the module rail, the installable app's head and
+// the proxy; each module brings its own pages, queries and sidebar.
 
 // `pnpm prototype` (D20): the same app on fixture data, generated as static
 // files with relative paths and hash routes, so it runs from any sub-path in
 // a sandboxed iframe with no server. Off for dev and production builds.
 const prototype = process.env.CORRAL_PROTOTYPE === '1'
 const viewport = { name: 'viewport', content: 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover' }
+const serverUrl = process.env.CORRAL_SERVER_URL || DEFAULT_SERVER_URL
 
 export default defineNuxtConfig({
-  modules: [
-    '@nuxt/eslint',
-    '@nuxt/icon',
-    '@nuxtjs/color-mode',
-    'shadcn-nuxt'
-  ],
+  // Earlier layers win where they overlap. Adding a module is adding its layer here.
+  extends: ['../../layers/factory', '../../layers/stable', '../../layers/ui'],
 
-  // UI only; all data is live from apps/server (docs/architecture.md)
+  // UI only; all data is live from the servers (docs/architecture.md)
   ssr: false,
-
-  // Feature folders own their components and composables; names stay global
-  // and unique, so a feature can be reorganised without touching its callers
-  components: [
-    { path: '~/components/app', pathPrefix: false },
-    { path: '~/components/shared', pathPrefix: false },
-    { path: '~/features', pattern: '*/components/**/*.{vue,ts}', ignore: ['**/*.test.ts'], pathPrefix: false }
-  ],
-  imports: { dirs: ['features/*/composables'], presets: [{ from: '~/queries/shell', imports: ['useShell'] }] },
 
   devtools: {
     enabled: true
@@ -60,19 +51,19 @@ export default defineNuxtConfig({
         }
   },
 
-  css: ['~/assets/css/main.css', 'vue-sonner/style.css'],
-
   // A sub-path inside a sandbox can't use history routes or a server
   router: {
     options: { hashMode: prototype }
   },
 
-  colorMode: { classSuffix: '' },
-
+  // Stable is its own service. Until it's deployed apart, the Factory server
+  // answers /api/stable too, so it falls back to the same URL. The more
+  // specific rule wins wherever both match.
   routeRules: prototype
     ? {}
     : {
-        '/api/**': { proxy: `${process.env.CORRAL_SERVER_URL || DEFAULT_SERVER_URL}/api/**` }
+        '/api/stable/**': { proxy: `${process.env.CORRAL_STABLE_URL || serverUrl}/api/stable/**` },
+        '/api/**': { proxy: `${serverUrl}/api/**` }
       },
 
   // Set by scripts/dev.ts so several checkouts can run at once
@@ -86,37 +77,5 @@ export default defineNuxtConfig({
   // direct access to the home server gets them small too (D12)
   nitro: prototype
     ? { output: { publicDir: 'prototype-dist' } }
-    : { compressPublicAssets: { gzip: true, brotli: true } },
-
-  // Swaps the API for fixtures (app/prototype); a constant, so dev and
-  // production builds drop the fixtures entirely
-  vite: {
-    plugins: [tailwindcss()],
-    define: { 'import.meta.prototype': JSON.stringify(prototype) }
-  },
-
-  // No icon server and no network, in every build: bundle each icon the code
-  // names. A name built at runtime would not be found, so write names out in full.
-  // Its CSS goes in Tailwind's base layer, so `size-*` and other utilities win.
-  icon: { provider: 'none', cssLayer: 'base', clientBundle: { scan: { globInclude: ['app/**/*.{vue,ts}'] }, sizeLimitKb: 0 } },
-
-  ...(prototype && { plugins: ['~/prototype/storage.client.ts'] }),
-
-  // A misspelled or unregistered component fails typecheck instead of
-  // rendering as an empty unknown element
-  typescript: {
-    tsConfig: { vueCompilerOptions: { checkUnknownComponents: true } }
-  },
-
-  eslint: {
-    config: {
-      stylistic: {
-        commaDangle: 'never',
-        braceStyle: '1tbs'
-      }
-    }
-  },
-
-  // Stock shadcn-vue primitives, auto-imported as <UiButton> and so on
-  shadcn: { prefix: 'Ui', componentDir: '@/components/ui' }
+    : { compressPublicAssets: { gzip: true, brotli: true } }
 })

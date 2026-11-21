@@ -1,0 +1,45 @@
+{
+  "name": "@corral/layer-factory",
+  "private": true,
+  "type": "module",
+  "main": "./nuxt.config.ts",
+  "scripts": {
+    "postinstall": "nuxt prepare",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@corral/contracts": "workspace:*",
+    "@corral/core": "workspace:*",
+    "@corral/layer-stable": "workspace:*",
+    "@corral/layer-ui": "workspace:*",
+    "@tanstack/vue-query": "^5.105.0",
+    "@tiptap/core": "3.32.0",
+    "@tiptap/extension-image": "3.32.0",
+    "@tiptap/pm": "3.32.0",
+    "@unovis/ts": "^1.7.1",
+    "@unovis/vue": "^1.7.1",
+    "@vue-flow/background": "^1.3.2",
+    "@vue-flow/controls": "^1.1.3",
+    "@vue-flow/core": "^1.48.2",
+    "@vue-flow/minimap": "^1.5.4",
+    "@vueuse/core": "^15.0.0",
+    "cn": "^0.5.1",
+    "marked": "^17.0.6",
+    "nuxt": "^4.6.2",
+    "vue": "^3.5.44",
+    "web-vitals": "^6.2.3"
+  },
+  "devDependencies": {
+    "@nuxt/eslint": "^1.17.0",
+    "@vitejs/plugin-vue": "^6.0.10",
+    "@vue/test-utils": "^2.5.1",
+    "eslint": "^10.13.0",
+    "eslint-plugin-better-tailwindcss": "^4.10.0",
+    "happy-dom": "^21.0.4",
+    "tailwindcss": "^4.3.3",
+    "typescript": "^6.0.3",
+    "vitest": "catalog:",
+    "vue-router": "5.4.0"
+  }
+}

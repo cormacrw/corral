@@ -1,8 +1,5 @@
 <script setup lang="ts">
-import { useQueryClient } from '@tanstack/vue-query'
-import { startShell } from '~/queries/shell'
-import { useLive } from '~/queries/stream'
-import { isIos } from '~/utils/install'
+import { isIos } from '#layers/ui/app/utils/install'
 
 useHead({
   link: [
@@ -30,11 +27,6 @@ function matchThemeColor() {
 watch([() => colorMode.value, palette], () => nextTick(matchThemeColor))
 onMounted(matchThemeColor)
 
-// One live connection for the whole app (design/app-shell.md)
-const live = useLive()
-onUnmounted(startShell(useQueryClient()))
-onMounted(() => live.connect())
-
 // Safari on iOS ignores the viewport pinch restriction. Keep this in the
 // app shell so navigation never adds more listeners; leave desktop gestures alone.
 const preventGestureZoom = (event: Event) => event.preventDefault()
@@ -49,17 +41,26 @@ onUnmounted(() => {
 })
 
 // Mobile or web at the root (D17, design/mobile.md). URLs are the same in
-// both; mobile only swaps the shell. Pages that opt out of the shell
-// (onboarding's bare layout) keep their own.
+// both; mobile only swaps the shell. Pages that name a layout (onboarding's
+// bare one, a module's own) keep it, and lay themselves out for phones.
 const device = useDevice()
 const route = useRoute()
 const layout = computed(() => device.isMobile.value && route.meta.layout === undefined ? 'mobile' : undefined)
+// The module rail sits left of every module's own sidebar on the web. Phones
+// switch modules from each module's menu instead, and onboarding has no chrome.
+const rail = computed(() => !device.isMobile.value && route.meta.layout !== 'bare')
 </script>
 
 <template>
-  <NuxtLayout :name="layout">
-    <NuxtPage />
-  </NuxtLayout>
+  <!-- One tree whether or not the rail shows, so showing it never remounts the page -->
+  <div :class="['flex', rail && 'h-svh']">
+    <ModuleRail v-if="rail" />
+    <div class="min-w-0 flex-1">
+      <NuxtLayout :name="layout">
+        <NuxtPage />
+      </NuxtLayout>
+    </div>
+  </div>
   <InstallSheet />
   <UiToaster
     rich-colors

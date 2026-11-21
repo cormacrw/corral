@@ -1,0 +1,64 @@
+import type { EpicReviewTaskRow } from '@corral/contracts'
+import { isTaskDone } from '@corral/core'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { inboxKind, RESOLVED_KIND, type InboxItemKind } from '#layers/factory/app/utils/inbox-kinds'
+import type { EpicInboxItem } from '#layers/factory/app/features/inbox/composables/useInboxView'
+import { epicReviewQuery } from '#layers/factory/app/queries/epics'
+import { keys } from '#layers/factory/app/queries/keys'
+import { epicStoppedLabel, plural } from '#layers/factory/app/utils/labels'
+
+// What an epic in the Inbox shows (design/inbox.md): its review, falling back on
+// what the item itself carries while the review loads or if it can't.
+export function useInboxEpicReview(props: { item: EpicInboxItem }) {
+  const client = useQueryClient()
+  const result = useQuery(computed(() => epicReviewQuery(props.item.epicId)))
+  const review = computed(() => result.data.value ?? null)
+  const loading = computed(() => result.isPending.value)
+  const refresh = () => client.resetQueries({ queryKey: keys.epics.review(props.item.epicId), exact: true })
+
+  // Before the review arrives, or if it can't, an item waiting on the human
+  // already has its tasks, so owed checks can still be ticked
+  const fromItem = computed<EpicReviewTaskRow[]>(() => props.item.type !== 'epic_review'
+    ? []
+    : props.item.tasks.map(({ task, evidence, humanReview, humanChecks }) => ({
+        id: task.id, ref: task.ref, title: task.title, kind: task.kind, merged: isTaskDone(task),
+        prNumber: task.pr?.number ?? null, prUrl: task.pr?.url ?? null, integratedCommit: task.submission?.integrated ?? null,
+        reviewedBy: null, criteria: task.acceptanceCriteria, criteriaMet: task.acceptanceCriteria.filter(c => c.met === true).length,
+        criteriaTotal: task.acceptanceCriteria.length, evidence, humanReview, humanChecks
+      })))
+  const rows = computed(() => review.value?.tasks ?? fromItem.value)
+  const merged = computed(() => rows.value.filter(r => r.merged).length)
+  // Newest first. The item has them too, so Review works if the review can't load
+  const rounds = computed(() => review.value?.rounds ?? (props.item.type === 'epic_review' ? [...props.item.reviewRounds].reverse() : []))
+
+  const canAct = computed(() => props.item.type !== 'epic_activity' && !props.item.resolution)
+  // The head the human is looking at. The item can update first, and approving
+  // must not vouch for a head whose diff and gates never reached the screen.
+  const viewedHead = computed(() => review.value?.headSha ?? (props.item.type === 'epic_activity' ? null : props.item.headSha))
+
+  const kind = computed<InboxItemKind>(() => {
+    const { item } = props
+    if (item.resolution) return RESOLVED_KIND
+    if (item.type === 'epic_conflict' && item.stopped) return { label: epicStoppedLabel(item.stopped.fix), icon: 'i-hugeicons-stop-circle', color: 'text-destructive' }
+    if (item.type === 'epic_conflict' && item.decision) return { label: 'Rebase decision', icon: 'i-hugeicons-help-circle', color: 'text-info' }
+    return inboxKind(item)
+  })
+
+  const target = computed(() => review.value?.targetBranch ?? (props.item.type === 'epic_conflict' ? props.item.targetBranch : null))
+  // A note under the actions, because this one reaches the target branch
+  const approvalNote = computed(() => {
+    const name = target.value ?? 'the target branch'
+    const moved = review.value?.targetMovedBy ?? 0
+    if (review.value?.conflictPending) return `This task conflicts with ${name}. Approving sends the conflict to a developer, then runs CI and squash-merges.`
+    return moved > 0
+      ? `${name} has moved ${plural(moved, 'commit')}. Approving rebases onto it, runs CI and squash-merges.`
+      : `Approving runs CI and squash-merges into ${name}.`
+  })
+
+  // Read-only moments are history, so what's changed since doesn't apply to them
+  const feedback = computed(() => canAct.value ? review.value?.lastFeedback ?? null : null)
+  const sinceUnavailable = computed(() => !!feedback.value && (!feedback.value.diffUrl || (feedback.value.truncated && feedback.value.files.length === 0)))
+
+  return { result, review, loading, refresh, rows, merged, rounds, canAct, viewedHead, kind, approvalNote, feedback, sinceUnavailable }
+}
+export type InboxEpicReview = ReturnType<typeof useInboxEpicReview>
