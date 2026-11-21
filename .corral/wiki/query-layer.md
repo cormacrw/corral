@@ -2,7 +2,7 @@
 
 Server data in `apps/web` lives in TanStack Query, in `app/queries/`. `app/plugins/query.client.ts` installs the client (`client.ts`) and connects it (`live.ts`) to the stream in `stream.ts`, real or mock, so the prototype works the same way. `useLive` in `stream.ts` holds only the SSE connection and its status; components import it from there.
 
-Only `app/queries/` talks to the server. The transport (`api.ts`, and the stream in `stream.ts`) lives there, outside auto-imports, and lint fails on any other import of `~/queries/api`, or of `subscribeLive` or `subscribeReconnect`, in `apps/web/app` (tests aside). Pages tell failures apart with `ApiError` from `~/queries/client`. A request with no query or mutation shape, such as `checkRepo` or the page-exit `closePlanThreadOnExit`, is a small function there too.
+Only `app/queries/` talks to the server. The transport (`api.ts`, and the stream in `stream.ts`) lives there, outside auto-imports, and lint fails on any other import of `~/queries/api`, or of `subscribeLive` or `subscribeReconnect`, in `layers/factory/app` (tests aside); the Stable layer has the same rule for its own `queries/`. Pages tell failures apart with `ApiError` from `~/queries/client`. A request with no query or mutation shape, such as `checkRepo` or the page-exit `closePlanThreadOnExit`, is a small function there too.
 
 ## Shell data
 

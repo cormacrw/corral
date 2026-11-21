@@ -16,17 +16,26 @@ const ALLOWED = [
 
 const IMPORT = /(?:import|export)\s[^'"]*?from\s+['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g
 
-const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard', 'apps', 'packages'], { cwd: root, encoding: 'utf8' })
+const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard', 'apps', 'layers', 'packages'], { cwd: root, encoding: 'utf8' })
   .split('\n')
   .filter(file => /\.(ts|vue)$/.test(file) && !/\.test\.ts$|\.perf\.ts$|\/migrations\/|components\/ui\//.test(file) && existsSync(join(root, file)))
 const known = new Set(files)
 
-// Relative imports and web's `~/` (Nuxt's app dir). Imports between
-// workspace packages can't form a cycle: Turbo refuses a cyclic package graph.
+// Relative imports, Nuxt's `#layers/<name>/…` between the web app's layers,
+// and `~/` and `@/` (the shell's app dir; the ui layer points `@/` at its own).
+// Imports between workspace packages can't form a cycle: Turbo refuses a
+// cyclic package graph, and the layers import each other only by alias.
 function resolveImport(from: string, specifier: string): string | undefined {
-  const web = /^[~@]\//.test(specifier) && from.startsWith('apps/web/')
-  if (!specifier.startsWith('.') && !web) return undefined
-  const base = web ? join('apps/web/app', specifier.slice(2)) : normalize(join(dirname(from), specifier))
+  const base = specifier.startsWith('.')
+    ? normalize(join(dirname(from), specifier))
+    : specifier.startsWith('#layers/')
+      ? join('layers', specifier.slice('#layers/'.length))
+      : /^[~@]\//.test(specifier) && from.startsWith('apps/web/')
+        ? join('apps/web/app', specifier.slice(2))
+        : specifier.startsWith('@/') && from.startsWith('layers/ui/')
+          ? join('layers/ui/app', specifier.slice(2))
+          : undefined
+  if (!base) return undefined
   return [base, base.replace(/\.js$/, '.ts'), `${base}.ts`, `${base}/index.ts`, `${base}.vue`].find(candidate => known.has(candidate))
 }
 

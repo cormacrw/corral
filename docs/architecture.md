@@ -34,7 +34,7 @@ Four processes. Factory (the software factory, `apps/server`) is one app on **St
 - Task leases include the holding run’s `agentId`; working indicators, run links and agent filters use that identity. Unleased tasks use the latest run’s agent for the column’s role, or no agent until one claims the task.
 - Plan renders sessions through `PlanConversation`. The Inbox reuses its question card, composer, approval actions and plan flyout (via its `inbox` prop) for Plan threads (D11). Inbox actions hold the list and selection until the mutation completes, then advance to the item at the same position in the refetched list.
 - The one exception is `pnpm --filter web prototype` (D20): a static build of the same app on fixtures from `app/prototype/`, with no server, API or SSE. How to use it is in `.corral/agents/designer.md`.
-- Types come from `packages/contracts`: the web app's one `api` object (`apps/web/app/queries/api.ts`) types its inputs and outputs from the contracts. It doesn't use Hono's `hc` client, which would make the Nuxt typecheck compile the server's source.
+- Types come from `packages/contracts`: the web app's one `api` object (`layers/factory/app/queries/api.ts`) types its inputs and outputs from the contracts. It doesn't use Hono's `hc` client, which would make the Nuxt typecheck compile the server's source.
 - Theme: `app/assets/css/theme.css` (tokens) and `dark-neutrals.css` (the dark palette picker). Layers, from the bottom: `components/ui` (stock shadcn-vue, never edited), `components/app` (the `App*` composites everything else uses), `components/shared`, and `features/<name>` (components, composables, utils). Pages only handle the route. See `.corral/wiki/frontend-structure.md`.
 
 ### `apps/server`: control plane

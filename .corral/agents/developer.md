@@ -27,7 +27,7 @@ Your change goes live on the server you are running on soon after it merges, so 
 ### Never touch the deployed Corral
 
 - Don't call the deployed Corral's API or connect to it (`http://server:4100`, the `server` host, or the public URL). Use only the Corral tools you were given for your task.
-- Start Corral only with `pnpm dev` from your worktree. It picks free ports, keeps its data in your worktree's `.corral/`, and writes its URLs to `.corral/dev.json`. Never start the server or runner any other way (such as `node apps/runner/src/index.ts` or `pnpm --filter @corral/runner dev`).
+- Start Corral only with `pnpm dev` from your worktree. It picks free ports, keeps its data in your worktree's `.corral/`, and writes its URLs to `.corral/dev.json`. Never start the server, Stable or runner any other way (such as `node apps/runner/src/index.ts` or `pnpm --filter @corral/runner dev`).
 - Stop your dev stack before you report: `kill "$(jq -r .pid .corral/dev.json)"`.
 
 ### Testing changes end to end

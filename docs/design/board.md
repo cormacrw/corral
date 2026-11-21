@@ -81,7 +81,7 @@ On desktop, clicking a card opens the task in the flyout; clicking it again clos
 
 - Clicking anywhere on a card opens it in the flyout; clicking it again closes the flyout. The title is a button: Tab reaches it, Enter or Space does the same, and the focus ring shows round the whole card.
 - The PR link is in the flyout's properties and opens in a new tab.
-- Each filter shows tasks matching any of its selected items; with nothing selected it doesn't filter. Search and the filters combine with AND (`matchesFilter` in `apps/web/app/features/board/utils/board.ts`).
+- Each filter shows tasks matching any of its selected items; with nothing selected it doesn't filter. Search and the filters combine with AND (`matchesFilter` in `layers/factory/app/features/board/utils/board.ts`).
   - **Status** hides the columns that aren't selected (and their tabs on mobile).
   - **Agent** matches the agent holding the task's lease, or the agent it's assigned to. Tasks aren't assigned ahead of time (D15), so a task belongs to the agent of its latest run of the role whose turn it is (`task.developer` / `task.reviewer`): the developer in Ready and In progress, the reviewer in Agent review (`taskAgentIds`). A task no agent of that role has claimed matches no agent.
 - The search and filters live in the URL query, so a filtered Board reloads and can be shared: `?q=`, and comma-separated `?parents=` (task ids), `?status=` (column keys), `?priority=` and `?agent=` (agent ids). `?parent=` is taken by the task flyout, and `?view=` by the Tasks / Tasks with subtasks toggle.
@@ -89,8 +89,8 @@ On desktop, clicking a card opens the task in the flyout; clicking it again clos
 
 ## Rules
 
-- The Complete column only shows work finished in the last 3 days (`COMPLETE_WINDOW_DAYS` in `apps/web/app/features/board/utils/board.ts`). Older completed tasks stay on the Backlog, task pages.
-- The Complete column lists the most recently finished task first (`sortColumn` in `apps/web/app/features/board/utils/board.ts`), on desktop and mobile; ties fall back to ref. Other columns keep the order the task list gives them.
+- The Complete column only shows work finished in the last 3 days (`COMPLETE_WINDOW_DAYS` in `layers/factory/app/features/board/utils/board.ts`). Older completed tasks stay on the Backlog, task pages.
+- The Complete column lists the most recently finished task first (`sortColumn` in `layers/factory/app/features/board/utils/board.ts`), on desktop and mobile; ties fall back to ref. Other columns keep the order the task list gives them.
 - Ready tasks with unfinished dependencies stay in Ready (D10). An amber `i-hugeicons-unavailable` button sits to the left of the type icon when `dependsOn` contains a task not done by `isTaskDone`, or `waitingOnEpics` is nonempty (task dependencies, or a Merged dependency in another task that isn't done). Approved designs count as done. Resolve dependencies against the full project task list, before filters and the completion window. A dependency missing from that list, such as a Draft, counts as not done. Other statuses, including Blocked and Failed, never get the icon.
 - The blocked button opens a `UPopover` headed **Waiting on**, listing every blocking task’s title, ref and status, plus each waiting task. A dependency missing from the task list shows its ref alone. Task rows open the flyout on desktop and the task page on phones. Task rows link to `/epics/<id>`, like Board tasks with subtasks. The button and rows stop clicks from opening the task card. Escape and outside clicks dismiss the popover. It fits within the phone viewport and updates from live task data without a reload.
 - "Working" comes from an active lease, not from the status. A task in In progress waiting for a retry doesn't glow.

@@ -1,6 +1,6 @@
 # Outcome retries
 
-A developer, designer or reviewer session that ends without `report_outcome` is resumed once to report (PRD §8.6, `#coldStart` in `apps/runner/src/run-manager.ts`).
+A developer, designer or reviewer session that ends without `report_outcome` is resumed once to report (PRD §8.6, `#coldStart` in `packages/factory-runner/src/run-manager.ts`).
 
 ## Background commands
 

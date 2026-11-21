@@ -1,0 +1,64 @@
+# Stable: the runner network
+
+Stable is the network of machines that run agents for every app in this repo (D34). Factory, the software factory, is the first app on it; the documentation store will be the next. This page covers operating it and building an app on it. How it works inside is in [architecture.md](architecture.md#appsstable-and-packagesstable-the-runner-network-d34).
+
+## Adding a machine
+
+1. On the home server, set `CORRAL_STABLE_JOIN_URL` in `.env` once: the URL other machines dial, which is the home server's tailnet name and the runner port (`http://home-server.example.ts.net:4200`). Bind `CORRAL_RUNNER_BIND_ADDRESS` to its Tailscale address. Both are covered in [runner-wsl2.md](runner-wsl2.md#prepare-the-home-server).
+2. In Corral, open **Stable → Add machine**, optionally name it, and copy the command it shows. The token in it works once, for an hour.
+3. On the new machine, which needs Docker with Compose, git and Tailscale, run that command. A fresh machine uses the clone-and-join line; one with a checkout already uses `scripts/deploy/join.sh …` on its own. The script:
+   - writes `deploy/runner/.env`, taking the git author from the machine's git config
+   - builds and starts the runner container
+   - waits for it to join, then prints the three sign-in commands (`claude`, `codex`, `gh`)
+4. Sign in to the CLIs and gh in the container as printed. The machine shows in **Stable → Machines** as soon as it joins, and its runtimes appear once the CLIs are signed in.
+
+On its first connect the runner swaps the join token for its own credential, kept in its data volume as `stable-credential` (mode 600). Stable stores only a hash. Don't run `down -v`: that deletes the credential along with the worktrees and logins, and the machine would need adding again.
+
+`--roles` and `--slots` on `join.sh` set what the machine takes, for example `--roles developer,reviewer,design`. Without them it takes every role, with slots derived from its CPU and memory.
+
+## Updating and removing machines
+
+- **Update** on a machine drains it: it finishes what it's running, takes nothing new, and the host updater (`corral-runner-update.timer`, [runner-wsl2.md](runner-wsl2.md)) rebuilds it at Stable's commit. A machine whose code for an app differs from that app's drains on its own.
+- **Forget** removes an offline machine and revokes its credential. To use the machine again, add it again.
+- Runners can still share `CORRAL_RUNNER_TOKEN` instead of joining (D25). The home server's own runner uses the private Docker network, which needs neither when no shared token is set.
+
+## Configuration
+
+| Service | Variable | Meaning |
+|---|---|---|
+| `stable` | `CORRAL_STABLE_APP_TOKEN` | Required. Apps attach to Stable with it. |
+| `stable` | `CORRAL_RUNNER_TOKEN` | Optional shared runner token (D25). |
+| `stable` | `CORRAL_RUNNER_LISTEN` | `host:port` of the runner-only listener for other machines. |
+| `stable` | `CORRAL_STABLE_JOIN_URL` | What **Add machine** tells new machines to dial. |
+| `stable` | `CORRAL_STABLE_HOST`, `CORRAL_STABLE_PORT`, `CORRAL_STABLE_DATA_DIR` | Internal listener (default port 4300) and where `machines.json` lives. |
+| `server` (and any app) | `CORRAL_STABLE_URL`, `CORRAL_STABLE_APP_TOKEN` | Attach to Stable. Unset: the Factory server runs Stable inside itself, as tests and the demo do. |
+| `runner` | `CORRAL_STABLE_URL` | Stable's address (`CORRAL_SERVER_URL` still works). |
+| `runner` | `CORRAL_JOIN_TOKEN` | A join token, used once. |
+
+## Building an app on Stable
+
+An app is three pieces that know about each other, and nothing in Stable needs to change for them.
+
+1. **Its runner code**, a package such as `packages/docs-runner`, built on `@corral/stable-runner`:
+
+   ```ts
+   export async function startDocs(connection: StableConnection, config: StableRunnerConfig, runtimes: Runtimes) {
+     const channel = connection.add({
+       app: 'docs',
+       // A hash of everything the app's server and this code must agree on.
+       // A runner with another hash gets no work from the app until it updates.
+       toolContract: DOCS_CONTRACT,
+       activeRuns: () => [...],              // its work in flight, for reconciliation
+       onMessage: (message) => { ... },      // only the app's own messages, unvalidated
+       onWelcome: () => { ... },             // replay anything kept while disconnected
+     })
+     // channel.send(message) returns false when it can't be sent now
+     // runtimes.get('claude-code') runs an agent
+   }
+   ```
+
+   Add one `await startDocs(connection, config, runtimes)` to `apps/runner/src/index.ts`, and the package to the runner Dockerfile.
+2. **Its server**, which attaches with `StableAppClient` from `@corral/stable/client`, passing an `AppPeer`. The peer hears `runnerConnected` (reconcile the runs that runner says it has, then resolve), `runnerHeartbeat`, `runnerDisconnected`, `message` and `status`. The client's `send(runnerId, message)` reaches the runner code, and `setInUse(counts)` reports the app's live runs per runner so other apps see the slots taken. Factory's `apps/server/src/runner-hub.ts` is the worked example: setup-job requests with timeouts, ordered run traffic, and placement on `slots - slotsInUseElsewhere`. The app owns its own database (D8, D34).
+3. **Its web layer**, `layers/docs`, registering itself in the module rail (`.corral/wiki/frontend-structure.md`).
+
+Leases, fencing and anything else about what the work means stay in the app. Stable only knows runner IDs, apps' names and contract hashes, and opaque messages.

@@ -27,6 +27,7 @@ Short implementation notes written while building. Not binding: `docs/README.md`
 - [Evidence videos](evidence-videos.md)
 - [Flow metrics](flow-metrics.md)
 - [Frontend structure](frontend-structure.md)
+- [The Stable network: why it's shaped this way](stable-network.md)
 - [Demo data (`pnpm dev:demo`)](demo-data.md)
 - [Criteria checked by a human](human-checked-criteria.md)
 - [Implementation plans](implementation-plans.md)

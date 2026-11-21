@@ -1,6 +1,9 @@
 # Runner protocol boundaries
 
-The WebSocket entry points use the exported Zod schemas in
+Factory's messages travel inside Stable's `app` envelopes (D34,
+[the Stable network](stable-network.md)); the socket itself, hello, heartbeats,
+drain and protocol refusals are Stable's (`packages/stable/src/protocol.ts`).
+Factory's own messages use the exported Zod schemas in
 `packages/contracts/src/runner.ts`. Invalid JSON and invalid message shapes are
 logged with the direction, message type (or unknown/invalid JSON), and decoding
 reason, then dropped before dispatch. The connection remains usable. Payloads
@@ -15,7 +18,7 @@ is invalid. D20 designers have role=designer and taskType=design, on their own
 named schema, and report through `DESIGNER_RUN_OUTCOMES`.
 
 taskType, designPinned and baseBranch remain optional for older servers.
-Hello's required `toolContract` is compared separately; see
+Each app's `toolContract` in hello (`apps.factory.toolContract`) is compared by Stable; see
 [runner versions](runner-updates.md#tool-contracts-cor-435).
 Older hello metadata remains decodable so protocol-version mismatches still
 close with `RUNNER_CLOSE_CODES.protocol` (4000) and the server's protocol and

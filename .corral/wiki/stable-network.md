@@ -1,0 +1,12 @@
+# The Stable network: why it's shaped this way
+
+D34 and `docs/stable.md` say what Stable is. These are the choices behind the code.
+
+- **The Factory server keeps its `RunnerHub`.** It is now Factory's view of Stable (`apps/server/src/runner-hub.ts`), with the interface it had before, so the orchestrator, scheduler and every caller didn't change. Its session is either a `StableHub` in the same process (`embed`) or a `StableAppClient` (`link`); `new RunnerHub()` embeds one, which is why tests that build a hub directly still work.
+- **Tests speak Stable's wire format through `FakeRunner`.** `toStable()` wraps Factory messages in envelopes and puts a hello's or heartbeat's `activeRuns` under `apps.factory`; `unwrap()` reads them back. A test that writes raw socket JSON uses those two. Nothing else in the 60-odd runner tests changed.
+- **Route registration reads no services.** The PM route-coverage test builds the server with a proxy that throws on any access, so `mountStable` takes getters and reads `options.hub` only inside handlers. The `/api/stable/*` routes are excluded from PM tools in `pm-route-coverage.ts`.
+- **A message for an app whose link is closing is held, not lost.** The app peer's `message` returns false when its socket isn't open, and the hub buffers for that app. On the next attach the buffer goes first, then reconciliation, so a run's real `run.ended` beats "interrupted".
+- **App traffic waits for the welcome.** A capability's `send` is false between hello and welcome, for every message, not only run traffic as before. Jobs only arrive after the welcome, so nothing that used to work stops.
+- **Roles stay strings in Stable** and Factory narrows them (`RunnerInfo` in contracts). Factory's runner config still refuses an unknown role, so a runner shared with another app's roles will need that loosened.
+- **The agent CLI adapters moved to `stable-runner`** with the few types they used: runtime ids (`@corral/stable/runtimes`, re-exported by core), `RunEvent` (`@corral/stable/events`, re-exported by contracts), and generic `env`/`defaultEnv` instead of Factory's check scope and Turbo cache (an empty operator value still counts as unset). Codex's MCP tool timeout is now per server (`toolTimeoutSeconds`), set by Factory's run tools.
+- **`/runner/version` accepts a machine credential**, and the host updater reads it from the data mount when the container has no shared token. It only authenticates; the target still has to be in reviewed `main` history.

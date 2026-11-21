@@ -80,7 +80,7 @@ branch but GitHub still serves the commit.
 
 `TaskIntegrator` (`apps/server/src/task-integration.ts`) runs in the merge pass.
 The server decides and the runner does the git, in the bare clone
-(`apps/runner/src/integration.ts`), so the reviewed task branch and worktree are
+(`packages/factory-runner/src/integration.ts`), so the reviewed task branch and worktree are
 never touched. Any available runner gets these jobs (`RunnerHub.jobRunner`): one
 that's online, not draining and on the server's tool contract.
 

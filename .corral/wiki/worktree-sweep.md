@@ -1,12 +1,12 @@
 # Worktree sweep
 
 The `sweep_worktrees` setup job (`sweepWorktrees` in
-`apps/runner/src/sweep.ts`) removes folders under `<dataDir>/worktrees/`
+`packages/factory-runner/src/sweep.ts`) removes folders under `<dataDir>/worktrees/`
 outside the job's keep list. Only `<uuid>`, `<uuid>-review`, `epic-<uuid>`,
 `epic-<uuid>-review` and `pm-<uuid>-<uuid>` names are candidates; a looser
 pattern can't tell a task folder from anything else. Each folder kind's path
 builder and the pattern the sweep matches it by sit side by side in
-`apps/runner/src/layout.ts`, with `discardsChanges`, which says whose
+`packages/factory-runner/src/layout.ts`, with `discardsChanges`, which says whose
 uncommitted changes go: review and PM checkouts', never a developer's (task or
 epic). `cleanup_worktrees` uses it too. `keepEpicIds` is optional for older servers, and
 without it epic checkouts are left alone. A global Plan session's folder,

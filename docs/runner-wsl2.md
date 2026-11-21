@@ -110,7 +110,9 @@ cp deploy/runner/.env.example deploy/runner/.env
 chmod 600 deploy/runner/.env
 ```
 
-Edit `deploy/runner/.env`: set `CORRAL_SERVER_URL` to
+**The quick way:** in Corral open **Stable → Add machine** and run the command it gives you from `~/corral`. It writes `deploy/runner/.env`, builds and starts the runner, and prints the sign-in commands below ([stable.md](stable.md#adding-a-machine)). The rest of this section does the same by hand, with the shared token instead of a join token.
+
+Edit `deploy/runner/.env`: set `CORRAL_STABLE_URL` to
 `http://<home-server-tailnet-name>:4200` (use the configured host port), copy the
 shared `CORRAL_RUNNER_TOKEN`, and set the git author name/email. Choose a unique
 `CORRAL_RUNNER_NAME` such as `gaming-pc`. Slots default to the smaller CPU/memory budget count (2 CPUs and 2.5 GiB per slot, at least one); `CORRAL_RUNNER_SLOTS` overrides it. Default roles are
@@ -148,7 +150,7 @@ the shared tokens differ. Do not paste secrets or CLI credential files into logs
 or evidence. Recreate the container after login if its capabilities have not yet
 refreshed: `docker compose --env-file deploy/runner/.env -f deploy/runner/docker-compose.yml restart runner`.
 
-Open Corral's **Settings → Runner** page (`/settings/runner`) and confirm `gaming-pc` (or your configured name) is
+Open Corral's **Stable → Machines** page (`/stable`) and confirm `gaming-pc` (or your configured name) is
 online with the expected roles, slots and CLI availability. Its data volume
 preserves its runner identity across container recreation. Do not run `down -v`;
 that deletes the runner identity, worktrees and CLI logins.
@@ -177,7 +179,7 @@ git pull --ff-only origin main
 scripts/deploy/compose.sh --env-file deploy/runner/.env -f deploy/runner/docker-compose.yml up -d --build
 ```
 
-Confirm the runner reconnects in Settings → Runner. Check `GET /api/status`
+Confirm the runner reconnects in Stable → Machines. Check `GET /api/status`
 on the control plane: its `commit` should match `serverCommit`, with `behind`
 and `draining` both `false`. Resume the paused projects. Rebuilding preserves
 the named volumes and CLI logins. Plain `docker compose` would leave
@@ -208,7 +210,7 @@ or removed with `down` will not return: run the `up -d` command to enable it aga
 
 Reboot the PC and log in to Windows. **Before opening WSL or running any command**,
 open Corral from a browser (or another device) and confirm the configured runner
-returns online. Capture the Settings → Runner page and Task Scheduler's running task as
+returns online. Capture the Stable → Machines page and Task Scheduler's running task as
 reboot evidence. If it stays offline, inspect Task Scheduler history, the account
 and distro name, Tailscale's unattended mode, then Docker's enabled status and
 runner logs. A task registered as SYSTEM cannot see your user-owned distro.
@@ -265,7 +267,7 @@ systemctl list-timers corral-runner-update.timer
 
 After installing the timer, set `CORRAL_RUNNER_AUTO_UPDATE=true` in
 `deploy/runner/.env` and recreate the runner to enable automatic updates. Keep
-the default false for manual-only updates. Settings → Runner →
+the default false for manual-only updates. Stable → Machines →
 **Update now** requests a drain; the next minute's timer builds while existing
 runs finish, then replaces only the idle runner. Status shows the old and server
 commits, draining runs, waiting, offline during replacement, and the new commit

@@ -10,7 +10,8 @@ export const PAGE_PATTERNS = [
   '/inbox', '/inbox/[itemId]',
   '/settings', '/settings/[section]', '/settings/profile', '/settings/agents',
   '/settings/runner', '/settings/performance', '/settings/appearance',
-  '/agents', '/agents/[name]/[[runId]]'
+  '/agents', '/agents/[name]/[[runId]]',
+  '/stable'
 ] as const
 
 export const PERF_WINDOWS = ['1h', '24h', '7d'] as const

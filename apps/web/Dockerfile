@@ -14,6 +14,7 @@ COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY patches patches
 # All of it, not just package.json: Vite reads base.json when bundling core and contracts
 COPY packages/tsconfig packages/tsconfig
+COPY packages/stable/package.json packages/stable/
 COPY packages/core/package.json packages/core/
 COPY packages/contracts/package.json packages/contracts/
 COPY apps/web/package.json apps/web/
@@ -25,6 +26,7 @@ COPY layers/factory/package.json layers/factory/
 RUN --mount=type=cache,id=corral-pnpm,target=/pnpm/store,sharing=locked \
   pnpm install --store-dir /pnpm/store --frozen-lockfile --filter @corral/web...
 
+COPY packages/stable packages/stable
 COPY packages/core packages/core
 COPY packages/contracts packages/contracts
 COPY layers layers

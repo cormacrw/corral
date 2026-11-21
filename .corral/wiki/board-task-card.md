@@ -1,6 +1,6 @@
 # Board task card
 
-`apps/web/app/features/board/components/TaskCard.vue` is the one card for the desktop Board and
+`layers/factory/app/features/board/components/TaskCard.vue` is the one card for the desktop Board and
 `BoardMobile`. `docs/design/board.md` has the layout. The things that aren't
 obvious from it:
 

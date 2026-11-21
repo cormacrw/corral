@@ -17,4 +17,4 @@ Add new shapes to `readAudit` rather than migrating stored rows.
 `GET .../history` still returns details as stored.
 
 The task Activity tab lists every row whose detail has that `epicId`, so an action
-that stores `epicId` also needs wording in `epicHistoryText` (`apps/web/app/utils/labels.ts`).
+that stores `epicId` also needs wording in `epicHistoryText` (`layers/factory/app/utils/labels.ts`).
