@@ -2,6 +2,8 @@
 import { planThreadPath } from '#layers/factory/app/utils/routes'
 import { planAttention } from '#layers/factory/app/features/plan/utils/plan-attention'
 
+// Indented under a parent nav item, or a list of its own (Plan's sidebar)
+withDefaults(defineProps<{ nested?: boolean }>(), { nested: true })
 const { active, sessions: threads, remove: closeThread } = useOpenPlanSessions()
 const { threadColor } = useSidebarData()
 const STATUS_DOT: Record<string, string> = { needs_approval: 'bg-primary', question: 'bg-info', failed: 'bg-destructive' }
@@ -11,7 +13,7 @@ const STATUS_DOT: Record<string, string> = { needs_approval: 'bg-primary', quest
   <div
     v-if="threads.length"
     aria-label="Open Plan threads"
-    class="ms-3.5 flex max-h-64 flex-col gap-0.5 overflow-y-auto overscroll-contain border-s ps-2 group-data-[collapsible=icon]:hidden"
+    :class="['flex flex-col gap-0.5', nested && 'ms-3.5 max-h-64 overflow-y-auto overscroll-contain border-s ps-2']"
   >
     <div
       v-for="thread in threads"

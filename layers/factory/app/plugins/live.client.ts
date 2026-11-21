@@ -1,6 +1,8 @@
 import { connectQueries } from '#layers/factory/app/queries/live'
 import { startShell, useShell } from '#layers/factory/app/queries/shell'
 import { useLive } from '#layers/factory/app/queries/stream'
+import { usePlanThreads } from '#layers/factory/app/features/plan/composables/usePlanThreads'
+import { planAttention } from '#layers/factory/app/features/plan/utils/plan-attention'
 
 // Factory's live data, for the whole app whichever module is on screen, so
 // coming back to Factory shows current data at once. Events reach the query
@@ -24,6 +26,11 @@ export default defineNuxtPlugin({
     const shell = useShell()
     watch(() => shell.inboxCount, (count) => {
       badges.value = { ...badges.value, inbox: count }
+    }, { immediate: true })
+    // Plan's: open conversations waiting on you
+    const { threads } = usePlanThreads()
+    watch(() => shell.planSessions.filter(s => threads.value.includes(s.id) && planAttention(s)).length, (count) => {
+      badges.value = { ...badges.value, plan: count }
     }, { immediate: true })
   }
 })

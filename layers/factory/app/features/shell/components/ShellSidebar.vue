@@ -1,15 +1,12 @@
 <script setup lang="ts">
-import { planAttention } from '#layers/factory/app/features/plan/utils/plan-attention'
 import { ADD_PROJECT_PATH, PROJECT_PAGES, projectPath, SECTIONS } from '#layers/factory/app/utils/routes'
 
-// Factory's sidebar (design/app-shell.md): Home, Plan and projects. The
-// Inbox and Settings are in the module rail, agents and machines under
+// Factory's sidebar (design/app-shell.md): Home and projects. The Inbox,
+// Plan and Settings are in the module rail, agents and machines under
 // Stable, and search and your avatar in the shell's header.
 const { shell, counts, isActive, isExpanded, toggle } = useSidebarData()
-const { sessions: threads } = useOpenPlanSessions()
 const route = useRoute()
 
-const attentionCount = computed(() => threads.value.filter(s => planAttention(s)).length)
 const currentSlug = computed(() => typeof route.params.slug === 'string' ? route.params.slug : null)
 const COUNTED = new Set(['board', 'backlog'] as const)
 const counted = (page: string): page is 'board' | 'backlog' => COUNTED.has(page as 'board')
@@ -28,15 +25,6 @@ const counted = (page: string): page is 'board' | 'backlog' => COUNTED.has(page 
               icon="i-hugeicons-home-01"
               :active="isActive(SECTIONS.home.to)"
             />
-            <ShellNavItem
-              :to="SECTIONS.plan.to"
-              :label="SECTIONS.plan.label"
-              icon="i-hugeicons-message-01"
-              :active="isActive(SECTIONS.plan.to)"
-              :badge="attentionCount"
-              :badge-label="`${attentionCount} threads need attention`"
-            />
-            <ShellThreads />
           </UiSidebarMenu>
         </nav>
       </UiSidebarGroup>
