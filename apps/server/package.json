@@ -11,6 +11,7 @@
     "perf": "vitest run --config vitest.perf.config.ts"
   },
   "dependencies": {
+    "@corral/app-tools": "workspace:*",
     "@corral/contracts": "workspace:*",
     "@corral/core": "workspace:*",
     "@corral/db": "workspace:*",

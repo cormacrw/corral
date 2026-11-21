@@ -43,7 +43,7 @@ export async function startTestPostgres(options: { port?: number } = {}) {
   }
 }
 
-async function stop(postgres: EmbeddedPostgres | undefined): Promise<void> {
+export async function stop(postgres: EmbeddedPostgres | undefined): Promise<void> {
   // embedded-postgres.stop() waits for an exit event even if startup already
   // exited. Its child is needed here to handle that case and bound shutdown.
   const instance = postgres as unknown as { process?: ChildProcess } | undefined

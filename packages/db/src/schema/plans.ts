@@ -6,7 +6,6 @@ import {
   index,
   integer,
   jsonb,
-  pgTable,
   primaryKey,
   text,
   timestamp,
@@ -21,11 +20,12 @@ import { projects } from './projects.ts'
 // Import cycle with runs.ts: see the note there
 import { runs } from './runs.ts'
 import { tasks } from './tasks.ts'
+import { factory, plan } from './schemas.ts'
 
 // A conversation with the PM (D9, D30, design/plan.md), global or in one project.
 // The agent CLI's session ID is only a cache: the messages here are the
 // source of truth, and a lost session is reseeded from them.
-export const planSessions = pgTable('plan_sessions', {
+export const planSessions = plan.table('plan_sessions', {
   id: uuid().primaryKey().defaultRandom(),
   parentSessionId: uuid().references((): AnyPgColumn => planSessions.id, { onDelete: 'set null' }),
   projectId: uuid().references(() => projects.id, { onDelete: 'cascade' }),
@@ -45,7 +45,7 @@ export const planSessions = pgTable('plan_sessions', {
   updatedAt: updatedAt()
 }, t => [index().on(t.projectId, t.updatedAt), unique('sessions_project_id_unique').on(t.projectId, t.id)])
 
-export const planMessages = pgTable('plan_messages', {
+export const planMessages = plan.table('plan_messages', {
   senderSessionId: uuid().references(() => planSessions.id, { onDelete: 'set null' }),
   senderTitle: text(),
   id: uuid().primaryKey().defaultRandom(),
@@ -76,7 +76,7 @@ export const planMessages = pgTable('plan_messages', {
 // human approves the plan (D9, D10). A global session can plan for any project,
 // a project's session only for that project. A foreign key can't say that, so
 // migration 0060 enforces it with triggers on plans and plan_sessions.
-export const plans = pgTable('plans', {
+export const plans = factory.table('plans', {
   id: uuid().primaryKey().defaultRandom(),
   sessionId: uuid().notNull().references(() => planSessions.id, { onDelete: 'cascade' }),
   projectId: uuid().notNull().references(() => projects.id, { onDelete: 'cascade' }),
@@ -94,7 +94,7 @@ export const plans = pgTable('plans', {
   check('plans_approval_tuple', sql`(${t.approvedBy} is null) = (${t.approvedAt} is null) and (${t.status} <> 'approved' or (${t.approvedBy} is not null and ${t.approvedAt} is not null))`)
 ])
 
-export const planTasks = pgTable('plan_tasks', {
+export const planTasks = factory.table('plan_tasks', {
   planId: uuid().notNull().references(() => plans.id, { onDelete: 'cascade' }),
   // Null once a removed task has been deleted
   taskId: uuid().references(() => tasks.id, { onDelete: 'set null' }),
@@ -126,7 +126,7 @@ export interface PlanRevision extends PlanTaskContent {
 
 // The epics of a plan version, by the PM's key, so a revision keeps each
 // epic it still names (a plan can span several; plans.epicId is the first)
-export const planEpics = pgTable('plan_epics', {
+export const planEpics = factory.table('plan_epics', {
   dependsOn: jsonb().$type<string[]>().notNull().default([]),
   planId: uuid().notNull().references(() => plans.id, { onDelete: 'cascade' }),
   // Null once the epic has been deleted

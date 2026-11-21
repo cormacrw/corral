@@ -38,6 +38,7 @@ Until 2026-11-09, `decisions.md` was written as a log: each decision kept its or
 | D31 | Not recorded | COR-439 | COR-520 (vocabulary) |
 | D32 | Not recorded | — | 2026-11-02 (Hugeicons), 2026-11-03 (`reka-nova`) |
 | D33 | 2026-11-04 | — | — |
+| D35 | 2026-11-21 | — | Amended D14 (dev runs embedded Postgres), D34 (Stable's machines in the database) |
 | D34 | 2026-11-20 | — | Amended D7 (processes and packages), D8 (one database opener per app), D12 (`stable` container), D25 (join tokens and machine credentials; the runner listener moved from the server to Stable) |
 
 ## Amendment log

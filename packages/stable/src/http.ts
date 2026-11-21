@@ -1,9 +1,11 @@
 import type { UpgradeWebSocket } from 'hono/ws'
+import { appToolRoutes } from '@corral/app-tools'
 import { Hono } from 'hono'
 import { sharedTokenMatches, type Enrollment } from './enrollment.ts'
 import { RunnerOffline, RunnerOnline, type AppSession, type StableHub, type RunnerAuth } from './hub.ts'
 import { APPS_PATH, appToStableSchema, protocolMessageType, RUNNER_PATH, STABLE_CLOSE_CODES, STABLE_PROTOCOL_VERSION, type StableToApp } from './protocol.ts'
 import type { JoinToken } from './status.ts'
+import { stableTools } from './tools.ts'
 
 export interface StableHttpOptions {
   hub: StableHub
@@ -148,6 +150,8 @@ export function mountStable(root: Hono, upgradeWebSocket: UpgradeWebSocket, opti
   }
 
   root.route('/api/stable', stableApi(options))
+  // Stable's tools for the Plan agent, for apps holding the app token (D35)
+  if (options.appToken) root.route('/api/agent-tools', appToolRoutes('stable', stableTools(options.hub), options.appToken))
 }
 
 // The API the Stable module of the web app uses

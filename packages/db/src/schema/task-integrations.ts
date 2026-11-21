@@ -1,13 +1,14 @@
 import { ACTIVE_OPERATION_STATES, EPIC_FIX_KINDS, OPERATION_KINDS, OPERATION_STATES, type EpicFixReport, type EpicRebaseDecision, type GateCheck, type ResolutionReview } from '@corral/core'
 import { sql } from 'drizzle-orm'
-import { check, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
+import { check, index, integer, jsonb, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import { createdAt, sqlList, updatedAt } from './columns.ts'
 import { epics } from './epics.ts'
 import { tasks } from './tasks.ts'
+import { factory } from './schemas.ts'
 
 // Immutable identity per submission. Revisions insert another row; reviewed and
 // integrated commits belong to that submission, never to a mutable branch tip.
-export const taskSubmissions = pgTable('task_submissions', {
+export const taskSubmissions = factory.table('task_submissions', {
   id: uuid().primaryKey().defaultRandom(),
   taskId: uuid().notNull().references(() => tasks.id, { onDelete: 'cascade' }),
   sequence: integer().notNull(),
@@ -32,7 +33,7 @@ export const taskSubmissions = pgTable('task_submissions', {
 // expected target head is the compare-and-swap fence. Unknown results remain
 // reconciling until the remote ref has been read, never blindly replayed. An
 // epic has one active operation of either kind: that row is its writer lock.
-export const taskIntegrationOperations = pgTable('task_integration_operations', {
+export const taskIntegrationOperations = factory.table('task_integration_operations', {
   id: uuid().primaryKey().defaultRandom(),
   // Null for a rebase, which moves the whole epic rather than one submission
   submissionId: uuid().references(() => taskSubmissions.id, { onDelete: 'cascade' }),

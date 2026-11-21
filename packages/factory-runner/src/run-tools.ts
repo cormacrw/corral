@@ -1,4 +1,4 @@
-import { CORRAL_MCP_SERVER, outcomesFor, SPIKE_OPENS_NO_PR, TOOL_CALL_TIMEOUT_MS, toolsForJob, type AgentTool, type DesignForAgent, type RunJob, type RunnerMessage, type ServerMessage } from '@corral/contracts'
+import { CORRAL_MCP_SERVER, isDefinedTool, outcomesFor, SPIKE_OPENS_NO_PR, TOOL_CALL_TIMEOUT_MS, toolsForJob, type AgentTool, type DesignForAgent, type RunJob, type RunnerMessage, type ServerMessage } from '@corral/contracts'
 import { isAuthoringRole, isCommitOutcome, shortSha } from '@corral/core'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { MCP_TOOL_TIMEOUT_SECONDS } from './budgets.ts'
@@ -35,10 +35,15 @@ export class RunTools {
   // goes to the run `current` names; a warm process outlives its runs.
   serve(job: RunJob, current: () => Run | null): { mcpServers: Record<string, McpServer>, unregister: () => void } {
     const secret = randomBytes(24).toString('base64url')
+    // The PM also gets every other app's tools (D35): served from their specs,
+    // and forwarded by name for the server to route
+    const appTools = job.role === 'pm' ? job.appTools ?? [] : []
     const unregister = this.#server.register(secret, job.role, (tool, input) => {
       const run = current()
-      return run ? this.#call(run, tool, input) : Promise.resolve({ ok: false, error: RUN_OVER })
-    }, toolsForJob(job))
+      if (!run) return Promise.resolve({ ok: false, error: RUN_OVER })
+      if (run.ended || run.tools.outcomeAccepted) return Promise.resolve({ ok: false, error: RUN_OVER })
+      return isDefinedTool(tool) ? this.#call(run, tool, input) : this.#forward(run, tool, input)
+    }, toolsForJob(job), appTools)
     return { mcpServers: { [CORRAL_MCP_SERVER]: { type: 'http', url: this.#server.url(secret), toolTimeoutSeconds: MCP_TOOL_TIMEOUT_SECONDS } }, unregister }
   }
 
@@ -165,7 +170,7 @@ export class RunTools {
     return { ok: true, result: pushed.sha }
   }
 
-  #forward(run: Run, tool: AgentTool, input: unknown): Promise<ToolOutcome> {
+  #forward(run: Run, tool: AgentTool | string, input: unknown): Promise<ToolOutcome> {
     const callId = randomUUID()
     const message: RunnerMessage = { type: 'tool.call', callId, runId: run.job.runId, leaseEpoch: run.job.leaseEpoch, tool, input }
     if (!this.#connection.send(message)) return Promise.resolve({ ok: false, error: UNREACHABLE })

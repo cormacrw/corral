@@ -6,7 +6,6 @@ import {
   index,
   integer,
   jsonb,
-  pgTable,
   primaryKey,
   text,
   timestamp,
@@ -22,10 +21,11 @@ import { projects } from './projects.ts'
 // Import cycle with runs.ts: tasks.leaseRunId and runs.taskId point at each
 // other. See schema.ts.
 import { runs } from './runs.ts'
+import { factory } from './schemas.ts'
 
 // A reviewed unit of work: legacy task PR or PR-free epic submission (D27).
 // Status, counters and reason mirror core's TaskState; leases are the lock.
-export const tasks = pgTable('tasks', {
+export const tasks = factory.table('tasks', {
   id: uuid().primaryKey().defaultRandom(),
   projectId: uuid().notNull().references(() => projects.id, { onDelete: 'cascade' }),
   // Per-project number; the ref is `${project.prefix}-${number}` (D13)
@@ -108,7 +108,7 @@ export const tasks = pgTable('tasks', {
 ])
 
 // Each criterion must be individually verifiable (PRD §4.3)
-export const acceptanceCriteria = pgTable('acceptance_criteria', {
+export const acceptanceCriteria = factory.table('acceptance_criteria', {
   checkedByHuman: boolean().notNull().default(false),
   id: uuid().primaryKey().defaultRandom(),
   taskId: uuid().notNull().references(() => tasks.id, { onDelete: 'cascade' }),
@@ -120,7 +120,7 @@ export const acceptanceCriteria = pgTable('acceptance_criteria', {
 
 // `taskId` depends on `dependsOnId`. Cycles are rejected by core before writing.
 // Both ends are keyed through projectId, so an edge can't cross projects.
-export const taskDependencies = pgTable('task_dependencies', {
+export const taskDependencies = factory.table('task_dependencies', {
   projectId: uuid().notNull(),
   taskId: uuid().notNull(),
   dependsOnId: uuid().notNull(),
@@ -133,7 +133,7 @@ export const taskDependencies = pgTable('task_dependencies', {
   check('task_dependencies_not_self', sql`${t.taskId} <> ${t.dependsOnId}`)
 ])
 
-export const comments = pgTable('comments', {
+export const comments = factory.table('comments', {
   id: uuid().primaryKey().defaultRandom(),
   taskId: uuid().notNull().references(() => tasks.id, { onDelete: 'cascade' }),
   author: actor('author'),

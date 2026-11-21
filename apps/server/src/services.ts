@@ -1,5 +1,5 @@
 import { InboxMessages } from './inbox-message-service.ts'
-import type { Database } from '@corral/db'
+import { stableEnrollmentStorage, type Database } from '@corral/db'
 import { join } from 'node:path'
 import type { AppDeps } from './app.ts'
 import { LocalBlobStore, type BlobStore } from './blob-store.ts'
@@ -14,6 +14,8 @@ import { AGENT_TOOL_CONTRACT } from '@corral/contracts/agent-tools'
 import { FACTORY_APP } from '@corral/contracts'
 import { Enrollment, StableHub } from '@corral/stable'
 import { StableAppClient } from '@corral/stable/client'
+import { stableTools } from '@corral/stable/tools'
+import { AppToolbox, type ToolSource } from '@corral/app-tools'
 import { Transcripts } from './transcripts.ts'
 
 export interface ServiceOptions {
@@ -31,10 +33,10 @@ export interface ServiceOptions {
   // The server's build commit, which runners are expected to run
   buildSha?: string
   slowRequestMs?: number
-  // The standalone Stable service (D34). Without it Stable runs in this
-  // process, keeping enrolled machines in stableDataDir when given.
+  // The standalone Stable service (D34). Without it Stable runs in this process.
   stable?: { url: string, appToken: string } | undefined
-  stableDataDir?: string | undefined
+  // Apps besides Stable whose agent tools the PM gets (D35)
+  toolSources?: ToolSource[] | undefined
 }
 
 export type Services = Omit<AppDeps, 'db' | 'events' | 'actor'> & { github: GitHubClient, stableLink: StableAppClient | null }
@@ -48,9 +50,15 @@ export function createServices(options: ServiceOptions): Services {
     stableLink = new StableAppClient(options.stable.url, { app: FACTORY_APP, toolContract: AGENT_TOOL_CONTRACT, token: options.stable.appToken, peer: runner.peer })
     runner.link(stableLink)
   } else {
-    const enrollment = new Enrollment(options.stableDataDir ? join(options.stableDataDir, 'machines.json') : null)
+    // Enrolled machines live in the database's stable schema (D35); boot loads them
+    const enrollment = new Enrollment(stableEnrollmentStorage(db))
     runner.embed(new StableHub({ commit: runner.commit, enroller: enrollment }), enrollment)
   }
+  // Every other app's tools for the PM (D35): Stable's, in this process or
+  // over HTTP, and any app named in CORRAL_APP_TOOLS
+  const toolbox = new AppToolbox(options.toolSources ?? [])
+  if (stableLink && options.stable) toolbox.add({ kind: 'remote', app: 'stable', url: options.stable.url, token: options.stable.appToken })
+  else if (runner.embedded) toolbox.add({ kind: 'local', app: 'stable', tools: stableTools(runner.embedded.hub) })
   const blobs = options.blobs ?? new LocalBlobStore(options.blobDir ?? join(options.spoolDir, '..', 'blobs'))
   const transcripts = new Transcripts(options.spoolDir, blobs)
   const github = options.github ?? new RunnerGitHub(runner)
@@ -64,6 +72,7 @@ export function createServices(options: ServiceOptions): Services {
     transcripts,
     releaseNotes,
     publicUrl: options.publicUrl,
+    toolbox,
     ...(options.now && { now: options.now })
   })
   runner.setHandlers(orchestrator)

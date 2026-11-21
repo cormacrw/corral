@@ -1,4 +1,5 @@
-import { CORRAL_MCP_SERVER, isDefinedTool, toolDefinition, toolRefusal, type AgentTool, type DefinedTool } from '@corral/contracts'
+import { CORRAL_MCP_SERVER, isDefinedTool, toolDefinition, toolRefusal, type AgentTool, type AppToolSpec, type DefinedTool } from '@corral/contracts'
+import { z } from 'zod'
 import { errorText } from '@corral/core'
 import type { AgentRole } from '@corral/core'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -15,7 +16,7 @@ export type ToolOutcome =
   | { ok: true, result: unknown }
   | { ok: false, error: string }
 
-export type ToolHandler = (tool: AgentTool, input: Record<string, unknown>) => Promise<ToolOutcome>
+export type ToolHandler = (tool: AgentTool | string, input: Record<string, unknown>) => Promise<ToolOutcome>
 
 // Tool results may carry images (evidence screenshots, task attachments)
 interface ImageResult {
@@ -25,6 +26,8 @@ interface ImageResult {
 interface Route {
   role: AgentRole
   tools: readonly DefinedTool[]
+  // Other apps' tools, from their JSON Schema specs (D35)
+  appTools: readonly AppToolSpec[]
   handler: ToolHandler
 }
 
@@ -52,8 +55,8 @@ export class ToolServer {
   }
 
   // Exposes the given tools at a secret path until the returned function is called
-  register(secret: string, role: AgentRole, handler: ToolHandler, tools: readonly DefinedTool[]): () => void {
-    this.#routes.set(secret, { role, tools, handler })
+  register(secret: string, role: AgentRole, handler: ToolHandler, tools: readonly DefinedTool[], appTools: readonly AppToolSpec[] = []): () => void {
+    this.#routes.set(secret, { role, tools, appTools, handler })
     return () => this.#routes.delete(secret)
   }
 
@@ -97,6 +100,13 @@ export class ToolServer {
         return toContent(outcome, name === 'list_tasks' ? undefined : 2)
       })
     }
+    for (const spec of route.appTools) {
+      if (isDefinedTool(spec.name)) continue
+      server.registerTool(spec.name, { description: spec.description, inputSchema: inputShape(spec.inputSchema) }, async (input: Record<string, unknown>) => {
+        const outcome = await route.handler(spec.name, input).catch((error: unknown): ToolOutcome => ({ ok: false, error: errorText(error) }))
+        return toContent(outcome, 2)
+      })
+    }
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true })
     res.on('close', () => {
       void transport.close()
@@ -105,6 +115,18 @@ export class ToolServer {
     await server.connect(transport)
     await transport.handleRequest(req, res, body)
   }
+}
+
+// An app tool's input, from its JSON Schema. A schema zod can't rebuild
+// takes any object, and the owning app checks it.
+function inputShape(schema: Record<string, unknown>): z.ZodRawShape {
+  try {
+    const rebuilt = z.fromJSONSchema(schema as Parameters<typeof z.fromJSONSchema>[0])
+    if (rebuilt instanceof z.ZodObject) return rebuilt.shape
+  } catch {
+    // Falls through to any object
+  }
+  return {}
 }
 
 // Null when the body isn't JSON

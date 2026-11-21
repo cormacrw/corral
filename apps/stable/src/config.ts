@@ -1,6 +1,3 @@
-import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
-
 // Everything environment-specific comes from env vars (D12). The defaults are
 // for local development only; the image sets every value explicitly.
 export interface StableConfig {
@@ -14,8 +11,9 @@ export interface StableConfig {
   runnerToken: string | undefined
   // Apps (Factory, Docs, …) attach with this
   appToken: string
-  // Holds machines.json: join tokens and machine credentials, hashed
-  dataDir: string
+  // The Corral database (D35); Stable keeps its machines in the stable
+  // schema. Unset keeps them in memory, forgotten on restart.
+  databaseUrl: string | undefined
   // What "Add machine" tells a new machine to dial, and to clone
   joinUrl: string | undefined
   repositoryUrl: string | undefined
@@ -33,7 +31,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): StableConfig {
     runnerListen: env.CORRAL_RUNNER_LISTEN ? parseListen(env.CORRAL_RUNNER_LISTEN) : undefined,
     runnerToken: env.CORRAL_RUNNER_TOKEN || undefined,
     appToken: env.CORRAL_STABLE_APP_TOKEN,
-    dataDir: resolve(env.CORRAL_STABLE_DATA_DIR || join(homedir(), '.corral', 'stable')),
+    databaseUrl: env.CORRAL_DATABASE_URL || undefined,
     joinUrl: env.CORRAL_STABLE_JOIN_URL || undefined,
     repositoryUrl: env.CORRAL_STABLE_REPOSITORY_URL || undefined,
     buildSha: env.CORRAL_BUILD_SHA || 'development'

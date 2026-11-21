@@ -11,6 +11,10 @@ import { join } from 'node:path'
 import pg from 'pg'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { openDatabase, type DatabaseLocation } from './client.ts'
+import { SEARCH_PATH } from './schema/schemas.ts'
+
+// Raw connections see every app's schema, as the apps' own do (D35)
+const SET_PATH = `SET search_path TO ${SEARCH_PATH}`
 import { requireDatabase } from './testing.ts'
 
 const migrationsFolder = join(import.meta.dirname, '..', 'migrations')
@@ -494,6 +498,7 @@ describe('migrations', () => {
     const before = await migrationsBefore('0028_complex_clint_barton')
     cleanup.push(() => rm(before, { recursive: true, force: true }))
     const client = new PGlite()
+    await client.exec(SET_PATH)
     cleanup.push(() => client.close())
     const db = drizzle(client, { casing: 'snake_case' })
     await migrate(db, { migrationsFolder: before })
@@ -513,6 +518,7 @@ describe('migrations', () => {
     const before = await migrationsBefore('0015_task_bug_spike')
     cleanup.push(() => rm(before, { recursive: true, force: true }))
     const client = new PGlite()
+    await client.exec(SET_PATH)
     cleanup.push(() => client.close())
     const db = drizzle(client, { casing: 'snake_case' })
     await migrate(db, { migrationsFolder: before })
@@ -548,6 +554,7 @@ describe('migrations', () => {
     const before = await migrationsBefore('0016_design_tasks')
     cleanup.push(() => rm(before, { recursive: true, force: true }))
     const client = new PGlite()
+    await client.exec(SET_PATH)
     cleanup.push(() => client.close())
     const db = drizzle(client, { casing: 'snake_case' })
     await migrate(db, { migrationsFolder: before })
@@ -591,6 +598,7 @@ describe('migrations', () => {
     const before = await migrationsBefore('0023_third_mandrill')
     cleanup.push(() => rm(before, { recursive: true, force: true }))
     const client = new PGlite()
+    await client.exec(SET_PATH)
     cleanup.push(() => client.close())
     const db = drizzle(client, { casing: 'snake_case' })
     await migrate(db, { migrationsFolder: before })
@@ -814,6 +822,7 @@ describe('migrations', () => {
       const dataDir = await mkdtemp(join(tmpdir(), 'corral-pgdata-'))
       cleanup.push(() => rm(dataDir, { recursive: true, force: true }))
       const client = new PGlite(dataDir)
+      await client.exec(SET_PATH)
       const db = drizzle(client, { casing: 'snake_case' })
       await migrate(db, { migrationsFolder: before })
       await seed(db)
@@ -837,6 +846,7 @@ describe('migrations', () => {
   async function open(driver: 'pglite' | 'postgres') {
     if (driver === 'pglite') {
       const client = new PGlite()
+      await client.exec(SET_PATH)
       cleanup.push(() => client.close())
       const db = drizzle(client, { casing: 'snake_case' })
       return { db, migrate: (folder: string) => migrate(db, { migrationsFolder: folder }) }
@@ -852,7 +862,7 @@ describe('migrations', () => {
     })
     const url = new URL(adminUrl)
     url.pathname = `/${name}`
-    const pool = new pg.Pool({ connectionString: url.href })
+    const pool = new pg.Pool({ connectionString: url.href, options: `-c search_path=${SEARCH_PATH.replaceAll(' ', '')}` })
     cleanup.unshift(() => pool.end())
     const db = drizzlePg(pool, { casing: 'snake_case' })
     return { db, url: url.href, migrate: (folder: string) => migratePg(db, { migrationsFolder: folder }) }

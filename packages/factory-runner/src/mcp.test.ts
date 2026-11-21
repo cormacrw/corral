@@ -1,4 +1,4 @@
-import { advertisedPlanInput, outcomesFor, pmActionTools, pmDirectTools, ROLE_TOOLS, toolsForJob, type AgentTool } from '@corral/contracts'
+import { advertisedPlanInput, outcomesFor, pmActionTools, pmDirectTools, ROLE_TOOLS, toolsForJob, type AgentTool, type AppToolSpec } from '@corral/contracts'
 import { z } from 'zod'
 import { TASK_TYPES, type AgentRole } from '@corral/core'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -17,8 +17,8 @@ describe('ToolServer', () => {
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
   const attachmentId = '0b7c2a8e-6f1d-4c3a-9e5b-2d4f6a8c0e1f'
 
-  async function connect(role: AgentRole) {
-    const calls: { tool: AgentTool, input: Record<string, unknown> }[] = []
+  async function connect(role: AgentRole, appTools: AppToolSpec[] = []) {
+    const calls: { tool: AgentTool | string, input: Record<string, unknown> }[] = []
     const secret = `test-${role}`
     tools.register(secret, role, async (tool, input) => {
       calls.push({ tool, input })
@@ -28,11 +28,20 @@ describe('ToolServer', () => {
           : { ok: false, error: `${String(input.attachmentId)} isn't an attachment in this project` }
       }
       return { ok: true, result: { ref: input.taskRef ?? 'own task' } }
-    }, toolsForJob({ role }))
+    }, toolsForJob({ role }), appTools)
     const client = new Client({ name: 'test', version: '1' })
     await client.connect(new StreamableHTTPClientTransport(new URL(tools.url(secret))))
     return { client, calls }
   }
+
+  it('serves another app\'s tool from its JSON Schema and hands its calls on by name', async () => {
+    const spec: AppToolSpec = { app: 'stable', name: 'stable_update_machine', description: 'Update a machine', inputSchema: { type: 'object', properties: { machine: { type: 'string' } }, required: ['machine'], additionalProperties: false }, confirm: 'always' }
+    const { client, calls } = await connect('pm', [spec])
+    const listed = await client.listTools()
+    expect(listed.tools.find(t => t.name === 'stable_update_machine')).toMatchObject({ description: 'Update a machine', inputSchema: expect.objectContaining({ required: ['machine'] }) })
+    await client.callTool({ name: 'stable_update_machine', arguments: { machine: 'gaming-pc' } })
+    expect(calls).toEqual([{ tool: 'stable_update_machine', input: { machine: 'gaming-pc' } }])
+  })
 
   it('uses the shared plan schema, including defaults, metadata and field errors', async () => {
     const { client, calls } = await connect('pm')

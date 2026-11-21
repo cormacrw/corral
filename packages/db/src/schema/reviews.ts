@@ -1,15 +1,16 @@
 import type { CriterionVerdict, EpicReviewFinding } from '@corral/core'
 import { sql } from 'drizzle-orm'
-import { check, foreignKey, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
+import { check, foreignKey, index, integer, jsonb, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import { actor, createdAt } from './columns.ts'
 import { evidenceKind, reviewVerdict } from './enums.ts'
 import { epics } from './epics.ts'
 import { agents, runs } from './runs.ts'
 import { acceptanceCriteria, tasks } from './tasks.ts'
+import { factory } from './schemas.ts'
 
 // One reviewer verdict per round and commit (flows.md step 6). The per
 // criterion verdicts are what the UI shows as "met" (design/task.md).
-export const reviews = pgTable('reviews', {
+export const reviews = factory.table('reviews', {
   id: uuid().primaryKey().defaultRandom(),
   taskId: uuid().notNull().references(() => tasks.id, { onDelete: 'cascade' }),
   runId: uuid().notNull().references(() => runs.id, { onDelete: 'cascade' }),
@@ -29,7 +30,7 @@ export const reviews = pgTable('reviews', {
 // this row says what it proves. `round` is the task's review round when it
 // was attached, so each revision needs its own evidence. A `note` is a
 // written explanation with no file (D21): its text is the evidence.
-export const evidence = pgTable('evidence', {
+export const evidence = factory.table('evidence', {
   id: uuid().primaryKey().defaultRandom(),
   // Null for a PM file shared in its Plan conversation, owned by runId.
   taskId: uuid().references(() => tasks.id, { onDelete: 'cascade' }),
@@ -60,7 +61,7 @@ export const evidence = pgTable('evidence', {
 ])
 
 // Integration reports are immutable; the epic lock serializes round allocation.
-export const epicReviewRounds = pgTable('epic_review_rounds', {
+export const epicReviewRounds = factory.table('epic_review_rounds', {
   id: uuid().primaryKey().defaultRandom(),
   epicId: uuid().notNull().references(() => epics.id, { onDelete: 'cascade' }),
   runId: uuid().notNull().references(() => runs.id, { onDelete: 'cascade' }),

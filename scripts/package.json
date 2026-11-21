@@ -15,6 +15,7 @@
     "vitest": "catalog:"
   },
   "dependencies": {
-    "@corral/contracts": "workspace:*"
+    "@corral/contracts": "workspace:*",
+    "@corral/db": "workspace:*"
   }
 }

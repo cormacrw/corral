@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import pg from 'pg'
 import { attemptAll, operationError } from './failures.ts'
 import * as schema from './schema.ts'
+import { SEARCH_PATH } from './schema/schemas.ts'
 import { DEFAULT_SLOW_QUERY_MS, timedDriver } from './query-timing.ts'
 
 // Postgres when deployed and in CI; PGlite in development and tests (D14)
@@ -75,14 +76,16 @@ export async function openDatabase(location: DatabaseLocation, options: OpenOpti
   const slowQueryMs = options.slowQueryMs ?? DEFAULT_SLOW_QUERY_MS
   if (location.driver === 'postgres') {
     // Migrations may take as long as they take, so they run before the limit
-    const migrating = postgresPool(location.url)
+    const migrating = postgresPool(location.url, { options: SEARCH_PATH_OPTION })
     try {
-      await migrateNodePg(drizzleNodePg(migrating, { schema, casing }), { migrationsFolder })
+      // Every app opens the one database (D35) and may start at once: one
+      // migrates while the others wait on this lock, then find nothing to do
+      await withMigrationLock(migrating, () => migrateNodePg(drizzleNodePg(migrating, { schema, casing }), { migrationsFolder }))
     } catch (error) {
       throw operationError('Migrating the Postgres database', error, await attemptAll([() => migrating.end()]), location.url)
     }
     await migrating.end()
-    const pool = postgresPool(location.url, { statement_timeout: STATEMENT_TIMEOUT_MS })
+    const pool = postgresPool(location.url, { statement_timeout: STATEMENT_TIMEOUT_MS, options: SEARCH_PATH_OPTION })
     return { db: drizzleNodePg(timedDriver(pool, slowQueryMs), { schema, casing }), close: () => pool.end() }
   }
 
@@ -94,11 +97,32 @@ export async function openDatabase(location: DatabaseLocation, options: OpenOpti
   reportPgliteWarnings(client)
   const db = drizzlePglite(timedDriver(client, slowQueryMs), { schema, casing })
   try {
+    // Unqualified CREATEs in older migrations still land in public: the path
+    // skips a schema until 0069 creates it
+    await client.exec(`SET search_path TO ${SEARCH_PATH}`)
     await migratePglite(db, { migrationsFolder })
   } catch (error) {
     throw operationError('Migrating the PGlite database', error, await attemptAll([() => client.close()]))
   }
   return { db, close: () => client.close() }
+}
+
+const SEARCH_PATH_OPTION = `-c search_path=${SEARCH_PATH.replaceAll(' ', '')}`
+
+// Any fixed number: the lock only has to mean the same to every app
+const MIGRATION_LOCK = 4_217_001
+
+async function withMigrationLock<T>(pool: pg.Pool, migrate: () => Promise<T>): Promise<T> {
+  // Unreachable: migrating fails the same way, and says so better
+  const holder = await pool.connect().catch(() => null)
+  if (!holder) return migrate()
+  try {
+    await holder.query('select pg_advisory_lock($1)', [MIGRATION_LOCK])
+    return await migrate()
+  } finally {
+    await holder.query('select pg_advisory_unlock($1)', [MIGRATION_LOCK]).catch(() => {})
+    holder.release()
+  }
 }
 
 // CORRAL_DATABASE_URL set means Postgres; unset means PGlite under the

@@ -50,14 +50,15 @@ Each decision has an ID so code comments, commits and PRs can refer to it (e.g. 
 
 **Why:** A personal software factory runs more than one codebase. Planning, review and agent capacity are shared, while task state belongs to one repo.
 
-### D14 — Postgres in Docker for the deployed instance; PGlite for development and tests
+### D14 — Postgres in Docker for the deployed instance; PGlite for tests
 
 **Decision:** `packages/db` has one Drizzle schema (Postgres dialect) and two drivers, chosen by configuration:
 
 | Where | Database | How it's chosen |
 |---|---|---|
 | Deployed instance (D12) | **Postgres**, its own container and volume | `CORRAL_DATABASE_URL` is set |
-| `pnpm dev`, one per checkout or worktree | **PGlite**, in `.corral/server/pgdata/` | `CORRAL_DATABASE_URL` is unset |
+| `pnpm dev`, one per checkout or worktree | **Embedded Postgres**, in `.corral/postgres/`, shared by every app's process (D35) | `pnpm dev` starts it and sets `CORRAL_DATABASE_URL` |
+| `pnpm dev:demo` | **PGlite**, in `.corral/demo/server/pgdata/` | `CORRAL_DATABASE_URL` is unset |
 | Unit tests | **PGlite**, in memory, one database per test file | Test helper |
 | CI database tests | **Postgres**, a service container | `CORRAL_DATABASE_URL` is set |
 
@@ -160,7 +161,7 @@ Each decision has an ID so code comments, commits and PRs can refer to it (e.g. 
 - `stable`: the runner network's hub (D34).
 - `runner`: Node/TypeScript daemon that dials out to Stable over WebSocket, spawns agents, and carries each app's runner code.
 
-Shared code lives in `packages/stable` (the network's protocol, hub and app link), `packages/stable-runner` (every runner's connection and agent CLI adapters), `packages/factory-runner` (Factory's runner code), `packages/contracts`, `packages/core` (pure domain logic) and `packages/db` (Drizzle; Postgres deployed, PGlite in development and tests, D14). Node 26 runs the TypeScript directly.
+Shared code lives in `packages/stable` (the network's protocol, hub and app link), `packages/stable-runner` (every runner's connection and agent CLI adapters), `packages/factory-runner` (Factory's runner code), `packages/contracts`, `packages/core` (pure domain logic) and `packages/db` (Drizzle, one database with a schema per app, D35; Postgres deployed and in `pnpm dev`, PGlite in tests and the demo, D14). Node 26 runs the TypeScript directly.
 
 Details, runner rules and resource estimates are in [architecture.md](architecture.md).
 
@@ -178,6 +179,17 @@ Details, runner rules and resource estimates are in [architecture.md](architectu
 - Still single-user (D1). Cross-app slot claims aren't atomic: two apps that place onto a runner's last slot at once can both have it, which the runner tolerates. Until a second app exists that can't happen.
 
 **Why:** Runners are the expensive, hard-to-set-up part: hardware, CLIs signed in, toolchains. A documentation store needs the same machines and agents as Factory, and shouldn't need Factory running to use them, or a second fleet. Keeping the network ignorant of what apps do keeps adding an app a matter of one package on each side.
+
+### D35 — One Corral database, a schema per app; Plan's agent works across every app
+
+**Decision:** Corral has one database. Each app keeps its tables in its own Postgres schema: `factory`, `plan` (conversations and messages), `stable` (enrolled machines and join tokens), and `corral` for what every app shares (people). Plan is a top-level module, and its agent uses every app's tools, not only Factory's.
+
+- **One database, separate schemas.** Foreign keys may cross schemas, since it's one database: Factory's runs and proposed plans still point at Plan's conversations. Every connection puts all the schemas on its search path, so raw SQL and older triggers find tables unqualified. Drizzle defines each table in its app's schema (`packages/db/src/schema/schemas.ts`), and migration 0069 moved the existing tables out of `public`. Migrations stay one stream, run by whichever app starts first under an advisory lock.
+- **Every process opens it.** The Stable service stores its machines there (it used to keep a JSON file). `pnpm dev` starts one embedded Postgres in `.corral/postgres` that every process shares, replacing the per-checkout PGlite of D14 for development. Tests and `pnpm dev:demo` still use PGlite, with Stable inside the Factory server.
+- **Agent tools from every app.** An app publishes its tools for the Plan agent through `@corral/app-tools`: name, description, input as JSON Schema, and whether a human must confirm. A tool outside Factory is named for its app (`stable_update_machine`). The Factory server gathers the catalogues (Stable's always; others from `CORRAL_APP_TOOLS`), offers them with each PM turn, and the runner serves them over the turn's MCP server like Factory's own. A call goes back to the owning app; one that needs confirming becomes the same confirm card as Factory's (D30), and Confirm calls the app again with the human's approval. Apps check the shared app token.
+- **Plan in the web app** is its own module in the rail, with its own sidebar of conversations. Its conversations, turns and tools still run through the Factory server for now: moving the Plan agent into its own server is the next step, and the schemas already allow it.
+
+**Why:** One database keeps the links between apps real (a plan proposes Factory tasks; a run belongs to a conversation) without each app copying the others' data, while schemas keep each app's tables its own. The human talks to one agent, so it should reach every part of Corral, and each app should only have to describe its tools, not know the agent.
 
 ### D32 — The web app uses shadcn-nuxt, not Nuxt UI
 

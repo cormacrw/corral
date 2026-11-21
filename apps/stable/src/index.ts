@@ -14,7 +14,7 @@ console.log([
   'Stable ready',
   `  Runners and apps  ${internal!.replace(/^http/, 'ws')}`,
   ...(external ? [`  Remote runners    ${external.replace(/^http/, 'ws')}/runner`] : []),
-  `  Machines          ${config.dataDir}`
+  `  Machines          ${config.databaseUrl ? 'the Corral database (stable schema)' : 'in memory: set CORRAL_DATABASE_URL to keep them'}`
 ].join('\n'))
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

@@ -19,9 +19,8 @@ afterEach(async () => {
 })
 
 async function stable(options: { runnerToken?: string, external?: boolean } = {}): Promise<RunningStable> {
-  const dataDir = await mkdtemp(join(tmpdir(), 'stable-'))
-  const running = await startStable({ host: '127.0.0.1', port: 0, runnerListen: options.external ? { host: '127.0.0.1', port: 0 } : undefined, runnerToken: options.runnerToken, appToken: APP_TOKEN, dataDir, joinUrl: 'http://stable.test:4200', repositoryUrl: undefined, buildSha: 'abc' })
-  cleanups.push(() => rm(dataDir, { recursive: true, force: true }), () => running.stop())
+  const running = await startStable({ host: '127.0.0.1', port: 0, runnerListen: options.external ? { host: '127.0.0.1', port: 0 } : undefined, runnerToken: options.runnerToken, appToken: APP_TOKEN, databaseUrl: undefined, joinUrl: 'http://stable.test:4200', repositoryUrl: undefined, buildSha: 'abc' })
+  cleanups.push(() => running.stop())
   return running
 }
 

@@ -33,17 +33,28 @@ async function timeQuery<T>(sql: string, slowQueryMs: number, run: () => Promise
 
 // Drizzle calls the promise-based driver API. Preserve the real receiver for
 // driver internals, and wrap acquired transaction clients as well as the pool.
+// Postgres only takes bare table names after FOR UPDATE OF, and Drizzle
+// writes them with their schema since tables moved into app schemas (D35).
+// The table is still the one the query names, so dropping the schema there
+// changes nothing else.
+const LOCKING_CLAUSE = /\bfor (?:no key update|key share|update|share) of /i
+
+export function unqualifyLocking(text: string): string {
+  const at = text.search(LOCKING_CLAUSE)
+  if (at < 0) return text
+  return text.slice(0, at) + text.slice(at).replace(/"[a-z_][a-z0-9_]*"\."([a-z_][a-z0-9_]*)"/g, '"$1"')
+}
+
 export function timedDriver<T extends object>(client: T, slowQueryMs: number): T {
   return new Proxy(client, {
     get(target, key) {
       const value: unknown = Reflect.get(target, key, target)
       if (typeof value !== 'function') return value
       if (key === 'query') {
-        return (query: string | { text: string }, ...args: unknown[]) => timeQuery(
-          typeof query === 'string' ? query : query.text,
-          slowQueryMs,
-          () => value.call(target, query, ...args)
-        )
+        return (raw: string | { text: string }, ...args: unknown[]) => {
+          const query = typeof raw === 'string' ? unqualifyLocking(raw) : { ...raw, text: unqualifyLocking(raw.text) }
+          return timeQuery(typeof query === 'string' ? query : query.text, slowQueryMs, () => value.call(target, query, ...args))
+        }
       }
       if (key === 'connect') {
         return async () => timedDriver(await value.call(target), slowQueryMs)

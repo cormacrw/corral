@@ -1,14 +1,15 @@
 import { sql } from 'drizzle-orm'
-import { check, index, integer, jsonb, pgTable, text, unique, uuid } from 'drizzle-orm/pg-core'
+import { check, index, integer, jsonb, text, unique, uuid } from 'drizzle-orm/pg-core'
 import { createdAt, updatedAt } from './columns.ts'
 import { designVersionStatus } from './enums.ts'
 import { planSessions } from './plans.ts'
 import { tasks } from './tasks.ts'
+import { factory } from './schemas.ts'
 
 // One submission to a design task (D20), numbered 1..n per task. The bundle,
 // spec and screenshots are immutable blobs (D8), so a version outlives
 // force-pushes and branch deletion; only its status and feedback change.
-export const designVersions = pgTable('design_versions', {
+export const designVersions = factory.table('design_versions', {
   id: uuid().primaryKey().defaultRandom(),
   taskId: uuid().notNull().references(() => tasks.id, { onDelete: 'cascade' }),
   version: integer().notNull(),
@@ -34,7 +35,7 @@ export const designVersions = pgTable('design_versions', {
 
 // A build task's pin to the approved design version it builds and the
 // screens (ids from design.md) it covers (D20). One per task.
-export const taskDesignPins = pgTable('task_design_pins', {
+export const taskDesignPins = factory.table('task_design_pins', {
   taskId: uuid().primaryKey().references(() => tasks.id, { onDelete: 'cascade' }),
   designVersionId: uuid().notNull().references(() => designVersions.id, { onDelete: 'cascade' }),
   screens: jsonb().$type<string[]>().notNull().default([]),

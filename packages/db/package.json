@@ -5,7 +5,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./testing": "./src/testing.ts",
-    "./test-setup": "./src/test-setup.ts"
+    "./test-setup": "./src/test-setup.ts",
+    "./dev-postgres": "./src/dev-postgres.ts"
   },
   "scripts": {
     "generate": "drizzle-kit generate",

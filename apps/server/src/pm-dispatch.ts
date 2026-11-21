@@ -1,3 +1,4 @@
+import type { AppToolbox } from '@corral/app-tools'
 import type { RunJob } from '@corral/contracts'
 import { ACTIVE_RUN_STATES, errorText, isAgentPaused, leaseExpiry } from '@corral/core'
 import { schema, type Database, type Executor, type PlanSessionRow, type RunRow } from '@corral/db'
@@ -23,6 +24,8 @@ interface PmDispatchDeps {
   ending: Pick<RunEnding, 'note' | 'interrupted' | 'publish'>
   placement: Pick<Placement, 'exclusive' | 'pickRunner' | 'dispatch' | 'recordRunner'>
   merges: { readonly inFlight: number }
+  // Other apps' tools, offered to each turn (D35)
+  toolbox?: AppToolbox | undefined
 }
 
 export class PmDispatch {
@@ -99,6 +102,7 @@ export class PmDispatch {
     const leaseExpiresAt = leaseExpiry(this.#d.now())
     await this.updatePhase()
     if (!runner.online || gate.stopped || gate.finishingUpdate) return
+    const appTools = await this.#d.toolbox?.specs() ?? []
     const due = await placement.exclusive(() => db.transaction(async (tx) => {
       const pmAgents = await tx.select().from(agents).where(eq(agents.role, 'pm')).orderBy(asc(agents.createdAt)).for('update')
       const picked: { id: string, runnerId: string, note: string | null, job: PendingPmJob }[] = []
@@ -145,7 +149,7 @@ export class PmDispatch {
       if (!ctx) continue
       try {
         if (note) await this.#d.ending.note(id, note)
-        await placement.dispatch(ctx, { ...job, runId: id, runNumber: ctx.run.number, leaseEpoch: ctx.run.leaseEpoch! } as RunJob, STOP.turnOffline)
+        await placement.dispatch(ctx, { ...job, ...(appTools.length && { appTools }), runId: id, runNumber: ctx.run.number, leaseEpoch: ctx.run.leaseEpoch! } as RunJob, STOP.turnOffline)
       } catch (error) {
         console.error(`Starting PM turn ${id} failed`, error)
         await this.#d.ending.interrupted(ctx, `The turn couldn't start: ${errorText(error)}`).catch(failure => console.error(`Ending PM turn ${id} failed`, failure))

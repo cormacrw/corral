@@ -95,7 +95,12 @@ services:
       args:
         CORRAL_BUILD_SHA: ${CORRAL_BUILD_SHA:-development}
     container_name: corral-stable
+    depends_on:
+      postgres:
+        condition: service_healthy
     environment:
+      # The one Corral database; Stable's machines are in its stable schema (D35)
+      CORRAL_DATABASE_URL: postgres://corral:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/corral
       CORRAL_STABLE_APP_TOKEN: ${CORRAL_STABLE_APP_TOKEN:?set CORRAL_STABLE_APP_TOKEN in .env}
       # Optional with enrolled machines, which have their own credentials
       CORRAL_RUNNER_TOKEN: ${CORRAL_RUNNER_TOKEN:-}
@@ -108,8 +113,6 @@ services:
       # Bind the HOST to its Tailscale IPv4 address, never 0.0.0.0.
       # 4300 (Stable's API and app sockets) is deliberately not published.
       - "${CORRAL_RUNNER_BIND_ADDRESS:-127.0.0.1}:${CORRAL_RUNNER_PORT:-4200}:4200"
-    volumes:
-      - stable-data:/data/stable
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4300/api/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
       interval: 15s
@@ -184,8 +187,6 @@ volumes:
   # Back up server-data (blobs) and postgres-data; the rest is a cache
   server-data:
   postgres-data:
-  # Enrolled machines' hashed credentials: back it up, or re-add the machines
-  stable-data:
   runner-data:
   claude-config:
   codex-config:

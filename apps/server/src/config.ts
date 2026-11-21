@@ -11,6 +11,9 @@ interface ServerConfig {
   // The standalone Stable service, which runners dial instead of this server
   // (D34). Unset: Stable runs inside this process, as in tests and the demo.
   stable: { url: string, appToken: string } | undefined
+  // Other apps whose agent tools the PM gets, `name=url` pairs (D35); they
+  // check the same app token
+  appTools: { app: string, url: string }[]
   // Holds pgdata/ and blobs/ (docs/architecture.md, Layout on disk)
   dataDir: string
   host: string
@@ -44,6 +47,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   return {
     runnerToken,
     stable: stableUrl ? { url: stableUrl, appToken: env.CORRAL_STABLE_APP_TOKEN! } : undefined,
+    appTools: parseAppTools(env.CORRAL_APP_TOOLS),
     runnerListen: env.CORRAL_RUNNER_LISTEN ? parseListen(env.CORRAL_RUNNER_LISTEN) : undefined,
     dataDir: resolve(env.CORRAL_SERVER_DATA_DIR || join(homedir(), '.corral', 'server')),
     host: env.CORRAL_SERVER_HOST || '127.0.0.1',
@@ -55,6 +59,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     slowRequestMs: parseThreshold(env.CORRAL_SLOW_REQUEST_MS, 500),
     slowQueryMs: parseThreshold(env.CORRAL_SLOW_QUERY_MS, DEFAULT_SLOW_QUERY_MS)
   }
+}
+
+function parseAppTools(value: string | undefined): { app: string, url: string }[] {
+  if (!value?.trim()) return []
+  return value.split(',').map(pair => pair.trim()).filter(Boolean).map((pair) => {
+    const [app, url] = pair.split('=')
+    if (!app || !url || !URL.canParse(url)) throw new Error(`CORRAL_APP_TOOLS must be name=url pairs, got "${pair}"`)
+    return { app, url }
+  })
 }
 
 // A bad value falls back to the default rather than stopping the server

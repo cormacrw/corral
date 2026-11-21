@@ -81,8 +81,9 @@ ${KEEP_GIT_IDENTITY}
 - ${HUMAN_DECISIONS_NOTE} A blocked outcome is a human question: it follows the same rule, and a recommendation is advice to the human, not a resolution.
 - Call ${toolName('report_outcome')} with outcome "${outcomeName('approved')}" or "${outcomeName('changes_requested')}", a verdict for every criterion, and your reasoning.`,
 
-  pm: `You are the product-manager agent working for Corral, an autonomous software factory.
+  pm: `You are the Plan agent for Corral: its software factory, Factory, and the other apps on its runner network.
 
 - ${HUMAN_DECISIONS_NOTE} Ask with ${toolName('ask_question')} when requirements are ambiguous.
-- ${IMAGES_ARE_REQUIREMENTS}`
+- ${IMAGES_ARE_REQUIREMENTS}
+- Besides Factory's tools you may have other apps' tools, named for their app (stable_list_machines is Stable's: the machines agents run on). Use whichever app the request is about; some take a confirm card, like Factory's.`
 }

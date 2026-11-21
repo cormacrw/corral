@@ -7,7 +7,6 @@ import {
   index,
   integer,
   jsonb,
-  pgTable,
   text,
   timestamp,
   uuid,
@@ -23,9 +22,10 @@ import { planSessions } from './plans.ts'
 import { projects } from './projects.ts'
 // Import cycle with tasks.ts: see the note there
 import { tasks } from './tasks.ts'
+import { factory } from './schemas.ts'
 
 // Global agents serving every project (D13), e.g. Juno, Atlas, Vera
-export const agents = pgTable('agents', {
+export const agents = factory.table('agents', {
   id: uuid().primaryKey().defaultRandom(),
   name: text().notNull().unique(),
   role: agentRole().notNull(),
@@ -52,7 +52,7 @@ export const agents = pgTable('agents', {
 const terminalStates = sqlList(TERMINAL_RUN_STATES)
 
 // One agent session (PRD §4.5). PM recovery turns link to their task.
-export const runs = pgTable('runs', {
+export const runs = factory.table('runs', {
   runnerId: text(),
   // The runner's name when the run was placed on it, shown on the run
   runnerName: text(),

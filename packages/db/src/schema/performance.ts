@@ -1,8 +1,9 @@
-import { doublePrecision, index, integer, pgTable, text, uuid } from 'drizzle-orm/pg-core'
+import { doublePrecision, index, integer, text, uuid } from 'drizzle-orm/pg-core'
 import { createdAt } from './columns.ts'
+import { factory } from './schemas.ts'
 
 // Shared timing samples; names are patterns, never URLs or request data.
-export const perfSamples = pgTable('perf_samples', {
+export const perfSamples = factory.table('perf_samples', {
   metric: text(),
   sessionId: uuid('session_id'),
   id: uuid().primaryKey().defaultRandom(),

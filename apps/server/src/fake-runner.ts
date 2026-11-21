@@ -145,7 +145,7 @@ export class FakeRunner {
     })
   }
 
-  async call(runId: string, leaseEpoch: number, tool: AgentTool, input: unknown) {
+  async call(runId: string, leaseEpoch: number, tool: AgentTool | string, input: unknown) {
     const callId = `call-${Math.random()}`
     this.send({ type: 'tool.call', callId, runId, leaseEpoch, tool, input })
     return this.next('tool.result', m => m.callId === callId)

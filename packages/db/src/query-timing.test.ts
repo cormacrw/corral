@@ -67,3 +67,12 @@ for (const driver of ['pglite', 'postgres'] as const) {
     })
   })
 }
+
+describe('locking clauses', () => {
+  it('names the locked table without its schema, as Postgres requires, and touches nothing else', async () => {
+    const { unqualifyLocking } = await import('./query-timing.ts')
+    expect(unqualifyLocking('select "factory"."tasks"."id" from "factory"."tasks" inner join "factory"."projects" on true for update of "factory"."tasks" skip locked'))
+      .toBe('select "factory"."tasks"."id" from "factory"."tasks" inner join "factory"."projects" on true for update of "tasks" skip locked')
+    expect(unqualifyLocking('select 1 from "factory"."tasks"')).toBe('select 1 from "factory"."tasks"')
+  })
+})

@@ -26,6 +26,7 @@ import { pmDecisions } from './pm-decisions.ts'
 import { pmDirectTools } from './pm-direct-tools.ts'
 import { PmDispatch } from './pm-dispatch.ts'
 import { PmTools } from './pm-tools.ts'
+import type { AppToolbox } from '@corral/app-tools'
 import { RecoveryPass } from './recovery-pass.ts'
 import { RunContexts } from './run-context.ts'
 import { RunEnding } from './run-ending.ts'
@@ -50,6 +51,8 @@ interface OrchestratorDeps {
   // Where people open Corral, for links in PR bodies
   publicUrl: string
   now?: () => Date
+  // Every other app's tools for the PM (D35)
+  toolbox?: AppToolbox
 }
 
 type ActiveRuns = { runId: string, leaseEpoch: number }[]
@@ -135,7 +138,7 @@ export class Orchestrator implements RunnerHandlers {
     const jobs = this.jobs = new RunJobs({ db, github, runner, now, ending })
     const outcomes = this.outcomes = new RunOutcomes({ db, events, github, blobs, publicUrl, runs, ending })
     const fixes = this.fixes = new EpicFixes({ db, github, now, ending, publishEpic: id => epicPrs.publish(id) })
-    const pm = this.pm = new PmDispatch({ db, runner, gate, now, runs, ending, placement, merges: merging })
+    const pm = this.pm = new PmDispatch({ db, runner, gate, now, runs, ending, placement, merges: merging, toolbox: deps.toolbox })
     const human = this.human = new HumanActions({ db, events, runner, github, now, runs, ending, plans, pm, merges, commands, wake })
     const recovery = this.recovery = new RecoveryPass({
       db, events, github, runner, now, pm, sessions,
@@ -150,6 +153,7 @@ export class Orchestrator implements RunnerHandlers {
     const pmTools = this.pmTools = new PmTools({
       db,
       propose: (sessionId, runId, tool, prepared, actor) => this.pmActions.propose(sessionId, runId, tool, prepared, actor),
+      ...(deps.toolbox && { toolbox: deps.toolbox }),
       handlers: {
         ...pmBoardTools({ db, blobs, sessions, proposals, commands }),
         ...pmDirectTools({ db, runner, transcripts, controls, human, plans, commands }),

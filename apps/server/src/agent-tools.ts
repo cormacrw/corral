@@ -1,4 +1,4 @@
-import { epicReviewReportSchema, IMAGE_CONTENT_TYPES, outcomeReportSchema, rebaseReviewReportSchema, toolDefinitions, toolName, toolRefusal, toolsForJob, type PmTool, type RunnerMessage } from '@corral/contracts'
+import { epicReviewReportSchema, IMAGE_CONTENT_TYPES, outcomeReportSchema, rebaseReviewReportSchema, toolDefinitions, toolName, toolRefusal, toolsForJob, type RunnerMessage } from '@corral/contracts'
 import { taskRef, richTextToMarkdown } from '@corral/core'
 import { schema, type Database } from '@corral/db'
 import { and, eq, isNull } from 'drizzle-orm'
@@ -46,7 +46,7 @@ interface AgentToolsDeps {
   outcomes: Pick<RunOutcomes, 'reportOutcome' | 'submitDesign'>
   fixes: Pick<EpicFixes, 'report'>
   epicReviews: Pick<EpicReviewRuns, 'report'>
-  pmTools: Pick<PmTools, 'call'>
+  pmTools: Pick<PmTools, 'call' | 'isAppTool'>
 }
 
 export class AgentTools {
@@ -71,8 +71,10 @@ export class AgentTools {
 
   async #tool(ctx: RunContext, tool: string, input: unknown): Promise<unknown> {
     const role = ctx.run.role
-    if (!(toolsForJob(ctx.run) as readonly string[]).includes(tool)) throw new ToolError(toolRefusal(role, tool))
-    if (role === 'pm') return this.#d.pmTools.call(ctx.run.planSessionId!, ctx.run.id, tool as PmTool, input, runActor(ctx))
+    // The PM also has every other app's tools (D35)
+    const appTool = role === 'pm' && await this.#d.pmTools.isAppTool(tool)
+    if (!appTool && !(toolsForJob(ctx.run) as readonly string[]).includes(tool)) throw new ToolError(toolRefusal(role, tool))
+    if (role === 'pm') return this.#d.pmTools.call(ctx.run.planSessionId!, ctx.run.id, tool, input, runActor(ctx))
     const { db, blobs } = this.#d
     if (tool === 'get_attachment') return getAttachment(db, blobs, ctx.project!.id, z.object(toolDefinitions.get_attachment.input).parse(input).attachmentId)
     if (tool === 'get_design') {

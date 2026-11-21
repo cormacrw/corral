@@ -1,6 +1,4 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
 import type { Enroller } from './hub.ts'
 import { JOIN_TOKEN_TTL_MS } from './status.ts'
 
@@ -12,7 +10,7 @@ import { JOIN_TOKEN_TTL_MS } from './status.ts'
 const JOIN_PREFIX = 'join_'
 const MACHINE_PREFIX = 'machine_'
 
-interface Machine {
+export interface EnrolledMachine {
   runnerId: string
   name: string
   credentialHash: string
@@ -20,21 +18,45 @@ interface Machine {
   lastSeenAt: string
 }
 
-interface Stored {
+export interface EnrollmentState {
   joinTokens: { hash: string, name: string | null, expiresAt: string }[]
-  machines: Machine[]
+  machines: EnrolledMachine[]
+}
+
+// Where enrollment is kept: the `stable` schema of the Corral database (D35),
+// written by whichever process hosts Stable
+export interface EnrollmentStorage {
+  load(): Promise<EnrollmentState>
+  save(state: EnrollmentState): Promise<void>
 }
 
 export class Enrollment implements Enroller {
-  #file: string | null
-  #data: Stored
+  #storage: EnrollmentStorage | null
+  #data: EnrollmentState
   #now: () => number
+  #saving: Promise<void> = Promise.resolve()
 
-  // Without a file, nothing survives a restart (tests, the embedded hub)
-  constructor(file: string | null, now: () => number = Date.now) {
-    this.#file = file
+  // Without storage, nothing survives a restart (tests)
+  constructor(storage: EnrollmentStorage | null = null, now: () => number = Date.now, state: EnrollmentState = { joinTokens: [], machines: [] }) {
+    this.#storage = storage
     this.#now = now
-    this.#data = file ? load(file) : { joinTokens: [], machines: [] }
+    this.#data = state
+  }
+
+  static async open(storage: EnrollmentStorage, now: () => number = Date.now): Promise<Enrollment> {
+    const enrollment = new Enrollment(storage, now)
+    await enrollment.load()
+    return enrollment
+  }
+
+  // Reads what storage holds, replacing what's in memory
+  async load(): Promise<void> {
+    if (this.#storage) this.#data = await this.#storage.load()
+  }
+
+  // Resolves once every change so far is stored
+  settled(): Promise<void> {
+    return this.#saving
   }
 
   issue(name: string | null = null): { token: string, expiresAt: string } {
@@ -97,22 +119,14 @@ export class Enrollment implements Enroller {
     this.#data.joinTokens = this.#data.joinTokens.filter(t => Date.parse(t.expiresAt) > this.#now())
   }
 
+  // Answers come from memory at once; writes go out in order behind them
   #save(): void {
-    if (!this.#file) return
-    mkdirSync(dirname(this.#file), { recursive: true })
-    const temporary = `${this.#file}.${randomBytes(4).toString('hex')}.tmp`
-    writeFileSync(temporary, JSON.stringify(this.#data, null, 2), { mode: 0o600 })
-    renameSync(temporary, this.#file)
-  }
-}
-
-function load(file: string): Stored {
-  try {
-    const data = JSON.parse(readFileSync(file, 'utf8')) as Partial<Stored>
-    return { joinTokens: data.joinTokens ?? [], machines: data.machines ?? [] }
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { joinTokens: [], machines: [] }
-    throw error
+    const storage = this.#storage
+    if (!storage) return
+    const snapshot = structuredClone(this.#data)
+    this.#saving = this.#saving.then(() => storage.save(snapshot)).catch((error: unknown) => {
+      console.error('Could not save Stable\'s machines', error)
+    })
   }
 }
 

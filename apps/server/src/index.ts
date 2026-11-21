@@ -39,7 +39,7 @@ const booted = await boot({
   runnerToken: config.runnerToken,
   // The Stable service, or Stable inside this process keeping its machines here (D34)
   stable: config.stable,
-  stableDataDir: join(config.dataDir, 'stable'),
+  toolSources: config.appTools.map(({ app, url }) => ({ kind: 'remote' as const, app, url, token: config.stable?.appToken ?? '' })),
   start: true
 })
 const [server, runnerServer] = booted.servers as [RunningServer, RunningServer | undefined]

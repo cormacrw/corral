@@ -1,15 +1,16 @@
 import { sql } from 'drizzle-orm'
-import { check, foreignKey, index, integer, pgTable, primaryKey, text, timestamp, unique, uuid, type PgTableExtraConfigValue } from 'drizzle-orm/pg-core'
+import { check, foreignKey, index, integer, primaryKey, text, timestamp, unique, uuid, type PgTableExtraConfigValue } from 'drizzle-orm/pg-core'
 import { actor, createdAt, updatedAt } from './columns.ts'
 import { epicReviewMode, epicReviewState, taskPriority } from './enums.ts'
 import { projects } from './projects.ts'
 // Import cycle with tasks.ts: a parent task and its delivery record point at
 // each other. See schema.ts.
 import { tasks } from './tasks.ts'
+import { factory } from './schemas.ts'
 
 // The delivery record of a parent task, whose sub-tasks point here through
 // tasks.epicId (D31). Null taskId: a collapsed one-task epic, whose task is top-level.
-export const epics = pgTable('epics', {
+export const epics = factory.table('epics', {
   id: uuid().primaryKey().defaultRandom(),
   projectId: uuid().notNull().references(() => projects.id, { onDelete: 'cascade' }),
   taskId: uuid(),
@@ -51,7 +52,7 @@ export const epics = pgTable('epics', {
 
 // Epic prerequisites gate developer claims; core validates the combined graph.
 // Both ends are keyed through projectId, so an edge can't cross projects.
-export const epicDependencies = pgTable('epic_dependencies', {
+export const epicDependencies = factory.table('epic_dependencies', {
   projectId: uuid().notNull(),
   epicId: uuid().notNull(),
   dependsOnEpicId: uuid().notNull()
