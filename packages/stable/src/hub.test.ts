@@ -1,0 +1,106 @@
+import { describe, expect, it, vi } from 'vitest'
+import { Enrollment } from './enrollment.ts'
+import { StableHub, type AppPeer } from './hub.ts'
+import { STABLE_PROTOCOL_VERSION, type RunnerToStable, type StableToRunner } from './protocol.ts'
+import type { RunnerStatus } from './status.ts'
+
+function peer() {
+  const heard = { messages: [] as unknown[], statuses: [] as RunnerStatus[], connected: [] as string[] }
+  const reconciled = Promise.withResolvers<void>()
+  const app: AppPeer = {
+    runnerConnected: async (runnerId) => {
+      heard.connected.push(runnerId)
+      await reconciled.promise
+    },
+    runnerHeartbeat: () => {},
+    runnerDisconnected: () => {},
+    message: (_runnerId, message) => {
+      heard.messages.push(message)
+    },
+    status: (status) => {
+      heard.statuses.push(status)
+    }
+  }
+  return { app, heard, reconcile: () => reconciled.resolve() }
+}
+
+function socket() {
+  const sent: StableToRunner[] = []
+  return { sent, socket: { send: (data: string) => sent.push(JSON.parse(data)), close: vi.fn() } }
+}
+
+const hello = (apps: Record<string, string>, runnerId = 'm1'): RunnerToStable => ({
+  type: 'hello', protocol: STABLE_PROTOCOL_VERSION, runnerId, name: runnerId, commit: 'abc', slots: 4, runtimes: ['claude-code'], roles: ['x'],
+  apps: Object.fromEntries(Object.entries(apps).map(([app, toolContract]) => [app, { toolContract, activeRuns: [] }]))
+})
+
+describe('StableHub', () => {
+  it('welcomes a runner only once every attached app has reconciled it', async () => {
+    const hub = new StableHub({ commit: 'abc' })
+    const a = peer()
+    hub.attach('docs', 'v1', a.app)
+    const s = socket()
+    const said = hub.connect(s.socket, { kind: 'open' }).onMessage(JSON.stringify(hello({ docs: 'v1' })))
+    await vi.waitFor(() => expect(a.heard.connected).toEqual(['m1']))
+    expect(s.sent).toEqual([])
+    a.reconcile()
+    await said
+    expect(s.sent).toEqual([expect.objectContaining({ type: 'welcome', apps: { docs: { toolContractReason: null } } })])
+  })
+
+  it('drains a runner whose code for an app differs, and tells only that app why', async () => {
+    const hub = new StableHub({ commit: 'abc' })
+    const docs = peer()
+    const factory = peer()
+    docs.reconcile()
+    factory.reconcile()
+    const docsSession = hub.attach('docs', 'v1', docs.app)
+    const factorySession = hub.attach('factory', 'f2', factory.app)
+    const s = socket()
+    await hub.connect(s.socket, { kind: 'open' }).onMessage(JSON.stringify(hello({ docs: 'v1', factory: 'f1' })))
+    expect(s.sent[0]).toMatchObject({ type: 'welcome', draining: true })
+    expect(docsSession.status().runners[0]?.toolContractReason).toBeNull()
+    expect(factorySession.status().runners[0]?.toolContractReason).toMatch(/differ/)
+  })
+
+  it('counts every app\'s slots on a runner', async () => {
+    const hub = new StableHub()
+    const docs = peer()
+    const factory = peer()
+    docs.reconcile()
+    factory.reconcile()
+    const d = hub.attach('docs', 'v1', docs.app)
+    const f = hub.attach('factory', 'f1', factory.app)
+    await hub.connect(socket().socket, { kind: 'open' }).onMessage(JSON.stringify(hello({ docs: 'v1', factory: 'f1' })))
+    d.setInUse(new Map([['m1', 1]]))
+    f.setInUse(new Map([['m1', 2]]))
+    expect(f.status().runners[0]).toMatchObject({ slotsInUse: 3, slotsInUseElsewhere: 1 })
+    expect(hub.status().runners[0]).toMatchObject({ slotsInUse: 3, slotsInUseElsewhere: 0 })
+  })
+
+  it('turns away another protocol with the version to update to', async () => {
+    const hub = new StableHub({ commit: 'abc' })
+    const s = socket()
+    await hub.connect(s.socket, { kind: 'open' }).onMessage(JSON.stringify({ type: 'hello', protocol: 5, runnerId: 'old', name: 'old', toolContract: 'x', activeRuns: [] }))
+    expect(s.socket.close).toHaveBeenCalledWith(4000, JSON.stringify({ protocol: STABLE_PROTOCOL_VERSION, commit: 'abc' }))
+    expect(hub.status().runners).toEqual([expect.objectContaining({ id: 'old', needsUpdate: true, online: false })])
+  })
+})
+
+describe('Enrollment', () => {
+  it('swaps a join token once for a credential that admits only its machine', () => {
+    let now = 0
+    const enrollment = new Enrollment(null, () => now)
+    const { token } = enrollment.issue('laptop')
+    expect(enrollment.check(token)).toEqual({ kind: 'join', token })
+    const credential = enrollment.enroll(token, 'm1', 'laptop')!
+    expect(enrollment.check(credential)).toEqual({ kind: 'machine', runnerId: 'm1' })
+    expect(enrollment.enroll(token, 'm2', 'other')).toBeNull()
+    enrollment.forget('m1')
+    expect(enrollment.check(credential)).toBeNull()
+
+    const late = enrollment.issue().token
+    now += 61 * 60_000
+    expect(enrollment.check(late)).toBeNull()
+  })
+})
