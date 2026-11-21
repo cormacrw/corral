@@ -14,7 +14,8 @@ describe('loadConfig', () => {
       demo: false,
       buildSha: 'development',
       slowRequestMs: 500,
-      slowQueryMs: 200
+      slowQueryMs: 200,
+      appTools: []
     })
   })
 
@@ -27,7 +28,8 @@ describe('loadConfig', () => {
       CORRAL_PUBLIC_URL: 'https://corral.example.com/',
       CORRAL_BUILD_SHA: 'abc123',
       CORRAL_SLOW_REQUEST_MS: '10',
-      CORRAL_SLOW_QUERY_MS: '0'
+      CORRAL_SLOW_QUERY_MS: '0',
+      CORRAL_STABLE_APP_TOKEN: 'shared'
     })).toEqual({
       dataDir: '/data/server',
       host: '0.0.0.0',
@@ -37,7 +39,9 @@ describe('loadConfig', () => {
       demo: false,
       buildSha: 'abc123',
       slowRequestMs: 10,
-      slowQueryMs: 0
+      slowQueryMs: 0,
+      appToken: 'shared',
+      appTools: []
     })
   })
 

@@ -47,6 +47,9 @@ export interface TestApp extends Services {
 
 let counter = 0
 
+// The app token a test server's other-app routes take (/api/agent-tools)
+export const TEST_APP_TOKEN = 'test-app-token'
+
 // One process's use of the database, which ends when that process does.
 // Anything it still has running fails at its next query.
 function processDatabase(db: Database) {
@@ -85,7 +88,8 @@ export async function createTestApp(driver: 'pglite' | 'postgres', options: { li
       publicUrl: 'http://corral.test',
       now: () => clock.now,
       listeners: options.listen ? [{ host: '127.0.0.1', port: 0, runnerOnly: options.runnerOnly }] : [],
-      runnerToken: options.runnerToken
+      runnerToken: options.runnerToken,
+      appToken: TEST_APP_TOKEN
     })
     return { process, booted, services: booted.services, server: booted.servers[0] ?? null, app: createApp(booted.deps) }
   }

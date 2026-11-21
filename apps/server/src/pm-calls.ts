@@ -105,8 +105,8 @@ export function pmCalls(deps: PmCallsDeps): Pick<PmToolHandlers, CallTool> {
     return { input: { ...input, project: project.slug, taskRef: ref }, summary: 'reason' in input && input.reason ? `${summary} — ${input.reason}` : summary, targetId: task.id, taskId: task.id, projectId: project.id }
   }
 
-  const factoryCard = (summary: string) => async ({ input, session }: PmToolCall<'set_update_hold' | 'stop_all' | 'resume_all'>): Promise<PreparedPmAction> =>
-    ({ input, summary, targetId: null, taskId: null, projectId: session.projectId })
+  const factoryCard = (summary: string) => async ({ input, conversation }: PmToolCall<'set_update_hold' | 'stop_all' | 'resume_all'>): Promise<PreparedPmAction> =>
+    ({ input, summary, targetId: null, taskId: null, projectId: conversation.projectId })
 
   return {
     create_task: {

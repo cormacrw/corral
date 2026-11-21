@@ -1,10 +1,22 @@
 import { RUNNER_MAX_MESSAGE_BYTES } from '@corral/contracts'
+import { appToolRoutes } from '@corral/app-tools'
 import { mountStable } from '@corral/stable/http'
 import { serve, type ServerType } from '@hono/node-server'
 import { createNodeWebSocket } from '@hono/node-ws'
 import { Hono } from 'hono'
 import type { AddressInfo } from 'node:net'
 import { createApp, type AppDeps } from './app.ts'
+import { FACTORY_TOOLS_APP } from './factory-tools.ts'
+
+interface ListenerOptions {
+  runnerToken?: string | undefined
+  runnerOnly?: boolean | undefined
+  joinUrl?: string | undefined
+  stableLinked?: boolean | undefined
+  // The token every Corral app shares (CORRAL_STABLE_APP_TOKEN): other apps
+  // call Factory's agent tools with it. Without one they're refused.
+  appToken?: string | undefined
+}
 
 export interface RunningServer {
   url: string
@@ -12,7 +24,7 @@ export interface RunningServer {
 }
 
 // Both listeners share the runner hub; the external listener never mounts the API (D25).
-export function startServer(deps: AppDeps, options: { host: string, port: number, runnerToken?: string | undefined, runnerOnly?: boolean | undefined, joinUrl?: string | undefined, stableLinked?: boolean | undefined }): Promise<RunningServer> {
+export function startServer(deps: AppDeps, options: ListenerOptions & { host: string, port: number }): Promise<RunningServer> {
   const { app: root, injectWebSocket } = createServerApp(deps, options)
 
   return new Promise((resolve, reject) => {
@@ -36,7 +48,7 @@ export function startServer(deps: AppDeps, options: { host: string, port: number
 
 // Assemble the actual listener routes without binding a port, also used by the
 // PM coverage check so WebSocket and future wrapper routes cannot escape it.
-export function createServerApp(deps: AppDeps, options: { runnerToken?: string | undefined, runnerOnly?: boolean | undefined, joinUrl?: string | undefined, stableLinked?: boolean | undefined } = {}) {
+export function createServerApp(deps: AppDeps, options: ListenerOptions = {}) {
   const root = new Hono()
   const { injectWebSocket, upgradeWebSocket, wss } = createNodeWebSocket({ app: root })
   // @hono/node-ws builds the ws server without options; ws reads this on each upgrade
@@ -58,7 +70,11 @@ export function createServerApp(deps: AppDeps, options: { runnerToken?: string |
       joinUrl: options.joinUrl
     })
   }
-  if (!options.runnerOnly) root.route('/', createApp(deps))
+  if (!options.runnerOnly) {
+    // Factory's tools for any app's agent (D36), read once a call comes in
+    root.route('/api/agent-tools', appToolRoutes(FACTORY_TOOLS_APP, () => deps.orchestrator.appTools, options.appToken))
+    root.route('/', createApp(deps))
+  }
 
   return { app: root, injectWebSocket }
 }

@@ -37,9 +37,10 @@ const booted = await boot({
     ...(config.runnerListen ? [{ ...config.runnerListen, runnerOnly: true }] : [])
   ],
   runnerToken: config.runnerToken,
+  appToken: config.appToken,
   // The Stable service, or Stable inside this process keeping its machines here (D34)
   stable: config.stable,
-  toolSources: config.appTools.map(({ app, url }) => ({ kind: 'remote' as const, app, url, token: config.stable?.appToken ?? '' })),
+  toolSources: config.appTools.map(({ app, url }) => ({ kind: 'remote' as const, app, url, token: config.appToken ?? '' })),
   start: true
 })
 const [server, runnerServer] = booted.servers as [RunningServer, RunningServer | undefined]

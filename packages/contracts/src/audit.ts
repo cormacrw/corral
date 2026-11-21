@@ -111,7 +111,7 @@ export interface AuditDetails {
   'pm.action_cancelled': PmActionDetail
   'pm.action_confirmed': PmActionDetail
   'pm.action_failed': PmActionDetail
-  'pm.tool_called': { targetId?: string | null, sessionId: string, runId: string, tool: string, input: unknown, ok: boolean, summary: string, error?: string }
+  'pm.tool_called': { targetId?: string | null, sessionId: string, runId: string | null, tool: string, input: unknown, ok: boolean, summary: string, error?: string }
   'project.created': Record<string, never>
   'project.deleted': { projectId: string, name: string, repository: string }
   'project.paused': Changed
