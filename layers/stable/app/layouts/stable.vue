@@ -50,7 +50,7 @@ const switchTo = computed(() => modules.value
 
   <div
     v-else
-    class="flex h-svh flex-col bg-background text-foreground"
+    class="flex h-full flex-col bg-background text-foreground"
   >
     <UiSidebarProvider class="relative min-h-0 flex-1">
       <UiSidebar

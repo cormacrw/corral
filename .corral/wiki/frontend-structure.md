@@ -6,7 +6,7 @@ The web app is one Nuxt app made of [Nuxt layers](https://nuxt.com/docs/guide/go
 
 | Package | Folder | What it holds |
 |---|---|---|
-| `@corral/web` | `apps/web` | The shell: `app.vue`, the module rail, the installable app's head and `public/`, the `/api` proxy, the Dockerfile. `extends` the layers below. |
+| `@corral/web` | `apps/web` | The shell: `app.vue`, the header with the Corral logo (`PlatformHeader`), the module rail, the installable app's head and `public/`, the `/api` proxy, the Dockerfile. `extends` the layers below. |
 | `@corral/layer-factory` | `layers/factory` | Corral as it was: features, pages, queries, layouts, the prototype fixtures. The default module, so it keeps the root URLs (`/`, `/projects/…`, `/inbox`, `/plan`, `/settings/…`). |
 | `@corral/layer-stable` | `layers/stable` | The machines that run agents, at `/stable`, with its own API client for `/api/stable`. |
 | `@corral/layer-ui` | `layers/ui` | The shared base: stock shadcn-vue, the `App*` composites, tone, the theme CSS and fonts, icons, colour mode, the query client and the module registry. |
@@ -21,7 +21,7 @@ A layer may use the ones below it, never above: Factory imports Stable's machine
 
 ### Modules
 
-Each module layer adds itself to `modules` in its `app/app.config.ts` (`id`, `label`, `icon`, `to`, `match`, `order`). Nuxt concatenates the arrays, `useModules()` sorts them and finds the route's module by the longest `match` prefix, so Factory claims `/` and the rest claim their own prefix. The shell's `ModuleRail` lists them left of the module's own sidebar on the web, and a module the human left opens on the page they left it on. Phones have no rail: Factory lists the other modules in its mobile Settings, and a module's own layout offers the way back (Stable's header menu).
+Each module layer adds itself to `modules` in its `app/app.config.ts` (`id`, `label`, `icon`, `to`, `match`, `order`). Nuxt concatenates the arrays, `useModules()` sorts them and finds the route's module by the longest `match` prefix, so Factory claims `/` and the rest claim their own prefix. On the web the shell's header carries the product name across every module, and `ModuleRail` lists the modules below it, left of the module's own sidebar, which is titled with the module's name (a module's desktop layout fills `h-full`, not the viewport); and a module the human left opens on the page they left it on. Phones have no rail: Factory lists the other modules in its mobile Settings, and a module's own layout offers the way back (Stable's header menu).
 
 A module that isn't Factory picks its layout with `definePageMeta({ layout })`, which also keeps it off Factory's mobile layout, and lays itself out for phones (`useDevice()`). Factory's onboarding redirect applies only to Factory's paths.
 

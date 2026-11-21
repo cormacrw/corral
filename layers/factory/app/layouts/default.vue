@@ -19,7 +19,7 @@ const title = computed(() => shellTitle(route.path, shell.projects, shell.agents
 </script>
 
 <template>
-  <div class="flex h-svh flex-col bg-background text-foreground">
+  <div class="flex h-full flex-col bg-background text-foreground">
     <ShellBanners />
 
     <UiSidebarProvider class="relative min-h-0 flex-1">

@@ -28,8 +28,11 @@ const counted = (page: string): page is 'board' | 'backlog' => COUNTED.has(page 
         to="/"
         class="flex items-center gap-2 p-1 font-semibold"
       >
-        <AppLogo class="size-6" />
-        <span class="group-data-[collapsible=icon]:hidden">Corral</span>
+        <Icon
+          name="i-hugeicons-factory-01"
+          class="size-6"
+        />
+        <span class="group-data-[collapsible=icon]:hidden">Factory</span>
       </NuxtLink>
       <UiSidebarMenu>
         <UiSidebarMenuItem>
