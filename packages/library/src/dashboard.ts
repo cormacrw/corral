@@ -3,7 +3,7 @@ import { schema, type Database } from '@corral/db'
 import { and, count, desc, eq, gte, sql } from 'drizzle-orm'
 import { LIBRARIAN_APP } from './reads.ts'
 
-const { libraryItems: items, libraryPageRevisions: revisions, libraryPages: pages, libraryReads: reads, libraryTurns: turns } = schema
+const { libraryItems: items, libraryPageRevisions: revisions, libraryPages: pages, libraryProjects: projects, libraryReads: reads, libraryTurns: turns } = schema
 
 const DAY_MS = 86_400_000
 const words = (text: string) => text.trim() ? text.trim().split(/\s+/).length : 0
@@ -22,9 +22,10 @@ export async function libraryDashboard(db: Database, days: LibraryDashboardWindo
   const dates = Array.from({ length: days }, (_, i) => dayKey(new Date(since.getTime() + i * DAY_MS)))
 
   // Size: every page's text, counted here (a Library is hundreds of pages, not millions)
-  const rows = await db.select({ path: pages.path, title: pages.title, summary: pages.summary, sections: pages.sections }).from(pages)
+  const rows = await db.select({ project: pages.project, path: pages.path, title: pages.title, summary: pages.summary, sections: pages.sections }).from(pages)
+  const names = new Map((await db.select({ key: projects.key, name: projects.name }).from(projects)).map(row => [row.key, row.name]))
   const statuses = Object.fromEntries(LIBRARY_SECTION_STATUSES.map(status => [status, 0])) as Record<LibrarySectionStatus, number>
-  const folders = new Map<string, { pages: number, words: number }>()
+  const byProject = new Map<string | null, { pages: number, words: number }>()
   let totalWords = 0
   let bytes = 0
   let sections = 0
@@ -35,9 +36,8 @@ export async function libraryDashboard(db: Database, days: LibraryDashboardWindo
     bytes += Buffer.byteLength(text)
     sections += row.sections.length
     for (const section of row.sections) statuses[section.status] += 1
-    const folder = row.path.includes('/') ? row.path.split('/')[0]! : ''
-    const entry = folders.get(folder) ?? { pages: 0, words: 0 }
-    folders.set(folder, { pages: entry.pages + 1, words: entry.words + count })
+    const entry = byProject.get(row.project) ?? { pages: 0, words: 0 }
+    byProject.set(row.project, { pages: entry.pages + 1, words: entry.words + count })
   }
 
   // Reads
@@ -51,8 +51,8 @@ export async function libraryDashboard(db: Database, days: LibraryDashboardWindo
     searches: sql<number>`count(*) filter (where ${reads.tool} = 'library_search' and ${reads.createdAt} >= ${since.toISOString()})`,
     empty: sql<number>`count(*) filter (where ${reads.tool} = 'library_search' and ${reads.createdAt} >= ${since.toISOString()} and ${foundNothing})`
   }).from(reads).where(byReaders)
-  const mostRead = await db.select({ path: reads.path, n: count() }).from(reads)
-    .where(and(byReaders, gte(reads.createdAt, since), eq(reads.tool, 'library_read'))).groupBy(reads.path).orderBy(desc(count())).limit(8)
+  const mostRead = await db.select({ project: reads.project, path: reads.path, n: count() }).from(reads)
+    .where(and(byReaders, gte(reads.createdAt, since), eq(reads.tool, 'library_read'))).groupBy(reads.project, reads.path).orderBy(desc(count())).limit(8)
   const empty = await db.select({ query: reads.query, n: count() }).from(reads)
     .where(and(byReaders, gte(reads.createdAt, since), eq(reads.tool, 'library_search'), foundNothing)).groupBy(reads.query).orderBy(desc(count())).limit(10)
 
@@ -70,7 +70,7 @@ export async function libraryDashboard(db: Database, days: LibraryDashboardWindo
 
   const staged = await db.select({ status: items.status, n: count() }).from(items).groupBy(items.status)
   const [turnCount] = await db.select({ n: count() }).from(turns)
-  const titles = new Map(rows.map(row => [row.path, row.title]))
+  const titles = new Map(rows.map(row => [`${row.project ?? ''}:${row.path}`, row.title]))
 
   return {
     days,
@@ -79,7 +79,7 @@ export async function libraryDashboard(db: Database, days: LibraryDashboardWindo
     words: totalWords,
     bytes,
     statuses,
-    folders: [...folders].map(([folder, entry]) => ({ folder, ...entry })).sort((a, b) => b.words - a.words),
+    projects: [...byProject].map(([project, entry]) => ({ project, name: project ? names.get(project) ?? project : 'Top level', ...entry })).sort((a, b) => b.words - a.words),
     reads: {
       total: Number(totals?.total ?? 0),
       window: Number(totals?.window ?? 0),
@@ -92,7 +92,7 @@ export async function libraryDashboard(db: Database, days: LibraryDashboardWindo
         return { date, inCorral: Number(row?.all ?? 0) - outside, outside }
       })
     },
-    mostRead: mostRead.filter(row => row.path).map(row => ({ path: row.path!, title: titles.get(row.path!) ?? null, reads: row.n })),
+    mostRead: mostRead.filter(row => row.path).map(row => ({ project: row.project, path: row.path!, title: titles.get(`${row.project ?? ''}:${row.path}`) ?? null, reads: row.n })),
     searchesThatFoundNothing: empty.filter(row => row.query).map(row => ({ query: row.query!, times: row.n })),
     growth,
     staged: {

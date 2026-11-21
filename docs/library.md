@@ -52,9 +52,17 @@ Every **section** of a page has a status:
 
 When a PR merges, the librarian moves what it described from `in_progress` to `established`; a PR closed unmerged takes its sections out or marks them `superseded`. Each section names the staged items it came from.
 
+## Projects and the top level
+
+The Library is split by **project**. Each repository it reads is a project (`library.projects`), keyed by the repository's name (`corral`; `owner-name` when two repositories share a name), and nearly every page belongs to one. A few pages are **top-level** (no project): only what spans projects, such as how they relate, shared conventions or a glossary. A page is addressed by its project and its path within it; the same path can exist in each project.
+
+- The librarian works on one repository's items per turn, and its pages go in that repository's project unless it names another, or null for the top level.
+- `library_search` takes an optional project: that project's pages and the top level. Every hit names its project. `library_list` without a project lists the projects and the top-level pages; with one, that project's pages.
+- Migration 0074 made a project for each repository already read, and filed existing pages under it when there was only one.
+
 ## Pages
 
-`library.pages` holds the current version: a path (`architecture/runner-network`), title, summary and sections. Every write adds a row to `library.page_revisions` with the turn that wrote it and why. Search is Postgres full text over title, summary and sections, ranked, behind `library_search`; how it ranks can change without readers noticing.
+`library.pages` holds the current version: a project (or none), a path within it (`architecture/runner-network`), title, summary and sections. Every write adds a row to `library.page_revisions` with the turn that wrote it and why. Search is Postgres full text over title, summary and sections, ranked, behind `library_search`; how it ranks can change without readers noticing.
 
 ## Readers and the query log
 
@@ -64,9 +72,9 @@ When a PR merges, the librarian moves what it described from `in_progress` to `e
 
 `layers/library`, a module in the rail:
 
-- **Pages** (`/library`): the page tree by path, with search; a page shows its sections with their statuses and links to the PRs and commits they came from, and its revisions.
+- **Pages** (`/library`): search, the projects (each with its page count and statuses) and the top-level pages across them. A project (`/library/projects/<key>`) has its own search, covering it and the top level, and its pages by folder; a page (`/library/projects/<key>/<path>`, or `/library/doc/<path>` at the top level) shows its sections with their statuses, links to the PRs and commits they came from, and its revisions. The sidebar lists the projects, and the pages of the one you're in.
 - **Sources** (`/library/sources`): each source with its last sync, its staged items by status, the librarian's turns, **Add source** (a repository) and **Sync now**.
-- **Dashboard** (`/library/dashboard`), over 7, 30 or 90 days: pages, size (words and bytes), reads (with the change on the window before), unanswered searches and what's waiting for the librarian as tiles; how much of the Library is established, in progress, proposed or superseded; reads per day by agents in and outside Corral; pages over time; the most read pages; words by folder; and the searches that found nothing. Searches whose hits were only loose matches count as finding nothing. The librarian's own reads aren't counted.
+- **Dashboard** (`/library/dashboard`), over 7, 30 or 90 days: pages, size (words and bytes), reads (with the change on the window before), unanswered searches and what's waiting for the librarian as tiles; how much of the Library is established, in progress, proposed or superseded; reads per day by agents in and outside Corral; pages over time; the most read pages; words by project and across projects; and the searches that found nothing. Searches whose hits were only loose matches count as finding nothing. The librarian's own reads aren't counted.
 
 ## Processes
 

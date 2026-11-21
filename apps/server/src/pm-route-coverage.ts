@@ -40,6 +40,7 @@ export const pmRouteExclusions: Record<string, string> = {
   // Library, embedded (D38): Juno reads it through Library's own tools
   // (library_search, library_read, library_list), which every app's agent gets
   'GET /api/library/status': 'The Library module\'s sources and librarian turns; operating the Library is the human\'s, and the librarian\'s.',
+  'GET /api/library/projects': 'The Library module\'s projects; agents use library_list.',
   'GET /api/library/pages': 'The Library module\'s page list; agents use library_list.',
   'GET /api/library/pages/*': 'The Library module\'s page view; agents use library_read.',
   'GET /api/library/search': 'The Library module\'s search box; agents use library_search, which is logged for the librarian.',

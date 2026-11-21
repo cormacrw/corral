@@ -23,7 +23,19 @@ export interface LibraryItemRef {
   state: string | null
 }
 
+// A project's documentation, filed under its key; pages with no project
+// are the Library's top level, for what spans projects
+export interface LibraryProject {
+  key: string
+  name: string
+  repository: string
+  pages: number
+  statuses: Partial<Record<LibrarySectionStatus, number>>
+}
+
 export interface LibraryPageSummary {
+  // Null: a top-level page
+  project: string | null
   path: string
   title: string
   summary: string
@@ -49,6 +61,7 @@ export interface LibraryPage extends LibraryPageSummary {
 }
 
 export interface LibrarySearchHit {
+  project: string | null
   path: string
   title: string
   summary: string
@@ -111,8 +124,8 @@ export interface LibraryDashboard {
   words: number
   bytes: number
   statuses: Record<LibrarySectionStatus, number>
-  // Where the words are, by top folder, largest first
-  folders: { folder: string, pages: number, words: number }[]
+  // Where the words are, by project (null: the top level), largest first
+  projects: { project: string | null, name: string, pages: number, words: number }[]
   // Reads by agents other than the librarian
   reads: {
     total: number
@@ -125,7 +138,7 @@ export interface LibraryDashboard {
     // One entry per day of the window, oldest first
     byDay: { date: string, inCorral: number, outside: number }[]
   }
-  mostRead: { path: string, title: string | null, reads: number }[]
+  mostRead: { project: string | null, path: string, title: string | null, reads: number }[]
   searchesThatFoundNothing: { query: string, times: number }[]
   // Pages on each day of the window, oldest first
   growth: { date: string, pages: number }[]

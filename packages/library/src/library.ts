@@ -36,6 +36,8 @@ export class Library {
   #timer: NodeJS.Timeout | null = null
   #syncing: Promise<void> | null = null
   #dispatching = false
+  // Each librarian turn's project: where its pages go unless it says otherwise
+  #turnProjects = new Map<string, string | null>()
 
   constructor(options: LibraryOptions) {
     const now = options.now ?? (() => new Date())
@@ -101,15 +103,18 @@ export class Library {
       const [oldest] = await this.sources.pending(1)
       if (!oldest) return null
       const pending = await this.sources.pendingCount(oldest.repository)
-      return await this.librarian.start({
+      const project = await this.sources.projectOf(oldest.repository)
+      const turnId = await this.librarian.start({
         repository: oldest.repository,
         branch: oldest.branch,
         itemCount: pending,
-        prompt: librarianPrompt(oldest.repository, oldest.branch, pending),
+        prompt: librarianPrompt(oldest.repository, oldest.branch, pending, project, (await this.pages.projects()).map(p => p.key)),
         systemPrompt: LIBRARIAN_SYSTEM_PROMPT,
         tools: this.tools.map(tool => toolSpec(LIBRARY_APP, tool)),
         runtime: this.#runtime
       })
+      if (turnId) this.#turnProjects.set(turnId, project)
+      return turnId
     } finally {
       this.#dispatching = false
     }
@@ -133,7 +138,8 @@ export class Library {
     const context: AppToolContext = {
       caller: { kind: 'run', app: LIBRARY_APP, runId: turnId, role: 'librarian' },
       toolsets: [LIBRARY_READ_TOOLSET, LIBRARY_CURATE_TOOLSET],
-      projectId: null,
+      // The Library project the turn files pages under by default
+      projectId: this.#turnProjects.get(turnId) ?? null,
       conversationId: null,
       actor: { kind: 'system', component: 'server' }
     }

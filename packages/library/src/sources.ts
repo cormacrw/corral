@@ -4,7 +4,7 @@ import { and, asc, count, desc, eq, inArray } from 'drizzle-orm'
 import { createHash } from 'node:crypto'
 import { LibraryError } from './pages.ts'
 
-const { libraryItems: items, librarySources: sources } = schema
+const { libraryItems: items, libraryProjects: projects, librarySources: sources } = schema
 
 // Where information comes from (D38, docs/library.md §Sources). A source kind
 // is one sync function: given where the last sync got to, it returns what
@@ -142,10 +142,30 @@ export class Sources {
     const repo = await github.read(`repos/${repository}`).catch((error: unknown) => {
       throw new LibraryError(`Could not read ${repository} on GitHub: ${error instanceof Error ? error.message : String(error)}`)
     }) as { full_name: string, default_branch: string }
+    await this.#project(repo.full_name)
     for (const kind of Object.keys(SOURCE_KINDS)) {
       await this.#db.insert(sources).values({ kind, repository: repo.full_name, branch: repo.default_branch }).onConflictDoNothing()
     }
     return this.list()
+  }
+
+  // The repository's project: keyed by its name (corral), or owner-name when
+  // another repository has the name already
+  async #project(repository: string): Promise<string> {
+    const [existing] = await this.#db.select({ key: projects.key }).from(projects).where(eq(projects.repository, repository))
+    if (existing) return existing.key
+    const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '')
+    const name = repository.split('/')[1]!
+    const [taken] = await this.#db.select({ key: projects.key }).from(projects).where(eq(projects.key, slug(name)))
+    const key = taken ? slug(repository.replace('/', '-')) : slug(name)
+    await this.#db.insert(projects).values({ key, repository, name }).onConflictDoNothing()
+    return key
+  }
+
+  // The project a repository's pages are filed under
+  async projectOf(repository: string): Promise<string | null> {
+    const [row] = await this.#db.select({ key: projects.key }).from(projects).where(eq(projects.repository, repository))
+    return row?.key ?? null
   }
 
   async remove(id: string): Promise<void> {

@@ -14,7 +14,7 @@ describe('other apps\' tools in a run', () => {
   beforeAll(async () => {
     t = await createTestApp('pglite', { listen: true })
     await t.db.update(schema.agents).set({ concurrency: 50 }).where(ne(schema.agents.role, 'pm'))
-    await t.library!.pages.write({ path: 'architecture/runner-network', title: 'The runner network', summary: 'How runners join Stable.', sections: [{ heading: 'Runners', body: 'Runners dial out to Stable.', status: 'established', sources: [] }], reason: 'First' }, null)
+    await t.library!.pages.write(null, { path: 'architecture/runner-network', title: 'The runner network', summary: 'How runners join Stable.', sections: [{ heading: 'Runners', body: 'Runners dial out to Stable.', status: 'established', sources: [] }], reason: 'First' }, null)
     runner = await FakeRunner.connect(t.server!.url, [], 'r1', { slots: 50 })
   })
 

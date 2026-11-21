@@ -2,9 +2,8 @@
 import type { LibraryDashboardWindow } from '@corral/contracts'
 import { LIBRARY_DASHBOARD_WINDOWS } from '@corral/contracts/client'
 import { useQuery } from '@tanstack/vue-query'
-import { folderLabel } from '#layers/library/app/features/library/utils/library'
-import { libraryDashboardQuery } from '#layers/library/app/queries/library'
-import { libraryPagePath } from '#layers/library/app/utils/library-routes'
+import { libraryDashboardQuery, libraryProjectsQuery } from '#layers/library/app/queries/library'
+import { libraryPagePath, libraryProjectPath } from '#layers/library/app/utils/library-routes'
 
 // The Library dashboard (docs/library.md): how big the Library is, how much
 // of it is fact, how agents read it and what they couldn't find
@@ -14,6 +13,8 @@ useSeoMeta({ title: 'Dashboard · Library' })
 const days = ref<LibraryDashboardWindow>(30)
 const query = useQuery(computed(() => libraryDashboardQuery(days.value)))
 const data = query.data
+const projects = useQuery(libraryProjectsQuery())
+const names = computed<Record<string, string>>(() => Object.fromEntries((projects.data.value ?? []).map(p => [p.key, p.name])))
 
 const compact = (value: number) => new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(value)
 const size = (bytes: number) => bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`
@@ -137,7 +138,7 @@ const spark = computed(() => data.value?.reads.byDay.map(d => d.inCorral + d.out
             </p>
           </template>
           <LibraryBarList
-            :items="data.mostRead.map(page => ({ key: page.path, label: page.title ?? page.path, value: page.reads, to: libraryPagePath(page.path) }))"
+            :items="data.mostRead.map(page => ({ key: `${page.project}:${page.path}`, label: page.title ?? page.path, sublabel: page.project ? names[page.project] ?? page.project : 'top level', value: page.reads, to: libraryPagePath(page.project, page.path) }))"
             empty="No page has been opened yet."
           />
         </AppCard>
@@ -147,11 +148,11 @@ const spark = computed(() => data.value?.reads.byDay.map(d => d.inCorral + d.out
               Where the words are
             </h2>
             <p class="text-xs text-muted-foreground">
-              Words by folder
+              Words by project, and across projects
             </p>
           </template>
           <LibraryBarList
-            :items="data.folders.map(folder => ({ key: folder.folder || '-', label: folderLabel(folder.folder), sublabel: `${folder.pages} page${folder.pages === 1 ? '' : 's'}`, value: folder.words }))"
+            :items="data.projects.map(entry => ({ key: entry.project ?? '-', label: entry.name, sublabel: `${entry.pages} page${entry.pages === 1 ? '' : 's'}`, value: entry.words, to: entry.project ? libraryProjectPath(entry.project) : undefined }))"
             :format="compact"
             empty="No pages yet."
           />

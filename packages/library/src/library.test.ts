@@ -1,5 +1,5 @@
 import { callTool, type AppToolContext } from '@corral/app-tools'
-import type { DatabaseHandle } from '@corral/db'
+import { schema, type DatabaseHandle } from '@corral/db'
 import { createTestDatabase } from '@corral/db/testing'
 import { StableHub, STABLE_PROTOCOL_VERSION, type RunnerToStable, type StableToRunner } from '@corral/stable'
 import type { AgentAppMessage, AgentRunnerMessage } from '@corral/stable/agent'
@@ -47,21 +47,30 @@ function fakeGitHub() {
 const outside: AppToolContext = { caller: { kind: 'external', tokenId: 't1', tokenName: 'Laptop', client: 'claude-code', sessionId: 's1' }, toolsets: ['library.read'], projectId: null, conversationId: null, actor: null }
 
 describe('Library pages', () => {
-  it('keeps every revision, and finds pages by what they say', async () => {
+  it('files pages by project, with a few at the top level, and keeps every revision', async () => {
     const pages = new Pages(database.db)
+    await database.db.insert(schema.libraryProjects).values([{ key: 'widgets', repository: 'acme/widgets', name: 'widgets' }, { key: 'gadgets', repository: 'acme/gadgets', name: 'gadgets' }])
     const section = { heading: 'Runners', body: 'Runners dial out to Stable over a WebSocket and reconnect with backoff.', status: 'established' as const, sources: [] }
-    await pages.write({ path: 'architecture/runner-network', title: 'The runner network', summary: 'How runners connect.', sections: [section], reason: 'First write' }, null)
-    await pages.write({ path: 'architecture/runner-network', title: 'The runner network', summary: 'How runners connect and update.', sections: [section, { ...section, heading: 'Updates', body: 'Draining, then a rebuild.', status: 'in_progress' }], reason: 'Updates' }, null)
-    await pages.write({ path: 'apps/web', title: 'The web app', summary: 'Nuxt shell.', sections: [{ ...section, heading: 'Shell', body: 'A module rail.' }], reason: 'First write' }, null)
+    await pages.write('widgets', { path: 'architecture/runner-network', title: 'The runner network', summary: 'How runners connect.', sections: [section], reason: 'First write' }, null)
+    await pages.write('widgets', { path: 'architecture/runner-network', title: 'The runner network', summary: 'How runners connect and update.', sections: [section, { ...section, heading: 'Updates', body: 'Draining, then a rebuild.', status: 'in_progress' }], reason: 'Updates' }, null)
+    // The same path in another project is another page
+    await pages.write('gadgets', { path: 'architecture/runner-network', title: 'Gadget runners', summary: 'Gadgets have no runners.', sections: [{ ...section, body: 'None here.' }], reason: 'First write' }, null)
+    await pages.write(null, { path: 'glossary', title: 'Glossary', summary: 'Terms every project uses.', sections: [{ ...section, heading: 'Runner', body: 'A machine that runs agents.' }], reason: 'First write' }, null)
+    await expect(pages.write('nope', { path: 'x', title: 'x', summary: 'x', sections: [section], reason: 'x' }, null)).rejects.toThrow(/No project/)
 
-    expect((await pages.search('how do runners reconnect')).map(hit => hit.path)).toEqual(['architecture/runner-network'])
-    const page = await pages.get('architecture/runner-network')
-    expect(page).toMatchObject({ revision: 2, statuses: { established: 1, in_progress: 1 } })
+    // A project's search covers it and the top level, not other projects
+    expect((await pages.search('how do runners reconnect', 10, 'widgets')).map(hit => [hit.project, hit.path])).toEqual([['widgets', 'architecture/runner-network']])
+    expect((await pages.search('runner', 10, 'gadgets')).map(hit => hit.project).sort()).toEqual(['gadgets', null])
+    const page = await pages.get('widgets', 'architecture/runner-network')
+    expect(page).toMatchObject({ project: 'widgets', revision: 2, statuses: { established: 1, in_progress: 1 } })
     expect(page!.revisions.map(r => r.change)).toEqual(['written', 'created'])
-    await pages.move('apps/web', 'apps/web-shell', 'Clearer', null)
-    await expect(pages.move('apps/web-shell', 'architecture/runner-network', 'Clash', null)).rejects.toThrow(/already/)
-    await pages.remove('apps/web-shell', 'Merged elsewhere', null)
-    expect((await pages.list()).map(p => p.path)).toEqual(['architecture/runner-network'])
+
+    // Pages move between projects and to the top level
+    await pages.move({ project: 'gadgets', path: 'architecture/runner-network' }, { project: null, path: 'runners-across-projects' }, 'Spans projects', null)
+    await expect(pages.move({ project: null, path: 'glossary' }, { project: 'widgets', path: 'architecture/runner-network' }, 'Clash', null)).rejects.toThrow(/already/)
+    await pages.remove(null, 'runners-across-projects', 'Merged elsewhere', null)
+    expect((await pages.list()).map(p => [p.project, p.path])).toEqual([[null, 'glossary'], ['widgets', 'architecture/runner-network']])
+    expect((await pages.projects()).map(p => [p.key, p.pages])).toEqual([['gadgets', 0], ['widgets', 1]])
   })
 })
 
@@ -148,6 +157,7 @@ describe('the librarian', () => {
     // The agent works through its tools, which the runner forwards
     const staged = ok(await runner.call(turn, 'library_staged', { repository: REPO })) as { items: { id: string, kind: string, state: string | null }[] }
     expect(staged.items).toHaveLength(3)
+    expect(staged.items.every(item => (item as { project?: string }).project === 'widgets')).toBe(true)
     const merged = staged.items.find(item => item.state === 'merged')!
     const open = staged.items.find(item => item.state === 'open')!
     ok(await runner.call(turn, 'library_write_page', {
@@ -164,7 +174,8 @@ describe('the librarian', () => {
     await vi.waitFor(async () => expect((await library.librarian.recent())[0]).toMatchObject({ state: 'ended', summary: 'Wrote architecture/runner-network.', error: null }))
 
     // Its page names the PRs it came from; a stale call is refused
-    const page = await library.pages.get('architecture/runner-network')
+    // It went to the repository's project, without the agent saying so
+    const page = await library.pages.get('widgets', 'architecture/runner-network')
     expect(Object.values(page!.items).map(item => item.title).sort()).toEqual(['#7 Add the runner network', '#8 Library'])
     expect((await runner.call(turn, 'library_staged', {})).ok).toBe(false)
     expect((await library.status()).sources.map(source => source.items)).toEqual([{ pending: 0, absorbed: 1, discarded: 0 }, { pending: 0, absorbed: 2, discarded: 0 }])
@@ -172,39 +183,40 @@ describe('the librarian', () => {
 
   it('logs who read what, and only lets a reader read', async () => {
     const library = new Library({ db: database.db, syncMinutes: 0 })
-    await library.pages.write({ path: 'overview', title: 'Overview', summary: 'What Corral is.', sections: [{ heading: 'Corral', body: 'A software factory of agents.', status: 'established', sources: [] }], reason: 'First' }, null)
+    await library.pages.write(null, { path: 'overview', title: 'Overview', summary: 'What Corral is.', sections: [{ heading: 'Corral', body: 'A software factory of agents.', status: 'established', sources: [] }], reason: 'First' }, null)
     const read = (tool: string, input: unknown) => callTool(library.tools, { tool, input, context: outside }, library.hooks)
     expect(await read('library_search', { query: 'software factory' })).toMatchObject({ ok: true, result: { hits: [expect.objectContaining({ path: 'overview' })] } })
     expect(await read('library_search', { query: 'kubernetes' })).toMatchObject({ ok: true, result: { hits: [] } })
     // A loose match on a word isn't finding what was asked for
     await read('library_search', { query: 'corral on kubernetes' })
-    await read('library_read', { path: 'overview' })
+    await read('library_read', { project: null, path: 'overview' })
     expect(await read('library_write_page', { path: 'x', title: 'x', summary: 'x', sections: [], reason: 'x' })).toMatchObject({ ok: false })
     const reads = await library.reads.list(10)
     expect(reads.map(r => [r.tool, r.reader, r.results.length])).toEqual([['library_read', 'Laptop (claude-code)', 1], ['library_search', 'Laptop (claude-code)', 1], ['library_search', 'Laptop (claude-code)', 0], ['library_search', 'Laptop (claude-code)', 1]])
-    expect(await library.reads.insights(7, new Date(0))).toMatchObject({ searchesThatFoundNothing: expect.arrayContaining([{ query: 'kubernetes', times: 1 }, { query: 'corral on kubernetes', times: 1 }]), mostRead: [{ path: 'overview', times: 1 }] })
+    expect(await library.reads.insights(7, new Date(0))).toMatchObject({ searchesThatFoundNothing: expect.arrayContaining([{ query: 'kubernetes', times: 1 }, { query: 'corral on kubernetes', times: 1 }]), mostRead: [{ project: null, path: 'overview', times: 1 }] })
   })
 
   it('sums up the Library for its dashboard: its size, how it is read, and how it grew', async () => {
     const library = new Library({ db: database.db, syncMinutes: 0 })
     const section = (status: 'established' | 'in_progress', body: string) => ({ heading: 'Part', body, status, sources: [] })
-    await library.pages.write({ path: 'overview', title: 'Overview', summary: 'What Corral is.', sections: [section('established', 'A software factory of agents.')], reason: 'First' }, null)
-    await library.pages.write({ path: 'architecture/stable', title: 'Stable', summary: 'The runner network.', sections: [section('established', 'Runners dial Stable.'), section('in_progress', 'Library gets a capability.')], reason: 'First' }, null)
+    await database.db.insert(schema.libraryProjects).values({ key: 'corral', repository: 'acme/corral', name: 'corral' })
+    await library.pages.write(null, { path: 'overview', title: 'Overview', summary: 'What Corral is.', sections: [section('established', 'A software factory of agents.')], reason: 'First' }, null)
+    await library.pages.write('corral', { path: 'architecture/stable', title: 'Stable', summary: 'The runner network.', sections: [section('established', 'Runners dial Stable.'), section('in_progress', 'Library gets a capability.')], reason: 'First' }, null)
     const read = (tool: string, input: unknown, context = outside) => callTool(library.tools, { tool, input, context }, library.hooks)
     await read('library_search', { query: 'software factory' })
     await read('library_search', { query: 'kubernetes' })
-    await read('library_read', { path: 'architecture/stable' })
-    await read('library_read', { path: 'architecture/stable' }, { ...outside, caller: { kind: 'run', app: 'factory', runId: 'r1', role: 'developer' } })
+    await read('library_read', { project: 'corral', path: 'architecture/stable' })
+    await read('library_read', { project: 'corral', path: 'architecture/stable' }, { ...outside, caller: { kind: 'run', app: 'factory', runId: 'r1', role: 'developer' } })
     // The librarian's own reads aren't readers' reads
-    await read('library_read', { path: 'overview' }, { ...outside, caller: { kind: 'run', app: 'library', runId: 't1', role: 'librarian' }, toolsets: ['library.read', 'library.curate'] })
+    await read('library_read', { project: null, path: 'overview' }, { ...outside, caller: { kind: 'run', app: 'library', runId: 't1', role: 'librarian' }, toolsets: ['library.read', 'library.curate'] })
 
     const dashboard = await library.dashboard(7)
     expect(dashboard).toMatchObject({
       days: 7, pages: 2, sections: 3,
       statuses: { established: 2, in_progress: 1, proposed: 0, superseded: 0 },
-      folders: [expect.objectContaining({ folder: 'architecture', pages: 1 }), expect.objectContaining({ folder: '', pages: 1 })],
+      projects: [expect.objectContaining({ project: 'corral', name: 'corral', pages: 1 }), expect.objectContaining({ project: null, name: 'Top level', pages: 1 })],
       reads: { total: 4, window: 4, previous: 0, searches: 2, emptySearches: 1 },
-      mostRead: [{ path: 'architecture/stable', title: 'Stable', reads: 2 }],
+      mostRead: [{ project: 'corral', path: 'architecture/stable', title: 'Stable', reads: 2 }],
       searchesThatFoundNothing: [{ query: 'kubernetes', times: 1 }]
     })
     expect(dashboard.words).toBeGreaterThan(15)

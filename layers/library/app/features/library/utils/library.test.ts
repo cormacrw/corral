@@ -2,7 +2,7 @@ import type { LibraryPageSummary } from '@corral/contracts'
 import { describe, expect, it } from 'vitest'
 import { folderLabel, pageFolders } from './library'
 
-const page = (path: string): LibraryPageSummary => ({ path, title: path, summary: '', revision: 1, updatedAt: '', statuses: {} })
+const page = (path: string): LibraryPageSummary => ({ project: 'corral', path, title: path, summary: '', revision: 1, updatedAt: '', statuses: {} })
 
 describe('pageFolders', () => {
   it('puts top-level pages first, then each folder in order, keeping the librarian\'s own order inside', () => {

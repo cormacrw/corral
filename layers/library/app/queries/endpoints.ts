@@ -1,12 +1,15 @@
-import type { AddLibrarySourceInput, LibraryDashboard, LibraryDashboardWindow, LibraryPage, LibraryPageSummary, LibrarySearchHit, LibrarySource, LibraryStagedItem, LibraryStatus } from '@corral/contracts'
+import type { AddLibrarySourceInput, LibraryDashboard, LibraryDashboardWindow, LibraryPage, LibraryPageSummary, LibraryProject, LibrarySearchHit, LibrarySource, LibraryStagedItem, LibraryStatus } from '@corral/contracts'
 
 // Library's endpoints under /api/library (packages/library/src/routes.ts).
 // Errors are `{ error: { code } }`, as Factory's are.
 export interface LibraryEndpoints {
   'GET /status': { request: undefined, response: LibraryStatus }
-  'GET /pages': { request: undefined, response: LibraryPageSummary[] }
-  'GET /pages/*': { request: { path: string }, response: LibraryPage }
-  'GET /search': { request: { query: string }, response: LibrarySearchHit[] }
+  'GET /projects': { request: undefined, response: LibraryProject[] }
+  // project: a project's key, null for the top level, undefined for every page
+  'GET /pages': { request: { project?: string | null }, response: LibraryPageSummary[] }
+  'GET /pages/*': { request: { project: string | null, path: string }, response: LibraryPage }
+  // In one project and the top level when given one
+  'GET /search': { request: { query: string, project?: string }, response: LibrarySearchHit[] }
   'POST /sources': { request: { body: AddLibrarySourceInput }, response: LibrarySource[] }
   'DELETE /sources/:id': { request: { params: { id: string } }, response: undefined }
   'POST /sync': { request: undefined, response: { syncing: boolean } }

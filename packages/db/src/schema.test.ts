@@ -154,7 +154,7 @@ describe.each([
         'acceptance_criteria', 'agents', 'attachments', 'audit_log', 'comments', 'deployments', 'design_versions', 'epic_dependencies', 'epic_review_rounds', 'epics', 'evidence', 'inbox_messages', 'inbox_reads', 'perf_samples', 'plan_epics', 'plan_tasks', 'plans',
         'projects', 'pull_request_guides', 'reviews', 'runs', 'settings', 'task_dependencies', 'task_design_pins', 'task_integration_operations', 'task_submissions', 'tasks'
       ],
-      library: ['items', 'page_revisions', 'pages', 'reads', 'sources', 'turns'],
+      library: ['items', 'page_revisions', 'pages', 'projects', 'reads', 'sources', 'turns'],
       reins: ['agent', 'conversations', 'messages', 'turns'],
       stable: ['join_tokens', 'machines']
     })

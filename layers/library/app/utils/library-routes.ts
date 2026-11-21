@@ -7,5 +7,7 @@ export const LIBRARY_SECTIONS = [
   { label: 'Sources', icon: 'i-hugeicons-database-sync', to: `${LIBRARY_PATH}/sources`, exact: false }
 ] as const
 
-// A page's own URL; its path keeps its folders
-export const libraryPagePath = (path: string) => `${LIBRARY_PATH}/p/${path}`
+// A project's index, and a page's own URL: in its project, or at the top
+// level (project null); its path keeps its folders
+export const libraryProjectPath = (project: string) => `${LIBRARY_PATH}/projects/${project}`
+export const libraryPagePath = (project: string | null, path: string) => project ? `${libraryProjectPath(project)}/${path}` : `${LIBRARY_PATH}/doc/${path}`

@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import type { LibraryPage } from '@corral/contracts'
 import { timeAgo } from '#layers/ui/app/lib/time'
-import { LIBRARY_PATH } from '#layers/library/app/utils/library-routes'
+import { LIBRARY_PATH, libraryProjectPath } from '#layers/library/app/utils/library-routes'
 
 // One Library page (D38): its sections, each with its status and the pull
 // requests and commits it came from, and its history
-const props = defineProps<{ page: LibraryPage }>()
+const props = defineProps<{ page: LibraryPage, projectName?: string | null }>()
 const crumbs = computed(() => props.page.path.split('/').slice(0, -1))
 const showHistory = ref(false)
 </script>
@@ -24,6 +24,13 @@ const showHistory = ref(false)
           :to="LIBRARY_PATH"
           class="hover:text-foreground"
         >library</NuxtLink>
+        <span aria-hidden="true">/</span>
+        <NuxtLink
+          v-if="page.project"
+          :to="libraryProjectPath(page.project)"
+          class="hover:text-foreground"
+        >{{ projectName ?? page.project }}</NuxtLink>
+        <span v-else>top level</span>
         <template
           v-for="crumb in crumbs"
           :key="crumb"

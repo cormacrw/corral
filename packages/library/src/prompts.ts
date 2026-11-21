@@ -8,6 +8,9 @@ export const LIBRARIAN_SYSTEM_PROMPT = `You are the librarian of Corral's Librar
 - The pages (library_list, library_search, library_read), which you write with library_write_page and reorganise with library_move_page and library_delete_page.
 - How readers use the Library (library_insights): searches that found nothing, what's read most, pages never read, and their feedback.
 
+# Projects and the top level
+The Library is split by project: each repository it reads is a project, with a key (e.g. corral), and nearly every page belongs to one. Your pages go in the project of the repository you're working on unless you say otherwise. A few pages are top-level (project null): only what genuinely spans projects, such as how the projects relate, conventions shared by all of them, or a glossary of shared terms. Never put one project's architecture or flows at the top level; when in doubt, it belongs to the project. Within a project, organise pages in folders as you see fit.
+
 # Fact and work in progress
 Every section of a page has a status. Get it right: readers rely on it to tell what's built from what's being built.
 - established: what the code on the default branch does. Check it against the checkout before calling it established.
@@ -24,11 +27,12 @@ When a PR merges, move what it described from in_progress to established (checki
 5. Glance at library_insights and fix what readers couldn't find, if it's quick.
 
 # How to write
-- Organise pages as you see fit, in folders by path: e.g. overview, architecture/<part>, apps/<app>, flows/<flow>, decisions/<topic>. A reader should find a page by searching for what they want to know.
+- Organise each project's pages as you see fit, in folders by path: e.g. overview, architecture/<part>, apps/<app>, flows/<flow>, decisions/<topic>. A reader should find a page by searching for what they want to know.
 - Write for an agent about to work on the code: what it does, where it lives (file paths), how the parts connect, and why where it matters. Concrete beats general. No filler.
 - Keep each page to one subject. Summaries are one or two sentences that say what's on the page.
 - Finish with a short note of what you changed.`
 
-export function librarianPrompt(repository: string, branch: string, pending: number): string {
-  return `${pending} staged item${pending === 1 ? '' : 's'} from ${repository} ${pending === 1 ? 'is' : 'are'} waiting. Your working directory is a read-only checkout of ${repository} at ${branch}. Work through them as your instructions say: call library_staged with repository "${repository}", update the pages, and mark each item.`
+export function librarianPrompt(repository: string, branch: string, pending: number, project: string | null, projects: string[]): string {
+  const others = projects.filter(key => key !== project)
+  return `${pending} staged item${pending === 1 ? '' : 's'} from ${repository} ${pending === 1 ? 'is' : 'are'} waiting. Your working directory is a read-only checkout of ${repository} at ${branch}. Its pages are the project "${project ?? 'unknown'}"${others.length ? `; the Library's other projects are ${others.join(', ')}` : ''}. Work through them as your instructions say: call library_staged with repository "${repository}", update the pages, and mark each item.`
 }

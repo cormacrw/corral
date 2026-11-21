@@ -1,23 +1,18 @@
 <script setup lang="ts">
 import { useQuery } from '@tanstack/vue-query'
-import { folderLabel, pageFolders } from '#layers/library/app/features/library/utils/library'
-import { libraryPagesQuery, librarySearchQuery } from '#layers/library/app/queries/library'
-import { libraryPagePath, LIBRARY_PATH } from '#layers/library/app/utils/library-routes'
-import { refDebounced } from '@vueuse/core'
+import { libraryPagesQuery, libraryProjectsQuery } from '#layers/library/app/queries/library'
+import { LIBRARY_PATH, libraryProjectPath } from '#layers/library/app/utils/library-routes'
 
-// Pages: search the Library, or browse it by folder (docs/library.md)
+// The Library: its projects, each with its own documentation, and the few
+// top-level pages across them (docs/library.md)
 definePageMeta({ layout: 'library' })
 useSeoMeta({ title: 'Library' })
 
-const route = useRoute()
-const router = useRouter()
-const query = ref(typeof route.query.q === 'string' ? route.query.q : '')
-const debounced = refDebounced(query, 250)
-watch(debounced, q => void router.replace({ query: q ? { q } : {} }))
-const pages = useQuery(libraryPagesQuery())
-const search = useQuery(computed(() => librarySearchQuery(debounced.value)))
-const folders = computed(() => pageFolders(pages.data.value ?? []))
-const searching = computed(() => debounced.value.trim().length > 0)
+const projects = useQuery(libraryProjectsQuery())
+const topLevel = useQuery(libraryPagesQuery(null))
+const names = computed(() => Object.fromEntries((projects.data.value ?? []).map(p => [p.key, p.name])))
+const search = useTemplateRef<{ searching: boolean }>('search')
+const error = computed(() => projects.error.value ?? topLevel.error.value)
 </script>
 
 <template>
@@ -30,105 +25,89 @@ const searching = computed(() => debounced.value.trim().length > 0)
         Living documentation of your projects, kept current by the librarian from the code and pull requests. Every agent reads it.
       </p>
     </div>
-    <AppInput
-      v-model="query"
-      icon="i-hugeicons-search-01"
-      placeholder="Search the Library"
-      class="w-full"
-      data-testid="library-search"
+    <LibrarySearch
+      ref="search"
+      :project-names="names"
     />
 
-    <AppLoadError
-      v-if="pages.error.value"
-      title="Could not load the Library"
-      :description="pages.error.value.message"
-      :retry="pages.refetch"
-    />
-    <template v-else-if="searching">
+    <template v-if="!search?.searching">
+      <AppLoadError
+        v-if="error"
+        title="Could not load the Library"
+        :description="error.message"
+        :retry="() => { projects.refetch(); topLevel.refetch() }"
+      />
       <UiSkeleton
-        v-if="search.isPending.value"
-        class="h-24 w-full"
+        v-else-if="!projects.data.value || !topLevel.data.value"
+        class="h-40 w-full"
       />
-      <p
-        v-else-if="!search.data.value?.length"
-        class="text-sm text-muted-foreground"
+      <div
+        v-else-if="!projects.data.value.length && !topLevel.data.value.length"
+        class="flex flex-col items-start gap-3 rounded-lg border border-dashed border-border p-6"
+        data-testid="library-empty"
       >
-        Nothing in the Library matches “{{ debounced }}”.
-      </p>
-      <ul
-        v-else
-        class="divide-y divide-border rounded-lg border border-border"
-        data-testid="library-results"
-      >
-        <li
-          v-for="hit in search.data.value"
-          :key="hit.path"
-        >
-          <NuxtLink
-            :to="libraryPagePath(hit.path)"
-            class="flex flex-col gap-0.5 p-3 hover:bg-muted/50"
-          >
-            <span class="font-medium">{{ hit.title }}</span>
-            <span class="font-mono text-xs text-muted-foreground">{{ hit.path }}</span>
-            <span class="text-sm text-muted-foreground">{{ hit.summary }}</span>
-          </NuxtLink>
-        </li>
-      </ul>
-    </template>
-    <UiSkeleton
-      v-else-if="!pages.data.value"
-      class="h-40 w-full"
-    />
-    <div
-      v-else-if="!pages.data.value.length"
-      class="flex flex-col items-start gap-3 rounded-lg border border-dashed border-border p-6"
-      data-testid="library-empty"
-    >
-      <p class="text-sm text-muted-foreground">
-        The Library is empty. Add a repository in Sources: the librarian surveys its code, then keeps up with its pull requests.
-      </p>
-      <AppButton
-        label="Add a source"
-        icon="i-hugeicons-database-sync"
-        :to="`${LIBRARY_PATH}/sources`"
-      />
-    </div>
-    <div
-      v-else
-      class="flex flex-col gap-6"
-    >
-      <section
-        v-for="group in folders"
-        :key="group.folder"
-        class="flex flex-col gap-2"
-      >
-        <h2 class="text-sm font-semibold text-muted-foreground">
-          {{ folderLabel(group.folder) }}
-        </h2>
-        <ul class="grid gap-2 sm:grid-cols-2">
-          <li
-            v-for="page in group.pages"
-            :key="page.path"
-          >
-            <NuxtLink
-              :to="libraryPagePath(page.path)"
-              class="flex h-full flex-col gap-1.5 rounded-lg border border-border p-3 hover:bg-muted/50"
-              data-testid="library-page-card"
+        <p class="text-sm text-muted-foreground">
+          The Library is empty. Add a repository in Sources: it becomes a project, which the librarian surveys and then keeps up with.
+        </p>
+        <AppButton
+          label="Add a source"
+          icon="i-hugeicons-database-sync"
+          :to="`${LIBRARY_PATH}/sources`"
+        />
+      </div>
+      <template v-else>
+        <section class="flex flex-col gap-2">
+          <h2 class="text-sm font-semibold text-muted-foreground">
+            Projects
+          </h2>
+          <ul class="grid gap-2 sm:grid-cols-2">
+            <li
+              v-for="project in projects.data.value"
+              :key="project.key"
             >
-              <span class="font-medium">{{ page.title }}</span>
-              <span class="line-clamp-2 text-sm text-muted-foreground">{{ page.summary }}</span>
-              <span class="mt-auto flex flex-wrap gap-1 pt-1">
-                <LibrarySectionStatus
-                  v-for="(count, status) in page.statuses"
-                  :key="status"
-                  :status="status"
-                  :count="count"
-                />
-              </span>
-            </NuxtLink>
-          </li>
-        </ul>
-      </section>
-    </div>
+              <NuxtLink
+                :to="libraryProjectPath(project.key)"
+                class="flex h-full flex-col gap-1.5 rounded-lg border border-border p-4 hover:bg-muted/50"
+                data-testid="library-project-card"
+              >
+                <span class="flex items-center gap-2 font-medium">
+                  <Icon
+                    name="i-hugeicons-folder-library"
+                    class="size-4 text-muted-foreground"
+                  />
+                  {{ project.name }}
+                </span>
+                <span class="text-sm text-muted-foreground">{{ project.pages }} page{{ project.pages === 1 ? '' : 's' }} · <span class="font-mono text-xs">{{ project.repository }}</span></span>
+                <span class="mt-auto flex flex-wrap gap-1 pt-1">
+                  <LibrarySectionStatus
+                    v-for="(count, status) in project.statuses"
+                    :key="status"
+                    :status="status"
+                    :count="count"
+                  />
+                </span>
+              </NuxtLink>
+            </li>
+          </ul>
+        </section>
+        <section
+          v-if="topLevel.data.value.length"
+          class="flex flex-col gap-2"
+        >
+          <div>
+            <h2 class="text-sm font-semibold text-muted-foreground">
+              Across projects
+            </h2>
+            <p class="text-xs text-muted-foreground">
+              What spans projects: how they relate, shared conventions and terms
+            </p>
+          </div>
+          <LibraryFolders
+            :pages="topLevel.data.value"
+            top-label="Top level"
+          />
+        </section>
+      </template>
+    </template>
   </div>
 </template>

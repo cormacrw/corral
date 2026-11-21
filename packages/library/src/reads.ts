@@ -32,16 +32,18 @@ export class Reads {
 
   async record(call: ToolCallRecord): Promise<void> {
     if (!READ_TOOLS.has(call.tool)) return
-    const input = (call.input ?? {}) as { query?: unknown, path?: unknown, prefix?: unknown, helpful?: unknown, note?: unknown }
-    const result = call.outcome.ok === true ? call.outcome.result as { hits?: { path: string, rank: number }[], pages?: { path: string }[], path?: string } | null : null
-    const results = result?.hits?.map(hit => ({ path: hit.path, rank: hit.rank }))
-      ?? result?.pages?.map(page => ({ path: page.path, rank: 0 }))
-      ?? (result?.path ? [{ path: result.path, rank: 0 }] : [])
+    const input = (call.input ?? {}) as { query?: unknown, project?: unknown, path?: unknown, prefix?: unknown, helpful?: unknown, note?: unknown }
+    type Found = { project: string | null, path: string, rank?: number }
+    const result = call.outcome.ok === true ? call.outcome.result as { hits?: Found[], pages?: Found[], topLevelPages?: Found[], project?: string | null, path?: string } | null : null
+    const results = result?.hits?.map(hit => ({ project: hit.project, path: hit.path, rank: hit.rank ?? 0 }))
+      ?? (result?.pages ?? result?.topLevelPages)?.map(page => ({ project: page.project, path: page.path, rank: 0 }))
+      ?? (result?.path ? [{ project: result.project ?? null, path: result.path, rank: 0 }] : [])
     await this.#db.insert(reads).values({
       caller: call.context.caller as unknown as Record<string, unknown>,
       session: sessionOf(call.context.caller),
       tool: call.tool,
       query: typeof input.query === 'string' ? input.query : typeof input.prefix === 'string' ? input.prefix : null,
+      project: typeof input.project === 'string' ? input.project : null,
       path: typeof input.path === 'string' ? input.path : null,
       results,
       ok: call.outcome.ok === true,
@@ -71,10 +73,10 @@ export class Reads {
       .groupBy(reads.query).orderBy(desc(count())).limit(20)
     const searches = await this.#db.select({ query: reads.query, n: count() }).from(reads)
       .where(and(after, notLibrarian, eq(reads.tool, 'library_search'))).groupBy(reads.query).orderBy(desc(count())).limit(20)
-    const read = await this.#db.select({ path: reads.path, n: count() }).from(reads)
-      .where(and(after, notLibrarian, eq(reads.tool, 'library_read'))).groupBy(reads.path).orderBy(desc(count())).limit(20)
-    const unread = await this.#db.select({ path: pages.path }).from(pages)
-      .where(notExists(this.#db.select({ one: sql`1` }).from(reads).where(and(after, notLibrarian, eq(reads.path, pages.path))))).limit(50)
+    const read = await this.#db.select({ project: reads.project, path: reads.path, n: count() }).from(reads)
+      .where(and(after, notLibrarian, eq(reads.tool, 'library_read'))).groupBy(reads.project, reads.path).orderBy(desc(count())).limit(20)
+    const unread = await this.#db.select({ project: pages.project, path: pages.path }).from(pages)
+      .where(notExists(this.#db.select({ one: sql`1` }).from(reads).where(and(after, notLibrarian, eq(reads.path, pages.path), sql`${reads.project} is not distinct from ${pages.project}`)))).limit(50)
     const feedback = await this.#db.select({ path: reads.path, query: reads.query, helpful: reads.helpful, note: reads.note, at: reads.createdAt }).from(reads)
       .where(and(after, notLibrarian, eq(reads.tool, 'library_feedback'))).orderBy(desc(reads.createdAt)).limit(30)
     const [total] = await this.#db.select({ n: count() }).from(reads).where(and(after, notLibrarian, isNull(reads.helpful)))
@@ -83,8 +85,8 @@ export class Reads {
       reads: total?.n ?? 0,
       searchesThatFoundNothing: empty.map(row => ({ query: row.query, times: row.n })),
       topSearches: searches.map(row => ({ query: row.query, times: row.n })),
-      mostRead: read.map(row => ({ path: row.path, times: row.n })),
-      neverRead: unread.map(row => row.path),
+      mostRead: read.map(row => ({ project: row.project, path: row.path, times: row.n })),
+      neverRead: unread.map(row => ({ project: row.project, path: row.path })),
       feedback: feedback.map(row => ({ ...row, at: row.at.toISOString() }))
     }
   }

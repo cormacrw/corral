@@ -7,9 +7,10 @@ import { libraryApi } from './api'
 // turns, staging) polls; TanStack skips the tick while the tab is hidden.
 export const libraryKeys = {
   all: ['library'] as const,
-  pages: () => ['library', 'pages'] as const,
-  page: (path: string) => ['library', 'page', path] as const,
-  search: (query: string) => ['library', 'search', query] as const,
+  projects: () => ['library', 'projects'] as const,
+  pages: (project?: string | null) => ['library', 'pages', project === undefined ? '*' : project ?? ''] as const,
+  page: (project: string | null, path: string) => ['library', 'page', project ?? '', path] as const,
+  search: (query: string, project?: string) => ['library', 'search', project ?? '*', query] as const,
   status: () => ['library', 'status'] as const,
   items: (status?: string) => ['library', 'items', status ?? 'all'] as const,
   dashboard: (days: number) => ['library', 'dashboard', days] as const
@@ -17,9 +18,11 @@ export const libraryKeys = {
 
 export const POLL_MS = 5_000
 
-export const libraryPagesQuery = () => queryOptions({ queryKey: libraryKeys.pages(), queryFn: () => libraryApi.pages(), refetchInterval: 30_000 })
-export const libraryPageQuery = (path: string) => queryOptions({ queryKey: libraryKeys.page(path), queryFn: () => libraryApi.page(path), refetchInterval: 30_000 })
-export const librarySearchQuery = (query: string) => queryOptions({ queryKey: libraryKeys.search(query), queryFn: () => libraryApi.search(query), enabled: query.trim().length > 0 })
+export const libraryProjectsQuery = () => queryOptions({ queryKey: libraryKeys.projects(), queryFn: () => libraryApi.projects(), refetchInterval: 30_000 })
+// project: a project's key, null for the top level, undefined for every page
+export const libraryPagesQuery = (project?: string | null) => queryOptions({ queryKey: libraryKeys.pages(project), queryFn: () => libraryApi.pages(project), refetchInterval: 30_000 })
+export const libraryPageQuery = (project: string | null, path: string) => queryOptions({ queryKey: libraryKeys.page(project, path), queryFn: () => libraryApi.page(project, path), refetchInterval: 30_000 })
+export const librarySearchQuery = (query: string, project?: string) => queryOptions({ queryKey: libraryKeys.search(query, project), queryFn: () => libraryApi.search(query, project), enabled: query.trim().length > 0 })
 export const libraryStatusQuery = () => queryOptions({ queryKey: libraryKeys.status(), queryFn: () => libraryApi.status(), refetchInterval: POLL_MS, staleTime: 0 })
 export const libraryItemsQuery = (status?: LibraryStagedItem['status']) => queryOptions({ queryKey: libraryKeys.items(status), queryFn: () => libraryApi.items(status), refetchInterval: POLL_MS })
 export const libraryDashboardQuery = (days: LibraryDashboardWindow) => queryOptions({ queryKey: libraryKeys.dashboard(days), queryFn: () => libraryApi.dashboard(days), refetchInterval: 30_000 })

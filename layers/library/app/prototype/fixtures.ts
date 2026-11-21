@@ -1,4 +1,4 @@
-import type { LibraryDashboard, LibraryPage, LibraryStagedItem, LibraryStatus } from '@corral/contracts'
+import type { LibraryDashboard, LibraryPage, LibraryProject, LibraryStagedItem, LibraryStatus } from '@corral/contracts'
 
 // The Library for the static prototype (D20): two pages, one source pair,
 // and a librarian turn
@@ -7,7 +7,7 @@ const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOSt
 
 export const pages: LibraryPage[] = [
   {
-    path: 'overview', title: 'Corral', summary: 'A software factory where agents build, review and ship code, run from your own CLIs.', revision: 3, updatedAt: ago(40),
+    project: 'corral', path: 'overview', title: 'Corral', summary: 'A software factory where agents build, review and ship code, run from your own CLIs.', revision: 3, updatedAt: ago(40),
     statuses: { established: 2 },
     sections: [
       { heading: 'What it is', body: 'Corral runs coding agents through your own `claude` and `codex` logins. **Factory** plans and delivers tasks; **Reins** is the agent you talk to; **Stable** is the network of machines; **Library** keeps the documentation.', status: 'established', sources: ['item-1'] },
@@ -17,7 +17,7 @@ export const pages: LibraryPage[] = [
     revisions: [{ revision: 3, change: 'written', reason: 'Library added', turnId: null, createdAt: ago(40) }, { revision: 1, change: 'created', reason: 'First survey', turnId: null, createdAt: ago(600) }]
   },
   {
-    path: 'architecture/runner-network', title: 'The runner network', summary: 'How runners join Stable, take work from every app, and update.', revision: 2, updatedAt: ago(20),
+    project: 'corral', path: 'architecture/runner-network', title: 'The runner network', summary: 'How runners join Stable, take work from every app, and update.', revision: 2, updatedAt: ago(20),
     statuses: { established: 1, in_progress: 1 },
     sections: [
       { heading: 'Runners dial Stable', body: 'Each runner dials out to Stable over a WebSocket and keeps a credential of its own (D25, D34).', status: 'established', sources: ['item-2'] },
@@ -29,6 +29,10 @@ export const pages: LibraryPage[] = [
     },
     revisions: [{ revision: 2, change: 'written', reason: 'PR #431 opened', turnId: null, createdAt: ago(20) }]
   }
+]
+
+export const projects: LibraryProject[] = [
+  { key: 'corral', name: 'corral', repository: 'cormacrw/corral', pages: 2, statuses: { established: 3, in_progress: 1 } }
 ]
 
 export const items: LibraryStagedItem[] = [
@@ -50,18 +54,15 @@ const day = (offset: number) => new Date(Date.now() - offset * 86_400_000).toISO
 export const dashboard: LibraryDashboard = {
   days: 30, pages: 17, sections: 62, words: 14_820, bytes: 104_300,
   statuses: { established: 58, in_progress: 2, proposed: 1, superseded: 1 },
-  folders: [
-    { folder: 'architecture', pages: 6, words: 5_900 }, { folder: 'ui', pages: 5, words: 3_100 }, { folder: 'flows', pages: 2, words: 2_400 },
-    { folder: 'concepts', pages: 1, words: 1_300 }, { folder: 'dev', pages: 1, words: 1_050 }, { folder: 'decisions', pages: 1, words: 700 }, { folder: '', pages: 1, words: 370 }
-  ],
+  projects: [{ project: 'corral', name: 'corral', pages: 16, words: 14_450 }, { project: null, name: 'Top level', pages: 1, words: 370 }],
   reads: {
     total: 412, window: 388, previous: 24, searches: 151, emptySearches: 17,
     byDay: Array.from({ length: 30 }, (_, i) => ({ date: day(29 - i), inCorral: Math.round(4 + i * 0.6 + (i % 3)), outside: Math.round(i / 6 + (i % 4 === 0 ? 2 : 0)) }))
   },
   mostRead: [
-    { path: 'architecture/stable', title: 'Stable: the runner network', reads: 64 }, { path: 'flows/task-integration', title: 'Delivering tasks with subtasks', reads: 41 },
-    { path: 'architecture/reins', title: 'Reins: the agent app', reads: 33 }, { path: 'dev/commands-checks-and-ci', title: 'Commands, checks, tests and CI', reads: 29 },
-    { path: 'overview', title: 'Corral overview', reads: 22 }
+    { project: 'corral', path: 'architecture/stable', title: 'Stable: the runner network', reads: 64 }, { project: 'corral', path: 'flows/task-integration', title: 'Delivering tasks with subtasks', reads: 41 },
+    { project: 'corral', path: 'architecture/reins', title: 'Reins: the agent app', reads: 33 }, { project: 'corral', path: 'dev/commands-checks-and-ci', title: 'Commands, checks, tests and CI', reads: 29 },
+    { project: 'corral', path: 'overview', title: 'Corral overview', reads: 22 }
   ],
   searchesThatFoundNothing: [{ query: 'kubernetes helm chart', times: 4 }, { query: 'how do I add a migration', times: 3 }, { query: 'cloudflare access policy', times: 2 }],
   growth: Array.from({ length: 30 }, (_, i) => ({ date: day(29 - i), pages: i < 8 ? 0 : Math.min(17, 16 + (i > 20 ? 1 : 0)) })),

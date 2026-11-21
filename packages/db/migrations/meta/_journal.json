@@ -519,6 +519,13 @@
       "when": 1795295684264,
       "tag": "0073_library",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1795300493538,
+      "tag": "0074_library_projects",
+      "breakpoints": true
     }
   ]
 }

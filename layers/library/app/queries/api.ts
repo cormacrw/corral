@@ -12,7 +12,9 @@ function url(key: LibraryEndpoint, request: Record<string, unknown> | undefined)
   let path = pattern.replaceAll(/:(\w+)/g, (_, name: string) => encodeURIComponent(params[name]!))
   if (key === 'GET /pages/*') path = `/pages/${String(request?.path).split('/').map(encodeURIComponent).join('/')}`
   const query = new URLSearchParams()
+  if ((key === 'GET /pages/*' || key === 'GET /pages') && request && 'project' in request && request.project !== undefined) query.set('project', String(request.project ?? ''))
   if (key === 'GET /search') query.set('q', String(request?.query ?? ''))
+  if (key === 'GET /search' && request?.project) query.set('project', String(request.project))
   if (key === 'GET /items' && request?.status) query.set('status', String(request.status))
   if (key === 'GET /dashboard') query.set('days', String(request?.days ?? 30))
   const search = query.toString()
@@ -51,9 +53,10 @@ async function call<K extends LibraryEndpoint>(key: K, ...[request]: Args<K>): P
 
 export const libraryApi = {
   status: () => call('GET /status'),
-  pages: () => call('GET /pages'),
-  page: (path: string) => call('GET /pages/*', { path }),
-  search: (query: string) => call('GET /search', { query }),
+  projects: () => call('GET /projects'),
+  pages: (project?: string | null) => call('GET /pages', project === undefined ? {} : { project }),
+  page: (project: string | null, path: string) => call('GET /pages/*', { project, path }),
+  search: (query: string, project?: string) => call('GET /search', project ? { query, project } : { query }),
   addSource: (repository: string) => call('POST /sources', { body: { repository } }),
   removeSource: (id: string) => call('DELETE /sources/:id', { params: { id } }),
   sync: () => call('POST /sync'),

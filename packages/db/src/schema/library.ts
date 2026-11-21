@@ -1,4 +1,4 @@
-import { index, integer, jsonb, text, timestamp, uniqueIndex, uuid, boolean } from 'drizzle-orm/pg-core'
+import { boolean, index, integer, jsonb, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import { createdAt } from './columns.ts'
 import { library } from './schemas.ts'
 
@@ -15,6 +15,16 @@ export interface LibrarySection {
   // The staged items it came from
   sources: string[]
 }
+
+// A project's documentation: one per repository the Library reads, with a
+// short key its pages are filed under (corral). Pages with no project are
+// the Library's top level, for what spans projects.
+export const libraryProjects = library.table('projects', {
+  key: text().primaryKey(),
+  repository: text().notNull().unique(),
+  name: text().notNull(),
+  createdAt: createdAt()
+})
 
 // One kind of information from one repository: its pull requests, or its code
 export const librarySources = library.table('sources', {
@@ -52,19 +62,22 @@ export const libraryItems = library.table('items', {
 // The current version of each page
 export const libraryPages = library.table('pages', {
   id: uuid().primaryKey().defaultRandom(),
-  path: text().notNull().unique(),
+  // Null: a top-level page, across projects
+  project: text().references(() => libraryProjects.key, { onUpdate: 'cascade' }),
+  path: text().notNull(),
   title: text().notNull(),
   summary: text().notNull(),
   sections: jsonb().$type<LibrarySection[]>().notNull(),
   revision: integer().notNull().default(1),
   createdAt: createdAt(),
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow()
-})
+}, t => [unique().on(t.project, t.path).nullsNotDistinct()])
 
 // Every write, move and delete of a page, with the turn that made it and why
 export const libraryPageRevisions = library.table('page_revisions', {
   id: uuid().primaryKey().defaultRandom(),
   pageId: uuid().references(() => libraryPages.id, { onDelete: 'set null' }),
+  project: text(),
   path: text().notNull(),
   revision: integer().notNull(),
   title: text().notNull(),
@@ -87,8 +100,9 @@ export const libraryReads = library.table('reads', {
   session: text().notNull(),
   tool: text().notNull(),
   query: text(),
+  project: text(),
   path: text(),
-  results: jsonb().$type<{ path: string, rank: number }[]>().notNull(),
+  results: jsonb().$type<{ project?: string | null, path: string, rank: number }[]>().notNull(),
   ok: boolean().notNull(),
   helpful: boolean(),
   note: text(),

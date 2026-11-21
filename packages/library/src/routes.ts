@@ -24,15 +24,21 @@ export function libraryRoutes(library: () => Library): Hono {
     throw error
   })
   api.get('/status', async c => c.json(await library().status()))
-  api.get('/pages', async c => c.json(await library().pages.list(c.req.query('prefix'))))
+  api.get('/projects', async c => c.json(await library().pages.projects()))
+  // Every page; ?project=<key> for one project's, ?project= (empty) for the top level's
+  api.get('/pages', async (c) => {
+    const project = c.req.query('project')
+    return c.json(await library().pages.list(project === undefined ? undefined : project || null))
+  })
+  // A page by its path, in a project when ?project=<key> is given, else at the top level
   api.get('/pages/*', async (c) => {
     const path = decodeURIComponent(c.req.path.slice(`${LIBRARY_API}/pages/`.length))
-    const page = await library().pages.get(path)
+    const page = await library().pages.get(c.req.query('project') || null, path)
     return page ? c.json(page) : c.json({ error: { code: 'not_found' } }, 404)
   })
   api.get('/search', async (c) => {
     const query = c.req.query('q')?.trim()
-    return c.json(query ? await library().pages.search(query, 20) : [])
+    return c.json(query ? await library().pages.search(query, 20, c.req.query('project') || undefined) : [])
   })
   api.post('/sources', async (c) => {
     const body = addLibrarySourceInput.parse(await c.req.json().catch(() => ({})))

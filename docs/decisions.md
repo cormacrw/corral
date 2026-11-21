@@ -228,6 +228,7 @@ Details, runner rules and resource estimates are in [architecture.md](architectu
 - **Sources** start with GitHub pull requests and the code on the default branch. A source kind is one `sync` function; staging is idempotent by source and external id, and a changed item is staged again.
 - **GitHub reads go through a runner's `gh`** with the agent capability's read-only `github` job (D8): Library never holds a credential.
 - **The code isn't copied.** The librarian reads it from a read-only checkout; the code source stages only that the default branch moved, and what changed.
+- **Split by project.** Each repository is a project, and nearly every page belongs to one; a few top-level pages hold what spans projects. A page is addressed by its project and path.
 - **Fact and work in progress** are a status on each section of a page: `established` (on the default branch), `in_progress` (open PRs), `proposed`, `superseded`, each naming the items it came from.
 - **The librarian organises the pages as it sees fit**, through `library.curate`, and reads the query log. One turn at a time, on runners taking `pm`.
 - **Readers** get `library.read`: Factory's developers, designers and reviewers, Juno, and agents outside Corral given it in Settings → MCP.
