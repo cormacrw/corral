@@ -57,7 +57,7 @@ const taskJobContext = {
 }
 // Another app's tool, offered to the PM alongside Factory's (D35); the runner
 // serves it from its JSON Schema and forwards each call by name
-const appToolSpecSchema = z.object({ app: z.string(), name: z.string().regex(/^[a-z][a-z0-9]*(_[a-z0-9]+)+$/), description: z.string(), inputSchema: z.record(z.string(), z.unknown()), confirm: z.enum(['never', 'always']) })
+const appToolSpecSchema = z.object({ app: z.string(), name: z.string().regex(/^[a-z][a-z0-9]*(_[a-z0-9]+)+$/), description: z.string(), inputSchema: z.record(z.string(), z.unknown()), confirm: z.enum(['never', 'always', 'maybe']) })
 export type AppToolSpec = z.infer<typeof appToolSpecSchema>
 
 const pmRunJobSchema = z.object({

@@ -25,8 +25,9 @@ import { pmCalls } from './pm-calls.ts'
 import { pmDecisions } from './pm-decisions.ts'
 import { pmDirectTools } from './pm-direct-tools.ts'
 import { PmDispatch } from './pm-dispatch.ts'
-import { PmTools } from './pm-tools.ts'
-import type { AppToolbox } from '@corral/app-tools'
+import { PmToolRunner, PmTools } from './pm-tools.ts'
+import { factoryTools } from './factory-tools.ts'
+import type { AppTool, AppToolbox } from '@corral/app-tools'
 import { RecoveryPass } from './recovery-pass.ts'
 import { RunContexts } from './run-context.ts'
 import { RunEnding } from './run-ending.ts'
@@ -87,6 +88,8 @@ export class Orchestrator implements RunnerHandlers {
   readonly controls: Controls
   readonly pmActions: PmActions
   readonly pmTools: PmTools
+  // Factory's tools for any app's agent, at /api/agent-tools (D36)
+  readonly appTools: AppTool[]
   readonly leases: LeaseReconcile
   readonly exits: RunExits
   readonly tools: AgentTools
@@ -149,17 +152,20 @@ export class Orchestrator implements RunnerHandlers {
     })
     const scheduler = this.scheduler = new Scheduler({ db, github, runner, gate, now, runs, ending, placement, jobs, epicPrs, epicReviews, fixes, pm, recovery })
     const controls = this.controls = new Controls({ db, events, gate, now, runs, ending, scheduler, pm, merges: merging })
-    // Every PM tool, and the cards of those that ask the human first (D30)
+    // Every PM tool, and the cards of those that ask the human first (D30):
+    // for Factory's own PM runs, and as Factory's app tools (D36)
+    const pmRunner = new PmToolRunner(db, {
+      ...pmBoardTools({ db, blobs, sessions, proposals, commands }),
+      ...pmDirectTools({ db, runner, transcripts, controls, human, plans, commands }),
+      ...pmCalls({ db, runs, human, controls, commands }),
+      ...pmDecisions({ db, human })
+    })
+    this.appTools = factoryTools(pmRunner)
     const pmTools = this.pmTools = new PmTools({
       db,
+      runner: pmRunner,
       propose: (sessionId, runId, tool, prepared, actor) => this.pmActions.propose(sessionId, runId, tool, prepared, actor),
-      ...(deps.toolbox && { toolbox: deps.toolbox }),
-      handlers: {
-        ...pmBoardTools({ db, blobs, sessions, proposals, commands }),
-        ...pmDirectTools({ db, runner, transcripts, controls, human, plans, commands }),
-        ...pmCalls({ db, runs, human, controls, commands }),
-        ...pmDecisions({ db, human })
-      }
+      ...(deps.toolbox && { toolbox: deps.toolbox })
     })
     this.pmActions = new PmActions({ db, events, sessions, tools: pmTools })
     const leases = this.leases = new LeaseReconcile({ db, runner, transcripts, now, runs, ending })

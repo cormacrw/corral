@@ -12,7 +12,7 @@ import { ApiFailure } from './errors.ts'
 import { parentFacts } from './parents.ts'
 import type { PlanProposals } from './plan-proposals.ts'
 import type { PlanSessions } from './plan-sessions.ts'
-import type { PmToolHandlers } from './pm-tools.ts'
+import { pmRun, type PmToolHandlers } from './pm-tools.ts'
 import { askRecoveryQuestion } from './retry-recovery.ts'
 import { findTaskByRef } from './task-rows.ts'
 import { loadTask } from './task-views.ts'
@@ -135,7 +135,9 @@ export function pmBoardTools(deps: PmBoardToolsDeps): Pick<PmToolHandlers, Board
     },
 
     ask_question: {
-      async run({ input: { question, recommendation, options, retryOptions }, sessionId, runId }) {
+      async run(call) {
+        const { input: { question, recommendation, options, retryOptions }, conversation: { id: sessionId } } = call
+        const runId = pmRun(call)
         if (retryOptions?.some(choice => ![...(options ?? []), recommendation].includes(choice))) throw new ToolError('retryOptions must name exact answer options or the recommendation.')
         // The session now has a question: its Inbox item moves up (D11)
         const message = await sessions.post(sessionId, { role: 'pm', kind: 'question', text: question, recommendation, options }, { runId, unread: false })
@@ -145,8 +147,8 @@ export function pmBoardTools(deps: PmBoardToolsDeps): Pick<PmToolHandlers, Board
     },
 
     propose_plan: {
-      async run({ input, project, session, runId, actor }) {
-        return { result: await proposals.propose(session, project, runId, input, actor) }
+      async run({ input, project, conversation, runId, actor }) {
+        return { result: await proposals.propose(conversation, project, runId, input, actor) }
       }
     },
 
@@ -155,7 +157,7 @@ export function pmBoardTools(deps: PmBoardToolsDeps): Pick<PmToolHandlers, Board
     // after the plan was proposed: the PM can't approve a plan unseen. The
     // audit entry is what names the human; the message row doesn't.
     approve_plan: {
-      async run({ input: { to }, sessionId, runId }) {
+      async run({ input: { to }, conversation: { id: sessionId }, runId }) {
         const [latest] = await db.select().from(plans).where(eq(plans.sessionId, sessionId)).orderBy(desc(plans.version)).limit(1)
         if (!latest || latest.status !== 'proposed') throw new ToolError('There is no plan waiting for approval in this conversation.')
         const [said] = await db.select({ actor: auditLog.actor, createdAt: auditLog.createdAt }).from(auditLog)
@@ -164,7 +166,7 @@ export function pmBoardTools(deps: PmBoardToolsDeps): Pick<PmToolHandlers, Board
         if (!said || said.actor.kind !== 'human' || said.createdAt < latest.createdAt) {
           throw new ToolError('Not approved. The human hasn\'t replied since this plan was proposed; only approve when their latest message asks you to.')
         }
-        const approved = await proposals.approve(latest.id, said.actor, to, { runId }).catch((error: unknown) => {
+        const approved = await proposals.approve(latest.id, said.actor, to, runId ? { runId } : null).catch((error: unknown) => {
           if (error instanceof ApiFailure && error.body.code === 'plan_not_approvable') {
             throw new ToolError(`The plan was not approved and nothing was changed: ${error.body.problems.map(p => p.message).join(' ')} Tell the human, and propose a new version without these revisions.`)
           }
@@ -188,7 +190,9 @@ export function pmBoardTools(deps: PmBoardToolsDeps): Pick<PmToolHandlers, Board
 
     // To a task of the project, or to the conversation, shown in the chat
     attach_evidence: {
-      async run({ input: { evidence: input, taskRef: ref }, project, sessionId, runId }) {
+      async run(call) {
+        const { input: { evidence: input, taskRef: ref }, project, conversation: { id: sessionId } } = call
+        const runId = pmRun(call)
         if (ref) return { result: await attachEvidence(db, blobs, { runId, task: await findTaskByRef(db, project, ref) }, input) }
         if (input.criterionId) throw new ToolError('Pass taskRef to attach evidence for a criterion')
         const [run] = await db.select({ task: tasks }).from(runs).leftJoin(tasks, eq(tasks.id, runs.taskId)).where(eq(runs.id, runId))

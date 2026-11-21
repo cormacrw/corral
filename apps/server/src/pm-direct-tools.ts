@@ -81,7 +81,7 @@ export function pmDirectTools(deps: PmDirectToolsDeps): Pick<PmToolHandlers, Dir
   return {
     start_thread: {
       goal: 'start a thread',
-      async run({ input: { title, project, message, runtime }, sessionId, actor }) {
+      async run({ input: { title, project, message, runtime }, conversation: { id: sessionId }, actor }) {
         const projectId = project ? (await findProjectBySlug(db, project)).id : null
         const result = await plans.start(projectId, { text: message, title, parentSessionId: sessionId, ...(runtime && { runtime }) }, actor)
         return { result, projectId: result.projectId, summary: `Started thread ${title}` }
@@ -104,7 +104,7 @@ export function pmDirectTools(deps: PmDirectToolsDeps): Pick<PmToolHandlers, Dir
     },
     message_thread: {
       goal: 'message a thread',
-      async run({ input: { threadId, message }, sessionId, actor }) {
+      async run({ input: { threadId, message }, conversation: { id: sessionId }, actor }) {
         const target = await plans.getSession(threadId)
         const result = await plans.message(threadId, { text: message, senderSessionId: sessionId }, actor)
         return { result, projectId: target.projectId, summary: `Messaged thread ${threadId}` }

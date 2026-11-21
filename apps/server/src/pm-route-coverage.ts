@@ -20,6 +20,10 @@ export const pmRouteExclusions: Record<string, string> = {
   'POST /api/stable/runners/:runnerId/update': 'Operator-only runner drain/update request on Stable; PM can inspect update state with get_status but cannot trigger runner replacement.',
   'DELETE /api/stable/runners/:runnerId': 'Operator-only: forgetting a machine revokes its credential.',
   'POST /api/stable/join-tokens': 'Operator-only: a join token lets a new machine onto the network, so only a human issues one.',
+  // Factory's PM tools as app tools (D36): the PM tools themselves, served to other apps' agents
+  'ALL /api/agent-tools/*': 'App-token check in front of Factory\'s agent tools for other apps (D36); not an endpoint.',
+  'GET /api/agent-tools': 'Lists Factory\'s PM tools for other apps\' agents (D36); the PM already has them.',
+  'POST /api/agent-tools/call': 'Calls one of Factory\'s PM tools for another app\'s agent (D36): the same tools, through the same runner, not a separate operation.',
   'ALL /api/*': 'Raw-path design-file middleware: serves sandboxed prototype bytes and rejects traversal before URL normalization; otherwise calls next. Not a general API endpoint.',
   ...Object.fromEntries(apiRoutes.flatMap(([route, spec]) => spec.noPm !== undefined ? [[route, spec.noPm]] : []))
 }

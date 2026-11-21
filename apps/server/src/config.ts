@@ -11,6 +11,9 @@ interface ServerConfig {
   // The standalone Stable service, which runners dial instead of this server
   // (D34). Unset: Stable runs inside this process, as in tests and the demo.
   stable: { url: string, appToken: string } | undefined
+  // The token Corral's apps share (CORRAL_STABLE_APP_TOKEN), which other apps
+  // also call Factory's agent tools with (D36). Unset: those are refused.
+  appToken: string | undefined
   // Other apps whose agent tools the PM gets, `name=url` pairs (D35); they
   // check the same app token
   appTools: { app: string, url: string }[]
@@ -47,6 +50,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   return {
     runnerToken,
     stable: stableUrl ? { url: stableUrl, appToken: env.CORRAL_STABLE_APP_TOKEN! } : undefined,
+    appToken: env.CORRAL_STABLE_APP_TOKEN || undefined,
     appTools: parseAppTools(env.CORRAL_APP_TOOLS),
     runnerListen: env.CORRAL_RUNNER_LISTEN ? parseListen(env.CORRAL_RUNNER_LISTEN) : undefined,
     dataDir: resolve(env.CORRAL_SERVER_DATA_DIR || join(homedir(), '.corral', 'server')),

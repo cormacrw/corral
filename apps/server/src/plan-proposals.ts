@@ -1,6 +1,6 @@
 import { normalizeProposedPlan, toolName, type DraftSession, type Plan, type ProposedPlanInput } from '@corral/contracts'
 import { checkPlan, checkPlanEpicDependencies, requiresHumanReview, designPinKey, diffPlans, ACTIVE_RUN_STATES, markdownToRichText, optionalMarkdownToRichText, parseTaskRef, revisionProblem, richTextToMarkdown, TASK_REF_PATTERN, taskRef, type Actor, type DesignPin, type DesignPinTarget, type PlanDependencyContext, type PlanRef, type ProposedPlan, type ProposedTask } from '@corral/core'
-import { schema, type Database, type Executor, type PlanRevision, type PlanSessionRow, type ProjectRow } from '@corral/db'
+import { schema, type Database, type Executor, type PlanRevision, type ProjectRow } from '@corral/db'
 import { and, asc, desc, eq, inArray, isNull, ne } from 'drizzle-orm'
 import { appendAudit, auditEvent } from './audit.ts'
 import { setDesignPin } from './designs.ts'
@@ -107,7 +107,9 @@ export class PlanProposals {
   // the ones still in Draft by key. A task with a `ref` revises an existing
   // Backlog or unclaimed Ready task instead: its edits are staged on the plan
   // and written only when the human approves.
-  async propose(session: PlanSessionRow, project: ProjectRow, runId: string, input: ProposedPlanInput, actor: Actor) {
+  // `session` is the conversation the plan is proposed in, which keys its
+  // versions; `runId` the PM run proposing it, when it's Factory's own PM
+  async propose(session: { id: string, projectId: string | null }, project: ProjectRow, runId: string | null, input: ProposedPlanInput, actor: Actor) {
     const { db } = this.#d
     if (session.projectId && project.id !== session.projectId) throw new ToolError(`The plan was not saved: this conversation belongs to another project, so it can't plan for ${project.slug}. Start a thread in ${project.slug} with ${toolName('start_thread')} and propose it there.`)
     const keepsReview = new Set(input.tasks.filter(t => t.humanReview === undefined).map(t => t.key))
@@ -159,9 +161,9 @@ export class PlanProposals {
       // A tool already past the orchestrator's fence can still be in flight
       // when close stops its run. Serialize its writes with the close.
       const [current] = await tx.select().from(planSessions).where(eq(planSessions.id, session.id)).for('update')
-      const [active] = await tx.select({ id: runs.id }).from(runs)
-        .where(and(eq(runs.id, runId), inArray(runs.state, [...ACTIVE_RUN_STATES])))
-      if (current!.closedAt || !active) throw new ToolError('This Plan turn has stopped; the plan was not saved.')
+      if (!current) throw new ToolError('This conversation no longer exists; the plan was not saved.')
+      const [active] = runId ? await tx.select({ id: runs.id }).from(runs).where(and(eq(runs.id, runId), inArray(runs.state, [...ACTIVE_RUN_STATES]))) : []
+      if (runId ? current.closedAt || !active : current.closedAt) throw new ToolError(runId ? 'This Plan turn has stopped; the plan was not saved.' : 'This conversation is closed; the plan was not saved.')
       // Each epic the revision still names keeps its row; a lone epic is
       // kept even if its key changed
       const epicIds = new Map<string, string>()
@@ -326,10 +328,10 @@ export class PlanProposals {
     const [message] = await db.select().from(planMessages).where(eq(planMessages.planId, plan.id))
     if (message) this.#d.sessions.messageSaved(message)
     // The session now needs approval: its Inbox item moves up (D11)
-    await this.#d.sessions.publish(session.id, runId)
+    await this.#d.sessions.publish(session.id, runId ?? undefined)
     await this.#publishTasks(full)
     await this.publishDrafts(project.id)
-    return { ok: true, planId: plan.id, version: plan.version, tasks: full.tasks.map(t => ({ key: t.key, ref: t.ref, change: t.change, revises: t.revises })), message: 'The plan is saved and shown to the human for approval. Tell them what you proposed and why.' }
+    return { ok: true, planId: plan.id, version: plan.version, title: plan.title, summary: plan.summary, tasks: full.tasks.map(t => ({ key: t.key, ref: t.ref, change: t.change, revises: t.revises })), message: 'The plan is saved and shown to the human for approval. Tell them what you proposed and why.' }
   }
 
   // Approve plan (design/plan.md): human only. Its Drafts go to the board
