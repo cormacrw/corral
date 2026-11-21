@@ -1,11 +1,9 @@
 import type { Project } from '@corral/contracts'
-import { useLive } from '#layers/factory/app/queries/stream'
-import { agentStatus, projectColor, runnerSummary, taskCounts } from '#layers/factory/app/utils/labels'
+import { agentStatus, projectColor, taskCounts } from '#layers/factory/app/utils/labels'
 
 // Everything the sidebar shows, derived once so its sections stay presentational
 export function useSidebarData() {
   const shell = useShell()
-  const { connection } = useLive()
   const lists = useAllProjectLists(() => shell.projects)
   const route = useRoute()
 
@@ -33,9 +31,8 @@ export function useSidebarData() {
     const project = shell.projects.find(p => p.id === projectId)
     return project ? projectColor(project) : undefined
   }
-  const runnerTone = computed(() => !shell.runner?.online ? 'error' : connection.value === 'open' ? 'success' : 'warning')
   const isActive = (path: string) => route.path === path || route.path.startsWith(`${path}/`)
   const statusOf = (agent: typeof shell.agents[number]) => agentStatus(agent, now.value)?.label
 
-  return { shell, lists, counts, isActive, isExpanded, toggle, threadColor, runnerTone, statusOf, runnerSummary }
+  return { shell, lists, counts, isActive, isExpanded, toggle, threadColor, statusOf }
 }

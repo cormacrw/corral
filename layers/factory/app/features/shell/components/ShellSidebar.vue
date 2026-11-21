@@ -5,14 +5,13 @@ import { isWorking } from '#layers/factory/app/utils/labels'
 import { ADD_PROJECT_PATH, agentPath, PROJECT_PAGES, projectPath, SECTIONS, settingsPath } from '#layers/factory/app/utils/routes'
 
 // The app shell's navigation (design/app-shell.md): global nav, projects,
-// agents and the runner. Search is in the shell's header (ShellSearchButton).
-const { shell, counts, isActive, isExpanded, toggle, runnerTone, statusOf, runnerSummary } = useSidebarData()
+// and agents; machines are in Stable. Search is in the shell's header (ShellSearchButton).
+const { shell, counts, isActive, isExpanded, toggle, statusOf } = useSidebarData()
 const { sessions: threads } = useOpenPlanSessions()
 const route = useRoute()
 
 const attentionCount = computed(() => threads.value.filter(s => planAttention(s)).length)
 const currentSlug = computed(() => typeof route.params.slug === 'string' ? route.params.slug : null)
-const RUNNER_DOT = { success: 'bg-success', warning: 'bg-warning', error: 'bg-destructive' }
 const COUNTED = new Set(['board', 'backlog'] as const)
 const counted = (page: string): page is 'board' | 'backlog' => COUNTED.has(page as 'board')
 </script>
@@ -170,26 +169,6 @@ const counted = (page: string): page is 'board' | 'backlog' => COUNTED.has(page 
     </UiSidebarContent>
 
     <UiSidebarFooter>
-      <div class="flex items-center gap-2 rounded-md bg-sidebar-accent p-2 text-xs group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0">
-        <span class="relative inline-flex shrink-0">
-          <Icon
-            name="i-hugeicons-server-stack-01"
-            class="size-4 text-muted-foreground"
-          />
-          <span
-            :class="['absolute -end-0.5 -top-0.5 size-2 rounded-full ring-2 ring-sidebar-accent', RUNNER_DOT[runnerTone]]"
-            aria-hidden="true"
-          />
-        </span>
-        <div class="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
-          <div class="font-medium">
-            Runner {{ shell.runner?.online ? 'online' : 'offline' }}
-          </div>
-          <div class="truncate text-muted-foreground">
-            {{ runnerSummary(shell.runner) }}
-          </div>
-        </div>
-      </div>
       <div class="flex items-center gap-2 group-data-[collapsible=icon]:flex-col">
         <AgentAvatar
           name="You"
