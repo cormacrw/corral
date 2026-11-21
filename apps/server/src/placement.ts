@@ -2,6 +2,7 @@ import type { RunJob, RunnerRole } from '@corral/contracts'
 import { ACTIVE_RUN_STATES } from '@corral/core'
 import { schema, type Executor } from '@corral/db'
 import { and, count, eq, inArray } from 'drizzle-orm'
+import type { RunAppTools } from './run-app-tools.ts'
 import type { RunContext, RunContexts } from './run-context.ts'
 import type { RunEnding } from './run-ending.ts'
 import type { RunGate } from './run-gate.ts'
@@ -21,6 +22,7 @@ interface PlacementDeps {
   gate: Pick<RunGate, 'stopped'>
   runs: Pick<RunContexts, 'fenced'>
   ending: Pick<RunEnding, 'interrupted' | 'publish'>
+  appTools: Pick<RunAppTools, 'specsFor'>
 }
 
 // Which runner a run goes to, and handing it over. Picking a runner and
@@ -71,6 +73,9 @@ export class Placement {
   // send run.stop, and there's no await between this check and the send, so
   // a stop either reaches this check or follows the assignment over the socket.
   async dispatch(ctx: RunContext, job: RunJob, offline: string): Promise<boolean> {
+    // Other apps' tools for the role (D37), before the check below
+    const appTools = await this.#d.appTools.specsFor(job.role)
+    if (appTools.length) job = { ...job, appTools }
     const live = await this.#d.runs.fenced(ctx.run.id, ctx.run.leaseEpoch!)
     if (live && this.#d.gate.stopped) await this.#d.ending.interrupted(live, STOP.killSwitch)
     const sent = live !== null && !this.#d.gate.stopped && this.#d.runner.send({ type: 'run.assign', job }, ctx.run.runnerId)

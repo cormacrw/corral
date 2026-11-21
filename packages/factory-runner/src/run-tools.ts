@@ -35,9 +35,9 @@ export class RunTools {
   // goes to the run `current` names; a warm process outlives its runs.
   serve(job: RunJob, current: () => Run | null): { mcpServers: Record<string, McpServer>, unregister: () => void } {
     const secret = randomBytes(24).toString('base64url')
-    // The PM also gets every other app's tools (D35): served from their specs,
-    // and forwarded by name for the server to route
-    const appTools = job.role === 'pm' ? job.appTools ?? [] : []
+    // Other apps' tools the server gave this run (D35, D37): served from their
+    // specs, and forwarded by name for the server to route
+    const appTools = job.appTools ?? []
     const unregister = this.#server.register(secret, job.role, (tool, input) => {
       const run = current()
       if (!run) return Promise.resolve({ ok: false, error: RUN_OVER })

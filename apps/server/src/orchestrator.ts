@@ -16,6 +16,7 @@ import { HumanActions } from './human-actions.ts'
 import { LeaseReconcile } from './lease-reconcile.ts'
 import { MergeOrchestrator } from './merge.ts'
 import { Placement } from './placement.ts'
+import { RunAppTools } from './run-app-tools.ts'
 import { PlanProposals } from './plan-proposals.ts'
 import { pmBoardTools } from './pm-board-tools.ts'
 import { pmCalls } from './pm-calls.ts'
@@ -23,7 +24,7 @@ import { pmDecisions } from './pm-decisions.ts'
 import { pmDirectTools } from './pm-direct-tools.ts'
 import { PmToolRunner } from './pm-tools.ts'
 import { factoryTools } from './factory-tools.ts'
-import type { AppTool } from '@corral/app-tools'
+import type { AppTool, AppToolbox } from '@corral/app-tools'
 import type { Actor } from '@corral/core'
 import type { ReinsLink } from '@corral/reins'
 import { FactoryForReins } from './reins-link-service.ts'
@@ -55,6 +56,8 @@ interface OrchestratorDeps {
   reins: ReinsLink
   // Corral's one human, whose plan approvals Juno carries out (D1)
   owner: Actor
+  // Other apps' tools, which runs are given by role (D37)
+  otherApps: Pick<AppToolbox, 'specs' | 'call'>
 }
 
 type ActiveRuns = { runId: string, leaseEpoch: number }[]
@@ -128,7 +131,8 @@ export class Orchestrator implements RunnerHandlers {
     const proposals = this.proposals = new PlanProposals({ db, events, reins: deps.reins, wake })
     this.forReins = new FactoryForReins({ db, events, proposals, recoveryReady: taskIds => void this.scheduler.schedule(taskIds) })
     const ending = this.ending = new RunEnding({ db, events, runner, transcripts, github, now, runs, epicPrs, epicReviews, wake })
-    const placement = this.placement = new Placement({ runner, gate, runs, ending })
+    const appTools = new RunAppTools(deps.otherApps)
+    const placement = this.placement = new Placement({ runner, gate, runs, ending, appTools })
     const jobs = this.jobs = new RunJobs({ db, github, runner, now, ending })
     const outcomes = this.outcomes = new RunOutcomes({ db, events, github, blobs, publicUrl, runs, ending })
     const fixes = this.fixes = new EpicFixes({ db, github, now, ending, publishEpic: id => epicPrs.publish(id) })
@@ -147,7 +151,7 @@ export class Orchestrator implements RunnerHandlers {
     this.appTools = factoryTools(pmRunner)
     const leases = this.leases = new LeaseReconcile({ db, runner, transcripts, now, runs, ending })
     this.exits = new RunExits({ db, events, transcripts, now, runs, ending, leases, wake })
-    this.tools = new AgentTools({ db, blobs, publicUrl, runs, ending, jobs, outcomes, fixes, epicReviews })
+    this.tools = new AgentTools({ db, blobs, publicUrl, runs, ending, jobs, outcomes, fixes, epicReviews, appTools })
   }
 
   // Called once at startup

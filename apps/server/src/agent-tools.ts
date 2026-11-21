@@ -1,4 +1,4 @@
-import { epicReviewReportSchema, IMAGE_CONTENT_TYPES, outcomeReportSchema, rebaseReviewReportSchema, toolDefinitions, toolName, toolRefusal, toolsForJob, type RunnerMessage } from '@corral/contracts'
+import { epicReviewReportSchema, IMAGE_CONTENT_TYPES, isDefinedTool, outcomeReportSchema, rebaseReviewReportSchema, toolDefinitions, toolName, toolRefusal, toolsForJob, type RunnerMessage } from '@corral/contracts'
 import { taskRef, richTextToMarkdown } from '@corral/core'
 import { schema, type Database } from '@corral/db'
 import { and, eq, isNull } from 'drizzle-orm'
@@ -16,6 +16,7 @@ import { runActor, type RunContext, type RunContexts } from './run-context.ts'
 import type { RunEnding } from './run-ending.ts'
 import type { RunJobs } from './run-jobs.ts'
 import type { RunOutcomes } from './run-outcomes.ts'
+import type { RunAppTools } from './run-app-tools.ts'
 import { ToolError } from './tool-error.ts'
 import { epicReviewContext } from './epic-review.ts'
 import { addCommentWithTransition } from './comments.ts'
@@ -45,6 +46,8 @@ interface AgentToolsDeps {
   outcomes: Pick<RunOutcomes, 'reportOutcome' | 'submitDesign'>
   fixes: Pick<EpicFixes, 'report'>
   epicReviews: Pick<EpicReviewRuns, 'report'>
+  // Other apps' tools, for a run given them (D37)
+  appTools: Pick<RunAppTools, 'call'>
 }
 
 export class AgentTools {
@@ -69,6 +72,7 @@ export class AgentTools {
 
   async #tool(ctx: RunContext, tool: string, input: unknown): Promise<unknown> {
     const role = ctx.run.role
+    if (role !== 'pm' && !isDefinedTool(tool)) return this.#d.appTools.call(ctx, tool, input)
     // Juno's turns are Reins' since D36; a PM run here is history
     if (role === 'pm' || !(toolsForJob(ctx.run) as readonly string[]).includes(tool)) throw new ToolError(toolRefusal(role, tool))
     const { db, blobs } = this.#d

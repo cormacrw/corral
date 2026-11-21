@@ -50,11 +50,17 @@ Stable still knows nothing about what the tools do. It holds a URL and a hash pe
 
 The runner's copy of the spec (`@corral/stable/agent`) doesn't carry `toolset`: the runner doesn't need it, and leaving it out keeps the agent contract hash, so runners need no update.
 
-- **Runs:** the starting app picks the toolsets for each role, as config in that app. Reins gives Juno everything, as now. Factory gives developers and reviewers their own role tools plus `wiki.read`. The wiki gives its librarian `wiki.read` and `wiki.curate`.
+- **Runs:** the starting app picks the toolsets for each role, as config in that app. Reins gives Juno everything, as now. Factory gives developers, designers and reviewers `wiki.read` (`RUN_TOOLSETS` in `apps/server/src/run-app-tools.ts`), which offers nothing until an app registers it. The wiki will give its librarian `wiki.read` and `wiki.curate`.
 - **Outside clients:** the token lists the toolsets it was granted.
 - **Checked twice.** The caller decides which tools an agent is offered, and `callTool` refuses a call whose toolset isn't in the context's `toolsets`, before any card or input check. A misconfigured caller still can't reach a tool it wasn't granted. `AppToolbox.toolsets()` lists every toolset on offer, for a caller given all of them.
 
-Factory's own role tools (`packages/contracts/src/tool-definitions.ts`) aren't app tools today. They stay as they are; a run's app tools are added beside them, as the PM's were.
+Factory's own role tools (`packages/contracts/src/tool-definitions.ts`) aren't app tools. They stay as they are, and a run's app tools are added beside them:
+
+- **Offering:** when a run is dispatched, Factory puts the specs of every other app's tool in the role's toolsets that never takes a card into the job's `appTools`, and the runner serves them beside the role's tools. A run has no conversation to show a card in, so `always` and `maybe` tools aren't offered.
+- **Calling:** the runner forwards the call with the run's lease epoch as for any tool. Factory checks the lease, then calls the owning app with the run as the caller (`{ kind: 'run', app: 'factory', runId, role }`), the role's toolsets, and the run's project.
+- **One toolbox:** the Factory server keeps one `AppToolbox` (Stable's tools, Factory's own in process, and the registry), which an embedded Reins uses too.
+- **Older runners:** `appTools` on a job is optional and doesn't change the tool contract hash, so an older runner just doesn't offer them.
+- **Apps on Stable with runner code:** attaching to Stable drains every runner without that app's code until it updates, as for any app (D34). An app that only offers tools, like the gateway, needs a way to attach without runner code (step 4).
 
 ## 3. Caller identity
 
@@ -115,8 +121,8 @@ claude mcp add --transport http corral https://mcp.<domain>/mcp \
 
 1. **`app-tools`:** `toolset` on tools, the new `AppToolContext` with `caller` and `toolsets`, the toolset check in `callTool`, the `onCall` hook. Reins fills in run callers. Existing tools get toolsets. **Done.**
 2. **Registry:** `app.tools` and `tools` on the app protocol, `ToolRegistry` on the hub and the client, `AppToolbox.follow`. Factory registers `CORRAL_FACTORY_URL`, and `CORRAL_APP_TOOLS` goes. **Done.**
-3. **Toolsets per role in Factory:** developers and reviewers get app tools beside their role tools. This step is useful before the wiki exists, for instance giving developers Stable's read tools.
-4. **The gateway:** `packages/mcp-gateway`, embedded first, with the token check and the confirm refusal. `appTool` (JSON Schema to the SDK's input shape) moves from `stable-runner` to `@corral/app-tools` so both serve tools the same way. Factory's tools accept a call without a conversation.
+3. **Toolsets per role in Factory:** developers, designers and reviewers get other apps' tools beside their role tools, by toolset (`wiki.read`). **Done.**
+4. **The gateway:** `packages/mcp-gateway`, embedded first, with the token check and the confirm refusal. It attaches to Stable for the registry without runner code, so Stable must not drain runners for it. `appTool` (JSON Schema to the SDK's input shape) moves from `stable-runner` to `@corral/app-tools` so both serve tools the same way. Factory's tools accept a call without a conversation.
 5. **Tokens:** the `corral.mcp_tokens` migration, Settings → MCP, last-used tracking.
 6. **Standalone:** `apps/mcp`, `pnpm dev`, Compose, the tunnel hostname and its Access policy, and the client setup in `docs/operations/`.
 

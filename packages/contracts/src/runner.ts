@@ -42,7 +42,10 @@ const runJobCommon = {
   runtime: z.string(), projectId: z.string(), repository: z.string(),
   defaultBranch: z.string(), agentSessionId: z.string().nullable(),
   prompt: z.string(), fallbackPrompt: z.string().nullable(), model: z.string().nullable(),
-  timeoutSeconds: z.number()
+  timeoutSeconds: z.number(),
+  // Other apps' tools for this run, beside its role's own (D35, D37): the
+  // runner serves each from its JSON Schema and forwards calls by name
+  appTools: z.array(appToolSpecSchema).optional()
 }
 const taskJobContext = {
   integrationProtocol: z.number().int().nonnegative().optional(),
@@ -56,12 +59,10 @@ const taskJobContext = {
   continueFrom: z.string().nullish(),
   checkScope: z.enum(CHECK_SCOPES).nullish()
 }
-// Another app's tool, offered to the PM alongside Factory's (D35); the runner
-// serves it from its JSON Schema and forwards each call by name
 export type { AppToolSpec } from '@corral/stable/agent'
 
 const pmRunJobSchema = z.object({
-  ...runJobCommon, projectId: z.string().nullable(), role: z.literal('pm'), planSessionId: z.string().min(1), appTools: z.array(appToolSpecSchema).optional(),
+  ...runJobCommon, projectId: z.string().nullable(), role: z.literal('pm'), planSessionId: z.string().min(1),
   taskId: z.null(), taskRef: z.null(), branch: z.null(), headSha: z.null(),
   baseBranch: z.never().optional(), epicId: z.never().optional(),
   taskType: z.null().optional(), designPinned: z.never().optional(), continueFrom: z.never().optional()
@@ -215,7 +216,7 @@ export const runnerMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('run.events'), runId: z.string(), leaseEpoch: z.number(), events: z.array(runEventSchema) }),
   // wipSha: the commit that saved a stopped developer run's work, once pushed
   z.object({ type: z.literal('run.ended'), runId: z.string(), leaseEpoch: z.number(), exit: runExitSchema, headSha: z.union([z.string(), z.null()]), lastActivityAt: z.union([z.string(), z.null()]).optional(), wipSha: z.union([z.string(), z.null()]).optional(), timings: runTimingsSchema.optional() }),
-  // `tool` may also be another app's, from the PM job's appTools
+  // `tool` may also be another app's, from the job's appTools
   z.object({ type: z.literal('tool.call'), callId: z.string(), runId: z.string(), leaseEpoch: z.number(), tool: z.union([agentToolSchema, appToolSpecSchema.shape.name]), input: z.unknown() }),
   z.object({ type: z.literal('run.message.rejected'), runId: z.string(), leaseEpoch: z.number(), text: z.string(), error: z.string() })
 ])

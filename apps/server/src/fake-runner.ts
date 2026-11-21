@@ -75,7 +75,8 @@ export function turnJob(start: AgentStart): TurnJob {
 
 // What a fake runner says, with Factory's runs where Stable keeps them per
 // app (D34): a hello or heartbeat lists only Factory's runs
-export type FakeHello = Omit<RunnerHello, 'type' | 'apps' | 'commit'> & { commit?: string, toolContract?: string, activeRuns?: ActiveRuns, turns?: ActiveRuns, reinsContract?: string }
+// otherApps: code for other apps on the network, by contract hash
+export type FakeHello = Omit<RunnerHello, 'type' | 'apps' | 'commit'> & { commit?: string, toolContract?: string, activeRuns?: ActiveRuns, turns?: ActiveRuns, reinsContract?: string, otherApps?: Record<string, string> }
 export type FakeSent =
   | RunnerMessage
   | ({ type: 'hello' } & FakeHello)
@@ -86,8 +87,9 @@ export type FakeSent =
 // turns too, as every runner does (apps/runner).
 export function toStable(message: FakeSent): RunnerToStable {
   if (message.type === 'hello') {
-    const { activeRuns = [], turns = [], toolContract = AGENT_TOOL_CONTRACT, reinsContract = AGENT_CONTRACT, type, ...rest } = message
-    return { type, ...rest, commit: rest.commit ?? 'development', apps: { [FACTORY_APP]: { toolContract, activeRuns }, [REINS_APP]: { toolContract: reinsContract, activeRuns: turns } } }
+    const { activeRuns = [], turns = [], toolContract = AGENT_TOOL_CONTRACT, reinsContract = AGENT_CONTRACT, otherApps = {}, type, ...rest } = message
+    const others = Object.fromEntries(Object.entries(otherApps).map(([app, contract]) => [app, { toolContract: contract, activeRuns: [] }]))
+    return { type, ...rest, commit: rest.commit ?? 'development', apps: { ...others, [FACTORY_APP]: { toolContract, activeRuns }, [REINS_APP]: { toolContract: reinsContract, activeRuns: turns } } }
   }
   if (message.type === 'heartbeat') return { type: 'heartbeat', ...(message.sentAt !== undefined && { sentAt: message.sentAt }), apps: { [FACTORY_APP]: message.activeRuns, [REINS_APP]: message.turns ?? [] } }
   if (message.type === 'runner.draining' || message.type === 'runner.update-status') return message

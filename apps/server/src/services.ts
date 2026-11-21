@@ -74,6 +74,17 @@ export function createServices(options: ServiceOptions, owner: Actor): Services 
   const transcripts = new Transcripts(options.spoolDir, blobs)
   const github = options.github ?? new RunnerGitHub(runner)
   const releaseNotes = new ReleaseNotes({ db, events, runner })
+  // Every app's agent tools: Stable's, every other app's in Stable's
+  // registry (D37), and Factory's own in this process once it exists. Runs
+  // are given some of them by role; Juno, if it's here, all of them.
+  const toolbox = new AppToolbox()
+  if (stableLink && options.stable) {
+    toolbox.add({ kind: 'remote', app: 'stable', url: options.stable.url, token: options.stable.appToken })
+    toolbox.follow(stableLink, options.stable.appToken)
+  } else if (runner.embedded) {
+    toolbox.add({ kind: 'local', app: 'stable', tools: stableTools(runner.embedded.hub) })
+    toolbox.follow(runner.embedded.hub, options.appToken ?? '')
+  }
   const orchestrator = new Orchestrator({
     db,
     events,
@@ -84,26 +95,19 @@ export function createServices(options: ServiceOptions, owner: Actor): Services 
     releaseNotes,
     publicUrl: options.publicUrl,
     owner,
+    otherApps: toolbox,
     // Reins, in this process or over HTTP (D36); the embedded one is built below
     reins: options.reins ? reinsOverHttp(options.reins.url, options.reins.appToken) : reinsInProcess(() => embeddedReins!),
     ...(options.now && { now: options.now })
   })
   runner.setHandlers(orchestrator)
+  toolbox.add({ kind: 'local', app: FACTORY_APP, tools: orchestrator.appTools })
   if (options.factoryUrl) runner.registerTools({ url: options.factoryUrl, catalogueHash: catalogueHash(FACTORY_APP, orchestrator.appTools) })
   // Reins in this process when CORRAL_REINS_URL is unset (tests, the demo):
-  // Juno gets Factory's tools in this process, Stable's, and every other
-  // app's in Stable's registry (D37), and Reins attaches to Stable as app `reins`
+  // Juno gets every app's tools, and Reins attaches to Stable as app `reins`
   let embeddedReins: Reins | null = null
   let reinsStableLink: StableAppClient | null = null
   if (!options.reins) {
-    const toolbox = new AppToolbox([{ kind: 'local', app: FACTORY_APP, tools: orchestrator.appTools }])
-    if (stableLink && options.stable) {
-      toolbox.add({ kind: 'remote', app: 'stable', url: options.stable.url, token: options.stable.appToken })
-      toolbox.follow(stableLink, options.stable.appToken)
-    } else if (runner.embedded) {
-      toolbox.add({ kind: 'local', app: 'stable', tools: stableTools(runner.embedded.hub) })
-      toolbox.follow(runner.embedded.hub, options.appToken ?? '')
-    }
     embeddedReins = new Reins({ db, events, actor: owner, toolbox, factory: orchestrator.forReins, ...(options.warmSeconds !== undefined && { warmSeconds: options.warmSeconds }), ...(options.now && { now: options.now }) })
     if (runner.embedded) embeddedReins.turns.embed(runner.embedded.hub)
     else if (options.stable) {
