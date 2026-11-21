@@ -1,6 +1,6 @@
 import type { LibraryPageSummary } from '@corral/contracts'
 import { describe, expect, it } from 'vitest'
-import { folderLabel, pageFolders } from './library'
+import { ancestors, folderLabel, pageFolders, pageTree, type LibraryTreeNode } from './library'
 
 const page = (path: string): LibraryPageSummary => ({ project: 'corral', path, title: path, summary: '', revision: 1, updatedAt: '', statuses: {} })
 
@@ -16,5 +16,17 @@ describe('pageFolders', () => {
 
   it('names folders as headings', () => {
     expect(['', 'ui', 'dev', 'architecture', 'dev-tools'].map(folderLabel)).toEqual(['Start here', 'UI', 'Dev', 'Architecture', 'Dev tools'])
+  })
+
+  it('builds a tree of folders, any depth, with a folder\'s own page and overviews first', () => {
+    const tree = pageTree(['overview', 'glossary', 'architecture', 'architecture/stable', 'architecture/runner/worktrees', 'architecture/runner/clis', 'apps/web'].map(page))
+    const shape = (nodes: LibraryTreeNode[]): unknown[] => nodes.map(node => node.kind === 'page' ? node.page.path : { [node.path]: [node.page?.path ?? null, ...shape(node.children)] })
+    expect(shape(tree)).toEqual([
+      'overview',
+      'glossary',
+      { apps: [null, 'apps/web'] },
+      { architecture: ['architecture', 'architecture/stable', { 'architecture/runner': [null, 'architecture/runner/clis', 'architecture/runner/worktrees'] }] }
+    ])
+    expect(ancestors('architecture/runner/clis')).toEqual(['architecture', 'architecture/runner'])
   })
 })

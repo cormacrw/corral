@@ -26,7 +26,7 @@ export const sectionInput = z.object({
 })
 
 export const writePageInput = z.object({
-  path: z.string().regex(PAGE_PATH, 'lowercase words and hyphens in folders, e.g. architecture/runner-network').describe('Where the page lives in its project, e.g. architecture/runner-network'),
+  path: z.string().regex(PAGE_PATH, 'lowercase words and hyphens in folders, e.g. architecture/runner-network').describe('Where the page lives in its project\'s tree: folders to any depth, e.g. architecture/runner/worktrees. A page at a folder\'s own path (architecture) introduces what\'s under it.'),
   title: z.string().trim().min(1).max(200),
   summary: z.string().trim().min(1).max(1000).describe('One or two sentences: what the page covers, for search results and lists'),
   sections: z.array(sectionInput).min(1).max(60),

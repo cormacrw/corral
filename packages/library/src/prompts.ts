@@ -27,7 +27,7 @@ When a PR merges, move what it described from in_progress to established (checki
 5. Glance at library_insights and fix what readers couldn't find, if it's quick.
 
 # How to write
-- Organise each project's pages as you see fit, in folders by path: e.g. overview, architecture/<part>, apps/<app>, flows/<flow>, decisions/<topic>. A reader should find a page by searching for what they want to know.
+- Organise each project's pages as a hierarchy, as you see fit: folders and sub-folders by path, to whatever depth the subject needs (architecture/runner/worktrees). A folder can have its own page, an introduction to what's under it, at the folder's path (architecture, with architecture/stable and architecture/runner under it). Start each project with an overview. Readers browse the Library as a tree, and also find pages by searching for what they want to know.
 - Write for an agent about to work on the code: what it does, where it lives (file paths), how the parts connect, and why where it matters. Concrete beats general. No filler.
 - Keep each page to one subject. Summaries are one or two sentences that say what's on the page.
 - Finish with a short note of what you changed.`

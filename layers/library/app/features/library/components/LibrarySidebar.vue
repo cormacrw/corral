@@ -1,16 +1,48 @@
 <script setup lang="ts">
 import { useQuery } from '@tanstack/vue-query'
-import { folderLabel, pageFolders } from '#layers/library/app/features/library/utils/library'
+import { useLocalStorage } from '@vueuse/core'
+import { ancestors, pageTree } from '#layers/library/app/features/library/utils/library'
 import { libraryPagesQuery, libraryProjectsQuery } from '#layers/library/app/queries/library'
-import { LIBRARY_SECTIONS, libraryPagePath, libraryProjectPath } from '#layers/library/app/utils/library-routes'
+import { LIBRARY_SECTIONS, libraryProjectPath } from '#layers/library/app/utils/library-routes'
 
-// Library's sidebar beside the module rail: its places, its projects, and
-// the pages of the project you're in by folder; else the top-level pages
+// Library's sidebar beside the module rail: its places, then the docs as a
+// tree. Each project is a branch of folders and pages to any depth; the few
+// top-level pages across projects come first. Which branches are open is
+// kept per device, and the way to the page you're on always opens.
 const route = useRoute()
-const current = computed(() => typeof route.params.project === 'string' ? route.params.project : null)
 const projects = useQuery(libraryProjectsQuery())
-const pages = useQuery(computed(() => libraryPagesQuery(current.value)))
-const folders = computed(() => pageFolders(pages.data.value ?? []))
+const pages = useQuery(libraryPagesQuery())
+const opened = useLocalStorage<string[]>('corral.device.libraryTree', [])
+const open = computed(() => new Set(opened.value))
+const isOpen = (key: string) => open.value.has(key)
+function toggle(key: string) {
+  opened.value = isOpen(key) ? opened.value.filter(k => k !== key) : [...opened.value, key]
+}
+
+const trees = computed(() => {
+  const all = pages.data.value ?? []
+  const topLevel = all.filter(page => page.project === null)
+  return {
+    top: pageTree(topLevel),
+    projects: (projects.data.value ?? []).map(project => ({ ...project, tree: pageTree(all.filter(page => page.project === project.key)) }))
+  }
+})
+
+// Where the route points: a project and a page path within it
+const here = computed(() => {
+  const segments = ([] as string[]).concat(route.params.path ?? [])
+  const project = typeof route.params.project === 'string' ? route.params.project : route.path.startsWith('/library/doc/') ? null : undefined
+  return { project, path: segments.join('/') }
+})
+watch(here, ({ project, path }) => {
+  if (project === undefined) return
+  const keys = [project ? `p:${project}` : 'p:', ...ancestors(path).map(folder => `f:${project ?? ''}:${folder}`)]
+  // A folder's own page opens that folder too
+  if (path && pages.data.value?.some(page => page.project === project && page.path.startsWith(`${path}/`))) keys.push(`f:${project ?? ''}:${path}`)
+  const missing = keys.filter(key => !isOpen(key))
+  if (missing.length) opened.value = [...opened.value, ...missing]
+}, { immediate: true })
+
 const isActive = (section: typeof LIBRARY_SECTIONS[number]) => route.path === section.to || (!section.exact && route.path.startsWith(`${section.to}/`))
 </script>
 
@@ -41,48 +73,61 @@ const isActive = (section: typeof LIBRARY_SECTIONS[number]) => route.path === se
           </UiSidebarMenu>
         </nav>
       </UiSidebarGroup>
-      <UiSidebarGroup v-if="projects.data.value?.length">
-        <UiSidebarGroupLabel>Projects</UiSidebarGroupLabel>
-        <UiSidebarMenu class="gap-0.5">
-          <UiSidebarMenuItem
-            v-for="project in projects.data.value"
+      <UiSidebarGroup v-if="trees.top.length || trees.projects.length">
+        <UiSidebarGroupLabel>Docs</UiSidebarGroupLabel>
+        <nav
+          aria-label="Docs"
+          class="flex flex-col gap-px"
+          data-testid="library-tree"
+        >
+          <template v-if="trees.top.length">
+            <LibraryTreeRow
+              :depth="0"
+              label="Across projects"
+              icon="i-hugeicons-globe-02"
+              :expanded="isOpen('p:')"
+              expandable
+              strong
+              @toggle="toggle('p:')"
+            />
+            <LibraryTreeNodes
+              v-if="isOpen('p:')"
+              :nodes="trees.top"
+              :project="null"
+              :depth="1"
+              :is-open="isOpen"
+              :active-path="route.path"
+              @toggle="toggle"
+            />
+          </template>
+          <template
+            v-for="project in trees.projects"
             :key="project.key"
           >
-            <UiSidebarMenuButton
-              as-child
-              :is-active="current === project.key"
-            >
-              <NuxtLink :to="libraryProjectPath(project.key)">
-                <Icon name="i-hugeicons-folder-library" />
-                <span class="truncate">{{ project.name }}</span>
-                <span class="ml-auto text-xs text-muted-foreground tabular-nums">{{ project.pages }}</span>
-              </NuxtLink>
-            </UiSidebarMenuButton>
-          </UiSidebarMenuItem>
-        </UiSidebarMenu>
-      </UiSidebarGroup>
-      <UiSidebarGroup
-        v-for="group in folders"
-        :key="group.folder"
-        data-testid="library-folder"
-      >
-        <UiSidebarGroupLabel>{{ group.folder ? folderLabel(group.folder) : current ? 'Start here' : 'Across projects' }}</UiSidebarGroupLabel>
-        <UiSidebarMenu class="gap-0.5">
-          <UiSidebarMenuItem
-            v-for="page in group.pages"
-            :key="page.path"
-          >
-            <UiSidebarMenuButton
-              as-child
-              size="sm"
-              :is-active="route.path === libraryPagePath(page.project, page.path)"
-            >
-              <NuxtLink :to="libraryPagePath(page.project, page.path)">
-                <span class="truncate">{{ page.title }}</span>
-              </NuxtLink>
-            </UiSidebarMenuButton>
-          </UiSidebarMenuItem>
-        </UiSidebarMenu>
+            <LibraryTreeRow
+              :depth="0"
+              :label="project.name"
+              icon="i-hugeicons-folder-library"
+              :to="libraryProjectPath(project.key)"
+              :active="route.path === libraryProjectPath(project.key)"
+              :expanded="isOpen(`p:${project.key}`)"
+              :expandable="project.tree.length > 0"
+              :count="project.pages"
+              strong
+              data-testid="library-tree-project"
+              @toggle="toggle(`p:${project.key}`)"
+            />
+            <LibraryTreeNodes
+              v-if="isOpen(`p:${project.key}`)"
+              :nodes="project.tree"
+              :project="project.key"
+              :depth="1"
+              :is-open="isOpen"
+              :active-path="route.path"
+              @toggle="toggle"
+            />
+          </template>
+        </nav>
       </UiSidebarGroup>
     </UiSidebarContent>
     <UiSidebarFooter>
