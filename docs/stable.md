@@ -1,6 +1,6 @@
 # Stable: the runner network
 
-Stable is the network of machines that run agents for every app in this repo (D34). Factory, the software factory, is the first app on it; the documentation store will be the next. This page covers operating it and building an app on it. How it works inside is in [architecture.md](architecture.md#appsstable-and-packagesstable-the-runner-network-d34).
+Stable is the network of machines that run agents for every app in this repo (D34). Factory, the software factory, is the first app on it; Reins and Library (the documentation store, D38) are on it too. This page covers operating it and building an app on it. How it works inside is in [architecture.md](architecture.md#appsstable-and-packagesstable-the-runner-network-d34).
 
 ## Adding a machine
 
