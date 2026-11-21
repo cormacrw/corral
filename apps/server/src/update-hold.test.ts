@@ -36,18 +36,18 @@ describe('two-phase update hold', () => {
     runner.send({ type: 'run.ended', runId: job.runId, leaseEpoch: job.leaseEpoch, exit: { kind: 'exited', code: 0 }, headSha: null })
     await vi.waitFor(async () => {
       expect((await row(job.runId)).state).toBe('completed')
-      const session = await t.request('GET', `/api/plan/sessions/${job.planSessionId}`).then(r => r.json()) as PlanSessionDetail
+      const session = await t.request('GET', `/api/reins/sessions/${job.planSessionId}`).then(r => r.json()) as PlanSessionDetail
       expect(session.activeRunId).toBeNull()
     }, { timeout: 5000 })
   }
   async function startSession(projectId: string) {
-    const res = await t.request('POST', '/api/plan/sessions', { projectId, text: 'Plan this feature' })
+    const res = await t.request('POST', '/api/reins/sessions', { projectId, text: 'Plan this feature' })
     expect(res.status).toBe(201)
     const created = await res.json() as PlanSessionDetail
     // Starts reply before queueing; observe the subsequent session update.
     let queued = created
     await expect.poll(async () => {
-      queued = await t.request('GET', `/api/plan/sessions/${created.id}`).then(r => r.json()) as PlanSessionDetail
+      queued = await t.request('GET', `/api/reins/sessions/${created.id}`).then(r => r.json()) as PlanSessionDetail
       return queued.activeRunId
     }).not.toBeNull()
     return queued
@@ -67,8 +67,8 @@ describe('two-phase update hold', () => {
     expect(await runner.call(job.runId, job.leaseEpoch, 'ask_question', { question: 'Which format?' })).toMatchObject({ ok: true })
     await end(job)
     // Question replies use the same message endpoint as Plan chat.
-    expect((await t.request('POST', `/api/plan/sessions/${session.id}/messages`, { text: 'CSV please' })).status).toBe(201)
-    const reply = (await runner.next('run.assign', m => m.job.planSessionId === session.id && m.job.runId !== job.runId)).job
+    expect((await t.request('POST', `/api/reins/sessions/${session.id}/messages`, { text: 'CSV please' })).status).toBe(201)
+    const reply = await runner.nextTurn(m => m.planSessionId === session.id && m.runId !== job.runId)
     runner.send({ type: 'run.started', runId: reply.runId, leaseEpoch: reply.leaseEpoch, agentSessionId: 'pm-session' })
     await vi.waitFor(async () => expect((await row(reply.runId)).state).toBe('running'), { timeout: 5000 })
     await t.db.update(runs).set({ state: 'completed', endedAt: new Date() }).where(eq(runs.id, worker!.id))
@@ -86,8 +86,8 @@ describe('two-phase update hold', () => {
     await end(first)
     expect(await hold()).toEqual({ busy: 0 })
     const fresh = await startSession(project.id)
-    expect((await t.request('POST', `/api/plan/sessions/${question.id}/messages`, { text: 'CSV please' })).status).toBe(201)
-    const answered = await t.request('GET', `/api/plan/sessions/${question.id}`).then(r => r.json()) as PlanSessionDetail
+    expect((await t.request('POST', `/api/reins/sessions/${question.id}/messages`, { text: 'CSV please' })).status).toBe(201)
+    const answered = await t.request('GET', `/api/reins/sessions/${question.id}`).then(r => r.json()) as PlanSessionDetail
     expect(answered.messages.at(-1)).toMatchObject({ role: 'human', text: 'CSV please' })
     const ids = [fresh.activeRunId!, answered.activeRunId!]
     for (const id of ids) expect(await row(id)).toMatchObject({ state: 'queued', pmJob: expect.objectContaining({ role: 'pm' }) })

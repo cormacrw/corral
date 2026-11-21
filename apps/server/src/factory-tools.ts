@@ -1,9 +1,9 @@
 import { defineTool, type AppTool, type AppToolContext, type ToolCallInfo, type ToolConfirm } from '@corral/app-tools'
-import { FACTORY_APP, isGatedTool, PM_TOOL_NAMES, toolDefinition, type PmTool } from '@corral/contracts'
+import { FACTORY_APP, isGatedTool, toolDefinition, type PmTool } from '@corral/contracts'
 import { AGENT_ROLES, clip, type Actor } from '@corral/core'
 import { z } from 'zod'
 import { failureReason } from './errors.ts'
-import { confirmPolicy, oneLine, type PmCallSite, type PmToolRunner, type PreparedPmAction } from './pm-tools.ts'
+import { confirmPolicy, CONVERSATION_TOOLS, FACTORY_TOOL_NAMES, oneLine, type PmCallSite, type PmToolRunner, type PreparedPmAction } from './pm-tools.ts'
 import { ToolError } from './tool-error.ts'
 
 // Factory's PM tools as app tools (D36): what any app's agent, Reins' Juno
@@ -15,19 +15,7 @@ import { ToolError } from './tool-error.ts'
 
 export const FACTORY_TOOLS_APP = FACTORY_APP
 
-// The PM tools Factory doesn't publish, and why: they work on the Plan
-// conversation itself, which is the agent's app's to own (Reins, D36)
-export const CONVERSATION_TOOLS: Partial<Record<PmTool, string>> = {
-  ask_question: 'Posts a question into the conversation and waits for the human\'s reply there',
-  start_thread: 'Starts a child conversation, with its first turn',
-  list_threads: 'Lists the conversations',
-  read_thread: 'Reads a conversation\'s messages',
-  message_thread: 'Posts into another conversation and starts its turn',
-  close_thread: 'Closes a conversation and stops its turn',
-  attach_evidence: 'Reads a file from the agent\'s scratch folder on its runner, and without taskRef posts it into the conversation; evidence rows also belong to a Factory run'
-}
-
-export const FACTORY_TOOL_NAMES = PM_TOOL_NAMES.filter(tool => !Object.hasOwn(CONVERSATION_TOOLS, tool))
+export { CONVERSATION_TOOLS, FACTORY_TOOL_NAMES }
 
 const ERROR_SUMMARY_MAX = 300
 
@@ -53,8 +41,11 @@ function confirmOf(tool: PmTool): ToolConfirm {
   return typeof policy === 'function' || isGatedTool(tool) ? 'maybe' : 'never'
 }
 
+// The turn making the call, or whose card a human confirms, for the audit
 function siteOf(context: AppToolContext): PmCallSite {
-  return { conversation: { id: context.conversationId, projectId: context.projectId }, runId: null }
+  const actor = context.actor as { runId?: unknown, viaPm?: { runId?: unknown } } | null
+  const turn = actor?.runId ?? actor?.viaPm?.runId
+  return { conversation: { id: context.conversationId, projectId: context.projectId }, runId: typeof turn === 'string' ? turn : null }
 }
 
 function actorOf(context: AppToolContext): Actor {

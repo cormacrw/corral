@@ -4,10 +4,10 @@ import { createDeploymentInput, type Deployment } from './deployments.ts'
 import { approveDesignInput, type DesignVersion } from './designs.ts'
 import { patchEpicInput, setEpicDependenciesInput, type Epic, type EpicDetail, type EpicHistoryEntry } from './epics.ts'
 import { flowMetricsQuery, type FlowMetrics, type WorkspaceFlow } from './flow-metrics.ts'
-import { epicReviewActionInput, inboxActionInput, inboxReadInput, type EpicReview, type Inbox } from './inbox.ts'
+import { epicReviewActionInput, inboxActionInput, inboxReadInput, type EpicReview, type Inbox, type PlanThreadItem } from './inbox.ts'
 import { uploadAttachmentQuery, type Attachment } from './media.ts'
 import { perfSummaryQuery, type PerfSummary } from './performance.ts'
-import { approvePlanInput, patchPlanSessionInput, planMessageInput, pmActionDecisionInput, startPlanSessionInput, type DraftSession, type Plan, type PlanMessage, type PlanSession, type PlanSessionDetail } from './plans.ts'
+import { approvePlanInput, patchPlanSessionInput, patchReinsAgentInput, planMessageInput, pmActionDecisionInput, startPlanSessionInput, type DraftSession, type Plan, type PlanMessage, type PlanSession, type PlanSessionDetail, type ReinsAgent } from './plans.ts'
 import { patchProfileInput, type Profile } from './profile.ts'
 import { createProjectInput, deleteProjectInput, patchProjectInput, type Project } from './projects.ts'
 import type { PullRequestDetail, PullRequestGuide, PullRequestStatus } from './pull-requests.ts'
@@ -39,6 +39,8 @@ type PmCoverage =
   | { noPm: string, pm?: never }
 
 export type EndpointSpec = PmCoverage & {
+  // Served by another app's server than Factory's: Reins' (D36)
+  app?: 'reins'
   // A JSON body checked against this schema, or a raw body
   body?: ZodType | RawBody<Blob | FormData>
   // The JSON body may be left out, and then reads as {}
@@ -145,20 +147,32 @@ export const endpoints = {
   'DELETE /me/avatar': { response: reply<Profile>(), web: true, noPm: 'Human profile avatar removal; PM must not change the human identity.' },
   'GET /me/avatar': { noPm: 'Browser human-profile image download.' },
 
-  // Plan (D9): sessions, turns and approval
-  'GET /plan/sessions': { response: reply<PlanSession[]>(), web: true, pm: ['list_threads'] },
-  'POST /plan/sessions': { body: startPlanSessionInput, response: reply<PlanSessionDetail>(), status: 201, web: true, pm: ['start_thread'] },
-  'GET /plan/sessions/:id': { response: reply<PlanSessionDetail>(), web: true, pm: ['read_thread'] },
-  // Only the runtime, and only before the session's first message (D18)
-  'PATCH /plan/sessions/:id': { body: patchPlanSessionInput, response: reply<PlanSession>(), noPm: 'Human thread title/project/runtime settings; PM starts or messages threads but has no thread-settings tool.' },
-  'POST /plan/sessions/:id/messages': { body: planMessageInput, response: reply<PlanMessage>(), status: 201, web: true, pm: ['message_thread'] },
-  'POST /plan/sessions/:id/actions/:actionId': { body: pmActionDecisionInput, response: reply<PlanMessage>(), web: true, noPm: 'Human confirmation/cancellation endpoint; exposing it to PM would bypass confirm cards.' },
-  'POST /plan/sessions/:id/close': { response: reply<PlanSession>(), web: true, pm: ['close_thread'] },
-  'POST /plan/sessions/:id/read': { response: reply<PlanSession>(), web: true, noPm: 'Human UI read receipt; PM reading a thread must not clear the human unread state.' },
+  // Reins (D36): conversations with the agent, served by the Reins server at
+  // /api/reins (in this process when CORRAL_REINS_URL is unset)
+  'GET /reins/sessions': { app: 'reins', response: reply<PlanSession[]>(), web: true, pm: ['list_threads'] },
+  'POST /reins/sessions': { app: 'reins', body: startPlanSessionInput, response: reply<PlanSessionDetail>(), status: 201, web: true, pm: ['start_thread'] },
+  'GET /reins/sessions/:id': { app: 'reins', response: reply<PlanSessionDetail>(), web: true, pm: ['read_thread'] },
+  // Only the runtime, and only before the conversation's first message (D18)
+  'PATCH /reins/sessions/:id': { app: 'reins', body: patchPlanSessionInput, response: reply<PlanSession>(), noPm: 'Human thread title/project/runtime settings; the agent starts or messages threads but has no thread-settings tool.' },
+  'POST /reins/sessions/:id/messages': { app: 'reins', body: planMessageInput, response: reply<PlanMessage>(), status: 201, web: true, pm: ['message_thread'] },
+  'POST /reins/sessions/:id/actions/:actionId': { app: 'reins', body: pmActionDecisionInput, response: reply<PlanMessage>(), web: true, noPm: 'Human confirmation/cancellation endpoint; exposing it to the agent would bypass confirm cards.' },
+  'POST /reins/sessions/:id/close': { app: 'reins', response: reply<PlanSession>(), web: true, pm: ['close_thread'] },
+  'POST /reins/sessions/:id/read': { app: 'reins', response: reply<PlanSession>(), web: true, noPm: 'Human UI read receipt; the agent reading a thread must not clear the human unread state.' },
+  // A turn's transcript: a message's runId or a conversation's activeRunId.
+  // Turns from before Reins ran its own are Factory's runs (GET /runs/:id/transcript).
+  'GET /reins/turns/:id/transcript': { app: 'reins', response: reply<RunEvent[]>(), web: true, noPm: 'The live turn and its tool steps for the web conversation; read_thread gives the agent the conversation itself.' },
+  // Open conversations waiting on the human, as Inbox items (D11); the web merges them into Factory's Inbox
+  'GET /reins/attention': { app: 'reins', response: reply<PlanThreadItem[]>(), web: true, noPm: 'The Inbox\'s Reins items for the web; the agent lists conversations with list_threads.' },
+  'GET /reins/agent': { app: 'reins', response: reply<ReinsAgent>(), web: true, noPm: 'Reins\' own agent settings for the human; the agent doesn\'t change its own runtime or pause itself.' },
+  'PATCH /reins/agent': { app: 'reins', body: patchReinsAgentInput, response: reply<ReinsAgent>(), web: true, noPm: 'Human-only: pausing or renaming the agent and choosing its default runtime.' },
+  // Factory's proposed plans (D9, D36): Reins forwards the human's decision
+  // to Factory, which keeps proposals. Juno approves with approve_plan.
   // No body means the board
-  'POST /plan/plans/:id/approve': { body: approvePlanInput, optionalBody: true, response: reply<Plan>(), web: true, pm: ['approve_plan'] },
-  // Its Drafts are deleted; the session stays, so the PM can propose again
-  'POST /plan/plans/:id/discard': { response: reply<Plan>(), noPm: 'Human decision to discard a proposed plan; close_thread deliberately refuses threads with proposals or owned drafts.' },
+  'POST /reins/plans/:id/approve': { app: 'reins', body: approvePlanInput, optionalBody: true, response: reply<Plan>(), web: true, pm: ['approve_plan'] },
+  // Its Drafts are deleted; the conversation stays, so Juno can propose again
+  'POST /reins/plans/:id/discard': { app: 'reins', response: reply<Plan>(), web: true, noPm: 'Human decision to discard a proposed plan; close_thread deliberately refuses threads with proposals or owned drafts.' },
+  // Reins' own live updates, when it runs standalone; embedded, the same events come through GET /events
+  'GET /reins/events': { app: 'reins', noPm: 'Browser SSE subscription; tools return snapshots and do not hold event streams open.' },
 
   'GET /inbox': { response: reply<Inbox>(), web: true, pm: ['list_inbox'] },
   'POST /inbox/read': { body: inboxReadInput, response: reply<{ ok: true }>(), web: true, noPm: 'Human Inbox read receipt; PM listing the Inbox must not clear human unread state.' },
@@ -191,6 +205,11 @@ export const endpoints = {
 export type Endpoints = typeof endpoints
 export type EndpointKey = keyof Endpoints
 export type WebEndpoint = { [K in EndpointKey]: Endpoints[K] extends { web: true } ? K : never }[EndpointKey]
+// Which server answers an endpoint: Reins' under /reins, Factory's for the rest
+export type ReinsEndpoint = { [K in EndpointKey]: Endpoints[K] extends { app: 'reins' } ? K : never }[EndpointKey]
+export type FactoryEndpoint = Exclude<EndpointKey, ReinsEndpoint>
+export const REINS_ENDPOINTS = (Object.keys(endpoints) as EndpointKey[]).filter((key): key is ReinsEndpoint => (endpoints[key] as EndpointSpec).app === 'reins')
+export const FACTORY_ENDPOINTS = (Object.keys(endpoints) as EndpointKey[]).filter((key): key is FactoryEndpoint => (endpoints[key] as EndpointSpec).app !== 'reins')
 
 type PathParams<Path> =
   Path extends `${string}:${infer Name}/${infer Rest}` ? Name | PathParams<`/${Rest}`>

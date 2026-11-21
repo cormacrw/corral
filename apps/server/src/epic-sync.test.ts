@@ -699,9 +699,9 @@ describe('developer runs on the epic', () => {
     expect(during.sync).toMatchObject({ state: 'fixing', fix: 'conflict', files: [epic.file], developer: { runId: job.runId, name: expect.any(String) } })
     await capture('fix-in-progress.json', { sync: during.sync })
     {
-      const response = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Which developer is fixing the task?' })
+      const response = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Which developer is fixing the task?' })
       expect(response.status).toBe(201)
-      const pm = (await runner.next('run.assign', m => m.job.role === 'pm')).job
+      const pm = await runner.nextTurn()
       const activity = await runner.call(pm.runId, pm.leaseEpoch, 'get_agent_activity', {})
       expect(activity.ok).toBe(true)
       await capture('epic-fix-agent-activity.json', { request: { tool: 'get_agent_activity', input: {} }, response: activity })

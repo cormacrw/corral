@@ -37,8 +37,8 @@ describe('list_tasks', { timeout: 30_000 }, () => {
     const shipped = await t.createTask(project.slug, { title: 'Shipped work' })
     await t.db.update(schema.tasks).set({ status: 'merged' }).where(eq(schema.tasks.id, shipped.id))
     await t.db.update(schema.tasks).set({ status: 'ready' }).where(eq(schema.tasks.id, logout.id))
-    const session = await (await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'What is on the board?' })).json() as PlanSessionDetail
-    const { job } = await runner.next('run.assign', m => m.job.planSessionId === session.id)
+    const session = await (await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'What is on the board?' })).json() as PlanSessionDetail
+    const job = await runner.nextTurn(m => m.planSessionId === session.id)
     const list = async (input: Record<string, unknown> = {}) => {
       const outcome = await runner.call(job.runId, job.leaseEpoch, 'list_tasks', input) as { ok: true, result: Board }
       return outcome.result

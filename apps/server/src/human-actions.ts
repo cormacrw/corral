@@ -12,8 +12,8 @@ import { applyTransition, deleteTaskRows, setTaskPaused, type TaskContentEdit } 
 import type { EventBus } from './events.ts'
 import type { GitHubClient } from './github.ts'
 import type { MergeOrchestrator } from './merge.ts'
-import type { PlanService } from './plan.ts'
-import type { PmDispatch } from './pm-dispatch.ts'
+import type { ReinsLink } from '@corral/reins'
+import { startDesignBuild } from './reins-conversations.ts'
 import type { RunContext, RunContexts } from './run-context.ts'
 import type { RunEnding } from './run-ending.ts'
 import { STOP } from './run-stops.ts'
@@ -38,8 +38,8 @@ interface HumanActionsDeps {
   now(): Date
   runs: Pick<RunContexts, 'load'>
   ending: Pick<RunEnding, 'stop' | 'refreshLoad'>
-  plans: Pick<PlanService, 'assertTurnPossible' | 'startDesignBuild'>
-  pm: Pick<PmDispatch, 'assertPmRunPossible'>
+  // Reins, where a design's build is planned (D36)
+  reins: ReinsLink
   merges: Pick<MergeOrchestrator, 'cleanup'>
   commands: Pick<Commands, 'taskChanged' | 'approveTask' | 'transitionTask'>
   wake(taskIds?: readonly string[]): void
@@ -227,14 +227,13 @@ export class HumanActions {
   }
 
   // Approve a design version (D20): it's approved, earlier ones superseded,
-  // and a Plan session opens for its build with the human's note. The
-  // approval is a PM message, so it needs the runner like any other.
+  // and a Reins conversation opens for its build with the human's note. The
+  // approval is a message to Juno, so it needs a turn to be possible.
   async approveDesign(taskId: string, version: number | undefined, note: string | undefined, actor: Actor): Promise<void> {
-    this.#d.plans.assertTurnPossible()
-    await this.#d.pm.assertPmRunPossible()
+    await this.#d.reins.ready()
     const versionId = await approveDesign(this.#d.db, taskId, version, actor, note)
     this.#d.wake(await publishDependents(this.#d.db, this.#d.events, taskId))
-    await this.#d.plans.startDesignBuild(versionId, note, actor)
+    await startDesignBuild(this.#d.db, this.#d.reins, versionId, note, actor)
     await this.#d.commands.taskChanged(taskId)
   }
 

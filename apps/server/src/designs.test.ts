@@ -258,10 +258,10 @@ describe('design versions in the task view', () => {
     expect(await res.json()).toMatchObject({ task: { status: 'approved' } })
     const list = await t.request('GET', `/api/projects/${project.slug}/tasks/${task.number}/designs`).then(r => r.json()) as DesignVersion[]
     expect(list.map(v => [v.version, v.status])).toEqual([[5, 'approved'], [4, 'superseded'], [3, 'superseded'], [2, 'superseded'], [1, 'superseded']])
-    const [session] = await t.db.select().from(schema.planSessions).where(eq(schema.planSessions.id, list[0]!.planSessionId!))
+    const [session] = await t.db.select().from(schema.conversations).where(eq(schema.conversations.id, list[0]!.planSessionId!))
     const [run] = await t.db.select().from(schema.runs).where(eq(schema.runs.planSessionId, session!.id))
     expect(run).toMatchObject({ role: 'pm' })
-    expect((await runner.next('run.assign', m => m.job.planSessionId === session!.id)).job).toMatchObject({ role: 'pm', projectId: project.id })
+    expect(await runner.nextTurn(m => m.planSessionId === session!.id)).toMatchObject({ role: 'pm', projectId: project.id })
     const inbox = await t.request('GET', '/api/inbox').then(r => r.json()) as { needsYou: { taskId?: string }[] }
     expect(inbox.needsYou.some(item => item.taskId === task.id)).toBe(false)
   })
@@ -289,7 +289,7 @@ describe('design versions in the task view', () => {
     expect(await t.request('GET', `/api/tasks/${task.ref}`).then(r => r.json())).toMatchObject({ status: 'approved' })
     const [version] = await t.db.select().from(schema.designVersions).where(eq(schema.designVersions.taskId, task.id))
     expect(version).toMatchObject({ status: 'approved', planSessionId: expect.any(String) })
-    expect((await runner.next('run.assign', m => m.job.planSessionId === version!.planSessionId)).job.role).toBe('pm')
+    expect(await runner.nextTurn(m => m.planSessionId === version!.planSessionId).role).toBe('pm')
     const inbox = await t.request('GET', '/api/inbox').then(r => r.json()) as { needsYou: { taskId?: string }[] }
     expect(inbox.needsYou.some(item => item.taskId === task.id)).toBe(false)
   })
@@ -306,7 +306,7 @@ describe('design versions in the task view', () => {
       expect(await t.request('GET', `/api/tasks/${task.ref}`).then(r => r.json())).toMatchObject({ status: 'approved' })
       const [after] = await t.db.select().from(schema.designVersions).where(eq(schema.designVersions.taskId, task.id))
       expect(after!.planSessionId).toBe(before!.planSessionId)
-      expect(await t.db.select().from(schema.planMessages).where(eq(schema.planMessages.sessionId, before!.planSessionId!))).toHaveLength(1)
+      expect(await t.db.select().from(schema.messages).where(eq(schema.messages.sessionId, before!.planSessionId!))).toHaveLength(1)
       expect(await t.db.select().from(schema.runs).where(eq(schema.runs.planSessionId, before!.planSessionId!))).toHaveLength(1)
     }
   })

@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { createTestApp, type TestApp } from './test-app.ts'
 import { FakeRunner } from './fake-runner.ts'
 
-const { agents, auditLog, epics, planSessions, runs, tasks } = schema
+const { agents, auditLog, epics, conversations, runs, tasks } = schema
 
 // design/project-settings.md, Danger zone: removing a project, on Postgres
 // with a fake runner and FakeGitHub
@@ -87,7 +87,7 @@ describe('removing a project', () => {
     expect(await tasksOf(project)).toHaveLength(0)
     expect(await t.db.select().from(runs).where(eq(runs.projectId, project.id))).toHaveLength(0)
     expect(await t.db.select().from(epics).where(eq(epics.projectId, project.id))).toHaveLength(0)
-    expect(await t.db.select().from(planSessions).where(eq(planSessions.projectId, project.id))).toHaveLength(0)
+    expect(await t.db.select().from(conversations).where(eq(conversations.projectId, project.id))).toHaveLength(0)
     expect((await t.request('GET', `/api/projects/${project.slug}/tasks/${backlog.number}`)).status).toBe(404)
     const [audit] = await t.db.select().from(auditLog).where(eq(auditLog.action, 'project.deleted'))
     expect(audit).toMatchObject({ projectId: null, detail: { projectId: project.id, name: 'Doomed' } })

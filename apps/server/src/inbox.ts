@@ -4,23 +4,23 @@ import { auditText, readAudit, type AuditView } from './audit.ts'
 import { epicEventText } from './epic-history.ts'
 import { epicInboxItems } from './inbox-epics.ts'
 import { fileArtifacts, isNew, workNotes } from './inbox-changes.ts'
-import type { ActionableInboxItem, Comment, Evidence, Inbox, InboxItem, InboxReadInput, PlanThreadAttention, PlanThreadItem, TaskInboxItem, TaskInboxItemType } from '@corral/contracts'
+import type { ActionableInboxItem, Comment, Evidence, Inbox, InboxItem, InboxReadInput, TaskInboxItem, TaskInboxItemType } from '@corral/contracts'
 import { arrivalKey, storedMessages, withMessages, type PreparedItem } from './inbox-message.ts'
-import { ACTIVE_RUN_STATES, actorLabel, designPreviewUrl, humanCheckTally, INBOX_TASK_STATUSES, richTextToPlainText, shortSha, statusWords, STOPPED_TASK_STATUSES, taskRef, type Actor, type CriterionVerdict, type TaskStatus } from '@corral/core'
+import { actorLabel, designPreviewUrl, humanCheckTally, INBOX_TASK_STATUSES, richTextToPlainText, shortSha, statusWords, STOPPED_TASK_STATUSES, taskRef, type Actor, type CriterionVerdict, type TaskStatus } from '@corral/core'
 import { schema, type Executor } from '@corral/db'
-import { and, count, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import { actorNames } from './actor-names.ts'
 import { isFindingsComment } from './outcome-text.ts'
 import { projectTag } from './projects.ts'
 import { pullRequestUrl } from './github-urls.ts'
-import { sessionStates, type SessionAttention } from './plan-sessions.ts'
+import { conversationStates, liveTurns } from '@corral/reins/state'
 import { findPmAgent } from './pm-agent.ts'
 import type { RunnerHub } from './runner-hub.ts'
 import { listEvidenceFor } from './runs.ts'
 import { idleStop, idleStopFilter, REPETITION_REASON, stopOf } from './retry-recovery.ts'
 import { listCommentsFor } from './comments.ts'
 
-const { agents, deployments, auditLog, inboxReads, planSessions, planEpics, planTasks, projects, reviews, runs, tasks, epics } = schema
+const { agents, conversations, deployments, auditLog, inboxReads, projects, reviews, runs, tasks, epics } = schema
 
 // The most Activity and Resolved items listed
 const INBOX_LIMIT = 100
@@ -37,9 +37,8 @@ const ACTIVITY_EVENTS: readonly string[] = ['pr_opened', 'pr_updated', 'pr_rebas
 // sessions, the audit log, deployments and the runners connected now; only
 // their short conversational prose is stored.
 export async function loadInbox(db: Executor, runner: Pick<RunnerHub, 'status'>): Promise<Inbox> {
-  const [taskItems, threads, epicItems, pm, recent, reads] = await Promise.all([
+  const [taskItems, epicItems, pm, recent, reads] = await Promise.all([
     taskMessageItems(db),
-    planThreads(db),
     epicInboxItems(db),
     findPmAgent(db),
     db.select({ deployment: deployments, project: projects }).from(deployments)
@@ -56,7 +55,7 @@ export async function loadInbox(db: Executor, runner: Pick<RunnerHub, 'status'>)
     resolution: d.dismissedAt ? 'You dismissed these release notes' : null
   }))
   // One list, newest first by when each item began waiting (D11)
-  const needsYou = ([...taskItems, ...threads, ...epicItems, ...runnerUpdateItems(runner.status().runners)] as ActionableInboxItem[]).sort((a, b) => b.at.localeCompare(a.at))
+  const needsYou = ([...taskItems, ...epicItems, ...runnerUpdateItems(runner.status().runners)] as ActionableInboxItem[]).sort((a, b) => b.at.localeCompare(a.at))
 
   const entries = await db.select({
     entry: { id: auditLog.id, actor: auditLog.actor, action: auditLog.action, detail: auditLog.detail, createdAt: auditLog.createdAt },
@@ -106,16 +105,16 @@ export async function loadInbox(db: Executor, runner: Pick<RunnerHub, 'status'>)
   // Read PM calls independently of tasks: deleting a Backlog task removes its
   // row, but its PM attribution and conversation must survive. Removing a
   // project clears the entry's project, so that join is a left join.
-  const pmCalls = await db.select({ entry: auditLog, project: projects, session: planSessions, task: tasks }).from(auditLog)
+  const pmCalls = await db.select({ entry: auditLog, project: projects, session: conversations, task: tasks }).from(auditLog)
     .leftJoin(projects, eq(projects.id, auditLog.projectId))
-    .leftJoin(planSessions, sql`${planSessions.id}::text = ${auditText('pm.tool_called', 'sessionId')}`)
+    .leftJoin(conversations, sql`${conversations.id}::text = ${auditText('pm.tool_called', 'sessionId')}`)
     .leftJoin(tasks, and(sql`${tasks.id}::text = ${auditText('pm.tool_called', 'targetId')}`, eq(tasks.projectId, projects.id), isNull(tasks.deletedAt)))
     .where(inArray(auditLog.action, [...PM_ACTIVITY]))
     .orderBy(desc(auditLog.createdAt), desc(auditLog.id)).limit(INBOX_LIMIT)
   for (const { entry, project, session, task } of pmCalls) {
     const detail = entry.detail as AuditDetails[typeof PM_ACTIVITY[number]]
     const text = pmActivityText(entry.action, detail.summary ?? 'A PM action')
-    const base = { id: `pm-${entry.id}`, type: 'activity' as const, subject: text, preview: text, body: session ? `${text}. [PM conversation](/plan/${session.id})` : `${text}.`, sender: { name: pm?.name ?? 'PM', role: 'pm' as const }, at: entry.createdAt.toISOString(), prUrl: null, resolution: null, unread: true }
+    const base = { id: `pm-${entry.id}`, type: 'activity' as const, subject: text, preview: text, body: session ? `${text}. [PM conversation](/reins/${session.id})` : `${text}.`, sender: { name: pm?.name ?? 'PM', role: 'pm' as const }, at: entry.createdAt.toISOString(), prUrl: null, resolution: null, unread: true }
     const tag = project ? projectTag(project) : { id: '', slug: '', name: session && session.projectId === null ? 'Global' : 'Removed project', thumbnailColor: null, thumbnailUrl: null }
     if (project && task && (detail.input as { taskRef?: string } | undefined)?.taskRef) activity.push({ ...base, project: tag, taskId: task.id, taskRef: taskRef(project.prefix, task.number) })
     else activity.push({ ...base, project: tag, taskId: null, taskRef: null })
@@ -158,80 +157,6 @@ export function runnerUpdateItems(runners: RunnerInfo[], now = Date.now()): Runn
   })
 }
 
-// Only open sessions waiting on a human decision belong in the Inbox: a
-// question, a plan needing approval or a PM turn that failed with nothing
-// left to retry it. Unread replies are conversation (D11) and stay in Plan.
-async function waitingSessions(db: Executor) {
-  const rows = await db.select({ session: planSessions, project: projects }).from(planSessions)
-    .leftJoin(projects, eq(projects.id, planSessions.projectId))
-    .where(isNull(planSessions.closedAt))
-  const states = await sessionStates(db, rows.map(r => r.session))
-  return rows.flatMap(({ project }, i) => {
-    const { session, attention } = states[i]!
-    return attention.status === 'none' ? [] : [{ session, attention, project }]
-  })
-}
-
-// Each is dated by when it started waiting.
-async function planThreads(db: Executor): Promise<PlanThreadItem[]> {
-  const waiting = await waitingSessions(db)
-  if (waiting.length === 0) return []
-  const planIds = waiting.flatMap(w => w.attention.status === 'needs_approval' ? [w.attention.plan.id] : [])
-  const [pm, epicCounts, taskCounts] = await Promise.all([
-    findPmAgent(db),
-    planIds.length > 0
-      ? db.select({ planId: planEpics.planId, count: count(planEpics.epicId) }).from(planEpics).where(inArray(planEpics.planId, planIds)).groupBy(planEpics.planId)
-      : [],
-    // Tasks dropped in a revision keep a 'removed' row and aren't part of the plan
-    planIds.length > 0
-      ? db.select({ planId: planTasks.planId, count: count() }).from(planTasks).where(and(inArray(planTasks.planId, planIds), ne(planTasks.change, 'removed'))).groupBy(planTasks.planId)
-      : []
-  ])
-  const sender = { name: pm?.name ?? 'PM', role: 'pm' as const }
-  const epicsOf = new Map(epicCounts.map(e => [e.planId, e.count]))
-  const tasksOf = new Map(taskCounts.map(t => [t.planId, t.count]))
-  return waiting.map(({ session, attention, project }) => {
-    const { since, ...state } = threadAttention(attention, epicsOf, tasksOf)
-    return {
-      ...state,
-      id: session.id,
-      type: 'plan_thread' as const,
-      project: project ? projectTag(project) : null,
-      sessionId: session.id,
-      runtime: session.runtime,
-      subject: session.title,
-      preview: session.preview,
-      sender,
-      at: since.toISOString(),
-      unread: session.unread,
-      activeRunId: session.activeRunId,
-      taskId: null,
-      taskRef: null,
-      prUrl: null,
-      resolution: null
-    }
-  })
-}
-
-// What a session waits on, with the data its status needs
-function threadAttention(attention: Exclude<SessionAttention, { status: 'none' }>, epicsOf: Map<string, number>, tasksOf: Map<string, number>): PlanThreadAttention & { since: Date } {
-  switch (attention.status) {
-    case 'question': {
-      const { text, recommendation, options, createdAt } = attention.question
-      return { status: 'question', question: { text, recommendation, options }, plan: null, planId: null, failure: null, since: createdAt }
-    }
-    case 'needs_approval': {
-      const { plan } = attention
-      // Plans saved before plan_epics existed have no epic rows, only
-      // plans.epicId, so count that as one epic.
-      const summary = { id: plan.id, version: plan.version, title: plan.title, summary: plan.summary, epicCount: epicsOf.get(plan.id) ?? (plan.epicId ? 1 : 0), taskCount: tasksOf.get(plan.id) ?? 0 }
-      return { status: 'needs_approval', question: null, plan: summary, planId: plan.id, failure: null, since: plan.createdAt }
-    }
-    case 'failed':
-      return { status: 'failed', question: null, plan: null, planId: null, failure: attention.failure.text, since: attention.failure.createdAt }
-  }
-}
-
 // Every status an Inbox task can have: a listed one, or a stopped task's
 export const INBOX_CANDIDATE_STATUSES: readonly TaskStatus[] = [...INBOX_TASK_STATUSES, ...STOPPED_TASK_STATUSES]
 
@@ -260,15 +185,17 @@ async function openTasks(db: Executor, taskId?: string) {
     .innerJoin(projects, eq(projects.id, tasks.projectId))
     .where(openTaskFilter(taskId))
   const recoveryIds = [...new Set(candidates.flatMap(({ task }) => stopOf(task)?.sessionId ?? []))]
-  const sessions = recoveryIds.length ? await db.select().from(planSessions).where(inArray(planSessions.id, recoveryIds)) : []
-  const recovery = new Map((await sessionStates(db, sessions)).map(state => [state.session.id, state]))
-  const activeTriage = recoveryIds.length
-    ? await db.select({ taskId: runs.taskId, sessionId: runs.planSessionId, runnerId: runs.runnerId }).from(runs)
-        .where(and(eq(runs.role, 'pm'), inArray(runs.planSessionId, recoveryIds), inArray(runs.state, [...ACTIVE_RUN_STATES]), inArray(runs.taskId, candidates.map(c => c.task.id))))
-    : []
-  // A turn with no runner may never start while the PM is paused or offline
-  const triaging = new Set(activeTriage.filter(run => run.runnerId).map(run => `${run.taskId}:${run.sessionId}`))
-  const waiting = new Set(activeTriage.filter(run => !run.runnerId).map(run => `${run.taskId}:${run.sessionId}`))
+  // Triage is a Reins conversation (D36), read from the same database
+  const sessions = recoveryIds.length ? await db.select().from(conversations).where(inArray(conversations.id, recoveryIds)) : []
+  const recovery = new Map((await conversationStates(db, sessions)).map(state => [state.session.id, state]))
+  const activeTriage = await liveTurns(db, recoveryIds)
+  // A turn with no runner may never start while Juno is paused or no runner can take it
+  const triageOf = (placed: boolean) => new Set(candidates.flatMap(({ task }) => {
+    const sessionId = stopOf(task)?.sessionId
+    return sessionId && activeTriage.some(t => t.conversationId === sessionId && t.placed === placed) ? [`${task.id}:${sessionId}`] : []
+  }))
+  const triaging = triageOf(true)
+  const waiting = triageOf(false)
   const open = candidates.filter(({ task }) => {
     const sessionId = stopOf(task)?.sessionId
     // No PM has it yet, and there may never be one

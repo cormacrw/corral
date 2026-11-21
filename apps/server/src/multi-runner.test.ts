@@ -111,9 +111,9 @@ describe('multiple runners', () => {
     await vi.waitFor(() => expect(t.runner.online).toBe(false), { timeout: 5000 })
     expect((await t.request('GET', '/api/setup/clis')).status).toBe(503)
     const project = await t.createProject({ repository: 'cormacrw/test-app' })
-    expect(await (await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan offline' })).json()).toEqual({ error: { code: 'runner_offline' } })
+    expect(await (await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan offline' })).json()).toEqual({ error: { code: 'runner_offline' } })
     // A turn already accepted by the service waits across a connection gap.
-    const [session] = await t.db.insert(schema.planSessions).values({ projectId: project.id, title: 'Queued turn', createdBy: t.actor }).returning()
+    const [session] = await t.db.insert(schema.conversations).values({ projectId: project.id, title: 'Queued turn', createdBy: t.actor }).returning()
     const runId = await t.orchestrator.pm.startPmRun(session!, {
       role: 'pm', projectId: project.id, repository: project.repository, defaultBranch: project.defaultBranch,
       taskId: null, taskRef: null, branch: null, headSha: null, planSessionId: session!.id,

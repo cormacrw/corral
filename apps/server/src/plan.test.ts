@@ -1,11 +1,11 @@
 import { databaseFixture } from '@corral/db/testing'
-import type { Attachment, Comment, DraftSession, Epic, EpicDetail, Plan, PlanSession, PlanSessionDetail, RunJob, Task } from '@corral/contracts'
+import type { Attachment, Comment, DraftSession, Epic, EpicDetail, Plan, PlanSession, PlanSessionDetail, Task } from '@corral/contracts'
 import { richTextToMarkdown } from '@corral/core'
 import { schema } from '@corral/db'
 import { and, desc, eq, inArray, isNull, ne } from 'drizzle-orm'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { createTestApp, type TestApp } from './test-app.ts'
-import { FakeRunner } from './fake-runner.ts'
+import { FakeRunner, type TurnJob } from './fake-runner.ts'
 
 const { agents, epics, runs, tasks } = schema
 
@@ -46,7 +46,7 @@ describe('plan sessions', () => {
   })
 
   // The PM finishes a turn: streams a reply and exits cleanly
-  async function endTurn(job: RunJob, reply: string, code = 0) {
+  async function endTurn(job: TurnJob, reply: string, code = 0) {
     const before = t.events.length
     runner.send({ type: 'run.events', runId: job.runId, leaseEpoch: job.leaseEpoch, events: [{ type: 'message', text: reply }] })
     runner.send({ type: 'run.ended', runId: job.runId, leaseEpoch: job.leaseEpoch, exit: { kind: 'exited', code }, headSha: null })
@@ -56,14 +56,14 @@ describe('plan sessions', () => {
   }
 
   async function session(id: string): Promise<PlanSessionDetail> {
-    return t.request('GET', `/api/plan/sessions/${id}`).then(r => r.json()) as Promise<PlanSessionDetail>
+    return t.request('GET', `/api/reins/sessions/${id}`).then(r => r.json()) as Promise<PlanSessionDetail>
   }
 
   it('proposes human checks, preserves them on approval, and lets the human toggle them without replacing IDs', async () => {
     const project = await t.createProject()
     await t.request('PATCH', `/api/projects/${project.slug}`, { paused: true })
-    const created = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan device playback' }).then(r => r.json()) as PlanSessionDetail
-    const job = (await runner.next('run.assign', m => m.job.planSessionId === created.id)).job
+    const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan device playback' }).then(r => r.json()) as PlanSessionDetail
+    const job = await runner.nextTurn(m => m.planSessionId === created.id)
     // Mobile PM cards need the persisted session and project on run responses.
     expect(await t.request('GET', `/api/runs/${job.runId}`).then(r => r.json())).toMatchObject({
       planSessionId: created.id, projectId: project.id
@@ -76,7 +76,7 @@ describe('plan sessions', () => {
     })).toMatchObject({ ok: true })
     const detail = await session(created.id)
     const proposed = detail.plans[0]!
-    const res = await t.request('POST', `/api/plan/plans/${proposed.id}/approve`, { to: 'backlog' })
+    const res = await t.request('POST', `/api/reins/plans/${proposed.id}/approve`, { to: 'backlog' })
     expect(res.status).toBe(200)
     const [row] = await t.db.select().from(tasks).where(eq(tasks.projectId, project.id))
     const path = `/api/projects/${project.slug}/tasks/${row!.number}`
@@ -90,8 +90,8 @@ describe('plan sessions', () => {
     const project = await t.createProject()
     await t.request('PATCH', `/api/projects/${project.slug}`, { paused: true })
     const start = async () => {
-      const created = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan device playback' }).then(r => r.json()) as PlanSessionDetail
-      return { id: created.id, job: (await runner.next('run.assign', m => m.job.planSessionId === created.id)).job }
+      const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan device playback' }).then(r => r.json()) as PlanSessionDetail
+      return { id: created.id, job: await runner.nextTurn(m => m.planSessionId === created.id) }
     }
     let pm = await start()
     const propose = async (criteria: (string | { text: string, checkedByHuman?: boolean })[], ref?: string) => {
@@ -101,7 +101,7 @@ describe('plan sessions', () => {
     }
     const approve = async () => {
       const plans = (await session(pm.id)).plans
-      expect((await t.request('POST', `/api/plan/plans/${plans.at(-1)!.id}/approve`, { to: 'backlog' })).status).toBe(200)
+      expect((await t.request('POST', `/api/reins/plans/${plans.at(-1)!.id}/approve`, { to: 'backlog' })).status).toBe(200)
       await endTurn(pm.job, 'Plan approved')
     }
     await propose(['Works on a real iPhone', 'Shows playback controls'])
@@ -151,9 +151,9 @@ describe('plan sessions', () => {
       { ...base, epics: [{ key: 'main', ...epic }], tasks: base.tasks.map(task => ({ ...task, epic: 'main', priority: 'medium', humanReview: false })) }
     ]) {
       const project = await t.createProject()
-      const res = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan login' })
+      const res = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan login' })
       const created = await res.json() as PlanSessionDetail
-      const job = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.projectId === project.id)).job
+      const job = await runner.nextTurn(m => m.repository === project.repository)
       expect(await runner.call(job.runId, job.leaseEpoch, 'propose_plan', input)).toMatchObject({ ok: true })
       const stored = (await session(created.id)).plans[0]!
       const [task] = await t.db.select().from(tasks).where(eq(tasks.projectId, project.id))
@@ -165,13 +165,13 @@ describe('plan sessions', () => {
 
   it('starts a session with a PM turn, records questions and plans, and approves the plan', async () => {
     const project = await t.createProject()
-    const res = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan a login feature' })
+    const res = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan a login feature' })
     expect(res.status).toBe(201)
     const created = await res.json() as PlanSessionDetail
     expect(created).toMatchObject({ title: 'Plan a login feature', status: 'none', messages: [{ role: 'human', text: 'Plan a login feature' }] })
     expect(created.activeRunId).toBeNull()
 
-    const job = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.projectId === project.id)).job
+    const job = await runner.nextTurn(m => m.repository === project.repository)
     expect(job).toMatchObject({ role: 'pm', runtime: 'claude-code', taskId: null, planSessionId: created.id, agentSessionId: null, repository: project.repository })
     expect(job.prompt).toContain('Plan a login feature')
     await t.runStarted(runner, job, 'claude-sess-1')
@@ -214,9 +214,9 @@ describe('plan sessions', () => {
     expect((await t.db.select().from(runs).where(eq(runs.id, job.runId)))[0]).toMatchObject({ state: 'completed', agentSessionId: 'claude-sess-1' })
 
     // The next turn resumes the CLI session, with a fallback that carries the record
-    const next = await t.request('POST', `/api/plan/sessions/${created.id}/messages`, { text: 'Drop the cookie task, add logout' })
+    const next = await t.request('POST', `/api/reins/sessions/${created.id}/messages`, { text: 'Drop the cookie task, add logout' })
     expect(next.status).toBe(201)
-    const second = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.runId !== job.runId)).job
+    const second = await runner.nextTurn(m => m.runId !== job.runId)
     expect(second.agentSessionId).toBe('claude-sess-1')
     // The resumed session has the record: only the new message is sent
     expect(second.prompt).toContain('Drop the cookie task')
@@ -235,12 +235,12 @@ describe('plan sessions', () => {
     await endTurn(second, 'Updated.')
 
     // Only a human approves; Add to board makes every Draft Ready
-    const approved = await t.request('POST', `/api/plan/plans/${latest.id}/approve`)
+    const approved = await t.request('POST', `/api/reins/plans/${latest.id}/approve`)
     expect(approved.status).toBe(200)
     expect(await approved.json() as Plan).toMatchObject({ status: 'approved', tasks: [{ status: 'ready' }, { status: 'ready' }, { change: 'removed', status: null }] })
     expect((await session(created.id)).status).toBe('none')
-    expect((await t.request('POST', `/api/plan/plans/${latest.id}/approve`)).status).toBe(409)
-    const list = await t.request('GET', '/api/plan/sessions').then(r => r.json()) as PlanSession[]
+    expect((await t.request('POST', `/api/reins/plans/${latest.id}/approve`)).status).toBe(409)
+    const list = await t.request('GET', '/api/reins/sessions').then(r => r.json()) as PlanSession[]
     // Approving to the board closes the session
     expect(list.find(s => s.id === created.id)).toMatchObject({ status: 'none', closed: true })
     expect(t.events.findLast(e => e.type === 'plan.session' && e.session.id === created.id)).toMatchObject({ session: { closed: true } })
@@ -248,8 +248,8 @@ describe('plan sessions', () => {
 
   it('records a question\'s optional recommendation and options, and shows them in the PM\'s history', async () => {
     const project = await t.createProject()
-    const created = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan exports' }).then(r => r.json()) as PlanSessionDetail
-    const job = (await runner.next('run.assign', m => m.job.planSessionId === created.id)).job
+    const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan exports' }).then(r => r.json()) as PlanSessionDetail
+    const job = await runner.nextTurn(m => m.planSessionId === created.id)
     await t.runStarted(runner, job, 'claude-sess-q')
 
     // A plain question has neither
@@ -282,8 +282,8 @@ describe('plan sessions', () => {
     await endTurn(job, 'Over to you.')
 
     // The next turn's history numbers the options, so "2" can be matched
-    await t.request('POST', `/api/plan/sessions/${created.id}/messages`, { text: '2' })
-    const next = (await runner.next('run.assign', m => m.job.planSessionId === created.id && m.job.runId !== job.runId)).job
+    await t.request('POST', `/api/reins/sessions/${created.id}/messages`, { text: '2' })
+    const next = await runner.nextTurn(m => m.planSessionId === created.id && m.runId !== job.runId)
     expect(next.fallbackPrompt).toContain('Who uses exports?')
     expect(next.fallbackPrompt).toMatch(/Which format\?[\s\S]*1\. CSV\n2\. Excel\n3\. JSON[\s\S]*CSV/)
     expect(next.fallbackPrompt).toMatch(/Daily\?[\s\S]*Yes/)
@@ -305,8 +305,8 @@ describe('plan sessions', () => {
     expect(task.status).toBe('backlog')
     expect((await t.request('POST', `/api/projects/${project.slug}/tasks/${task.number}/comments`, { body: 'Use argon2' })).status).toBe(201)
 
-    await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: `Refine ${task.ref}` })
-    const job = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.projectId === project.id)).job
+    await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: `Refine ${task.ref}` })
+    const job = await runner.nextTurn(m => m.repository === project.repository)
     const read = await runner.call(job.runId, job.leaseEpoch, 'get_task', { taskRef: task.ref })
     expect(read).toMatchObject({
       ok: true,
@@ -338,8 +338,8 @@ describe('plan sessions', () => {
     const task = await t.createTask(project.slug, { title: 'Add login' })
     const elsewhere = await t.createTask(other.slug, { title: 'Not ours' })
 
-    await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: `Note on ${task.ref}` })
-    const job = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.projectId === project.id)).job
+    await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: `Note on ${task.ref}` })
+    const job = await runner.nextTurn(m => m.repository === project.repository)
 
     const before = t.events.length
     expect(await runner.call(job.runId, job.leaseEpoch, 'add_comment', { taskRef: task.ref, body: 'A follow-up task changes this' })).toMatchObject({ ok: true })
@@ -361,8 +361,8 @@ describe('plan sessions', () => {
     const own = await upload(project.slug)
     const foreign = await upload(other.slug)
 
-    await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: `Plan from ![login](attachment:${own.id})` })
-    const job = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.projectId === project.id)).job
+    await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: `Plan from ![login](attachment:${own.id})` })
+    const job = await runner.nextTurn(m => m.repository === project.repository)
     expect(await runner.call(job.runId, job.leaseEpoch, 'get_attachment', { attachmentId: own.id })).toMatchObject({
       ok: true,
       result: { id: own.id, fileName: 'login.png', mimeType: 'image/png', byteSize: png.byteLength, images: [{ mimeType: 'image/png', dataBase64: png.toString('base64') }] }
@@ -380,8 +380,8 @@ describe('plan sessions', () => {
     const image = await t.request('POST', `/api/projects/${project.slug}/attachments?name=login.png`, new Blob([png], { type: 'image/png' })).then(r => r.json()) as Attachment
     const task = await t.createTask(project.slug, { description: { type: 'doc', content: [{ type: 'image', attrs: { src: `attachment:${image.id}` } }] } })
 
-    await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: `Refine ${task.ref}` })
-    const job = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.projectId === project.id)).job
+    await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: `Refine ${task.ref}` })
+    const job = await runner.nextTurn(m => m.repository === project.repository)
     expect(await runner.call(job.runId, job.leaseEpoch, 'get_task', { taskRef: task.ref })).toMatchObject({
       ok: true,
       result: { attachments: [{ id: image.id, fileName: 'login.png', foundIn: ['the description'] }] }
@@ -400,8 +400,8 @@ describe('plan sessions', () => {
       dependsOn: [base.number],
       acceptanceCriteria: ['Shows an error on a bad password', 'Remembers the session']
     })
-    const created = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: `Refine ${target.ref}` }).then(r => r.json()) as PlanSessionDetail
-    const job = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.planSessionId === created.id)).job
+    const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: `Refine ${target.ref}` }).then(r => r.json()) as PlanSessionDetail
+    const job = await runner.nextTurn(m => m.planSessionId === created.id)
     const getTask = (ref: string) => t.request('GET', `/api/tasks/${ref}`).then(r => r.json()) as Promise<Task>
     const count = async () => (await t.db.select().from(tasks).where(eq(tasks.projectId, project.id))).length
     // Revises the target by ref (written in lower case) and adds one new task
@@ -442,7 +442,7 @@ describe('plan sessions', () => {
     ])
     await endTurn(job, 'Proposed.')
 
-    const approved = await t.request('POST', `/api/plan/plans/${v1!.id}/approve`, { to: 'backlog' })
+    const approved = await t.request('POST', `/api/reins/plans/${v1!.id}/approve`, { to: 'backlog' })
     expect(approved.status).toBe(200)
     const after = await getTask(target.ref)
     expect(after).toMatchObject({ title: 'Add email login', status: 'backlog', priority: 'urgent', humanReview: true, dependsOn: [other.ref, rateLimiter], epicId: null })
@@ -465,7 +465,7 @@ describe('plan sessions', () => {
     expect(await revise()).toMatchObject({ ok: true })
     await endTurn(job, 'Proposed.')
     const [v1] = (await session(created.id)).plans
-    const approved = await t.request('POST', `/api/plan/plans/${v1!.id}/approve`, { to: 'ready' })
+    const approved = await t.request('POST', `/api/reins/plans/${v1!.id}/approve`, { to: 'ready' })
     expect(approved.status).toBe(200)
     expect(await approved.json() as Plan).toMatchObject({ tasks: [{ ref: target.ref, revises: true, status: 'ready' }, { revises: false, status: 'ready' }] })
     const after = await getTask(target.ref)
@@ -483,7 +483,7 @@ describe('plan sessions', () => {
     await endTurn(job, 'Dropped it.')
     expect(await count()).toBe(4)
     const latest = (await session(created.id)).plans[1]!
-    expect((await t.request('POST', `/api/plan/plans/${latest.id}/approve`, { to: 'ready' })).status).toBe(200)
+    expect((await t.request('POST', `/api/reins/plans/${latest.id}/approve`, { to: 'ready' })).status).toBe(200)
     const after = await getTask(target.ref)
     expect(after).toMatchObject({ title: 'Add login', status: 'backlog', acceptanceCriteria: target.acceptanceCriteria.map(c => ({ id: c.id, text: c.text })) })
     expect(await t.db.select().from(schema.auditLog).where(and(eq(schema.auditLog.taskId, target.id), eq(schema.auditLog.action, 'task.revised')))).toEqual([])
@@ -542,7 +542,7 @@ describe('plan sessions', () => {
       expect((await getTask(target.ref)).title).toBe('Add login')
       await endTurn(job, 'Revised.')
       const [plan] = (await session(created.id)).plans
-      const approved = await t.request('POST', `/api/plan/plans/${plan!.id}/approve`, { to })
+      const approved = await t.request('POST', `/api/reins/plans/${plan!.id}/approve`, { to })
       expect(approved.status).toBe(200)
       expect(await getTask(target.ref)).toMatchObject({ title: 'Add email login', status: 'ready', priority: 'urgent' })
     }
@@ -583,7 +583,7 @@ describe('plan sessions', () => {
       const before = await count()
       await claim(target, job.runId)
 
-      const refused = await t.request('POST', `/api/plan/plans/${proposed!.id}/approve`, { to: 'ready' })
+      const refused = await t.request('POST', `/api/reins/plans/${proposed!.id}/approve`, { to: 'ready' })
       expect(refused.status).toBe(409)
       expect(await refused.json()).toMatchObject({ error: { code: 'plan_not_approvable', problems: [{ code: 'ref_not_revisable', key: 't1', ref: target.ref, message: expect.stringContaining(target.ref) }] } })
       expect(await getTask(target.ref)).toMatchObject({ title: 'Add login', priority: 'medium' })
@@ -600,8 +600,8 @@ describe('plan sessions', () => {
     expect(await revise()).toMatchObject({ ok: true })
     await endTurn(job, 'Revised.')
     await t.db.update(tasks).set({ status: 'in_progress' }).where(eq(tasks.id, target.id))
-    expect((await t.request('POST', `/api/plan/sessions/${created.id}/messages`, { text: 'Looks good, add it to the board' })).status).toBeLessThan(300)
-    const next = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.planSessionId === created.id)).job
+    expect((await t.request('POST', `/api/reins/sessions/${created.id}/messages`, { text: 'Looks good, add it to the board' })).status).toBeLessThan(300)
+    const next = await runner.nextTurn(m => m.planSessionId === created.id)
     expect(await runner.call(next.runId, next.leaseEpoch, 'approve_plan', { to: 'ready' })).toMatchObject({ ok: false, error: expect.stringContaining(`${target.ref} is in_progress`) })
     await endTurn(next, 'Not approved.')
   })
@@ -611,8 +611,8 @@ describe('plan sessions', () => {
     await t.db.update(tasks).set({ status: 'ready' }).where(eq(tasks.id, target.id))
     expect(await revise()).toMatchObject({ ok: true })
     await endTurn(job, 'Revised.')
-    expect((await t.request('POST', `/api/plan/sessions/${created.id}/messages`, { text: 'Looks good, add it to the backlog' })).status).toBeLessThan(300)
-    const next = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.planSessionId === created.id)).job
+    expect((await t.request('POST', `/api/reins/sessions/${created.id}/messages`, { text: 'Looks good, add it to the backlog' })).status).toBeLessThan(300)
+    const next = await runner.nextTurn(m => m.planSessionId === created.id)
     expect(await runner.call(next.runId, next.leaseEpoch, 'approve_plan', { to: 'backlog' })).toMatchObject({ ok: true, result: { message: expect.stringContaining('1 task in the Backlog, 1 on the board') } })
     await endTurn(next, 'Approved.')
   })
@@ -623,22 +623,22 @@ describe('plan sessions', () => {
     expect(await runner.call(job.runId, job.leaseEpoch, 'propose_plan', plan([{ title: 'First cut' }]))).toMatchObject({ ok: true })
     await endTurn(job, 'Proposed.')
     const [first] = (await session(created.id)).plans
-    expect((await t.request('POST', `/api/plan/plans/${first!.id}/approve`, { to: 'ready' })).status).toBe(200)
+    expect((await t.request('POST', `/api/reins/plans/${first!.id}/approve`, { to: 'ready' })).status).toBe(200)
     const ref = first!.tasks[0]!.ref!
-    expect((await t.request('POST', `/api/plan/sessions/${created.id}/messages`, { text: 'Rename it' })).status).toBeLessThan(300)
-    const next = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.planSessionId === created.id)).job
+    expect((await t.request('POST', `/api/reins/sessions/${created.id}/messages`, { text: 'Rename it' })).status).toBeLessThan(300)
+    const next = await runner.nextTurn(m => m.planSessionId === created.id)
     expect(await runner.call(next.runId, next.leaseEpoch, 'propose_plan', plan([{ ref, title: 'Second cut' }]))).toMatchObject({ ok: true, result: { tasks: [{ ref, revises: true }] } })
     await endTurn(next, 'Revised.')
     const latest = (await session(created.id)).plans.at(-1)!
-    expect((await t.request('POST', `/api/plan/plans/${latest.id}/approve`, { to: 'ready' })).status).toBe(200)
+    expect((await t.request('POST', `/api/reins/plans/${latest.id}/approve`, { to: 'ready' })).status).toBe(200)
     expect(await getTask(ref)).toMatchObject({ title: 'Second cut', status: 'ready' })
   })
 
   it('spans several tasks with subtasks, keeping each one a revision still names and deleting the one it drops', async () => {
     const project = await t.createProject()
     await t.db.update(schema.projects).set({ paused: true }).where(eq(schema.projects.id, project.id))
-    const created = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan accounts' }).then(r => r.json()) as PlanSessionDetail
-    const job = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.projectId === project.id)).job
+    const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan accounts' }).then(r => r.json()) as PlanSessionDetail
+    const job = await runner.nextTurn(m => m.repository === project.repository)
     const parents = [{ key: 'e1', title: 'Login' }, { key: 'e2', title: 'Billing' }, { key: 'e3', title: 'Audit' }]
     const subtask = (key: string, parent: string, title: string, dependsOn: string[] = []) => ({ key, parent, title, description: 'Build it', type: 'task', acceptanceCriteria: ['It works'], dependsOn })
 
@@ -676,8 +676,8 @@ describe('plan sessions', () => {
   it('gives a task that leaves out parent no task, even when the plan has parents', async () => {
     const project = await t.createProject()
     await t.db.update(schema.projects).set({ paused: true }).where(eq(schema.projects.id, project.id))
-    const created = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan login' }).then(r => r.json()) as PlanSessionDetail
-    const job = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.projectId === project.id)).job
+    const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan login' }).then(r => r.json()) as PlanSessionDetail
+    const job = await runner.nextTurn(m => m.repository === project.repository)
     const proposed = await runner.call(job.runId, job.leaseEpoch, 'propose_plan', {
       ...plan([]),
       parents: [{ key: 'e1', title: 'Login' }],
@@ -706,8 +706,8 @@ describe('plan sessions', () => {
     }
     const project = await t.createProject()
     await request('PATCH', `/api/projects/${project.slug}`, { paused: true })
-    const created = await request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan login in an epic' }) as PlanSessionDetail
-    let job = (await runner.next('run.assign', m => m.job.planSessionId === created.id)).job
+    const created = await request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan login in an epic' }) as PlanSessionDetail
+    let job = await runner.nextTurn(m => m.planSessionId === created.id)
     async function propose(reviewMode?: string, title = 'Login') {
       const input = {
         ...plan([]),
@@ -721,27 +721,27 @@ describe('plan sessions', () => {
     expect(await propose('direct')).toMatchObject({ ok: true })
     // A Draft revision with no PR work can still change the mode.
     expect(await propose('parent')).toMatchObject({ ok: true })
-    const draft = await request('GET', `/api/plan/sessions/${created.id}`) as PlanSessionDetail
+    const draft = await request('GET', `/api/reins/sessions/${created.id}`) as PlanSessionDetail
     const latest = draft.plans.at(-1)!
     const epicId = latest.epics[0]!.id
     expect(latest).toMatchObject({ status: 'proposed', epics: [{ reviewMode: 'epic' }], tasks: [{ status: 'draft' }, { status: 'draft' }] })
     await endTurn(job, 'Ready for approval.')
-    const approved = await request('POST', `/api/plan/plans/${latest.id}/approve`) as Plan
+    const approved = await request('POST', `/api/reins/plans/${latest.id}/approve`) as Plan
     expect(approved).toMatchObject({ status: 'approved', tasks: [{ status: 'ready' }, { status: 'ready' }] })
     await t.db.update(tasks).set({ status: 'merged' }).where(inArray(tasks.id, approved.tasks.map(x => x.taskId!)))
-    await request('POST', `/api/plan/sessions/${created.id}/messages`, { text: 'Revisit the plan' })
-    job = (await runner.next('run.assign', m => m.job.planSessionId === created.id)).job
-    const before = await request('GET', `/api/plan/sessions/${created.id}`) as PlanSessionDetail
+    await request('POST', `/api/reins/sessions/${created.id}/messages`, { text: 'Revisit the plan' })
+    job = await runner.nextTurn(m => m.planSessionId === created.id)
+    const before = await request('GET', `/api/reins/sessions/${created.id}`) as PlanSessionDetail
     for (const mode of ['direct']) {
       expect(await propose(mode, 'Must roll back')).toMatchObject({ ok: false, error: expect.stringContaining('review mode') })
-      expect((await request('GET', `/api/plan/sessions/${created.id}`) as PlanSessionDetail).plans).toEqual(before.plans)
+      expect((await request('GET', `/api/reins/sessions/${created.id}`) as PlanSessionDetail).plans).toEqual(before.plans)
       expect(await request('GET', `/api/epics/${epicId}`)).toMatchObject({ reviewMode: 'epic', title: 'Login', tasks: [{ status: 'merged' }, { status: 'merged' }] })
     }
     // The mode itself, not the fact of revising a live epic, is locked.
     expect(await propose('parent', 'Allowed metadata')).toMatchObject({ ok: true })
     expect(await propose(undefined, 'Mode omitted')).toMatchObject({ ok: true })
     expect(await request('GET', `/api/epics/${epicId}`)).toMatchObject({ reviewMode: 'epic', title: 'Mode omitted', tasks: [{ status: 'merged' }, { status: 'merged' }] })
-    const after = await request('GET', `/api/plan/sessions/${created.id}`) as PlanSessionDetail
+    const after = await request('GET', `/api/reins/sessions/${created.id}`) as PlanSessionDetail
     expect(after.plans).toHaveLength(before.plans.length + 2)
     expect(after.plans.at(-1)).toMatchObject({ status: 'proposed', epics: [{ reviewMode: 'epic' }] })
     await endTurn(job, 'Kept the epic review mode.')
@@ -751,8 +751,8 @@ describe('plan sessions', () => {
     const project = await t.createProject()
     expect(project.epicReviewModeDefault).toBe('epic')
     await t.db.update(schema.projects).set({ paused: true }).where(eq(schema.projects.id, project.id))
-    const created = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan login' }).then(r => r.json()) as PlanSessionDetail
-    const job = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.projectId === project.id)).job
+    const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan login' }).then(r => r.json()) as PlanSessionDetail
+    const job = await runner.nextTurn(m => m.repository === project.repository)
     const propose = (parentsIn: object[]) => runner.call(job.runId, job.leaseEpoch, 'propose_plan', {
       ...plan([]),
       parents: parentsIn,
@@ -776,7 +776,7 @@ describe('plan sessions', () => {
     const v2 = (await session(created.id)).plans[1]!
     expect(v2.epics.map(e => [e.title, e.reviewMode])).toEqual([['Login', 'epic'], ['Logout', 'direct'], ['Reset', 'direct']])
 
-    const approved = await t.request('POST', `/api/plan/plans/${v2.id}/approve`, { to: 'backlog' })
+    const approved = await t.request('POST', `/api/reins/plans/${v2.id}/approve`, { to: 'backlog' })
     expect(approved.status).toBe(200)
     const epic = await t.request('GET', `/api/epics/${v2.epics[1]!.id}`).then(r => r.json()) as EpicDetail
     expect(epic).toMatchObject({ reviewMode: 'direct', branch: null, prNumber: null, prHeadSha: null, reviewState: null })
@@ -786,8 +786,8 @@ describe('plan sessions', () => {
   it('accepts task, bug, spike and design in propose_plan and rejects the old area types (D19, D20)', async () => {
     const project = await t.createProject()
     await t.db.update(schema.projects).set({ paused: true }).where(eq(schema.projects.id, project.id))
-    await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan login' })
-    const job = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.projectId === project.id)).job
+    await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan login' })
+    const job = await runner.nextTurn(m => m.repository === project.repository)
     for (const type of ['frontend', 'backend', 'full_stack', 'infrastructure']) {
       expect(await runner.call(job.runId, job.leaseEpoch, 'propose_plan', plan([{ type }]))).toMatchObject({ ok: false })
     }
@@ -800,13 +800,13 @@ describe('plan sessions', () => {
   it('gives a design task human review even when the plan sets it false (D20)', async () => {
     const project = await t.createProject()
     await t.db.update(schema.projects).set({ paused: true }).where(eq(schema.projects.id, project.id))
-    const created = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Design login' }).then(r => r.json()) as PlanSessionDetail
-    const job = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.projectId === project.id)).job
+    const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Design login' }).then(r => r.json()) as PlanSessionDetail
+    const job = await runner.nextTurn(m => m.repository === project.repository)
     const proposed = await runner.call(job.runId, job.leaseEpoch, 'propose_plan', plan([{ type: 'design', humanReview: false }, { type: 'task', humanReview: false }]))
     expect(proposed).toMatchObject({ ok: true })
     await endTurn(job, 'Proposed.')
     const [v1] = (await session(created.id)).plans
-    expect(await t.request('POST', `/api/plan/plans/${v1!.id}/approve`, { to: 'backlog' }).then(r => r.status)).toBe(200)
+    expect(await t.request('POST', `/api/reins/plans/${v1!.id}/approve`, { to: 'backlog' }).then(r => r.status)).toBe(200)
     const rows = await t.db.select().from(tasks).where(eq(tasks.projectId, project.id)).orderBy(tasks.number)
     expect(rows.map(r => [r.type, r.humanReview])).toEqual([['design', true], ['task', false]])
   })
@@ -815,12 +815,12 @@ describe('plan sessions', () => {
     const project = await t.createProject()
     await t.db.update(schema.projects).set({ paused: true }).where(eq(schema.projects.id, project.id))
     const target = await t.createTask(project.slug, { title: 'Login page', humanReview: false })
-    const created = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: `Design ${target.ref}` }).then(r => r.json()) as PlanSessionDetail
-    const job = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.planSessionId === created.id)).job
+    const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: `Design ${target.ref}` }).then(r => r.json()) as PlanSessionDetail
+    const job = await runner.nextTurn(m => m.planSessionId === created.id)
     expect(await runner.call(job.runId, job.leaseEpoch, 'propose_plan', plan([{ ref: target.ref, type: 'design', humanReview: false }]))).toMatchObject({ ok: true })
     await endTurn(job, 'Proposed.')
     const [v1] = (await session(created.id)).plans
-    expect(await t.request('POST', `/api/plan/plans/${v1!.id}/approve`, { to: 'backlog' }).then(r => r.status)).toBe(200)
+    expect(await t.request('POST', `/api/reins/plans/${v1!.id}/approve`, { to: 'backlog' }).then(r => r.status)).toBe(200)
     const after = await t.request('GET', `/api/tasks/${target.ref}`).then(r => r.json()) as Task
     expect(after).toMatchObject({ type: 'design', humanReview: true })
   })
@@ -833,15 +833,15 @@ describe('plan sessions', () => {
     }
 
     async function propose(project: { id: string }, input: object) {
-      const created = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan it' }).then(r => r.json()) as PlanSessionDetail
-      const job = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.planSessionId === created.id)).job
+      const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan it' }).then(r => r.json()) as PlanSessionDetail
+      const job = await runner.nextTurn(m => m.planSessionId === created.id)
       const result = await runner.call(job.runId, job.leaseEpoch, 'propose_plan', input)
       await endTurn(job, 'Proposed.')
       return { result, plans: (await session(created.id)).plans }
     }
 
     async function approvedReview(project: { id: string }, planId: string) {
-      expect(await t.request('POST', `/api/plan/plans/${planId}/approve`, { to: 'backlog' }).then(r => r.status)).toBe(200)
+      expect(await t.request('POST', `/api/reins/plans/${planId}/approve`, { to: 'backlog' }).then(r => r.status)).toBe(200)
       const rows = await t.db.select().from(tasks).where(and(eq(tasks.projectId, project.id), isNull(tasks.deletedAt))).orderBy(tasks.number)
       return Object.fromEntries(rows.map(r => [r.title, r.humanReview]))
     }
@@ -895,8 +895,8 @@ describe('plan sessions', () => {
         screenshots: [{ blob: shot, fileName: 'login.png', contentType: 'image/png' }]
       })
     }
-    const created = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: `Plan the build of ${design.ref}` }).then(r => r.json()) as PlanSessionDetail
-    const job = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.planSessionId === created.id)).job
+    const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: `Plan the build of ${design.ref}` }).then(r => r.json()) as PlanSessionDetail
+    const job = await runner.nextTurn(m => m.planSessionId === created.id)
     const getTask = (ref: string) => t.request('GET', `/api/tasks/${ref}`).then(r => r.json()) as Promise<Task>
     return { project, design, created, job, getTask, blobs: { spec, bundle, shot } }
   }
@@ -939,7 +939,7 @@ describe('plan sessions', () => {
     const [, v2] = (await session(created.id)).plans
     await endTurn(job, 'Proposed.')
 
-    expect(await t.request('POST', `/api/plan/plans/${v2!.id}/approve`, { to: 'ready' }).then(r => r.status)).toBe(200)
+    expect(await t.request('POST', `/api/reins/plans/${v2!.id}/approve`, { to: 'ready' }).then(r => r.status)).toBe(200)
     expect(await getTask(form!.ref!)).toMatchObject({ status: 'ready', design: { taskRef: design.ref, version: 2, screens: ['login', 'login-error'] } })
   })
 
@@ -964,22 +964,22 @@ describe('plan sessions', () => {
     const { project, design, job, created, getTask } = await designSetup()
     await endTurn(job, 'Hi.')
     const target = await t.createTask(project.slug, { title: 'Login form' })
-    await t.request('POST', `/api/plan/sessions/${created.id}/messages`, { text: `Pin ${target.ref}` })
-    const next = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.planSessionId === created.id && m.job.runId !== job.runId)).job
+    await t.request('POST', `/api/reins/sessions/${created.id}/messages`, { text: `Pin ${target.ref}` })
+    const next = await runner.nextTurn(m => m.planSessionId === created.id && m.runId !== job.runId)
     expect(await runner.call(next.runId, next.leaseEpoch, 'propose_plan', plan([{ ref: target.ref, title: 'Login form', design: { taskRef: design.ref, version: 2, screens: ['login'] } }]))).toMatchObject({ ok: true })
     // Staged, not yet written
     expect((await getTask(target.ref)).design).toBeNull()
     await endTurn(next, 'Proposed.')
     const [v1] = (await session(created.id)).plans
-    expect(await t.request('POST', `/api/plan/plans/${v1!.id}/approve`, { to: 'backlog' }).then(r => r.status)).toBe(200)
+    expect(await t.request('POST', `/api/reins/plans/${v1!.id}/approve`, { to: 'backlog' }).then(r => r.status)).toBe(200)
     expect((await getTask(target.ref)).design).toEqual({ taskRef: design.ref, version: 2, screens: ['login'], newerVersion: null })
   })
 
   it('creates flag_stale_docs tasks with type task', async () => {
     const project = await t.createProject()
     await t.db.update(schema.projects).set({ paused: true }).where(eq(schema.projects.id, project.id))
-    await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'The wiki is out of date' })
-    const job = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.projectId === project.id)).job
+    await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'The wiki is out of date' })
+    const job = await runner.nextTurn(m => m.repository === project.repository)
     const flagged = await runner.call(job.runId, job.leaseEpoch, 'flag_stale_docs', { title: 'Update the wiki', description: 'The runner page is stale' })
     expect(flagged).toMatchObject({ ok: true })
     const rows = await t.db.select().from(tasks).where(eq(tasks.projectId, project.id))
@@ -997,7 +997,7 @@ describe('plan sessions', () => {
     expect(plans[0]!.tasks[0]).toMatchObject({ ref: target.ref, revises: true, epicId: null })
     // Staged only: the task keeps its epic until approval
     expect((await getTask(target.ref)).epicId).toBe(epic!.id)
-    expect((await t.request('POST', `/api/plan/plans/${plans[0]!.id}/approve`, { to: 'backlog' })).status).toBe(200)
+    expect((await t.request('POST', `/api/reins/plans/${plans[0]!.id}/approve`, { to: 'backlog' })).status).toBe(200)
     expect(await getTask(target.ref)).toMatchObject({ title: 'Add email login', epicId: null })
   })
 
@@ -1006,8 +1006,8 @@ describe('plan sessions', () => {
   async function oldPlanSetup() {
     const project = await t.createProject()
     await t.db.update(schema.projects).set({ paused: true }).where(eq(schema.projects.id, project.id))
-    const created = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan login' }).then(r => r.json()) as PlanSessionDetail
-    const job = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.projectId === project.id)).job
+    const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan login' }).then(r => r.json()) as PlanSessionDetail
+    const job = await runner.nextTurn(m => m.repository === project.repository)
     expect(await runner.call(job.runId, job.leaseEpoch, 'propose_plan', plan([{ title: 'Login form' }, { title: 'Logout' }]))).toMatchObject({ ok: true })
     const [v1] = (await session(created.id)).plans
     const [epic] = await t.db.insert(epics).values({ projectId: project.id, title: 'Login', createdBy: t.actor }).returning()
@@ -1050,8 +1050,8 @@ describe('plan sessions', () => {
   it('shows an epic with its tasks, Drafts included, and saves edits to it', async () => {
     const project = await t.createProject()
     await t.db.update(schema.projects).set({ paused: true }).where(eq(schema.projects.id, project.id))
-    const created = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan export' }).then(r => r.json()) as PlanSessionDetail
-    const job = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.projectId === project.id)).job
+    const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan export' }).then(r => r.json()) as PlanSessionDetail
+    const job = await runner.nextTurn(m => m.repository === project.repository)
     const exports = plan([{ title: 'CSV export' }, { key: 't2', title: 'Export button', dependsOn: ['t1'] }])
     expect(await runner.call(job.runId, job.leaseEpoch, 'propose_plan', { ...exports, parents: [{ key: 'e1', title: 'Login' }], tasks: exports.tasks.map(x => ({ ...x, parent: 'e1' })) })).toMatchObject({ ok: true })
     await endTurn(job, 'Proposed.')
@@ -1071,21 +1071,21 @@ describe('plan sessions', () => {
   it('lets the PM approve a plan when the human asks in chat, recorded as the human\'s approval', async () => {
     const project = await t.createProject()
     await t.db.update(schema.projects).set({ paused: true }).where(eq(schema.projects.id, project.id))
-    const created = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan dark mode' }).then(r => r.json()) as PlanSessionDetail
-    const first = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.projectId === project.id)).job
+    const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan dark mode' }).then(r => r.json()) as PlanSessionDetail
+    const first = await runner.nextTurn(m => m.repository === project.repository)
     expect(await runner.call(first.runId, first.leaseEpoch, 'propose_plan', plan([{ title: 'Theme toggle' }]))).toMatchObject({ ok: true })
     // Not in the turn that proposed it: the human hasn't seen the plan yet
     expect(await runner.call(first.runId, first.leaseEpoch, 'approve_plan', { to: 'ready' })).toMatchObject({ ok: false, error: expect.stringContaining('hasn\'t replied') })
     await endTurn(first, 'Proposed.')
 
-    await t.request('POST', `/api/plan/sessions/${created.id}/messages`, { text: 'Looks good, add it to the backlog' })
-    const second = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.projectId === project.id && m.job.runId !== first.runId)).job
+    await t.request('POST', `/api/reins/sessions/${created.id}/messages`, { text: 'Looks good, add it to the backlog' })
+    const second = await runner.nextTurn(m => m.repository === project.repository && m.runId !== first.runId)
     expect(await runner.call(second.runId, second.leaseEpoch, 'approve_plan', { to: 'backlog' })).toMatchObject({ ok: true })
     const afterApproval = await session(created.id)
     expect(afterApproval.plans[0]).toMatchObject({ status: 'approved', tasks: [{ status: 'backlog' }] })
     // Approving through the PM closes the session too
     expect(afterApproval.closed).toBe(true)
-    const [closedRow] = await t.db.select().from(schema.planSessions).where(eq(schema.planSessions.id, created.id))
+    const [closedRow] = await t.db.select().from(schema.conversations).where(eq(schema.conversations.id, created.id))
     expect(closedRow!.closedAt).toBeInstanceOf(Date)
     const [audit] = await t.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, 'plan.approved')).orderBy(desc(schema.auditLog.id)).limit(1)
     expect(audit).toMatchObject({ actor: t.actor, detail: { to: 'backlog', viaPmRun: second.runId } })
@@ -1097,36 +1097,36 @@ describe('plan sessions', () => {
   it('marks a finished PM turn unread, closes the session on approving to the Backlog, and reopens it on a new message', async () => {
     const project = await t.createProject()
     await t.db.update(schema.projects).set({ paused: true }).where(eq(schema.projects.id, project.id))
-    const created = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan search' }).then(r => r.json()) as PlanSessionDetail
+    const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan search' }).then(r => r.json()) as PlanSessionDetail
     expect(created).toMatchObject({ unread: false, closed: false })
-    const job = (await runner.next('run.assign', m => m.job.planSessionId === created.id)).job
+    const job = await runner.nextTurn(m => m.planSessionId === created.id)
     expect(await runner.call(job.runId, job.leaseEpoch, 'propose_plan', plan([{ title: 'Search box' }]))).toMatchObject({ ok: true })
     const before = t.events.length
     await endTurn(job, 'Proposed.')
 
     // The finished turn is unread, and the session event says so
     expect(t.events.slice(before).findLast(e => e.type === 'plan.session' && e.session.id === created.id)).toMatchObject({ session: { unread: true, activeRunId: null } })
-    expect((await t.request('GET', '/api/plan/sessions').then(r => r.json()) as PlanSession[]).find(s => s.id === created.id)).toMatchObject({ unread: true, closed: false })
+    expect((await t.request('GET', '/api/reins/sessions').then(r => r.json()) as PlanSession[]).find(s => s.id === created.id)).toMatchObject({ unread: true, closed: false })
     // Opening it clears it
-    expect(await t.request('POST', `/api/plan/sessions/${created.id}/read`).then(r => r.json())).toMatchObject({ unread: false })
+    expect(await t.request('POST', `/api/reins/sessions/${created.id}/read`).then(r => r.json())).toMatchObject({ unread: false })
     expect((await session(created.id)).unread).toBe(false)
 
     // Add to Backlog closes the session
     const planId = (await session(created.id)).plans[0]!.id
     const approving = t.events.length
-    expect((await t.request('POST', `/api/plan/plans/${planId}/approve`, { to: 'backlog' })).status).toBe(200)
+    expect((await t.request('POST', `/api/reins/plans/${planId}/approve`, { to: 'backlog' })).status).toBe(200)
     expect(await session(created.id)).toMatchObject({ closed: true, plans: [{ status: 'approved', tasks: [{ status: 'backlog' }] }] })
     expect(t.events.slice(approving).findLast(e => e.type === 'plan.session' && e.session.id === created.id)).toMatchObject({ session: { closed: true } })
-    const [row] = await t.db.select().from(schema.planSessions).where(eq(schema.planSessions.id, created.id))
+    const [row] = await t.db.select().from(schema.conversations).where(eq(schema.conversations.id, created.id))
     const [approvedRow] = await t.db.select().from(schema.plans).where(eq(schema.plans.id, planId))
     expect(row!.closedAt).toEqual(approvedRow!.approvedAt)
 
     // A new human message reopens it
     const reopening = t.events.length
-    expect((await t.request('POST', `/api/plan/sessions/${created.id}/messages`, { text: 'One more thing' })).status).toBe(201)
+    expect((await t.request('POST', `/api/reins/sessions/${created.id}/messages`, { text: 'One more thing' })).status).toBe(201)
     expect(await session(created.id)).toMatchObject({ closed: false, unread: false })
     expect(t.events.slice(reopening).findLast(e => e.type === 'plan.session' && e.session.id === created.id)).toMatchObject({ session: { closed: false } })
-    const next = (await runner.next('run.assign', m => m.job.planSessionId === created.id && m.job.runId !== job.runId)).job
+    const next = await runner.nextTurn(m => m.planSessionId === created.id && m.runId !== job.runId)
     await endTurn(next, 'Noted.')
     expect(await session(created.id)).toMatchObject({ closed: false, unread: true })
   })
@@ -1134,13 +1134,13 @@ describe('plan sessions', () => {
   it('adds a plan\'s Drafts to the Backlog instead of the board', async () => {
     const project = await t.createProject()
     await t.db.update(schema.projects).set({ paused: true }).where(eq(schema.projects.id, project.id))
-    const res = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan search' })
+    const res = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan search' })
     const created = await res.json() as PlanSessionDetail
-    const job = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.projectId === project.id)).job
+    const job = await runner.nextTurn(m => m.repository === project.repository)
     expect(await runner.call(job.runId, job.leaseEpoch, 'propose_plan', plan([{ title: 'Search box' }]))).toMatchObject({ ok: true })
     await endTurn(job, 'Proposed.')
     const [proposed] = (await session(created.id)).plans
-    const approved = await t.request('POST', `/api/plan/plans/${proposed!.id}/approve`, { to: 'backlog' })
+    const approved = await t.request('POST', `/api/reins/plans/${proposed!.id}/approve`, { to: 'backlog' })
     expect(approved.status).toBe(200)
     expect(await approved.json() as Plan).toMatchObject({ status: 'approved', tasks: [{ status: 'backlog' }] })
     const backlog = await t.request('GET', `/api/projects/${project.slug}/tasks?view=backlog`).then(r => r.json()) as Task[]
@@ -1149,9 +1149,9 @@ describe('plan sessions', () => {
 
   it('refuses a second turn while one is running, and reports a turn that crashed', async () => {
     const project = await t.createProject()
-    const created = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Hello' }).then(r => r.json()) as PlanSessionDetail
-    const job = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.projectId === project.id)).job
-    expect((await t.request('POST', `/api/plan/sessions/${created.id}/messages`, { text: 'Again' })).status).toBe(409)
+    const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Hello' }).then(r => r.json()) as PlanSessionDetail
+    const job = await runner.nextTurn(m => m.repository === project.repository)
+    expect((await t.request('POST', `/api/reins/sessions/${created.id}/messages`, { text: 'Again' })).status).toBe(409)
     runner.send({ type: 'run.ended', runId: job.runId, leaseEpoch: job.leaseEpoch, exit: { kind: 'exited', code: 1 }, headSha: null })
     await expect.poll(async () => {
       const detail = await session(created.id)
@@ -1164,8 +1164,8 @@ describe('plan sessions', () => {
     await t.db.update(agents).set({ name: 'Renamed PM' }).where(eq(agents.id, pm!.id))
     try {
       const project = await t.createProject()
-      const created = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Hello' }).then(r => r.json()) as PlanSessionDetail
-      const first = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.projectId === project.id)).job
+      const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Hello' }).then(r => r.json()) as PlanSessionDetail
+      const first = await runner.nextTurn(m => m.repository === project.repository)
       const resetsAt = '2030-01-01T00:00:00.000Z'
       runner.send({ type: 'run.ended', runId: first.runId, leaseEpoch: first.leaseEpoch, exit: { kind: 'rate_limited', resetsAt }, headSha: null })
       await vi.waitFor(async () => {
@@ -1175,8 +1175,8 @@ describe('plan sessions', () => {
       }, { timeout: 5000 })
 
       await t.db.update(agents).set({ pausedUntil: null }).where(eq(agents.id, pm!.id))
-      expect((await t.request('POST', `/api/plan/sessions/${created.id}/messages`, { text: 'Again' })).status).toBe(201)
-      const second = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.planSessionId === created.id)).job
+      expect((await t.request('POST', `/api/reins/sessions/${created.id}/messages`, { text: 'Again' })).status).toBe(201)
+      const second = await runner.nextTurn(m => m.planSessionId === created.id)
       runner.send({ type: 'run.ended', runId: second.runId, leaseEpoch: second.leaseEpoch, exit: { kind: 'exited', code: 0 }, headSha: null })
       await vi.waitFor(async () => {
         const detail = await session(created.id)
@@ -1191,34 +1191,34 @@ describe('plan sessions', () => {
   it('runs one turn at a time per session, not per project', async () => {
     await t.db.update(agents).set({ concurrency: 50 }).where(eq(agents.role, 'pm'))
     const project = await t.createProject()
-    const assigned = (sessionId: string) => runner.next('run.assign', m => m.job.planSessionId === sessionId).then(m => m.job)
-    const a = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan search' }).then(r => r.json()) as PlanSessionDetail
+    const assigned = (sessionId: string) => runner.nextTurn(m => m.planSessionId === sessionId)
+    const a = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan search' }).then(r => r.json()) as PlanSessionDetail
     const aJob = await assigned(a.id)
-    const b = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan billing' }).then(r => r.json()) as PlanSessionDetail
+    const b = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan billing' }).then(r => r.json()) as PlanSessionDetail
     const bJob = await assigned(b.id)
     await endTurn(bJob, 'Billing noted.')
     expect((await session(b.id)).activeRunId).toBeNull()
 
     // A's turn is still running; B's next message starts B's own turn
-    const res = await t.request('POST', `/api/plan/sessions/${b.id}/messages`, { text: 'Add invoices' })
+    const res = await t.request('POST', `/api/reins/sessions/${b.id}/messages`, { text: 'Add invoices' })
     expect(res.status).toBe(201)
     const bNext = await assigned(b.id)
     expect(bNext).toMatchObject({ role: 'pm', projectId: project.id, planSessionId: b.id })
 
     // Each session shows only its own run as active
-    const c = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan audit' }).then(r => r.json()) as PlanSessionDetail
+    const c = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan audit' }).then(r => r.json()) as PlanSessionDetail
     const cJob = await assigned(c.id)
     await endTurn(cJob, 'Audit noted.')
     expect((await session(a.id)).activeRunId).toBe(aJob.runId)
     expect((await session(b.id)).activeRunId).toBe(bNext.runId)
     expect((await session(c.id)).activeRunId).toBeNull()
-    const list = await t.request('GET', '/api/plan/sessions').then(r => r.json()) as PlanSession[]
+    const list = await t.request('GET', '/api/reins/sessions').then(r => r.json()) as PlanSession[]
     expect(list.filter(x => [a.id, b.id, c.id].includes(x.id)).map(x => [x.id, x.activeRunId])).toEqual(expect.arrayContaining([
       [a.id, aJob.runId], [b.id, bNext.runId], [c.id, null]
     ]))
 
     // A session whose own turn is active still refuses a second one
-    const again = await t.request('POST', `/api/plan/sessions/${a.id}/messages`, { text: 'Again' })
+    const again = await t.request('POST', `/api/reins/sessions/${a.id}/messages`, { text: 'Again' })
     expect(again.status).toBe(409)
     expect(await again.json()).toMatchObject({ error: { code: 'conflict', constraint: 'pm_turn_in_progress' } })
 
@@ -1235,11 +1235,11 @@ describe('plan sessions', () => {
     const projectB = await t.createProject()
     const sessions: PlanSessionDetail[] = []
     for (const [project, text] of [[projectA, 'Plan search'], [projectA, 'Plan billing'], [projectB, 'Plan audit']] as const) {
-      const res = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text })
+      const res = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text })
       expect(res.status).toBe(201)
       sessions.push(await res.json() as PlanSessionDetail)
     }
-    const jobs = await Promise.all(sessions.map(s => runner.next('run.assign', m => m.job.planSessionId === s.id).then(m => m.job)))
+    const jobs = await Promise.all(sessions.map(s => runner.nextTurn(m => m.planSessionId === s.id)))
     // All three were sent to the runner, none held back, and all run together
     const sent = await t.db.select().from(runs).where(inArray(runs.id, jobs.map(j => j.runId)))
     expect(sent.map(r => r.pmJob)).toEqual([null, null, null])
@@ -1250,7 +1250,7 @@ describe('plan sessions', () => {
     }, { timeout: 5000 })
 
     // Still one turn at a time per session
-    const again = await t.request('POST', `/api/plan/sessions/${sessions[1]!.id}/messages`, { text: 'Again' })
+    const again = await t.request('POST', `/api/reins/sessions/${sessions[1]!.id}/messages`, { text: 'Again' })
     expect(again.status).toBe(409)
     expect(await again.json()).toMatchObject({ error: { code: 'conflict', constraint: 'pm_turn_in_progress' } })
 
@@ -1267,7 +1267,7 @@ describe('plan sessions', () => {
     const queue = async (count: number) => {
       const ids: string[] = []
       for (let i = 0; i < count; i++) {
-        const [s] = await t.db.insert(schema.planSessions).values({ projectId: project.id, title: `Queued ${i}`, runtime: 'claude-code', createdBy: t.actor }).returning()
+        const [s] = await t.db.insert(schema.conversations).values({ projectId: project.id, title: `Queued ${i}`, runtime: 'claude-code', createdBy: t.actor }).returning()
         const job = {
           role: 'pm', projectId: project.id, repository: project.repository, defaultBranch: project.defaultBranch, taskId: null, taskRef: null, branch: null, headSha: null,
           planSessionId: s!.id, agentSessionId: null, runtime: 'claude-code', model: null, timeoutSeconds: 600, prompt: `Queued ${i}`
@@ -1309,16 +1309,16 @@ describe('plan sessions', () => {
   it('leaves the plan session alone when the last task of an epic merges', async () => {
     const project = await t.createProject()
     await t.request('PATCH', `/api/projects/${project.slug}`, { requiredChecks: ['lint'] })
-    const created = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Ship it' }).then(r => r.json()) as PlanSessionDetail
-    const job = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.projectId === project.id)).job
+    const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Ship it' }).then(r => r.json()) as PlanSessionDetail
+    const job = await runner.nextTurn(m => m.repository === project.repository)
     await runner.call(job.runId, job.leaseEpoch, 'propose_plan', plan([{ title: 'Only task' }]))
     await endTurn(job, 'Proposed.')
     const planId = (await session(created.id)).plans[0]!.id
     // Its only task is in a direct epic, so it merges through its own PR
     const [epic] = await t.db.insert(epics).values({ projectId: project.id, title: 'Ship', reviewMode: 'direct', createdBy: t.actor }).returning()
     await t.db.update(tasks).set({ epicId: epic!.id }).where(eq(tasks.projectId, project.id))
-    await t.request('POST', `/api/plan/sessions/${created.id}/read`)
-    await t.request('POST', `/api/plan/plans/${planId}/approve`)
+    await t.request('POST', `/api/reins/sessions/${created.id}/read`)
+    await t.request('POST', `/api/reins/plans/${planId}/approve`)
 
     // Developer and reviewer runs, then the merge
     await t.orchestrator.scheduler.schedule()
@@ -1344,8 +1344,8 @@ describe('plan sessions', () => {
   // even before its plan is approved (D10)
   describe('drafts by session', () => {
     async function proposeIn(project: { id: string }, text: string, tasksIn: Parameters<typeof plan>[0]) {
-      const created = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text }).then(r => r.json()) as PlanSessionDetail
-      const job = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.planSessionId === created.id)).job
+      const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text }).then(r => r.json()) as PlanSessionDetail
+      const job = await runner.nextTurn(m => m.planSessionId === created.id)
       const result = await runner.call(job.runId, job.leaseEpoch, 'propose_plan', plan(tasksIn))
       expect(result).toMatchObject({ ok: true })
       await endTurn(job, 'Proposed.')
@@ -1372,7 +1372,7 @@ describe('plan sessions', () => {
       expect(lastTaskEvent(draft.id)?.task).toMatchObject({ draftSession: { id: a.session.id, title: 'Plan search' } })
       expect(await getTask(backlog.ref)).toMatchObject({ status: 'backlog', draftSession: null })
 
-      expect((await t.request('POST', `/api/plan/plans/${a.planId}/approve`, { to: 'backlog' })).status).toBe(200)
+      expect((await t.request('POST', `/api/reins/plans/${a.planId}/approve`, { to: 'backlog' })).status).toBe(200)
       expect(await getTask(draft.ref)).toMatchObject({ status: 'backlog', draftSession: null })
       expect(lastTaskEvent(draft.id)?.task).toMatchObject({ status: 'backlog', draftSession: null })
     })
@@ -1392,7 +1392,7 @@ describe('plan sessions', () => {
       ])
 
       // Discarding B only un-stages its revision: the Draft goes back to A
-      const discarded = await t.request('POST', `/api/plan/plans/${b.planId}/discard`)
+      const discarded = await t.request('POST', `/api/reins/plans/${b.planId}/discard`)
       expect(discarded.status).toBe(200)
       expect(await discarded.json() as Plan).toMatchObject({ status: 'discarded' })
       expect(await getTask(box!.ref!)).toMatchObject({ status: 'draft', title: 'Search box', draftSession: { id: a.session.id } })
@@ -1432,28 +1432,28 @@ describe('plan sessions', () => {
       expect(withoutTime(lastDraftsEvent(project.id)?.sessions)).toEqual(withoutTime(listed))
 
       // Approving moves A's Drafts on; the live event carries the new list
-      expect((await t.request('POST', `/api/plan/plans/${a.planId}/approve`, { to: 'backlog' })).status).toBe(200)
+      expect((await t.request('POST', `/api/reins/plans/${a.planId}/approve`, { to: 'backlog' })).status).toBe(200)
       expect((await drafts(project.slug)).map(g => g.sessionId)).toEqual([c.session.id, b.session.id])
       expect(lastDraftsEvent(project.id)?.sessions.map(g => g.sessionId)).toEqual([c.session.id, b.session.id])
 
       // Discarding deletes B's Drafts outright (D10)
       const loginId = (await session(b.session.id)).plans[0]!.tasks[0]!.taskId!
-      expect((await t.request('POST', `/api/plan/plans/${b.planId}/discard`)).status).toBe(200)
+      expect((await t.request('POST', `/api/reins/plans/${b.planId}/discard`)).status).toBe(200)
       expect((await drafts(project.slug)).map(g => g.sessionId)).toEqual([c.session.id])
       expect(lastDraftsEvent(project.id)?.sessions.map(g => g.sessionId)).toEqual([c.session.id])
       expect(t.events).toContainEqual({ type: 'task.deleted', taskId: loginId, projectId: project.id })
       expect((await t.request('GET', `/api/tasks/${login}`)).status).toBe(404)
       // Only a proposed plan can be discarded
-      expect((await t.request('POST', `/api/plan/plans/${b.planId}/discard`)).status).toBe(409)
-      expect((await t.request('POST', `/api/plan/plans/${a.planId}/discard`)).status).toBe(409)
+      expect((await t.request('POST', `/api/reins/plans/${b.planId}/discard`)).status).toBe(409)
+      expect((await t.request('POST', `/api/reins/plans/${a.planId}/discard`)).status).toBe(409)
     })
 
     it('starts the next version afresh after a discard', async () => {
       const project = await pausedProject()
       const a = await proposeIn(project, 'Plan search', [{ title: 'Search box' }])
-      expect((await t.request('POST', `/api/plan/plans/${a.planId}/discard`)).status).toBe(200)
-      await t.request('POST', `/api/plan/sessions/${a.session.id}/messages`, { text: 'Try again' })
-      const job = (await runner.next('run.assign', m => m.job.role === 'pm' && m.job.planSessionId === a.session.id && m.job.runId !== a.job.runId)).job
+      expect((await t.request('POST', `/api/reins/plans/${a.planId}/discard`)).status).toBe(200)
+      await t.request('POST', `/api/reins/sessions/${a.session.id}/messages`, { text: 'Try again' })
+      const job = await runner.nextTurn(m => m.planSessionId === a.session.id && m.runId !== a.job.runId)
       expect(await runner.call(job.runId, job.leaseEpoch, 'propose_plan', plan([{ title: 'Search box' }]))).toMatchObject({ ok: true, result: { version: 2, tasks: [{ key: 't1', change: 'added' }] } })
       await endTurn(job, 'Proposed.')
       const plans = (await session(a.session.id)).plans

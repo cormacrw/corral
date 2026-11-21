@@ -73,8 +73,8 @@ it('measures the hot read paths', async () => {
     await t.db.execute(sql`insert into audit_log (project_id, task_id, actor, action, detail)
       select ${project.id}::uuid, null, ${actor}, 'pm.tool_called', jsonb_build_object('tool', 'get_task', 'input', repeat('x', 200)) from generate_series(1, ${AUDIT_ROWS})`)
     for (let i = 0; i < SESSIONS; i++) {
-      const [session] = await t.db.insert(schema.planSessions).values({ projectId: project.id, title: `Session ${i}`, createdBy: t.actor, unread: true }).returning()
-      await t.db.execute(sql`insert into plan_messages (session_id, role, text) select ${session!.id}::uuid, case when g % 2 = 0 then 'human' else 'pm' end, 'A message in the thread' from generate_series(1, 20) g`)
+      const [session] = await t.db.insert(schema.conversations).values({ projectId: project.id, title: `Session ${i}`, createdBy: t.actor, unread: true }).returning()
+      await t.db.execute(sql`insert into messages (session_id, role, text) select ${session!.id}::uuid, case when g % 2 = 0 then 'human' else 'pm' end, 'A message in the thread' from generate_series(1, 20) g`)
     }
     await t.db.execute(sql`analyze`)
 
@@ -83,7 +83,7 @@ it('measures the hot read paths', async () => {
       ['task list', `/api/projects/${project.slug}/tasks`],
       ['task detail', `/api/projects/${project.slug}/tasks/570`],
       ['task history', `/api/projects/${project.slug}/tasks/570/history`],
-      ['plan sessions', '/api/plan/sessions'],
+      ['plan sessions', '/api/reins/sessions'],
       ['projects', '/api/projects'],
       ['agents', '/api/agents'],
       ['active runs', '/api/runs?active=1'],

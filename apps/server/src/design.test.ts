@@ -10,7 +10,7 @@ import { bundleProblem } from './designs.ts'
 import { createTestApp, type TestApp } from './test-app.ts'
 import { FakeRunner } from './fake-runner.ts'
 
-const { agents, auditLog, designVersions, planMessages, planSessions, runs, taskDesignPins, tasks } = schema
+const { agents, auditLog, designVersions, messages: conversationMessages, conversations, runs, taskDesignPins, tasks } = schema
 
 // A tar of the files, as the runner packs a bundle
 function tarball(files: Record<string, string>): Buffer {
@@ -279,7 +279,7 @@ describe('design tasks submit versions instead of a PR', () => {
     expect((await t.request('POST', path, { note: 'Ship the desktop layout first.' })).status).toBe(200)
     expect(await taskRow(task.id)).toMatchObject({ status: 'approved', prNumber: null, mergedAt: null })
     expect((await t.request('POST', `/api/projects/${project.slug}/tasks/${task.number}/approve`)).status).toBe(409)
-    const sessions = async () => t.db.select().from(planSessions).where(eq(planSessions.projectId, project.id))
+    const sessions = async () => t.db.select().from(conversations).where(eq(conversations.projectId, project.id))
     const [session] = await sessions()
     expect(session).toMatchObject({ title: expect.stringContaining('Login screen') })
     expect((await sessions())).toHaveLength(1)
@@ -292,7 +292,7 @@ describe('design tasks submit versions instead of a PR', () => {
 
     // The human's first message names the design and version, with the note,
     // and its PM turn is queued like any other
-    const messages = await t.db.select().from(planMessages).where(eq(planMessages.sessionId, session!.id))
+    const messages = await t.db.select().from(conversationMessages).where(eq(conversationMessages.sessionId, session!.id))
     expect(messages).toHaveLength(1)
     expect(messages[0]).toMatchObject({ role: 'human' })
     expect(messages[0]!.text).toContain(task.ref)
@@ -301,7 +301,7 @@ describe('design tasks submit versions instead of a PR', () => {
     const pmRuns = await t.db.select().from(runs).where(and(eq(runs.planSessionId, session!.id), eq(runs.role, 'pm')))
     expect(pmRuns).toHaveLength(1)
     await t.orchestrator.scheduler.schedule()
-    const pm = (await runner.next('run.assign', m => m.job.planSessionId === session!.id)).job
+    const pm = await runner.nextTurn(m => m.planSessionId === session!.id)
     expect(pm).toMatchObject({ role: 'pm', taskId: null, projectId: project.id })
     expect(pm.prompt).toContain(task.ref)
 
@@ -314,7 +314,7 @@ describe('design tasks submit versions instead of a PR', () => {
     expect((await t.request('POST', path, { note: 'Again' })).status).toBe(200)
     expect((await t.request('POST', path)).status).toBe(200)
     expect(await sessions()).toHaveLength(1)
-    expect(await t.db.select().from(planMessages).where(eq(planMessages.sessionId, session!.id))).toHaveLength(1)
+    expect(await t.db.select().from(conversationMessages).where(eq(conversationMessages.sessionId, session!.id))).toHaveLength(1)
     expect(await t.db.select().from(runs).where(and(eq(runs.planSessionId, session!.id), eq(runs.role, 'pm')))).toHaveLength(1)
     expect((await versionsOf(task))[0]).toMatchObject({ planSessionId: session!.id })
   })
@@ -414,7 +414,7 @@ describe('design tasks submit versions instead of a PR', () => {
 
       // The PM is told in v2's Plan session
       const [v2] = (await versionsOf(design)).slice(1)
-      const [message] = await t.db.select().from(planMessages).where(eq(planMessages.sessionId, v2!.planSessionId!))
+      const [message] = await t.db.select().from(conversationMessages).where(eq(conversationMessages.sessionId, v2!.planSessionId!))
       expect(message!.text).toContain(design.ref)
       for (const task of [ready, backlog, draft]) expect(message!.text).toContain(task.ref)
       for (const task of [inProgress, merged, restarted]) expect(message!.text).not.toContain(task.ref)
@@ -438,7 +438,7 @@ describe('design tasks submit versions instead of a PR', () => {
       expect(res.status).toBe(503)
       expect(await res.json()).toMatchObject({ error: { code: 'runner_offline' } })
       expect((await versionsOf(task))[0]).toMatchObject({ status: 'submitted', planSessionId: null })
-      expect(await t.db.select().from(planSessions).where(eq(planSessions.projectId, project.id))).toHaveLength(0)
+      expect(await t.db.select().from(conversations).where(eq(conversations.projectId, project.id))).toHaveLength(0)
     } finally {
       runner = await FakeRunner.connect(t.server!.url, [], 'r1', { slots: 50 })
       await expect.poll(() => t.runner.online).toBe(true)

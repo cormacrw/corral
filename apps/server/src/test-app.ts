@@ -5,14 +5,13 @@ import { createTestDatabase } from '@corral/db/testing'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createApp } from './app.ts'
 import { MemoryBlobStore } from './blob-store.ts'
 import { boot } from './boot.ts'
 import { EventBus } from './events.ts'
 import { FakeGitHub } from './fake-github.ts'
-import type { RunningServer } from './server.ts'
+import { createServerApp, type RunningServer } from './server.ts'
 import type { Services } from './services.ts'
-import { runStartHandled, type FakeRunner } from './fake-runner.ts'
+import { runStartHandled, type FakeRunner, type TurnJob } from './fake-runner.ts'
 import { LONGEST_POLL_MS } from './retries.ts'
 
 // A server app on a throwaway database, for tests
@@ -35,7 +34,8 @@ export interface TestApp extends Services {
   // last step publishes run.updated). Tool calls and stops skip the per-run
   // queue, so sending one straight after run.started can land on a run
   // that is still starting.
-  runStarted(runner: FakeRunner, job: { runId: string, leaseEpoch: number }, agentSessionId: string): Promise<void>
+  // A Reins turn (TurnJob) is started the same way, through Reins.
+  runStarted(runner: FakeRunner, job: { runId: string, leaseEpoch: number } | TurnJob, agentSessionId: string): Promise<void>
   // A merge pass after long enough that nothing is left waiting to be polled
   mergePass(): Promise<void>
   // A crash and a fresh start on the same database: the old process gets nothing
@@ -91,7 +91,8 @@ export async function createTestApp(driver: 'pglite' | 'postgres', options: { li
       runnerToken: options.runnerToken,
       appToken: TEST_APP_TOKEN
     })
-    return { process, booted, services: booted.services, server: booted.servers[0] ?? null, app: createApp(booted.deps) }
+    return { process, booted, services: booted.services, server: booted.servers[0] ?? null, // The listener's routes, so Reins' (embedded, D36) answer too
+      app: createServerApp(booted.deps, { appToken: TEST_APP_TOKEN }).app }
   }
   let current = await start()
 
@@ -116,7 +117,7 @@ export async function createTestApp(driver: 'pglite' | 'postgres', options: { li
     server: current.server,
     request,
     async runStarted(runner, job, agentSessionId) {
-      const handled = runStartHandled(bus, job.runId)
+      const handled = 'turn' in job ? current.services.reins!.turns.handled(job.runId, 'agent.started') : runStartHandled(bus, job.runId)
       runner.send({ type: 'run.started', runId: job.runId, leaseEpoch: job.leaseEpoch, agentSessionId })
       await handled
     },

@@ -1,5 +1,4 @@
-import { askQuestionInput, isGatedTool, isPmTool, isProjectScopedTool, listTasksInput, parsePmToolInput, PM_TOOL_NAMES, proposedPlanInput, toolDefinitions, type PmTool, type PmToolInput, type ProjectScopedPmTool, type ToolDefinition } from '@corral/contracts'
-import type { AppToolbox } from '@corral/app-tools'
+import { askQuestionInput, isGatedTool, isProjectScopedTool, listTasksInput, parsePmToolInput, PM_TOOL_NAMES, proposedPlanInput, toolDefinitions, type PmTool, type PmToolInput, type ProjectScopedPmTool, type ToolDefinition } from '@corral/contracts'
 import { clip, parseTaskRef, type Actor } from '@corral/core'
 import { schema, type Database, type ProjectRow } from '@corral/db'
 import { eq } from 'drizzle-orm'
@@ -12,11 +11,26 @@ import { ToolError } from './tool-error.ts'
 
 // The PM's tools (D30): one handler per tool, with its schema, confirm and
 // gate policy and project scoping from its definition in contracts.
-// PmToolRunner is the one implementation of their calls; PmTools serves it to
-// Factory's own PM runs and their cards, and factory-tools.ts publishes it as
-// Factory's app tools for any app's agent (D36).
+// PmToolRunner is the one implementation of their calls, and factory-tools.ts
+// publishes it as Factory's app tools for Juno in Reins and any other app's
+// agent (D36). The tools that work on the conversation itself are Reins' own.
 
-const { planSessions, projects } = schema
+const { projects } = schema
+
+// The PM tools that are Reins' and not Factory's, and why: they work on the
+// conversation, which is Reins' to own (D36)
+export const CONVERSATION_TOOLS = {
+  ask_question: 'Posts a question into the conversation and waits for the human\'s reply there',
+  start_thread: 'Starts a child conversation, with its first turn',
+  list_threads: 'Lists the conversations',
+  read_thread: 'Reads a conversation\'s messages',
+  message_thread: 'Posts into another conversation and starts its turn',
+  close_thread: 'Closes a conversation and stops its turn',
+  attach_evidence: 'Reads a file from the agent\'s scratch folder on its runner, and without taskRef posts it into the conversation; evidence rows also belong to a Factory run'
+} as const satisfies Partial<Record<PmTool, string>>
+
+export type FactoryPmTool = Exclude<PmTool, keyof typeof CONVERSATION_TOOLS>
+export const FACTORY_TOOL_NAMES = PM_TOOL_NAMES.filter((tool): tool is FactoryPmTool => !Object.hasOwn(CONVERSATION_TOOLS, tool))
 
 const ERROR_SUMMARY_MAX = 300
 
@@ -75,12 +89,6 @@ export interface PmToolCall<T extends PmTool> extends PmCallSite {
   actor: Actor
 }
 
-// The PM run behind a call, for the tools that only Factory's own PM has
-export function pmRun(call: PmCallSite): string {
-  if (!call.runId) throw new ToolError('This tool only works in a Plan turn')
-  return call.runId
-}
-
 interface PmToolResult {
   result: unknown
   // What the call did, in the words Activity shows. Audited tools only.
@@ -103,7 +111,7 @@ interface PmToolHandler<T extends PmTool> {
   lowers?(call: PmToolCall<T>): Promise<Omit<PreparedPmAction, 'input'> | null>
 }
 
-export type PmToolHandlers = { [T in PmTool]: PmToolHandler<T> }
+export type PmToolHandlers = { [T in FactoryPmTool]: PmToolHandler<T> }
 
 // A task in any project by its ref, for the tools that span projects
 export async function taskByAnyRef(db: Database, ref: string) {
@@ -146,7 +154,7 @@ export class PmToolRunner {
   #handlers: PmToolHandlers
 
   constructor(db: Database, handlers: PmToolHandlers) {
-    for (const tool of PM_TOOL_NAMES) {
+    for (const tool of FACTORY_TOOL_NAMES) {
       const handler: PmToolHandler<PmTool> = handlers[tool]
       const policy = confirmPolicy(tool)
       if (policy !== false && !(handler.prepare && handler.execute)) throw new Error(`${tool} takes a confirm card but has none`)
@@ -167,7 +175,7 @@ export class PmToolRunner {
   // confirm-required call always takes one, a gated one when it lowers a gate.
   // A gated call that fails here is audited, like one that acts.
   async card(site: PmCallSite, tool: PmTool, raw: unknown, actor: Actor): Promise<PreparedPmAction | null> {
-    const handler: PmToolHandler<PmTool> = this.#handlers[tool]
+    const handler: PmToolHandler<PmTool> = this.#handlers[tool as FactoryPmTool]
     if (confirms(tool, raw)) return handler.prepare!(await this.#read(site, tool, raw, actor))
     if (!handler.lowers) return null
     try {
@@ -179,7 +187,7 @@ export class PmToolRunner {
 
   // A call that acts now, audited when its tool is
   async act(site: PmCallSite, tool: PmTool, raw: unknown, actor: Actor): Promise<unknown> {
-    const handler: PmToolHandler<PmTool> = this.#handlers[tool]
+    const handler: PmToolHandler<PmTool> = this.#handlers[tool as FactoryPmTool]
     try {
       const { result, ...done } = await handler.run!(await this.#read(site, tool, raw, actor))
       if (handler.goal) await this.audit(site, tool, raw, actor, { ok: true, summary: done.summary ?? '' }, done)
@@ -192,7 +200,7 @@ export class PmToolRunner {
   // A card's action as it stands now, for the human's Confirm to compare
   // with what the card says
   async prepare(site: PmCallSite, tool: PmTool, raw: unknown, actor: Actor): Promise<PreparedPmAction> {
-    const handler: PmToolHandler<PmTool> = this.#handlers[tool]
+    const handler: PmToolHandler<PmTool> = this.#handlers[tool as FactoryPmTool]
     const call = await this.#read(site, tool, raw, actor)
     if (confirms(tool, raw)) return handler.prepare!(call)
     if (!handler.lowers) throw new ToolError('This tool is no longer available for confirmation')
@@ -202,7 +210,7 @@ export class PmToolRunner {
   }
 
   async execute(site: PmCallSite, tool: PmTool, prepared: PreparedPmAction, actor: Actor): Promise<unknown> {
-    const handler: PmToolHandler<PmTool> = this.#handlers[tool]
+    const handler: PmToolHandler<PmTool> = this.#handlers[tool as FactoryPmTool]
     return handler.execute!(await this.#read(site, tool, prepared.input, actor), prepared)
   }
 
@@ -213,7 +221,7 @@ export class PmToolRunner {
   }
 
   async #failed(site: PmCallSite, tool: PmTool, raw: unknown, actor: Actor, error: unknown): Promise<unknown> {
-    const { goal } = this.#handlers[tool] as PmToolHandler<PmTool>
+    const { goal } = this.#handlers[tool as FactoryPmTool] as PmToolHandler<PmTool>
     if (!goal) return error
     const failure = toolFailure(error)
     await this.audit(site, tool, raw, actor, { ok: false, error: failure.message, summary: `Could not ${goal}: ${clip(failureReason(error), ERROR_SUMMARY_MAX)}` })
@@ -239,100 +247,5 @@ export class PmToolRunner {
     const [project] = await this.#db.select().from(projects).where(slug ? eq(projects.slug, slug) : eq(projects.id, conversation.projectId!))
     if (!project) throw new ToolError(slug ? `Unknown project: ${slug}` : 'The project no longer exists')
     return project
-  }
-}
-
-interface PmToolsDeps {
-  db: Database
-  runner: PmToolRunner
-  // Posts the card; nothing changes until the human confirms
-  propose(sessionId: string, runId: string, tool: string, prepared: PreparedPmAction, actor: Actor): Promise<unknown>
-  // Other apps' tools, which the PM can use across Corral (D35)
-  toolbox?: AppToolbox
-}
-
-// Factory's own PM: every call from a PM run, and from a confirmed card in
-// its Plan session
-export class PmTools {
-  #d: PmToolsDeps
-
-  constructor(deps: PmToolsDeps) {
-    this.#d = deps
-  }
-
-  // A call from the PM's run. A confirm-required call, or a gated one that
-  // lowers a gate, becomes a card; anything else acts now.
-  async call(sessionId: string, runId: string, tool: string, raw: unknown, actor: Actor): Promise<unknown> {
-    if (!isPmTool(tool)) return this.#callApp(sessionId, runId, tool, raw, actor)
-    const site = await this.#site(sessionId, runId)
-    const card = await this.#d.runner.card(site, tool, raw, actor)
-    if (card) return this.#d.propose(sessionId, runId, tool, card, actor)
-    return this.#d.runner.act(site, tool, raw, actor)
-  }
-
-  async prepare(sessionId: string, runId: string, tool: string, raw: unknown): Promise<PreparedPmAction> {
-    if (!isPmTool(tool)) return this.#prepareApp(sessionId, tool, raw)
-    return this.#d.runner.prepare(await this.#site(sessionId, runId), tool, raw, { kind: 'agent', role: 'pm', runId })
-  }
-
-  async execute(sessionId: string, runId: string, tool: string, prepared: PreparedPmAction, actor: Actor): Promise<unknown> {
-    if (!isPmTool(tool)) return this.#executeApp(sessionId, runId, tool, prepared, actor)
-    return this.#d.runner.execute(await this.#site(sessionId, runId), tool, prepared, actor)
-  }
-
-  async #site(sessionId: string, runId: string): Promise<PmCallSite> {
-    const [session] = await this.#d.db.select({ id: planSessions.id, projectId: planSessions.projectId }).from(planSessions).where(eq(planSessions.id, sessionId))
-    if (!session) throw new ToolError('The conversation no longer exists')
-    return { conversation: session, runId }
-  }
-
-  // ── another app's tool (D35) ───────────────────────────────────────────
-
-  // Whether the PM is offered this tool from another app
-  async isAppTool(tool: string): Promise<boolean> {
-    return !isPmTool(tool) && !!await this.#d.toolbox?.spec(tool)
-  }
-
-  async #appContext(sessionId: string, actor: Actor) {
-    const [session] = await this.#d.db.select({ projectId: planSessions.projectId }).from(planSessions).where(eq(planSessions.id, sessionId))
-    if (!session) throw new ToolError('The conversation no longer exists')
-    return { conversationId: sessionId, projectId: session.projectId, actor }
-  }
-
-  async #callApp(sessionId: string, runId: string, tool: string, raw: unknown, actor: Actor): Promise<unknown> {
-    const toolbox = this.#d.toolbox
-    if (!toolbox || !await toolbox.spec(tool)) throw new ToolError(`No tool named ${tool}`)
-    const context = await this.#appContext(sessionId, actor)
-    const outcome = await toolbox.call(tool, raw, context)
-    if (outcome.ok === 'confirm') {
-      return this.#d.propose(sessionId, runId, tool, { input: (raw ?? {}) as Record<string, unknown>, summary: outcome.summary, targetId: null, taskId: null, projectId: context.projectId }, actor)
-    }
-    const spec = (await toolbox.spec(tool))!
-    const site = { conversation: { id: sessionId, projectId: context.projectId }, runId }
-    await this.#d.runner.audit(site, tool, raw, actor, outcome.ok ? { ok: true, summary: `Used ${spec.app}'s ${tool}` } : { ok: false, error: outcome.error, summary: `${tool} failed: ${clip(outcome.error, ERROR_SUMMARY_MAX)}` })
-    if (!outcome.ok) throw new ToolError(outcome.error)
-    return outcome.result
-  }
-
-  // A card for another app's tool, as the app describes it now. Its own
-  // binding comes back with it, for Confirm to hand on.
-  async #prepareApp(sessionId: string, tool: string, raw: unknown): Promise<PreparedPmAction> {
-    const toolbox = this.#d.toolbox
-    if (!toolbox || !await toolbox.spec(tool)) throw new ToolError('This tool is no longer available for confirmation')
-    const context = await this.#appContext(sessionId, { kind: 'agent', role: 'pm' } as Actor)
-    const outcome = await toolbox.call(tool, raw, context)
-    if (outcome.ok !== 'confirm') throw new ToolError(outcome.ok ? 'This tool no longer takes a confirmation' : outcome.error)
-    return { input: (raw ?? {}) as Record<string, unknown>, summary: outcome.summary, targetId: null, taskId: null, projectId: context.projectId, appPrepared: outcome.prepared }
-  }
-
-  async #executeApp(sessionId: string, runId: string, tool: string, prepared: PreparedPmAction, actor: Actor): Promise<unknown> {
-    const toolbox = this.#d.toolbox
-    if (!toolbox) throw new ToolError('This tool is no longer available for confirmation')
-    const context = await this.#appContext(sessionId, actor)
-    const outcome = await toolbox.call(tool, prepared.input, context, true, prepared.appPrepared)
-    const site = { conversation: { id: sessionId, projectId: context.projectId }, runId }
-    await this.#d.runner.audit(site, tool, prepared.input, actor, outcome.ok === true ? { ok: true, summary: prepared.summary } : { ok: false, error: outcome.ok ? 'Not confirmed' : outcome.error, summary: `Could not ${prepared.summary}` })
-    if (outcome.ok !== true) throw new ToolError(outcome.ok ? 'The tool asked for confirmation again' : outcome.error)
-    return outcome.result
   }
 }

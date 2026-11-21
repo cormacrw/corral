@@ -161,8 +161,8 @@ describe('release notes', () => {
   it('takes no PM slot: a Plan turn starts while the job is unanswered', async () => {
     const deployment = await deploy(sha('d'), [{ sha: sha('d'), subject: 'Busy' }])
     const job = await notesJob()
-    const created = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan something' }).then(r => r.json()) as PlanSessionDetail
-    expect((await runner.next('run.assign', m => m.job.planSessionId === created.id)).job.role).toBe('pm')
+    const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan something' }).then(r => r.json()) as PlanSessionDetail
+    expect(await runner.nextTurn(m => m.planSessionId === created.id).role).toBe('pm')
     expect((await row(deployment.id)).notesStatus).toBe('pending')
     answer(job.jobId, '- Busy')
     await expect.poll(async () => (await row(deployment.id)).notesStatus).toBe('ready')

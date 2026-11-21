@@ -1,10 +1,10 @@
-import { ACTIVE_RUN_STATES, SERVER_ACTOR } from '@corral/core'
+import { SERVER_ACTOR } from '@corral/core'
 import { schema, type Database } from '@corral/db'
-import { and, eq, gte, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm'
+import { and, gte, isNull, ne } from 'drizzle-orm'
 import { appendAudit, auditEvent } from './audit.ts'
 import type { RunnerHub } from './runner-hub.ts'
 
-const { epics, planSessions, runs, tasks } = schema
+const { conversations, epics, tasks } = schema
 
 // How long a Plan session keeps its pm worktree after its last activity. The
 // next PM turn recreates it at the same path, so the agent session still resumes.
@@ -76,9 +76,9 @@ export class WorktreeSweep {
     // Soft-deleted tasks stay in the table, but nothing runs on them again
     const keptTasks = await db.select({ id: tasks.id }).from(tasks)
       .where(and(ne(tasks.status, 'merged'), isNull(tasks.deletedAt)))
-    const keptSessions = await db.selectDistinct({ id: planSessions.id }).from(planSessions)
-      .leftJoin(runs, and(eq(runs.planSessionId, planSessions.id), eq(runs.role, 'pm'), inArray(runs.state, [...ACTIVE_RUN_STATES])))
-      .where(or(gte(planSessions.updatedAt, cutoff), isNotNull(runs.id)))
+    // Checkouts of Factory's PM turns from before Reins ran them (D36) go
+    // once their conversation is idle; Reins' own live elsewhere on the runner
+    const keptSessions = await db.select({ id: conversations.id }).from(conversations).where(gte(conversations.updatedAt, cutoff))
     const keptEpics = await db.select({ id: epics.id }).from(epics).where(isNull(epics.mergeCommitSha))
     return { keepTaskIds: keptTasks.map(t => t.id), keepPlanSessionIds: keptSessions.map(s => s.id), keepEpicIds: keptEpics.map(e => e.id) }
   }

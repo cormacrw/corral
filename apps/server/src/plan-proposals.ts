@@ -1,5 +1,5 @@
 import { normalizeProposedPlan, toolName, type DraftSession, type Plan, type ProposedPlanInput } from '@corral/contracts'
-import { checkPlan, checkPlanEpicDependencies, requiresHumanReview, designPinKey, diffPlans, ACTIVE_RUN_STATES, markdownToRichText, optionalMarkdownToRichText, parseTaskRef, revisionProblem, richTextToMarkdown, TASK_REF_PATTERN, taskRef, type Actor, type DesignPin, type DesignPinTarget, type PlanDependencyContext, type PlanRef, type ProposedPlan, type ProposedTask } from '@corral/core'
+import { checkPlan, checkPlanEpicDependencies, requiresHumanReview, designPinKey, diffPlans, markdownToRichText, optionalMarkdownToRichText, parseTaskRef, revisionProblem, richTextToMarkdown, TASK_REF_PATTERN, taskRef, type Actor, type DesignPin, type DesignPinTarget, type PlanDependencyContext, type PlanRef, type ProposedPlan, type ProposedTask } from '@corral/core'
 import { schema, type Database, type Executor, type PlanRevision, type ProjectRow } from '@corral/db'
 import { and, asc, desc, eq, inArray, isNull, ne } from 'drizzle-orm'
 import { appendAudit, auditEvent } from './audit.ts'
@@ -10,7 +10,8 @@ import { ApiFailure, notFound, requireHuman } from './errors.ts'
 import type { EventBus } from './events.ts'
 import { checkParentCycles, collapseUnstartedParent, createDelivery, deleteEpicWithParent, isParent, promoteToParent, promotionRefusal, syncParentContent } from './parents.ts'
 import { HUMAN_PLAN_KEY, draftSessions } from './plan-items.ts'
-import { insertMessage, type PlanSessions } from './plan-sessions.ts'
+import type { ReinsLink } from '@corral/reins'
+import { publishConversation } from './reins-conversations.ts'
 import { lowersMode, matchCriteria, newTaskLowersReview, reviewModeName, taskGatesLowered } from './review-gates.ts'
 import { createTask, deleteTaskRows, patchTask, transitionTask } from './tasks.ts'
 import { taskByRef } from './task-rows.ts'
@@ -21,7 +22,7 @@ import { taskCriteria } from './criteria.ts'
 // A Plan session's proposals (D9, D10): the PM's plan versions, their Drafts
 // and the revisions they stage, and the human's approve or discard
 
-const { acceptanceCriteria, designVersions, epicDependencies, epics, planEpics, planMessages, planTasks, plans, planSessions, projects, runs, taskDependencies, tasks } = schema
+const { acceptanceCriteria, conversations, designVersions, epicDependencies, epics, planEpics, planTasks, plans, projects, runs, taskDependencies, tasks, turns } = schema
 
 // Plans saved before plan_epics have only plans.epicId, under this key
 const ONLY_EPIC = 'main'
@@ -61,7 +62,8 @@ async function insertPlanTasks(tx: Executor, items: PlanTaskWrite[]) {
 interface PlanProposalsDeps {
   db: Database
   events: EventBus
-  sessions: Pick<PlanSessions, 'publish' | 'messageSaved'>
+  // Reins, whose conversation approving a plan closes (D36)
+  reins: Pick<ReinsLink, 'planApproved'>
   wake(taskIds?: readonly string[]): void
 }
 
@@ -83,7 +85,7 @@ export class PlanProposals {
     const owners = await draftSessions(db, rows.map(r => r.id))
     const sessionIds = [...new Set([...owners.values()].map(o => o.id))]
     if (sessionIds.length === 0) return []
-    const sessionRows = await db.select().from(planSessions).where(inArray(planSessions.id, sessionIds)).orderBy(desc(planSessions.updatedAt), desc(planSessions.createdAt))
+    const sessionRows = await db.select().from(conversations).where(inArray(conversations.id, sessionIds)).orderBy(desc(conversations.updatedAt), desc(conversations.createdAt))
     // Newest version first, so the first row per session is its latest plan
     const planRows = await db.select({ sessionId: plans.sessionId, status: plans.status }).from(plans)
       .where(inArray(plans.sessionId, sessionIds)).orderBy(desc(plans.version))
@@ -107,9 +109,10 @@ export class PlanProposals {
   // the ones still in Draft by key. A task with a `ref` revises an existing
   // Backlog or unclaimed Ready task instead: its edits are staged on the plan
   // and written only when the human approves.
-  // `session` is the conversation the plan is proposed in, which keys its
-  // versions; `runId` the PM run proposing it, when it's Factory's own PM
-  async propose(session: { id: string, projectId: string | null }, project: ProjectRow, runId: string | null, input: ProposedPlanInput, actor: Actor) {
+  // `session` is the Reins conversation the plan is proposed in, which keys
+  // its versions; `turnId` Juno's turn proposing it, when one is (D36). Reins
+  // shows the plan with the message the result's `attachment` describes.
+  async propose(session: { id: string, projectId: string | null }, project: ProjectRow, turnId: string | null, input: ProposedPlanInput, actor: Actor) {
     const { db } = this.#d
     if (session.projectId && project.id !== session.projectId) throw new ToolError(`The plan was not saved: this conversation belongs to another project, so it can't plan for ${project.slug}. Start a thread in ${project.slug} with ${toolName('start_thread')} and propose it there.`)
     const keepsReview = new Set(input.tasks.filter(t => t.humanReview === undefined).map(t => t.key))
@@ -160,10 +163,11 @@ export class PlanProposals {
     const plan = await db.transaction(async (tx) => {
       // A tool already past the orchestrator's fence can still be in flight
       // when close stops its run. Serialize its writes with the close.
-      const [current] = await tx.select().from(planSessions).where(eq(planSessions.id, session.id)).for('update')
+      // Reins' rows, read in the same database (D35)
+      const [current] = await tx.select().from(conversations).where(eq(conversations.id, session.id)).for('update')
       if (!current) throw new ToolError('This conversation no longer exists; the plan was not saved.')
-      const [active] = runId ? await tx.select({ id: runs.id }).from(runs).where(and(eq(runs.id, runId), inArray(runs.state, [...ACTIVE_RUN_STATES]))) : []
-      if (runId ? current.closedAt || !active : current.closedAt) throw new ToolError(runId ? 'This Plan turn has stopped; the plan was not saved.' : 'This conversation is closed; the plan was not saved.')
+      const [active] = turnId ? await tx.select({ id: turns.id }).from(turns).where(and(eq(turns.id, turnId), ne(turns.state, 'ended'))) : []
+      if (turnId ? current.closedAt || !active : current.closedAt) throw new ToolError(turnId ? 'This turn has stopped; the plan was not saved.' : 'This conversation is closed; the plan was not saved.')
       // Each epic the revision still names keeps its row; a lone epic is
       // kept even if its key changed
       const epicIds = new Map<string, string>()
@@ -314,7 +318,6 @@ export class PlanProposals {
         ...dropped.map((r, i) => ({ planId, key: r.key, taskId: r.revision ? r.taskId : null, change: 'removed' as const, position: proposed.tasks.length + i })),
         ...humanItems.flatMap((r, i) => r.taskId ? [{ planId, key: r.key, taskId: r.taskId, change: 'unchanged' as const, revision: null, position: proposed.tasks.length + dropped.length + i }] : [])
       ])
-      await insertMessage(tx, session.id, { role: 'pm', kind: 'message', text: proposed.summary || `Proposed plan v${row!.version}: ${proposed.title}` }, { planId, runId })
       await appendAudit(tx, { projectId: project.id, actor }, auditEvent('plan.proposed', { planId, version: row!.version, tasks: proposed.tasks.length, revises: revisions.size }))
       return row!
     })
@@ -325,13 +328,15 @@ export class PlanProposals {
     for (const epic of await listEpics(db, project)) {
       if (planned.has(epic.id)) this.#d.events.publish({ type: 'epic.updated', epic })
     }
-    const [message] = await db.select().from(planMessages).where(eq(planMessages.planId, plan.id))
-    if (message) this.#d.sessions.messageSaved(message)
-    // The session now needs approval: its Inbox item moves up (D11)
-    await this.#d.sessions.publish(session.id, runId ?? undefined)
     await this.#publishTasks(full)
     await this.publishDrafts(project.id)
-    return { ok: true, planId: plan.id, version: plan.version, title: plan.title, summary: plan.summary, tasks: full.tasks.map(t => ({ key: t.key, ref: t.ref, change: t.change, revises: t.revises })), message: 'The plan is saved and shown to the human for approval. Tell them what you proposed and why.' }
+    return {
+      ok: true, planId: plan.id, version: plan.version, title: plan.title, summary: plan.summary,
+      tasks: full.tasks.map(t => ({ key: t.key, ref: t.ref, change: t.change, revises: t.revises })),
+      message: 'The plan is saved and shown to the human for approval. Tell them what you proposed and why.',
+      // What Reins shows in the conversation: the message proposing the plan
+      attachment: { app: 'factory', kind: 'plan', id: plan.id, text: proposed.summary || `Proposed plan v${plan.version}: ${proposed.title}` }
+    }
   }
 
   // Approve plan (design/plan.md): human only. Its Drafts go to the board
@@ -350,7 +355,7 @@ export class PlanProposals {
     const items = await db.select().from(planTasks).where(and(eq(planTasks.planId, planId), ne(planTasks.change, 'removed')))
     const proposed = await this.#planProposal(plan, project)
     await withInvalidatedEpics(db, this.#d.events, invalidatedEpics => db.transaction(async (tx) => {
-      await tx.select().from(planSessions).where(eq(planSessions.id, plan.sessionId)).for('update')
+      await tx.select().from(conversations).where(eq(conversations.id, plan.sessionId)).for('update')
       const [current] = await tx.select().from(plans).where(eq(plans.id, planId)).for('update')
       if (current?.status !== 'proposed') throw new ApiFailure(409, { code: 'conflict', constraint: `plan_${current?.status}` })
       // A revised task someone has since claimed, moved on or deleted can't
@@ -385,16 +390,14 @@ export class PlanProposals {
         const epicId = epicIds.get(epic.key)!
         await replaceEpicDependencies(tx, project.id, epicId, (epic.dependsOn ?? []).map(dep => epicIds.get(dep) ?? dep))
       }
-      // Approving the plan closes its session
-      const now = new Date()
-      await recordApproval(tx, planId, { approvedBy: actor, approvedAt: now })
-      await tx.update(planSessions).set({ closedAt: now }).where(eq(planSessions.id, plan.sessionId))
+      await recordApproval(tx, planId, { approvedBy: actor, approvedAt: new Date() })
     }))
     await appendAudit(db, { projectId: plan.projectId, actor }, auditEvent('plan.approved', { planId, version: plan.version, to, ...(via && { viaPmRun: via.runId }) }))
     const full = await this.toPlan((await db.select().from(plans).where(eq(plans.id, planId)))[0]!)
     this.#d.events.publish({ type: 'plan.updated', plan: full })
     await this.#publishTasks(full)
-    await this.#d.sessions.publish(plan.sessionId)
+    // Approving the plan closes its conversation, which is Reins'
+    await this.#d.reins.planApproved(plan.sessionId).catch(error => console.error(`Closing conversation ${plan.sessionId} after its plan's approval failed`, error))
     await this.publishDrafts(plan.projectId)
     this.#d.wake(full.tasks.flatMap(t => t.taskId ? [t.taskId] : []))
     return full
@@ -429,7 +432,7 @@ export class PlanProposals {
     const full = await this.toPlan((await db.select().from(plans).where(eq(plans.id, planId)))[0]!)
     events.publish({ type: 'plan.updated', plan: full })
     await this.#publishTasks(full)
-    await this.#d.sessions.publish(plan.sessionId)
+    await publishConversation(db, events, plan.sessionId)
     await this.publishDrafts(plan.projectId)
     return full
   }

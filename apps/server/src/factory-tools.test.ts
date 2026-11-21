@@ -27,7 +27,7 @@ describe('Factory\'s agent tools', () => {
     other = await t.createProject()
     await t.request('PATCH', `/api/projects/${project.slug}`, { paused: true })
     await t.request('PATCH', `/api/projects/${other.slug}`, { paused: true })
-    session = await (await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan the login work' })).json() as PlanSessionDetail
+    session = await (await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan the login work' })).json() as PlanSessionDetail
     agent = { conversationId: session.id, projectId: project.id, actor: { kind: 'agent', role: 'pm', runId: randomUUID(), sessionId: session.id } }
   })
 
@@ -107,7 +107,7 @@ describe('Factory\'s agent tools', () => {
       tasks: [{ key: 'login', title: 'Add login', type: 'task', description: 'Email and password', acceptanceCriteria: ['Signs in'] }]
     }, agent)
     expect(proposed).toMatchObject({ ok: true, result: { planId: expect.any(String), version: 1, title: 'Login', summary: 'Email login first' } })
-    const detail = await (await t.request('GET', `/api/plan/sessions/${session.id}`)).json() as PlanSessionDetail
+    const detail = await (await t.request('GET', `/api/reins/sessions/${session.id}`)).json() as PlanSessionDetail
     expect(detail.plans[0]).toMatchObject({ id: (proposed as { result: { planId: string } }).result.planId, status: 'proposed' })
   })
 

@@ -34,9 +34,9 @@ describe('get_agent_activity', () => {
     developer = all.find(a => a.role === 'developer')!
     reviewer = all.find(a => a.role === 'reviewer')!
     const project = await t.createProject({ name: 'Planning project' })
-    const res = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'What is the team working on?' })
+    const res = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'What is the team working on?' })
     expect(res.status).toBe(201)
-    pm = (await runner.next('run.assign', m => m.job.role === 'pm')).job
+    pm = await runner.nextTurn()
     await t.runStarted(runner, pm, 'sess')
   })
 
@@ -144,10 +144,10 @@ it('lists its own active global PM turn without a project as Global', { timeout:
   let runner: FakeRunner | undefined
   try {
     runner = await FakeRunner.connect(t.server!.url)
-    const response = await t.request('POST', '/api/plan/sessions', { projectId: null, text: 'What am I working on globally?' })
+    const response = await t.request('POST', '/api/reins/sessions', { projectId: null, text: 'What am I working on globally?' })
     expect(response.status).toBe(201)
     const session = await response.json() as { id: string }
-    const { job } = await runner.next('run.assign', m => m.job.planSessionId === session.id)
+    const job = await runner.nextTurn(m => m.planSessionId === session.id)
     expect(job).toMatchObject({ role: 'pm', projectId: null })
     await t.runStarted(runner, job, 'global-pm')
     const reply = await runner.call(job.runId, job.leaseEpoch, 'get_agent_activity', {})

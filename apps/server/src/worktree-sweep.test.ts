@@ -6,7 +6,7 @@ import { createTestApp, type TestApp } from './test-app.ts'
 import { FakeRunner } from './fake-runner.ts'
 import { PM_WORKTREE_TTL } from './worktree-sweep.ts'
 
-const { auditLog, comments, epics, planSessions, runs, tasks } = schema
+const { auditLog, comments, epics, conversations, runs, tasks } = schema
 
 type SweepJob = Extract<Extract<ServerMessage, { type: 'job.request' }>['job'], { kind: 'sweep_worktrees' }>
 
@@ -30,7 +30,7 @@ describe('worktree sweep', () => {
   }
 
   async function session(updatedAt: Date) {
-    const [row] = await t.db.insert(planSessions).values({ projectId: project.id, title: 'Plan', createdBy: t.actor, updatedAt }).returning()
+    const [row] = await t.db.insert(conversations).values({ projectId: project.id, title: 'Plan', createdBy: t.actor, updatedAt }).returning()
     return row!
   }
 

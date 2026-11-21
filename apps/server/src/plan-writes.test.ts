@@ -24,7 +24,7 @@ it('requires complete human approvals and prevents revisions on removed writes',
 it('loads historical staged items after their task and epic are deleted', async () => {
   const project = await t.createProject()
   const task = await t.createTask(project.slug)
-  const [session] = await t.db.insert(schema.planSessions).values({ projectId: project.id, title: 'History', createdBy: t.actor }).returning()
+  const [session] = await t.db.insert(schema.conversations).values({ projectId: project.id, title: 'History', createdBy: t.actor }).returning()
   const [epic] = await t.db.insert(schema.epics).values({ projectId: project.id, title: 'Feature', createdBy: t.actor }).returning()
   const approvedAt = new Date('2026-10-30T12:00:00Z')
   const [plan] = await t.db.insert(schema.plans).values({ sessionId: session!.id, projectId: project.id, epicId: epic!.id, title: 'Plan', version: 1, status: 'approved', approvedBy: t.actor, approvedAt }).returning()
@@ -33,7 +33,7 @@ it('loads historical staged items after their task and epic are deleted', async 
   await t.db.delete(schema.tasks).where(eq(schema.tasks.id, task.id))
   await t.db.delete(schema.epics).where(eq(schema.epics.id, epic!.id))
   await t.db.update(schema.plans).set({ status: 'superseded' }).where(eq(schema.plans.id, plan!.id))
-  const response = await t.request('GET', `/api/plan/sessions/${session!.id}`)
+  const response = await t.request('GET', `/api/reins/sessions/${session!.id}`)
   expect(response.status).toBe(200)
   expect(await response.json()).toMatchObject({ plans: [{ status: 'superseded', approvedAt: approvedAt.toISOString(), epicId: null, epics: [], tasks: [{ taskId: null, ref: null, revises: true, title: 'Staged title' }] }] })
 })

@@ -104,7 +104,7 @@ describe('runner capacity, runtimes and roles', () => {
     const job = first!.job
     expect(await b.call(job.runId, job.leaseEpoch, 'report_outcome', { outcome: 'stuck', note: 'Need a decision on error copy', summary: 'Which error copy?' })).toMatchObject({ ok: true })
     b.send({ type: 'run.ended', runId: job.runId, leaseEpoch: job.leaseEpoch, exit: { kind: 'stopped' }, headSha: null })
-    const triage = (await b.next('run.assign', m => m.job.role === 'pm')).job
+    const triage = await b.nextTurn()
     b.send({ type: 'run.events', runId: triage.runId, leaseEpoch: triage.leaseEpoch, events: [{ type: 'message', text: 'Implementation diagnosis recorded; no human decision needed.' }] })
     b.send({ type: 'run.ended', runId: triage.runId, leaseEpoch: triage.leaseEpoch, exit: { kind: 'exited', code: 0 }, headSha: null })
     const next = await b.next('run.assign', m => m.job.taskId === fourth.id)
@@ -123,7 +123,7 @@ describe('runner capacity, runtimes and roles', () => {
     const project = await t.createProject({ repository: 'cormacrw/test-app' })
 
     // Only A is online: the Plan turn and the design run wait
-    const created = await (await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan a login feature' })).json() as PlanSessionDetail
+    const created = await (await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan a login feature' })).json() as PlanSessionDetail
     const design = await readyTask(project, { type: 'design', title: 'Login screen' })
     await t.orchestrator.scheduler.schedule()
     await delivered('A')
@@ -261,7 +261,7 @@ describe('runner capacity, runtimes and roles', () => {
     const a = await connect('A')
     const b = await connect('B')
     const project = await t.createProject({ repository: 'cormacrw/test-app' })
-    const created = await (await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan a login feature' })).json() as PlanSessionDetail
+    const created = await (await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan a login feature' })).json() as PlanSessionDetail
     const [home, firstTurn] = await assignedOn([a, b], j => j.role === 'pm')
     const away = home === a ? b : a
 
@@ -274,8 +274,8 @@ describe('runner capacity, runtimes and roles', () => {
     await endTurn(home, firstTurn, 'pm-session')
     // Both runners are free; each follow-up still goes to the first turn's runner
     for (const text of ['Add a remember-me box', 'And a forgot-password link']) {
-      expect((await t.request('POST', `/api/plan/sessions/${created.id}/messages`, { text })).status).toBe(201)
-      const turn = (await home.next('run.assign', m => m.job.role === 'pm' && m.job.planSessionId === created.id)).job
+      expect((await t.request('POST', `/api/reins/sessions/${created.id}/messages`, { text })).status).toBe(201)
+      const turn = await home.nextTurn(m => m.planSessionId === created.id)
       expect(turn.agentSessionId).toBe('pm-session')
       await endTurn(home, turn, 'pm-session')
     }
@@ -284,8 +284,8 @@ describe('runner capacity, runtimes and roles', () => {
     // Its runner goes away: the next turn cold-starts elsewhere from the saved conversation
     home.close()
     await vi.waitFor(() => expect(t.runner.isOnline(home === a ? 'A' : 'B')).toBe(false), { timeout: 5000 })
-    expect((await t.request('POST', `/api/plan/sessions/${created.id}/messages`, { text: 'One more thing' })).status).toBe(201)
-    const moved = (await away.next('run.assign', m => m.job.role === 'pm')).job
+    expect((await t.request('POST', `/api/reins/sessions/${created.id}/messages`, { text: 'One more thing' })).status).toBe(201)
+    const moved = await away.nextTurn()
     expect(moved).toMatchObject({ agentSessionId: null, fallbackPrompt: null })
     expect(moved.prompt).toContain('One more thing')
   }, 60000)

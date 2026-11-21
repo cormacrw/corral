@@ -78,7 +78,7 @@ it('exposes grouped Draft ownership and removes it from HTTP and SSE when the ta
   await request('PATCH', `/api/projects/${project.slug}`, { paused: true })
   const task = await t.createTask(project.slug)
   await t.db.update(schema.tasks).set({ status: 'draft' }).where(eq(schema.tasks.id, task.id))
-  const [session] = await t.db.insert(schema.planSessions).values({ projectId: project.id, title: 'Plan authentication', createdBy: t.actor }).returning()
+  const [session] = await t.db.insert(schema.conversations).values({ projectId: project.id, title: 'Plan authentication', createdBy: t.actor }).returning()
   const [plan] = await t.db.insert(schema.plans).values({ projectId: project.id, sessionId: session!.id, version: 1, title: 'Authentication plan' }).returning()
   await t.db.insert(schema.planTasks).values({ planId: plan!.id, taskId: task.id, key: 'auth', change: 'added', position: 0 })
   expect(await request('GET', `/api/tasks/${task.ref}`)).toMatchObject({ status: 'draft', draftSession: { id: session!.id, title: session!.title } })

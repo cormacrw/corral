@@ -25,10 +25,10 @@ describe('epic dependencies in plans', { timeout: 30_000 }, () => {
   async function setup() {
     const project = await t.createProject({ repository: 'cormacrw/test-app', defaultBranch: 'main' })
     await t.request('PATCH', `/api/projects/${project.slug}`, { paused: true })
-    const session = await (await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan mobile delivery' })).json() as PlanSessionDetail
-    const { job } = await runner.next('run.assign', m => m.job.planSessionId === session.id)
+    const session = await (await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan mobile delivery' })).json() as PlanSessionDetail
+    const job = await runner.nextTurn(m => m.planSessionId === session.id)
     const call = (input: unknown) => runner.call(job.runId, job.leaseEpoch, 'propose_plan', input)
-    const latest = async () => (await (await t.request('GET', `/api/plan/sessions/${session.id}`)).json() as PlanSessionDetail).plans.at(-1)!
+    const latest = async () => (await (await t.request('GET', `/api/reins/sessions/${session.id}`)).json() as PlanSessionDetail).plans.at(-1)!
     return { project, job, call, latest }
   }
 
@@ -54,7 +54,7 @@ describe('epic dependencies in plans', { timeout: 30_000 }, () => {
     expect(await call(revision)).toMatchObject({ ok: true })
     const v2 = await latest()
     expect(v2.epics[1]?.dependsOn).toEqual(v1.epics[1]?.dependsOn)
-    const approvedResponse = await t.request('POST', `/api/plan/plans/${v2.id}/approve`, { to: 'ready' })
+    const approvedResponse = await t.request('POST', `/api/reins/plans/${v2.id}/approve`, { to: 'ready' })
     expect(approvedResponse.status).toBe(200)
     const approved = await approvedResponse.json() as Plan
     const [a, b] = approved.epics
@@ -90,7 +90,7 @@ describe('epic dependencies in plans', { timeout: 30_000 }, () => {
     expect(await call(proposal([existing!.id]))).toMatchObject({ ok: true })
     const plan = await latest()
     await t.db.delete(schema.epics).where(eq(schema.epics.id, existing!.id))
-    const response = await t.request('POST', `/api/plan/plans/${plan.id}/approve`, { to: 'ready' })
+    const response = await t.request('POST', `/api/reins/plans/${plan.id}/approve`, { to: 'ready' })
     expect(response.status).toBe(409)
     expect(await response.json()).toMatchObject({ error: { code: 'invalid_dependencies', problems: [expect.objectContaining({ code: 'epic_dependency', epics: expect.arrayContaining(['Offline support']) })] } })
     expect((await latest()).status).toBe('proposed')
@@ -116,7 +116,7 @@ describe('epic dependencies in plans', { timeout: 30_000 }, () => {
       epicDependencies: (await t.db.select().from(schema.epicDependencies)).map(d => JSON.stringify(d)).sort()
     })
     const before = await snapshot()
-    const response = await t.request('POST', `/api/plan/plans/${plan.id}/approve`, { to: 'ready' })
+    const response = await t.request('POST', `/api/reins/plans/${plan.id}/approve`, { to: 'ready' })
     expect(response.status).toBe(409)
     expect(await response.json()).toMatchObject({ error: { code: 'invalid_dependencies', problems: [expect.objectContaining({
       code: 'epic_task_deadlock', epics: expect.arrayContaining(['Mobile PWA', 'Existing foundation'])

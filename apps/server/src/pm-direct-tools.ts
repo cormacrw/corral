@@ -6,7 +6,6 @@ import type { Commands } from './commands.ts'
 import type { Controls } from './controls.ts'
 import type { HumanActions } from './human-actions.ts'
 import { loadInbox } from './inbox.ts'
-import type { PlanService } from './plan.ts'
 import { LIST_TEXT_MAX, taskByAnyRef, type PmToolHandlers } from './pm-tools.ts'
 import { findProjectBySlug, listProjects, toProject } from './projects.ts'
 import type { RunnerHub } from './runner-hub.ts'
@@ -33,7 +32,6 @@ interface PmDirectToolsDeps {
   transcripts: Transcripts
   controls: Pick<Controls, 'status' | 'releaseUpdate'>
   human: Pick<HumanActions, 'messageRun'>
-  plans: Pick<PlanService, 'start' | 'listSessions' | 'getSession' | 'message' | 'close'>
   commands: Pick<Commands, 'createProject' | 'createAgent' | 'patchAgent'>
 }
 
@@ -73,50 +71,12 @@ export function transcriptExcerpt(events: RunEvent[], limit: number, ended = fal
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
 
-type DirectTool = 'start_thread' | 'list_threads' | 'read_thread' | 'message_thread' | 'close_thread' | 'list_projects' | 'get_project' | 'create_project'
+type DirectTool = 'list_projects' | 'get_project' | 'create_project'
   | 'list_runs' | 'get_run' | 'message_run' | 'get_status' | 'clear_update_hold' | 'list_inbox' | 'list_agents' | 'update_agent' | 'create_agent'
 
 export function pmDirectTools(deps: PmDirectToolsDeps): Pick<PmToolHandlers, DirectTool> {
-  const { db, runner, transcripts, controls, human, plans, commands } = deps
+  const { db, runner, transcripts, controls, human, commands } = deps
   return {
-    start_thread: {
-      goal: 'start a thread',
-      async run({ input: { title, project, message, runtime }, conversation: { id: sessionId }, actor }) {
-        const projectId = project ? (await findProjectBySlug(db, project)).id : null
-        const result = await plans.start(projectId, { text: message, title, parentSessionId: sessionId, ...(runtime && { runtime }) }, actor)
-        return { result, projectId: result.projectId, summary: `Started thread ${title}` }
-      }
-    },
-    list_threads: {
-      goal: 'list threads',
-      async run() {
-        const sessions = await plans.listSessions()
-        const allProjects = await listProjects(db)
-        return { result: sessions.map(s => ({ ...s, project: allProjects.find(p => p.id === s.projectId)?.slug ?? null, running: s.activeRunId !== null })), summary: `Listed ${sessions.length} threads` }
-      }
-    },
-    read_thread: {
-      goal: 'read a thread',
-      async run({ input: { threadId, limit } }) {
-        const { messages, ...session } = await plans.getSession(threadId)
-        return { result: { ...session, messages: messages.slice(-limit).reverse() }, projectId: session.projectId, summary: `Read thread ${session.title}` }
-      }
-    },
-    message_thread: {
-      goal: 'message a thread',
-      async run({ input: { threadId, message }, conversation: { id: sessionId }, actor }) {
-        const target = await plans.getSession(threadId)
-        const result = await plans.message(threadId, { text: message, senderSessionId: sessionId }, actor)
-        return { result, projectId: target.projectId, summary: `Messaged thread ${threadId}` }
-      }
-    },
-    close_thread: {
-      goal: 'close a thread',
-      async run({ input: { threadId }, actor }) {
-        const result = await plans.close(threadId, actor)
-        return { result, projectId: result.projectId, summary: `Closed thread ${result.title}` }
-      }
-    },
     list_projects: {
       goal: 'list projects',
       async run() {

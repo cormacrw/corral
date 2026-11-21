@@ -29,18 +29,23 @@ export async function boot(options: BootOptions): Promise<Booted> {
   const { listeners = [], runnerToken, appToken, start = false, ...serviceOptions } = options
   await ensureAgents(options.db)
   const actor = await ensureOwner(options.db)
-  const services = createServices(serviceOptions)
+  const services = createServices(serviceOptions, actor)
   const deps: AppDeps = { db: options.db, events: options.events, actor, ...services }
   // Before the listeners: a runner connecting sooner could start work while
   // Corral is stopped
   await services.orchestrator.init()
+  await services.reins?.init()
   // Before the listeners, for the same reason; Stable holds runners back
   // until this server has reconciled them
   services.stableLink?.start()
+  services.reinsStableLink?.start()
   await services.runner.embedded?.enrollment?.load()
   const servers: RunningServer[] = []
-  for (const listener of listeners) servers.push(await startServer(deps, { ...listener, runnerToken, appToken, stableLinked: !!services.stableLink }))
-  if (start) services.orchestrator.start()
+  for (const listener of listeners) servers.push(await startServer(deps, { ...listener, runnerToken, appToken, stableLinked: !!services.stableLink, reinsLinked: !services.reins }))
+  if (start) {
+    services.orchestrator.start()
+    services.reins?.start()
+  }
   return {
     deps,
     services,
@@ -48,7 +53,9 @@ export async function boot(options: BootOptions): Promise<Booted> {
     servers,
     async stop() {
       services.orchestrator.stop()
+      services.reins?.stop()
       services.stableLink?.close()
+      services.reinsStableLink?.close()
       await Promise.all(servers.map(server => server.close()))
       await services.performance.stop()
     }

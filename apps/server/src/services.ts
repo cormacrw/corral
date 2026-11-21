@@ -16,6 +16,9 @@ import { Enrollment, StableHub } from '@corral/stable'
 import { StableAppClient } from '@corral/stable/client'
 import { stableTools } from '@corral/stable/tools'
 import { AppToolbox, type ToolSource } from '@corral/app-tools'
+import type { Actor } from '@corral/core'
+import { Reins, REINS_APP, reinsInProcess, reinsOverHttp } from '@corral/reins'
+import { AGENT_CONTRACT } from '@corral/stable/agent-contract'
 import { Transcripts } from './transcripts.ts'
 
 export interface ServiceOptions {
@@ -35,14 +38,23 @@ export interface ServiceOptions {
   slowRequestMs?: number
   // The standalone Stable service (D34). Without it Stable runs in this process.
   stable?: { url: string, appToken: string } | undefined
-  // Apps besides Stable whose agent tools the PM gets (D35)
+  // Apps besides Factory and Stable whose agent tools Juno gets (D35)
   toolSources?: ToolSource[] | undefined
+  // The standalone Reins server (D36). Without it Reins runs in this process.
+  reins?: { url: string, appToken: string } | undefined
+  // How long a conversation's CLI process outlives its turn (embedded Reins)
+  warmSeconds?: number | undefined
 }
 
-export type Services = Omit<AppDeps, 'db' | 'events' | 'actor'> & { github: GitHubClient, stableLink: StableAppClient | null }
+export type Services = Omit<AppDeps, 'db' | 'events' | 'actor'> & {
+  github: GitHubClient
+  stableLink: StableAppClient | null
+  // Reins' own link to the Stable service, when it's embedded here and Stable isn't
+  reinsStableLink: StableAppClient | null
+}
 
 // Wires the server's long-lived pieces together (boot.ts)
-export function createServices(options: ServiceOptions): Services {
+export function createServices(options: ServiceOptions, owner: Actor): Services {
   const { db, events } = options
   const runner = new RunnerHub(events, options.buildSha)
   let stableLink: StableAppClient | null = null
@@ -54,11 +66,6 @@ export function createServices(options: ServiceOptions): Services {
     const enrollment = new Enrollment(stableEnrollmentStorage(db))
     runner.embed(new StableHub({ commit: runner.commit, enroller: enrollment }), enrollment)
   }
-  // Every other app's tools for the PM (D35): Stable's, in this process or
-  // over HTTP, and any app named in CORRAL_APP_TOOLS
-  const toolbox = new AppToolbox(options.toolSources ?? [])
-  if (stableLink && options.stable) toolbox.add({ kind: 'remote', app: 'stable', url: options.stable.url, token: options.stable.appToken })
-  else if (runner.embedded) toolbox.add({ kind: 'local', app: 'stable', tools: stableTools(runner.embedded.hub) })
   const blobs = options.blobs ?? new LocalBlobStore(options.blobDir ?? join(options.spoolDir, '..', 'blobs'))
   const transcripts = new Transcripts(options.spoolDir, blobs)
   const github = options.github ?? new RunnerGitHub(runner)
@@ -72,10 +79,28 @@ export function createServices(options: ServiceOptions): Services {
     transcripts,
     releaseNotes,
     publicUrl: options.publicUrl,
-    toolbox,
+    owner,
+    // Reins, in this process or over HTTP (D36); the embedded one is built below
+    reins: options.reins ? reinsOverHttp(options.reins.url, options.reins.appToken) : reinsInProcess(() => embeddedReins!),
     ...(options.now && { now: options.now })
   })
   runner.setHandlers(orchestrator)
+  // Reins in this process when CORRAL_REINS_URL is unset (tests, the demo):
+  // Juno gets Factory's tools in this process, Stable's, and any app's named
+  // in CORRAL_APP_TOOLS (D35), and Reins attaches to Stable as app `reins`
+  let embeddedReins: Reins | null = null
+  let reinsStableLink: StableAppClient | null = null
+  if (!options.reins) {
+    const toolbox = new AppToolbox([{ kind: 'local', app: FACTORY_APP, tools: orchestrator.appTools }, ...options.toolSources ?? []])
+    if (stableLink && options.stable) toolbox.add({ kind: 'remote', app: 'stable', url: options.stable.url, token: options.stable.appToken })
+    else if (runner.embedded) toolbox.add({ kind: 'local', app: 'stable', tools: stableTools(runner.embedded.hub) })
+    embeddedReins = new Reins({ db, events, actor: owner, toolbox, factory: orchestrator.forReins, ...(options.warmSeconds !== undefined && { warmSeconds: options.warmSeconds }), ...(options.now && { now: options.now }) })
+    if (runner.embedded) embeddedReins.turns.embed(runner.embedded.hub)
+    else if (options.stable) {
+      reinsStableLink = new StableAppClient(options.stable.url, { app: REINS_APP, toolContract: AGENT_CONTRACT, token: options.stable.appToken, peer: embeddedReins.turns.peer })
+      embeddedReins.turns.link(reinsStableLink)
+    }
+  }
   new InboxMessages(db, events, runner)
-  return { runner, stableLink, orchestrator, blobs, transcripts, github, releaseNotes, performance: new PerformanceSamples(db, options.slowRequestMs) }
+  return { runner, stableLink, reinsStableLink, reins: embeddedReins, orchestrator, blobs, transcripts, github, releaseNotes, performance: new PerformanceSamples(db, options.slowRequestMs) }
 }

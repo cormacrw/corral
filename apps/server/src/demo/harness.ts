@@ -306,14 +306,14 @@ export class Seeder {
   }
 
   async planSession(input: { projectId?: string | null, text: string }): Promise<{ session: PlanSessionDetail, job: RunJob }> {
-    const session = await this.request<PlanSessionDetail>('POST', '/api/plan/sessions', input)
-    const job = (await this.runner.next('run.assign', m => m.job.planSessionId === session.id)).job
+    const session = await this.request<PlanSessionDetail>('POST', '/api/reins/sessions', input)
+    const job = await this.runner.nextTurn(m => m.planSessionId === session.id)
     return { session, job }
   }
 
   async planMessage(sessionId: string, text: string): Promise<RunJob> {
-    await this.request('POST', `/api/plan/sessions/${sessionId}/messages`, { text })
-    return (await this.runner.next('run.assign', m => m.job.planSessionId === sessionId)).job
+    await this.request('POST', `/api/reins/sessions/${sessionId}/messages`, { text })
+    return await this.runner.nextTurn(m => m.planSessionId === sessionId)
   }
 
   async pmReply(job: RunJob, reply: string, thinking?: string): Promise<void> {
@@ -323,6 +323,6 @@ export class Seeder {
   }
 
   async session(id: string): Promise<PlanSessionDetail> {
-    return this.request<PlanSessionDetail>('GET', `/api/plan/sessions/${id}`)
+    return this.request<PlanSessionDetail>('GET', `/api/reins/sessions/${id}`)
   }
 }

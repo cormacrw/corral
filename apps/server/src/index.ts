@@ -41,6 +41,9 @@ const booted = await boot({
   // The Stable service, or Stable inside this process keeping its machines here (D34)
   stable: config.stable,
   toolSources: config.appTools.map(({ app, url }) => ({ kind: 'remote' as const, app, url, token: config.appToken ?? '' })),
+  // Reins standalone (D36), or inside this process keeping conversations warm this long
+  reins: config.reinsUrl ? { url: config.reinsUrl, appToken: config.appToken! } : undefined,
+  warmSeconds: config.warmSeconds,
   start: true
 })
 const [server, runnerServer] = booted.servers as [RunningServer, RunningServer | undefined]

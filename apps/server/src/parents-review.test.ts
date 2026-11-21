@@ -33,13 +33,13 @@ describe('delivery dependencies', () => {
     return { project, ...await turn(project.id) }
   }
   async function turn(projectId: string) {
-    const created = await t.request('POST', '/api/plan/sessions', { projectId, text: 'Plan it' }).then(r => r.json()) as PlanSessionDetail
-    const { job } = await runner.next('run.assign', m => m.job.planSessionId === created.id)
+    const created = await t.request('POST', '/api/reins/sessions', { projectId, text: 'Plan it' }).then(r => r.json()) as PlanSessionDetail
+    const job = await runner.nextTurn(m => m.planSessionId === created.id)
     const propose = (input: Record<string, unknown>) => runner.call(job.runId, job.leaseEpoch, 'propose_plan', { title: 'Plan', ...input })
-    const plans = async () => (await t.request('GET', `/api/plan/sessions/${created.id}`).then(r => r.json()) as PlanSessionDetail).plans
+    const plans = async () => (await t.request('GET', `/api/reins/sessions/${created.id}`).then(r => r.json()) as PlanSessionDetail).plans
     return { session: created, job, propose, plans }
   }
-  const approve = async (plans: () => Promise<{ id: string }[]>, to = 'backlog') => t.request('POST', `/api/plan/plans/${(await plans()).at(-1)!.id}/approve`, { to })
+  const approve = async (plans: () => Promise<{ id: string }[]>, to = 'backlog') => t.request('POST', `/api/reins/plans/${(await plans()).at(-1)!.id}/approve`, { to })
   const list = (slug: string, view = 'all') => t.request('GET', `/api/projects/${slug}/tasks?view=${view}`).then(r => r.json()) as Promise<Task[]>
   async function parentSetup(reviewMode: 'epic' | 'direct' = 'epic') {
     const project = await newProject()
@@ -151,7 +151,7 @@ describe('delivery dependencies', () => {
       await propose({ parents: [{ key: 'p', title: 'New' }], tasks: [item('a', { parent: 'p' }), item('b', { parent: 'p' })] })
       const [delivery] = await t.db.select().from(epics).where(eq(epics.projectId, project.id))
       await t.db.insert(comments).values({ taskId: delivery!.taskId!, author: t.actor, body: 'Keep me' })
-      expect((await t.request('POST', `/api/plan/plans/${(await plans()).at(-1)!.id}/discard`)).status).toBe(200)
+      expect((await t.request('POST', `/api/reins/plans/${(await plans()).at(-1)!.id}/discard`)).status).toBe(200)
       expect((await t.db.select().from(tasks).where(eq(tasks.id, delivery!.taskId!)))[0]).toMatchObject({ status: 'parent' })
       expect(await list(project.slug, 'backlog')).toEqual([expect.objectContaining({ id: delivery!.taskId, rollup: expect.objectContaining({ total: 0 }) })])
     })
@@ -202,7 +202,7 @@ describe('delivery dependencies', () => {
           expect(all.filter(task => task.parentTask?.id === draft!.id)).toHaveLength(2)
           expect(all.every(task => task.status !== 'draft')).toBe(true)
         } else {
-          expect((await t.request('POST', `/api/plan/plans/${(await plans()).at(-1)!.id}/discard`)).status).toBe(200)
+          expect((await t.request('POST', `/api/reins/plans/${(await plans()).at(-1)!.id}/discard`)).status).toBe(200)
           expect(await list(project.slug)).toEqual([])
         }
       }

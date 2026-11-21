@@ -1,7 +1,7 @@
 import { schema, type Executor } from '@corral/db'
 import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm'
 
-const { planEpics, planSessions, planTasks, plans } = schema
+const { conversations, planEpics, planTasks, plans } = schema
 
 // Plan items and parents a human added, which a PM's revision never touches
 export const HUMAN_PLAN_KEY = 'human-'
@@ -13,10 +13,10 @@ export const HUMAN_PLAN_KEY = 'human-'
 export async function draftSessions(db: Executor, taskIds: string[]): Promise<Map<string, { id: string, title: string }>> {
   const owners = new Map<string, { id: string, title: string }>()
   if (taskIds.length === 0) return owners
-  const rows = await db.select({ taskId: planTasks.taskId, id: planSessions.id, title: planSessions.title })
+  const rows = await db.select({ taskId: planTasks.taskId, id: conversations.id, title: conversations.title })
     .from(planTasks)
     .innerJoin(plans, eq(plans.id, planTasks.planId))
-    .innerJoin(planSessions, eq(planSessions.id, plans.sessionId))
+    .innerJoin(conversations, eq(conversations.id, plans.sessionId))
     .where(and(inArray(planTasks.taskId, taskIds), ne(planTasks.change, 'removed')))
     .orderBy(desc(sql`${plans.status} = 'proposed'`), desc(plans.createdAt), desc(plans.version))
   for (const row of rows) {

@@ -2,6 +2,9 @@ import { FACTORY_APP, RUNNER_PROTOCOL_VERSION, RUNNER_ROLES, type AgentTool, typ
 import type { RunnerHello, RunnerToStable, StableToRunner } from '@corral/stable'
 import { AGENT_TOOL_CONTRACT } from '@corral/contracts/agent-tools'
 import { AGENT_RUNTIME_IDS } from '@corral/core'
+import { REINS_APP } from '@corral/reins'
+import type { AgentAppMessage, AgentRunnerMessage, AgentStart } from '@corral/stable/agent'
+import { AGENT_CONTRACT } from '@corral/stable/agent-contract'
 import WebSocket from 'ws'
 import type { EventBus } from './events.ts'
 
@@ -38,25 +41,55 @@ export function answerSetupJob(job: Extract<ServerMessage, { type: 'job.request'
 type ActiveRuns = { runId: string, leaseEpoch: number }[]
 
 // What a fake runner hears: Factory's own messages, unwrapped from Stable's
-// envelopes, and Stable's welcome and drain
-export type FakeReceived = ServerMessage | Exclude<StableToRunner, { type: 'app' }>
+// envelopes, Stable's welcome and drain, and Reins' agent turns (D36). A
+// turn's agent.stop also arrives as a run.stop for its turn id, so a test
+// waits for either the same way.
+export type FakeReceived = ServerMessage | Exclude<StableToRunner, { type: 'app' }> | AgentStart
+
+// A Reins turn as a test drives it: named like a Factory run, so the helpers
+// that send run.* for a run id speak the agent protocol for it instead
+export interface TurnJob {
+  turn: true
+  role: 'pm'
+  runId: string
+  leaseEpoch: number
+  // The conversation, as Factory's PM jobs named their Plan session
+  planSessionId: string
+  agentSessionId: string | null
+  prompt: string
+  fallbackPrompt: string | null
+  runtime: string
+  model: string | null
+  repository: string
+  defaultBranch: string
+  start: AgentStart
+}
+
+export function turnJob(start: AgentStart): TurnJob {
+  return {
+    turn: true, role: 'pm', runId: start.turnId, leaseEpoch: start.epoch, planSessionId: start.warm?.key ?? '', agentSessionId: start.resumeSessionId,
+    prompt: start.prompt, fallbackPrompt: start.fallbackPrompt, runtime: start.runtime, model: start.model,
+    repository: start.workspace.kind === 'checkout' ? start.workspace.repository : '', defaultBranch: start.workspace.kind === 'checkout' ? start.workspace.ref : '', start
+  }
+}
 
 // What a fake runner says, with Factory's runs where Stable keeps them per
 // app (D34): a hello or heartbeat lists only Factory's runs
-export type FakeHello = Omit<RunnerHello, 'type' | 'apps' | 'commit'> & { commit?: string, toolContract?: string, activeRuns?: ActiveRuns }
+export type FakeHello = Omit<RunnerHello, 'type' | 'apps' | 'commit'> & { commit?: string, toolContract?: string, activeRuns?: ActiveRuns, turns?: ActiveRuns, reinsContract?: string }
 export type FakeSent =
   | RunnerMessage
   | ({ type: 'hello' } & FakeHello)
-  | { type: 'heartbeat', sentAt?: number, activeRuns: ActiveRuns }
+  | { type: 'heartbeat', sentAt?: number, activeRuns: ActiveRuns, turns?: ActiveRuns }
   | Extract<RunnerToStable, { type: 'runner.draining' | 'runner.update-status' }>
 
-// The Stable wire form of what a fake runner says
+// The Stable wire form of what a fake runner says. It takes Reins' agent
+// turns too, as every runner does (apps/runner).
 export function toStable(message: FakeSent): RunnerToStable {
   if (message.type === 'hello') {
-    const { activeRuns = [], toolContract = AGENT_TOOL_CONTRACT, type, ...rest } = message
-    return { type, ...rest, commit: rest.commit ?? 'development', apps: { [FACTORY_APP]: { toolContract, activeRuns } } }
+    const { activeRuns = [], turns = [], toolContract = AGENT_TOOL_CONTRACT, reinsContract = AGENT_CONTRACT, type, ...rest } = message
+    return { type, ...rest, commit: rest.commit ?? 'development', apps: { [FACTORY_APP]: { toolContract, activeRuns }, [REINS_APP]: { toolContract: reinsContract, activeRuns: turns } } }
   }
-  if (message.type === 'heartbeat') return { type: 'heartbeat', ...(message.sentAt !== undefined && { sentAt: message.sentAt }), apps: { [FACTORY_APP]: message.activeRuns } }
+  if (message.type === 'heartbeat') return { type: 'heartbeat', ...(message.sentAt !== undefined && { sentAt: message.sentAt }), apps: { [FACTORY_APP]: message.activeRuns, [REINS_APP]: message.turns ?? [] } }
   if (message.type === 'runner.draining' || message.type === 'runner.update-status') return message
   return { type: 'app', app: FACTORY_APP, message }
 }
@@ -66,6 +99,17 @@ export function unwrap(wire: StableToRunner): FakeReceived {
   return wire.type === 'app' ? wire.message as ServerMessage : wire
 }
 
+// A Factory-shaped message about a Reins turn, in the agent protocol
+function toAgent(message: RunnerMessage): AgentRunnerMessage | null {
+  switch (message.type) {
+    case 'run.started': return { type: 'agent.started', turnId: message.runId, epoch: message.leaseEpoch, agentSessionId: message.agentSessionId, ...(message.resumeFailed && { resumeFailed: true }) }
+    case 'run.events': return { type: 'agent.events', turnId: message.runId, epoch: message.leaseEpoch, events: message.events }
+    case 'run.ended': return { type: 'agent.ended', turnId: message.runId, epoch: message.leaseEpoch, exit: message.exit, agentSessionId: null }
+    case 'tool.call': return { type: 'tool.call', turnId: message.runId, epoch: message.leaseEpoch, callId: message.callId, tool: message.tool, input: message.input }
+    default: return null
+  }
+}
+
 // A fake runner: a WebSocket client that records what the server sends and
 // lets tests, and the demo (src/demo/), answer as a runner would
 export class FakeRunner {
@@ -73,6 +117,14 @@ export class FakeRunner {
   received: FakeReceived[] = []
   #waiters: { match: (m: FakeReceived) => boolean, resolve: (m: FakeReceived) => void }[] = []
   #listeners = new Set<(m: FakeReceived) => void>()
+  // Reins' turns this runner was given, whose run.* messages go to Reins
+  #turns = new Set<string>()
+
+  // Answers Reins' `ask` jobs (conversation titles); throwing answers with an
+  // error, so the fallback title stays unless a test says otherwise
+  onAsk: (prompt: string) => string | Promise<string> = () => {
+    throw new Error('No title in tests')
+  }
 
   // Answers setup jobs the server sends (e.g. cleanup_worktrees). Both CLIs
   // are installed and signed in unless a test says otherwise. Throwing
@@ -90,6 +142,10 @@ export class FakeRunner {
     this.socket = socket
     socket.on('message', (data) => {
       const wire = JSON.parse(String(data)) as StableToRunner
+      if (wire.type === 'app' && wire.app === REINS_APP) {
+        this.#reins(wire.message as AgentAppMessage)
+        return
+      }
       const message = wire.type === 'app' ? wire.message as ServerMessage : wire
       for (const listener of this.#listeners) listener(message)
       if (message.type === 'job.request') {
@@ -102,10 +158,57 @@ export class FakeRunner {
           }
         })()
       }
-      this.received.push(message)
-      const index = this.#waiters.findIndex(w => w.match(message))
-      if (index >= 0) this.#waiters.splice(index, 1)[0]!.resolve(message)
+      this.#receive(message)
     })
+  }
+
+  #receive(message: FakeReceived): void {
+    this.received.push(message)
+    const index = this.#waiters.findIndex(w => w.match(message))
+    if (index >= 0) this.#waiters.splice(index, 1)[0]!.resolve(message)
+  }
+
+  // Reins' agent protocol (D36): a turn starts, is stopped, a tool answers,
+  // or a title is asked for
+  #reins(message: AgentAppMessage): void {
+    switch (message.type) {
+      case 'agent.start':
+        this.#turns.add(message.turnId)
+        for (const listener of this.#listeners) listener(message)
+        this.#receive(message)
+        return
+      case 'agent.stop': {
+        const stop = { type: 'run.stop' as const, runId: message.turnId, reason: message.reason }
+        for (const listener of this.#listeners) listener(stop)
+        this.#receive(stop)
+        return
+      }
+      case 'tool.result':
+        this.#receive(message as unknown as ServerMessage)
+        return
+      case 'job.request':
+        void (async () => {
+          try {
+            const text = await this.onAsk(message.job.prompt)
+            this.#sendReins({ type: 'job.result', jobId: message.jobId, ok: true, result: { kind: 'ask', text } })
+          } catch (error) {
+            this.#sendReins({ type: 'job.result', jobId: message.jobId, ok: false, error: (error as Error).message })
+          }
+        })()
+    }
+  }
+
+  #sendReins(message: AgentRunnerMessage): void {
+    this.socket.send(JSON.stringify({ type: 'app', app: REINS_APP, message } satisfies RunnerToStable))
+  }
+
+  // The next Reins turn for the conversation, as a test drives it
+  async turn(conversationId: string): Promise<TurnJob> {
+    return this.nextTurn(job => job.planSessionId === conversationId)
+  }
+
+  async nextTurn(match: (job: TurnJob) => boolean = () => true): Promise<TurnJob> {
+    return turnJob(await this.next('agent.start', m => match(turnJob(m))))
   }
 
   // Takes every role and runtime with plenty of slots unless a test says otherwise
@@ -118,8 +221,11 @@ export class FakeRunner {
     return runner
   }
 
+  // run.* and tool.call for a Reins turn go to Reins in its own words
   send(message: FakeSent): void {
-    this.socket.send(JSON.stringify(toStable(message)))
+    const agent = 'runId' in message && this.#turns.has(message.runId) ? toAgent(message as RunnerMessage) : null
+    if (agent) this.#sendReins(agent)
+    else this.socket.send(JSON.stringify(toStable(message)))
   }
 
   // Every message as it arrives, unwrapped

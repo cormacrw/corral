@@ -4,7 +4,7 @@ import { eq, ne } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { transcriptExcerpt } from './pm-direct-tools.ts'
 import { createTestApp, type TestApp } from './test-app.ts'
-import { FakeRunner } from './fake-runner.ts'
+import { FakeRunner, type TurnJob } from './fake-runner.ts'
 
 const { auditLog, runs, tasks } = schema
 
@@ -38,13 +38,13 @@ describe('PM tools for projects, runs and the factory', () => {
   const pmName = 'Planning agent'
   let t: TestApp
   let runner: FakeRunner
-  let job: RunJob
+  let job: TurnJob
   let session: PlanSessionDetail
   let project: Project
 
   async function startSession(target: Project, text: string) {
-    const created = await (await t.request('POST', '/api/plan/sessions', { projectId: target.id, text })).json() as PlanSessionDetail
-    const assigned = (await runner.next('run.assign', m => m.job.planSessionId === created.id)).job
+    const created = await (await t.request('POST', '/api/reins/sessions', { projectId: target.id, text })).json() as PlanSessionDetail
+    const assigned = await runner.nextTurn(m => m.planSessionId === created.id)
     runner.send({ type: 'run.started', runId: assigned.runId, leaseEpoch: assigned.leaseEpoch, agentSessionId: `session-${created.id}` })
     return { session: created, job: assigned }
   }
@@ -69,7 +69,7 @@ describe('PM tools for projects, runs and the factory', () => {
     expect(response, response.error).toMatchObject({ ok: true })
     return response.result
   }
-  const resolve = (sessionId: string, id: string, decision: 'confirm' | 'cancel') => t.request('POST', `/api/plan/sessions/${sessionId}/actions/${id}`, { decision })
+  const resolve = (sessionId: string, id: string, decision: 'confirm' | 'cancel') => t.request('POST', `/api/reins/sessions/${sessionId}/actions/${id}`, { decision })
   const inbox = async () => (await t.request('GET', '/api/inbox')).json() as Promise<Inbox>
   // Whether Activity shows the audit entry recorded for a confirm card's step
   async function shownInActivity(action: string, actionId: string) {
@@ -156,7 +156,7 @@ describe('PM tools for projects, runs and the factory', () => {
     const proposed = await result<{ actionId: string, confirmationPending: boolean }>('set_update_hold')
     expect(proposed.confirmationPending).toBe(true)
     expect(await (await t.request('GET', '/api/status')).json()).toMatchObject({ updating: false })
-    const confirmed = await t.request('POST', `/api/plan/sessions/${session.id}/actions/${proposed.actionId}`, { decision: 'confirm' })
+    const confirmed = await t.request('POST', `/api/reins/sessions/${session.id}/actions/${proposed.actionId}`, { decision: 'confirm' })
     expect(await confirmed.json()).toMatchObject({ pendingAction: { status: 'confirmed' } })
     expect(t.orchestrator.controls.status.updating).toBe(true)
     runner.send({ type: 'run.ended', runId: job.runId, leaseEpoch: job.leaseEpoch, exit: { kind: 'exited', code: 0 }, headSha: null })
@@ -164,9 +164,9 @@ describe('PM tools for projects, runs and the factory', () => {
       const [ended] = await t.db.select().from(runs).where(eq(runs.id, job.runId))
       expect(ended!.state).toBe('completed')
     }, { timeout: 5000 })
-    const queued = await (await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Wait for update' })).json() as PlanSessionDetail
+    const queued = await (await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Wait for update' })).json() as PlanSessionDetail
     await vi.waitFor(async () => {
-      const current = await (await t.request('GET', `/api/plan/sessions/${queued.id}`)).json() as PlanSessionDetail
+      const current = await (await t.request('GET', `/api/reins/sessions/${queued.id}`)).json() as PlanSessionDetail
       queued.activeRunId = current.activeRunId
       expect(queued.activeRunId).not.toBeNull()
     }, { timeout: 5000 })
@@ -227,7 +227,7 @@ describe('PM tools for projects, runs and the factory', () => {
   it('delete_project binds the card to the project, not its slug', async () => {
     const other = await t.createProject()
     const id = await propose('delete_project', { project: other.slug })
-    const { messages } = await (await t.request('GET', `/api/plan/sessions/${session.id}`)).json() as { messages: PlanMessage[] }
+    const { messages } = await (await t.request('GET', `/api/reins/sessions/${session.id}`)).json() as { messages: PlanMessage[] }
     expect(messages.find(m => m.id === id)?.pendingAction).toMatchObject({ status: 'pending', targetId: other.id, summary: expect.stringContaining(other.name) })
     expect((await t.request('GET', `/api/projects/${other.slug}`)).status).toBe(200)
     await t.request('DELETE', `/api/projects/${other.slug}`, { confirm: other.name })

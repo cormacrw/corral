@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createTestApp, type TestApp } from './test-app.ts'
 import { FakeRunner } from './fake-runner.ts'
 
-const { agents, auditLog, planMessages, planSessions, plans, planEpics, planTasks, tasks } = schema
+const { agents, auditLog, messages: conversationMessages, conversations, plans, planEpics, planTasks, tasks } = schema
 
 // Open Plan sessions as Plan thread items in the Inbox (D11, amended)
 describe('plan threads in the inbox', () => {
@@ -30,26 +30,26 @@ describe('plan threads in the inbox', () => {
   async function endTurn(job: RunJob, reply: string) {
     runner.send({ type: 'run.events', runId: job.runId, leaseEpoch: job.leaseEpoch, events: [{ type: 'message', text: reply }] })
     runner.send({ type: 'run.ended', runId: job.runId, leaseEpoch: job.leaseEpoch, exit: { kind: 'exited', code: 0 }, headSha: null })
-    await expect.poll(async () => (await t.request('GET', `/api/plan/sessions/${job.planSessionId}`).then(r => r.json()) as PlanSessionDetail).activeRunId).toBeNull()
+    await expect.poll(async () => (await t.request('GET', `/api/reins/sessions/${job.planSessionId}`).then(r => r.json()) as PlanSessionDetail).activeRunId).toBeNull()
   }
 
   it('lists questions and waiting plans in one list with tasks, newest first by when each began waiting, and counts every listed item, but not an unread reply', async () => {
     const project = await t.createProject()
-    const session = async (title: string, minutes: number, values: Partial<typeof planSessions.$inferInsert> = {}) => {
-      const [row] = await t.db.insert(planSessions).values({ projectId: project.id, title, createdBy: t.actor, updatedAt: at(minutes), ...values }).returning()
+    const session = async (title: string, minutes: number, values: Partial<typeof conversations.$inferInsert> = {}) => {
+      const [row] = await t.db.insert(conversations).values({ projectId: project.id, title, createdBy: t.actor, updatedAt: at(minutes), ...values }).returning()
       return row!
     }
     const idleOld = await session('Idle, old', 50)
-    await t.db.insert(planMessages).values({ sessionId: idleOld.id, role: 'pm', kind: 'message', text: 'Seen already.', createdAt: at(50) })
+    await t.db.insert(conversationMessages).values({ sessionId: idleOld.id, role: 'pm', kind: 'message', text: 'Seen already.', createdAt: at(50) })
     await session('Idle, new', 5)
     // Touched after the reply arrived: it's still dated by the reply
     const unread = await session('Unread reply', 1, { unread: true })
-    await t.db.insert(planMessages).values({ sessionId: unread.id, role: 'pm', kind: 'message', text: 'Finished investigating.', createdAt: at(40) })
+    await t.db.insert(conversationMessages).values({ sessionId: unread.id, role: 'pm', kind: 'message', text: 'Finished investigating.', createdAt: at(40) })
     const question = await session('Question', 2)
-    await t.db.insert(planMessages).values({ sessionId: question.id, role: 'pm', kind: 'question', text: 'Magic links too?', recommendation: 'Email only', options: ['Email only', 'Include magic links'], createdAt: at(30) })
+    await t.db.insert(conversationMessages).values({ sessionId: question.id, role: 'pm', kind: 'question', text: 'Magic links too?', recommendation: 'Email only', options: ['Email only', 'Include magic links'], createdAt: at(30) })
     const approval = await session('Needs approval', 3)
     const [plan] = await t.db.insert(plans).values({ sessionId: approval.id, projectId: project.id, version: 2, title: 'Search', summary: 'Find tasks quickly', createdAt: at(10) }).returning()
-    await t.db.insert(planMessages).values({ sessionId: approval.id, role: 'pm', kind: 'message', text: 'Plan v2', planId: plan!.id, createdAt: at(10) })
+    await t.db.insert(conversationMessages).values({ sessionId: approval.id, role: 'pm', kind: 'message', text: 'Plan v2', planId: plan!.id, createdAt: at(10) })
     const [epic] = await t.db.insert(schema.epics).values({ projectId: project.id, title: 'Search', createdBy: t.actor }).returning()
     await t.db.insert(planEpics).values({ planId: plan!.id, epicId: epic!.id, key: 'search', position: 0 })
     await t.db.insert(planTasks).values([
@@ -84,36 +84,36 @@ describe('plan threads in the inbox', () => {
     expect([...before.activity, ...before.resolved].some(i => (i as { type: string }).type === 'plan_thread')).toBe(false)
 
     // Reading changes nothing listed or counted, here or on a waiting thread
-    await t.request('POST', `/api/plan/sessions/${unread.id}/read`)
+    await t.request('POST', `/api/reins/sessions/${unread.id}/read`)
     expect(t.events.at(-1)).toMatchObject({ type: 'plan.session', session: { id: unread.id, unread: false }, markedRead: true })
-    await t.request('POST', `/api/plan/sessions/${question.id}/read`)
+    await t.request('POST', `/api/reins/sessions/${question.id}/read`)
     const after = await inbox()
     expect(after.count).toBe(before.count)
     expect(after.needsYou.filter(i => i.project?.id === project.id).map(i => i.subject)).toEqual(order)
-    await t.db.delete(planSessions).where(eq(planSessions.id, idleOld.id))
+    await t.db.delete(conversations).where(eq(conversations.id, idleOld.id))
   })
 
   it('keeps a question listed after the PM closes its turn, read or not, until the human answers', async () => {
     const project = await t.createProject()
-    const created = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan it' }).then(r => r.json()) as PlanSessionDetail
-    const job = (await runner.next('run.assign', m => m.job.planSessionId === created.id)).job
+    const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan it' }).then(r => r.json()) as PlanSessionDetail
+    const job = await runner.nextTurn(m => m.planSessionId === created.id)
     await t.runStarted(runner, job, 'sess-q')
     await runner.call(job.runId, job.leaseEpoch, 'ask_question', { question: 'Fuzzy matching?' })
     await endTurn(job, 'Over to you.')
     const item = async () => (await inbox()).needsYou.find(i => i.id === created.id)
     expect(await item()).toMatchObject({ status: 'question', question: { text: 'Fuzzy matching?' } })
-    await t.request('POST', `/api/plan/sessions/${created.id}/read`)
+    await t.request('POST', `/api/reins/sessions/${created.id}/read`)
     expect(await item()).toMatchObject({ status: 'question', unread: false })
-    expect((await t.request('POST', `/api/plan/sessions/${created.id}/messages`, { text: 'Yes' })).status).toBe(201)
+    expect((await t.request('POST', `/api/reins/sessions/${created.id}/messages`, { text: 'Yes' })).status).toBe(201)
     expect(await item()).toBeUndefined()
   })
 
   it('keeps a failed PM turn actionable, read or not, until the human messages the session', async () => {
     const project = await t.createProject()
-    const created = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan it' }).then(r => r.json()) as PlanSessionDetail
-    const job = (await runner.next('run.assign', m => m.job.planSessionId === created.id)).job
+    const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan it' }).then(r => r.json()) as PlanSessionDetail
+    const job = await runner.nextTurn(m => m.planSessionId === created.id)
     runner.send({ type: 'run.ended', runId: job.runId, leaseEpoch: job.leaseEpoch, exit: { kind: 'exited', code: 1 }, headSha: null })
-    await expect.poll(async () => (await t.request('GET', `/api/plan/sessions/${created.id}`).then(r => r.json()) as PlanSessionDetail).status).toBe('failed')
+    await expect.poll(async () => (await t.request('GET', `/api/reins/sessions/${created.id}`).then(r => r.json()) as PlanSessionDetail).status).toBe('failed')
     const thread = async () => {
       const box = await inbox()
       return { box, item: box.needsYou.find(i => i.id === created.id) }
@@ -121,43 +121,43 @@ describe('plan threads in the inbox', () => {
     expect((await thread()).item).toMatchObject({ type: 'plan_thread', status: 'failed', failure: expect.any(String), question: null, plan: null })
     const { count } = (await thread()).box
 
-    await t.request('POST', `/api/plan/sessions/${created.id}/read`)
+    await t.request('POST', `/api/reins/sessions/${created.id}/read`)
     expect((await thread()).item).toMatchObject({ status: 'failed', unread: false })
     expect((await thread()).box.count).toBe(count)
 
-    expect((await t.request('POST', `/api/plan/sessions/${created.id}/messages`, { text: 'Try again' })).status).toBe(201)
+    expect((await t.request('POST', `/api/reins/sessions/${created.id}/messages`, { text: 'Try again' })).status).toBe(201)
     expect((await thread()).item).toBeUndefined()
     expect((await thread()).box.count).toBe(count - 1)
   })
 
   it('rejects a human message with question fields, at the start and in a thread', async () => {
     const project = await t.createProject()
-    const start = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan it', recommendation: 'Yes' })
+    const start = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan it', recommendation: 'Yes' })
     expect(start.status).toBe(400)
-    const [row] = await t.db.insert(planSessions).values({ projectId: project.id, title: 'Rejected', createdBy: t.actor }).returning()
+    const [row] = await t.db.insert(conversations).values({ projectId: project.id, title: 'Rejected', createdBy: t.actor }).returning()
     for (const fields of [{ recommendation: 'Yes' }, { options: ['Yes', 'No'] }]) {
-      const res = await t.request('POST', `/api/plan/sessions/${row!.id}/messages`, { text: 'Hello', ...fields })
+      const res = await t.request('POST', `/api/reins/sessions/${row!.id}/messages`, { text: 'Hello', ...fields })
       expect(res.status).toBe(400)
     }
-    expect(await t.db.select().from(planMessages).where(eq(planMessages.sessionId, row!.id))).toEqual([])
+    expect(await t.db.select().from(conversationMessages).where(eq(conversationMessages.sessionId, row!.id))).toEqual([])
   })
 
   it('gives every thread the data its status needs, and lists no thread that is only unread', async () => {
     const project = await t.createProject()
-    const session = async (title: string, values: Partial<typeof planSessions.$inferInsert> = {}) => {
-      const [row] = await t.db.insert(planSessions).values({ projectId: project.id, title, createdBy: t.actor, ...values }).returning()
+    const session = async (title: string, values: Partial<typeof conversations.$inferInsert> = {}) => {
+      const [row] = await t.db.insert(conversations).values({ projectId: project.id, title, createdBy: t.actor, ...values }).returning()
       return row!
     }
     const question = await session('A question')
-    await t.db.insert(planMessages).values({ sessionId: question.id, role: 'pm', kind: 'question', text: 'Which one?' })
+    await t.db.insert(conversationMessages).values({ sessionId: question.id, role: 'pm', kind: 'question', text: 'Which one?' })
     const approval = await session('A plan')
     const [plan] = await t.db.insert(plans).values({ sessionId: approval.id, projectId: project.id, version: 1, title: 'The plan' }).returning()
     // A proposed plan outranks a question after it
-    await t.db.insert(planMessages).values({ sessionId: approval.id, role: 'pm', kind: 'question', text: 'Also this?' })
+    await t.db.insert(conversationMessages).values({ sessionId: approval.id, role: 'pm', kind: 'question', text: 'Also this?' })
     const unread = await session('Only unread', { unread: true })
-    await t.db.insert(planMessages).values({ sessionId: unread.id, role: 'pm', kind: 'message', text: 'Done.' })
+    await t.db.insert(conversationMessages).values({ sessionId: unread.id, role: 'pm', kind: 'message', text: 'Done.' })
     const answered = await session('Answered')
-    await t.db.insert(planMessages).values([
+    await t.db.insert(conversationMessages).values([
       { sessionId: answered.id, role: 'pm', kind: 'question', text: 'Which one?', createdAt: at(2) },
       { sessionId: answered.id, role: 'human', kind: 'message', text: 'This one', createdAt: at(1) }
     ])
@@ -171,10 +171,10 @@ describe('plan threads in the inbox', () => {
 
   it('reads a failure from the last message alone, and a question until the human writes', async () => {
     const project = await t.createProject()
-    const thread = async (...messages: Pick<typeof planMessages.$inferInsert, 'role' | 'kind'>[]) => {
-      const [row] = await t.db.insert(planSessions).values({ projectId: project.id, title: 'Thread', createdBy: t.actor }).returning()
-      await t.db.insert(planMessages).values(messages.map((m, i) => ({ ...m, sessionId: row!.id, text: 'Text', createdAt: at(messages.length - i) })))
-      const { status } = await t.request('GET', `/api/plan/sessions/${row!.id}`).then(r => r.json()) as PlanSessionDetail
+    const thread = async (...messages: Pick<typeof conversationMessages.$inferInsert, 'role' | 'kind'>[]) => {
+      const [row] = await t.db.insert(conversations).values({ projectId: project.id, title: 'Thread', createdBy: t.actor }).returning()
+      await t.db.insert(conversationMessages).values(messages.map((m, i) => ({ ...m, sessionId: row!.id, text: 'Text', createdAt: at(messages.length - i) })))
+      const { status } = await t.request('GET', `/api/reins/sessions/${row!.id}`).then(r => r.json()) as PlanSessionDetail
       return { status, listed: (await inbox()).needsYou.some(i => i.id === row!.id) }
     }
     const human = { role: 'human', kind: 'message' } as const
@@ -192,10 +192,10 @@ describe('plan threads in the inbox', () => {
 
   it('reads historical rows from before the constraints, showing a human row as a plain message', async () => {
     const project = await t.createProject()
-    const [row] = await t.db.insert(planSessions).values({ projectId: project.id, title: 'Old thread', createdBy: t.actor }).returning()
+    const [row] = await t.db.insert(conversations).values({ projectId: project.id, title: 'Old thread', createdBy: t.actor }).returning()
     // Rows written before the constraints: the migration leaves them unchecked
     await t.db.execute(sql`alter table plan_messages drop constraint plan_messages_role_kind, drop constraint plan_messages_question_fields`)
-    await t.db.insert(planMessages).values([
+    await t.db.insert(conversationMessages).values([
       { sessionId: row!.id, role: 'human', kind: 'question' as 'message', text: 'Old human', recommendation: 'Stale', options: ['Stale'], createdAt: at(4) },
       { sessionId: row!.id, role: 'pm', kind: 'retired' as 'message', text: 'Old PM kind', recommendation: 'Stale', createdAt: at(3) },
       { sessionId: row!.id, role: 'pm', kind: 'question', text: 'Old question', options: ['A', 'B'], createdAt: at(2) },
@@ -204,7 +204,7 @@ describe('plan threads in the inbox', () => {
     ])
     await t.db.execute(sql`alter table plan_messages add constraint plan_messages_role_kind check ((role = 'human' and kind = 'message') or (role = 'pm' and kind in ('message', 'question', 'error'))) not valid, add constraint plan_messages_question_fields check (kind = 'question' or (recommendation is null and options is null)) not valid`)
 
-    const res = await t.request('GET', `/api/plan/sessions/${row!.id}`)
+    const res = await t.request('GET', `/api/reins/sessions/${row!.id}`)
     expect(res.status).toBe(200)
     const detail = await res.json() as PlanSessionDetail
     expect(detail.messages.map(({ role, kind, text, recommendation, options }) => ({ role, kind, text, recommendation, options }))).toEqual([
@@ -225,11 +225,11 @@ describe('plan threads in the inbox', () => {
     const lastEvent = (from: number, id: string) => t.events.slice(from).findLast(e => e.type === 'plan.session' && e.session.id === id)
 
     let mark = t.events.length
-    const created = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan search' }).then(r => r.json()) as PlanSessionDetail
+    const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan search' }).then(r => r.json()) as PlanSessionDetail
     // A new session is absent while Juno works
     expect(lastEvent(mark, created.id)).toBeDefined()
     expect(await thread(created.id)).toBeUndefined()
-    const job = (await runner.next('run.assign', m => m.job.planSessionId === created.id)).job
+    const job = await runner.nextTurn(m => m.planSessionId === created.id)
     await t.runStarted(runner, job, 'sess-1')
 
     mark = t.events.length
@@ -251,7 +251,7 @@ describe('plan threads in the inbox', () => {
 
     // Approving closes the session: it leaves Needs you and the count, and isn't Resolved
     mark = t.events.length
-    expect((await t.request('POST', `/api/plan/plans/${proposed.result.planId}/approve`, { to: 'backlog' })).status).toBe(200)
+    expect((await t.request('POST', `/api/reins/plans/${proposed.result.planId}/approve`, { to: 'backlog' })).status).toBe(200)
     expect(lastEvent(mark, created.id)).toMatchObject({ session: { closed: true } })
     const closed = await inbox()
     expect(closed.needsYou.some(i => i.id === created.id)).toBe(false)
@@ -260,10 +260,10 @@ describe('plan threads in the inbox', () => {
 
     // A new message reopens it
     mark = t.events.length
-    expect((await t.request('POST', `/api/plan/sessions/${created.id}/messages`, { text: 'One more thing' })).status).toBe(201)
+    expect((await t.request('POST', `/api/reins/sessions/${created.id}/messages`, { text: 'One more thing' })).status).toBe(201)
     expect(lastEvent(mark, created.id)).toMatchObject({ session: { closed: false } })
     expect(await thread(created.id)).toBeUndefined()
-    const next = (await runner.next('run.assign', m => m.job.planSessionId === created.id && m.job.runId !== job.runId)).job
+    const next = await runner.nextTurn(m => m.planSessionId === created.id && m.runId !== job.runId)
     await endTurn(next, 'Noted.')
     // Juno's reply is conversation: Plan shows it unread, the Inbox doesn't list it
     expect(await thread(created.id)).toBeUndefined()

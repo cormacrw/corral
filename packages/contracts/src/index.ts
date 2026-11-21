@@ -1,6 +1,7 @@
 // Zod schemas and types shared by web, server and runner. The web app takes
 // runtime values from /client, which loads no schemas.
 export * from './agent-instructions.ts'
+export * from './api-failure.ts'
 export * from './agent-runtimes.ts'
 export * from './agents.ts'
 export * from './audit-text.ts'

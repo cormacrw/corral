@@ -4,19 +4,16 @@ import { schema, type Database } from '@corral/db'
 import { and, eq, isNotNull, isNull } from 'drizzle-orm'
 import type { EventBus } from './events.ts'
 import type { GitHubClient } from './github.ts'
-import type { PlanSessions } from './plan-sessions.ts'
-import { findPmAgent } from './pm-agent.ts'
-import type { PmDispatch } from './pm-dispatch.ts'
-import { pmPrompt } from './prompts.ts'
+import type { ReinsLink } from '@corral/reins'
+import { conversationId } from './reins-conversations.ts'
 import { Backoff } from './retries.ts'
 import { endStop, humanInput, REPETITION_REASON, startTriage } from './retry-recovery.ts'
-import { pmJob } from './run-job.ts'
 import { taskBase } from './task-base.ts'
 import { addComment } from './comments.ts'
 import { loadTask } from './task-views.ts'
 import { lockTask } from './task-rows.ts'
 
-const { planSessions, projects, tasks } = schema
+const { projects, tasks } = schema
 
 function triagePrompt(ref: string, reason: string): string {
   return `Automatic recovery for ${ref} stopped: ${reason}. This is its one PM triage turn for this stop. Read ${toolName('get_task')}, ${toolName('list_runs')} and ${toolName('get_run')} for its failures, then inspect the relevant code and project docs. Resolve implementation problems yourself: propose concrete follow-up work with ${toolName('propose_plan')} or leave actionable findings with ${toolName('add_comment')} on ${ref}. Do not ask the human to debug or decide implementation details. Do not approve a plan, reset counters, or restart unchanged work. Only ${toolName('ask_question')} if requirements, authority or a recovery decision genuinely require the human. State what is blocked, what recovery was tried and why it stopped, the decision needed, and a recommendation (or why none is safe). Keep the recommendation in ${toolName('ask_question')}'s recommendation field. Leave a comment on ${ref} linking your findings or proposal. For a recovery question, set retryOptions to only the exact answer choices (or recommendation) that authorize retrying or continuing work. Never include leaving stopped, refusal, or clarification in retryOptions. Human plan approval still applies.`
@@ -28,15 +25,14 @@ interface RecoveryPassDeps {
   github: GitHubClient
   runner: { readonly online: boolean }
   now(): Date
-  pm: Pick<PmDispatch, 'queueIn'>
-  sessions: Pick<PlanSessions, 'publish'>
-  publishRun(runId: string): Promise<void>
+  // Where triage runs: a conversation with Juno (D36)
+  reins: Pick<ReinsLink, 'startFor'>
 }
 
 // The scheduler's recovery step: releases stops whose inputs changed, and
-// queues each remaining stop's one PM triage turn (D11). Durable stop
-// episodes and queued PM jobs survive restarts; the task lock makes creation
-// exactly once even when scheduler passes race.
+// starts each remaining stop's one triage conversation in Reins (D11, D36).
+// Durable stop episodes survive restarts; the conversation's id, derived from
+// the stop, and the task lock make it exactly once even when passes race.
 export class RecoveryPass {
   #d: RecoveryPassDeps
   // How often a stop's target branch is read
@@ -78,26 +74,26 @@ export class RecoveryPass {
         this.#targetPoll.clear(task.id)
         continue
       }
-      if (stop.sessionId) continue
-      const queued = await db.transaction(async (tx) => {
+      if (stop.sessionId || task.leaseRunId) continue
+      // Triage is a conversation in Reins (D36), started before the stop
+      // names it: its id comes from the stop, so a pass that fails after
+      // starting it, or one racing this one, names the same conversation
+      const ref = taskRef(project.prefix, task.number)
+      const reason = task.statusReason ?? REPETITION_REASON
+      const id = conversationId(`recovery:${task.id}:${stop.runId ?? ''}:${stop.human}`)
+      try {
+        await this.#d.reins.startFor({ id, projectId: project.id, title: `Recovery: ${ref}`, text: triagePrompt(ref, reason), taskRef: ref, createdBy: SERVER_ACTOR, shown: false })
+      } catch (error) {
+        console.error(`Starting recovery triage for ${ref} failed; trying again next pass`, error)
+        continue
+      }
+      const comment = await db.transaction(async (tx) => {
         const { task: locked } = await lockTask(tx, task.id)
         if (!locked.retryStop || locked.retryStop.sessionId || locked.leaseRunId) return null
-        const pm = await findPmAgent(tx)
-        if (!pm) return null
-        const ref = taskRef(project.prefix, task.number)
-        const reason = locked.statusReason ?? REPETITION_REASON
-        const [session] = await tx.insert(planSessions).values({ projectId: project.id, title: `Recovery: ${ref}`, runtime: pm.runtime, createdBy: SERVER_ACTOR }).returning()
-        const job = pmJob(session!, project, { prompt: pmPrompt({ fresh: true, text: triagePrompt(ref, reason), attachedTask: ref, projectName: project.name, prefix: project.prefix }), fallbackPrompt: null })
-        const run = await this.#d.pm.queueIn(tx, session!.id, pm, job, task.id)
-        await startTriage(tx, locked, session!.id)
-        const comment = await addComment(tx, task.id, { body: `${reason}. PM triage queued as run #${run.number}. [Recovery conversation](/plan/${session!.id})`, pinned: false }, SERVER_ACTOR)
-        return { run, comment }
+        await startTriage(tx, locked, id)
+        return addComment(tx, task.id, { body: `${reason}. PM triage started. [Recovery conversation](/reins/${id})`, pinned: false }, SERVER_ACTOR)
       })
-      if (queued) {
-        events.publish({ type: 'comment.created', comment: queued.comment })
-        await this.#d.publishRun(queued.run.id)
-        await this.#d.sessions.publish(queued.run.planSessionId!)
-      }
+      if (comment) events.publish({ type: 'comment.created', comment })
     }
   }
 }

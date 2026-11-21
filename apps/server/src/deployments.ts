@@ -4,7 +4,6 @@ import { schema, type Database, type Executor } from '@corral/db'
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { ApiFailure } from './errors.ts'
 import type { EventBus } from './events.ts'
-import { findPmAgent } from './pm-agent.ts'
 import { RunnerDisconnected, type RunnerHub } from './runner-hub.ts'
 
 const { deployments, projects, tasks } = schema
@@ -105,7 +104,8 @@ export class ReleaseNotes {
 
   async #drain(): Promise<void> {
     const { db, runner } = this.#d
-    const runtime = (await findPmAgent(db))?.runtime ?? DEFAULT_AGENT_RUNTIME
+    // The PM's runtime was Factory's to know; Juno is Reins' now (D36)
+    const runtime = DEFAULT_AGENT_RUNTIME
     while (runner.pick(runtime)) {
       const [row] = await db.select().from(deployments).where(eq(deployments.notesStatus, 'pending')).orderBy(asc(deployments.createdAt)).limit(1)
       if (!row) return

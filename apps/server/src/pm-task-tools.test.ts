@@ -1,15 +1,15 @@
-import type { AgentTool, AuditEntry, EpicDetail, PlanSessionDetail, RunJob, Task } from '@corral/contracts'
+import type { AgentTool, AuditEntry, EpicDetail, PlanSessionDetail, Task } from '@corral/contracts'
 import { TASK_STATUSES } from '@corral/core'
 import { schema } from '@corral/db'
 import { and, desc, eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createTestApp, type TestApp } from './test-app.ts'
-import { FakeRunner } from './fake-runner.ts'
+import { FakeRunner, type TurnJob } from './fake-runner.ts'
 
 describe('PM task and epic tools', () => {
   let t: TestApp
   let runner: FakeRunner
-  let job: RunJob
+  let job: TurnJob
   let session: PlanSessionDetail
   let slug: string
   let projectId: string
@@ -28,7 +28,7 @@ describe('PM task and epic tools', () => {
     expect(response).toMatchObject({ ok: true, result: { confirmationPending: true } })
     return (response as { result: { actionId: string } }).result.actionId
   }
-  const resolve = (id: string, decision = 'confirm') => request('POST', `/api/plan/sessions/${session.id}/actions/${id}`, { decision })
+  const resolve = (id: string, decision = 'confirm') => request('POST', `/api/reins/sessions/${session.id}/actions/${id}`, { decision })
   const get = async (task: Task) => (await request('GET', `/api/projects/${slug}/tasks/${task.number}`)).body as Task
   const history = async (task: Task) => (await request('GET', `/api/projects/${slug}/tasks/${task.number}/history`)).body as AuditEntry[]
 
@@ -39,8 +39,8 @@ describe('PM task and epic tools', () => {
     projectId = project.id
     slug = project.slug
     await request('PATCH', `/api/projects/${slug}`, { paused: true })
-    session = (await request('POST', '/api/plan/sessions', { projectId, text: 'Manage the test app tasks and tasks with subtasks' })).body as PlanSessionDetail
-    job = (await runner.next('run.assign', m => m.job.planSessionId === session.id)).job
+    session = (await request('POST', '/api/reins/sessions', { projectId, text: 'Manage the test app tasks and tasks with subtasks' })).body as PlanSessionDetail
+    job = await runner.nextTurn(m => m.planSessionId === session.id)
     runner.send({ type: 'run.started', runId: job.runId, leaseEpoch: job.leaseEpoch, agentSessionId: 'pm-task-tools' })
   })
   afterAll(async () => {
@@ -193,7 +193,7 @@ describe('PM task and epic tools', () => {
     expect(board.body).toMatchObject({ error: { code: 'transition_rejected', reason: { code: 'invalid_transition', status: 'backlog', event: 'send_back' } } })
     // Worded for a person, not the raw board error
     expect(failed.body).toMatchObject({ pendingAction: { status: 'failed', error: expect.stringContaining('Backlog') } })
-    const [result] = await t.db.select().from(schema.planMessages).where(and(eq(schema.planMessages.sessionId, session.id), eq(schema.planMessages.kind, 'action_result'))).orderBy(desc(schema.planMessages.createdAt)).limit(1)
+    const [result] = await t.db.select().from(schema.messages).where(and(eq(schema.messages.sessionId, session.id), eq(schema.messages.kind, 'action_result'))).orderBy(desc(schema.messages.createdAt)).limit(1)
     expect(result!.text).toContain('Backlog')
     expect(result!.text).not.toContain('{')
     await t.db.update(schema.tasks).set({ status: 'ready' }).where(eq(schema.tasks.id, task.id))
@@ -211,7 +211,7 @@ describe('PM task and epic tools', () => {
     ] as const) {
       await t.db.update(schema.tasks).set({ status }).where(eq(schema.tasks.id, task.id))
       const proposal = await action('move_task', { taskRef: task.ref, transition })
-      const [card] = await t.db.select().from(schema.planMessages).where(eq(schema.planMessages.id, proposal))
+      const [card] = await t.db.select().from(schema.messages).where(eq(schema.messages.id, proposal))
       if ('feedback' in transition) expect(card!.pendingAction!.summary).toContain(transition.feedback)
       if (transition.type === 'accept') expect(card!.pendingAction!.summary).toMatch(/backlog/i)
       expect((await resolve(proposal)).body).toMatchObject({ pendingAction: { status: 'confirmed' } })
@@ -289,7 +289,7 @@ describe('PM task and epic tools', () => {
     const newHead = 'a'.repeat(39) + 'b'
     await t.db.update(schema.tasks).set({ status: 'human_review', prNumber: 42, prUrl: 'https://github.com/cormacrw/test-app/pull/42', headSha: oldHead }).where(eq(schema.tasks.id, task.id))
     const proposal = await action('approve_task', { taskRef: task.ref })
-    const [card] = await t.db.select().from(schema.planMessages).where(eq(schema.planMessages.id, proposal))
+    const [card] = await t.db.select().from(schema.messages).where(eq(schema.messages.id, proposal))
     expect(card!.pendingAction!.summary).toContain(oldHead)
     await t.db.update(schema.tasks).set({ status: 'in_progress' }).where(eq(schema.tasks.id, task.id))
     await t.db.update(schema.tasks).set({ status: 'human_review', headSha: newHead }).where(eq(schema.tasks.id, task.id))

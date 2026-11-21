@@ -12,7 +12,6 @@ import { epicResolutionBranch } from './task-base.ts'
 import type { BlobStore } from './blob-store.ts'
 import type { EpicFixes } from './epic-fix-runs.ts'
 import type { EpicReviewRuns } from './epic-review-runs.ts'
-import type { PmTools } from './pm-tools.ts'
 import { runActor, type RunContext, type RunContexts } from './run-context.ts'
 import type { RunEnding } from './run-ending.ts'
 import type { RunJobs } from './run-jobs.ts'
@@ -46,7 +45,6 @@ interface AgentToolsDeps {
   outcomes: Pick<RunOutcomes, 'reportOutcome' | 'submitDesign'>
   fixes: Pick<EpicFixes, 'report'>
   epicReviews: Pick<EpicReviewRuns, 'report'>
-  pmTools: Pick<PmTools, 'call' | 'isAppTool'>
 }
 
 export class AgentTools {
@@ -71,10 +69,8 @@ export class AgentTools {
 
   async #tool(ctx: RunContext, tool: string, input: unknown): Promise<unknown> {
     const role = ctx.run.role
-    // The PM also has every other app's tools (D35)
-    const appTool = role === 'pm' && await this.#d.pmTools.isAppTool(tool)
-    if (!appTool && !(toolsForJob(ctx.run) as readonly string[]).includes(tool)) throw new ToolError(toolRefusal(role, tool))
-    if (role === 'pm') return this.#d.pmTools.call(ctx.run.planSessionId!, ctx.run.id, tool, input, runActor(ctx))
+    // Juno's turns are Reins' since D36; a PM run here is history
+    if (role === 'pm' || !(toolsForJob(ctx.run) as readonly string[]).includes(tool)) throw new ToolError(toolRefusal(role, tool))
     const { db, blobs } = this.#d
     if (tool === 'get_attachment') return getAttachment(db, blobs, ctx.project!.id, z.object(toolDefinitions.get_attachment.input).parse(input).attachmentId)
     if (tool === 'get_design') {

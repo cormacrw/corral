@@ -16,18 +16,17 @@ import { HumanActions } from './human-actions.ts'
 import { LeaseReconcile } from './lease-reconcile.ts'
 import { MergeOrchestrator } from './merge.ts'
 import { Placement } from './placement.ts'
-import { PlanService } from './plan.ts'
 import { PlanProposals } from './plan-proposals.ts'
-import { PlanSessions } from './plan-sessions.ts'
-import { PmActions } from './pm-actions.ts'
 import { pmBoardTools } from './pm-board-tools.ts'
 import { pmCalls } from './pm-calls.ts'
 import { pmDecisions } from './pm-decisions.ts'
 import { pmDirectTools } from './pm-direct-tools.ts'
-import { PmDispatch } from './pm-dispatch.ts'
-import { PmToolRunner, PmTools } from './pm-tools.ts'
+import { PmToolRunner } from './pm-tools.ts'
 import { factoryTools } from './factory-tools.ts'
-import type { AppTool, AppToolbox } from '@corral/app-tools'
+import type { AppTool } from '@corral/app-tools'
+import type { Actor } from '@corral/core'
+import type { ReinsLink } from '@corral/reins'
+import { FactoryForReins } from './reins-link-service.ts'
 import { RecoveryPass } from './recovery-pass.ts'
 import { RunContexts } from './run-context.ts'
 import { RunEnding } from './run-ending.ts'
@@ -52,8 +51,10 @@ interface OrchestratorDeps {
   // Where people open Corral, for links in PR bodies
   publicUrl: string
   now?: () => Date
-  // Every other app's tools for the PM (D35)
-  toolbox?: AppToolbox
+  // Reins, where Juno's conversations and turns are (D36)
+  reins: ReinsLink
+  // Corral's one human, whose plan approvals Juno carries out (D1)
+  owner: Actor
 }
 
 type ActiveRuns = { runId: string, leaseEpoch: number }[]
@@ -78,18 +79,15 @@ export class Orchestrator implements RunnerHandlers {
   readonly epicMerges: EpicMerger
   readonly sweep: WorktreeSweep
   readonly commands: Commands
-  readonly sessions: PlanSessions
   readonly proposals: PlanProposals
-  readonly plans: PlanService
-  readonly pm: PmDispatch
   readonly human: HumanActions
   readonly recovery: RecoveryPass
   readonly scheduler: Scheduler
   readonly controls: Controls
-  readonly pmActions: PmActions
-  readonly pmTools: PmTools
-  // Factory's tools for any app's agent, at /api/agent-tools (D36)
+  // Factory's tools for Juno and any app's agent, at /api/agent-tools (D36)
   readonly appTools: AppTool[]
+  // What Reins asks Factory about its conversations (D36)
+  readonly forReins: FactoryForReins
   readonly leases: LeaseReconcile
   readonly exits: RunExits
   readonly tools: AgentTools
@@ -127,55 +125,33 @@ export class Orchestrator implements RunnerHandlers {
     }
     this.sweep = new WorktreeSweep({ db, runner, now })
     const commands = this.commands = new Commands({ db, events, blobs, runner, merges, now, wake, noticeTaskEdit: (taskId, edit, actor) => this.human.noticeTaskEdit(taskId, edit, actor) })
-    const sessions = this.sessions = new PlanSessions(db, events)
-    const proposals = this.proposals = new PlanProposals({ db, events, sessions, wake })
-    // A Plan session's turns are PM runs, and closing one stops its run
-    const plans = this.plans = new PlanService({
-      db, events, runner, sessions, proposals,
-      recoveryReady: taskIds => void this.scheduler.schedule(taskIds),
-      stopRun: (runId, actor) => this.human.stopRun(runId, actor),
-      startRun: (session, job) => this.pm.startPmRun(session, job)
-    })
-    const ending = this.ending = new RunEnding({ db, events, runner, transcripts, github, now, runs, plans, epicPrs, epicReviews, wake })
+    const proposals = this.proposals = new PlanProposals({ db, events, reins: deps.reins, wake })
+    this.forReins = new FactoryForReins({ db, events, proposals, recoveryReady: taskIds => void this.scheduler.schedule(taskIds) })
+    const ending = this.ending = new RunEnding({ db, events, runner, transcripts, github, now, runs, epicPrs, epicReviews, wake })
     const placement = this.placement = new Placement({ runner, gate, runs, ending })
     const jobs = this.jobs = new RunJobs({ db, github, runner, now, ending })
     const outcomes = this.outcomes = new RunOutcomes({ db, events, github, blobs, publicUrl, runs, ending })
     const fixes = this.fixes = new EpicFixes({ db, github, now, ending, publishEpic: id => epicPrs.publish(id) })
-    const pm = this.pm = new PmDispatch({ db, runner, gate, now, runs, ending, placement, merges: merging, toolbox: deps.toolbox })
-    const human = this.human = new HumanActions({ db, events, runner, github, now, runs, ending, plans, pm, merges, commands, wake })
-    const recovery = this.recovery = new RecoveryPass({
-      db, events, github, runner, now, pm, sessions,
-      publishRun: async (runId) => {
-        const ctx = await runs.load(runId)
-        if (ctx) await ending.publish(ctx)
-      }
-    })
-    const scheduler = this.scheduler = new Scheduler({ db, github, runner, gate, now, runs, ending, placement, jobs, epicPrs, epicReviews, fixes, pm, recovery })
-    const controls = this.controls = new Controls({ db, events, gate, now, runs, ending, scheduler, pm, merges: merging })
-    // Every PM tool, and the cards of those that ask the human first (D30):
-    // for Factory's own PM runs, and as Factory's app tools (D36)
+    const human = this.human = new HumanActions({ db, events, runner, github, now, runs, ending, reins: deps.reins, merges, commands, wake })
+    const recovery = this.recovery = new RecoveryPass({ db, events, github, runner, now, reins: deps.reins })
+    const scheduler = this.scheduler = new Scheduler({ db, github, runner, gate, now, runs, ending, placement, jobs, epicPrs, epicReviews, fixes, recovery })
+    const controls = this.controls = new Controls({ db, events, gate, now, runs, ending, scheduler, merges: merging })
+    // Every PM tool, and the cards of those that ask the human first (D30),
+    // as Factory's app tools for Juno in Reins (D36)
     const pmRunner = new PmToolRunner(db, {
-      ...pmBoardTools({ db, blobs, sessions, proposals, commands }),
-      ...pmDirectTools({ db, runner, transcripts, controls, human, plans, commands }),
+      ...pmBoardTools({ db, blobs, owner: deps.owner, proposals, commands }),
+      ...pmDirectTools({ db, runner, transcripts, controls, human, commands }),
       ...pmCalls({ db, runs, human, controls, commands }),
       ...pmDecisions({ db, human })
     })
     this.appTools = factoryTools(pmRunner)
-    const pmTools = this.pmTools = new PmTools({
-      db,
-      runner: pmRunner,
-      propose: (sessionId, runId, tool, prepared, actor) => this.pmActions.propose(sessionId, runId, tool, prepared, actor),
-      ...(deps.toolbox && { toolbox: deps.toolbox })
-    })
-    this.pmActions = new PmActions({ db, events, sessions, tools: pmTools })
     const leases = this.leases = new LeaseReconcile({ db, runner, transcripts, now, runs, ending })
-    this.exits = new RunExits({ db, events, transcripts, now, runs, ending, leases, plans, wake })
-    this.tools = new AgentTools({ db, blobs, publicUrl, runs, ending, jobs, outcomes, fixes, epicReviews, pmTools })
+    this.exits = new RunExits({ db, events, transcripts, now, runs, ending, leases, wake })
+    this.tools = new AgentTools({ db, blobs, publicUrl, runs, ending, jobs, outcomes, fixes, epicReviews })
   }
 
   // Called once at startup
   async init(): Promise<void> {
-    await this.pmActions.recoverInterrupted()
     await this.controls.init()
   }
 

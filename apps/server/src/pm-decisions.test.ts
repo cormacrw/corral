@@ -3,7 +3,7 @@ import { schema } from '@corral/db'
 import { and, eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createTestApp, type TestApp } from './test-app.ts'
-import { FakeRunner } from './fake-runner.ts'
+import { FakeRunner, type TurnJob } from './fake-runner.ts'
 
 const { acceptanceCriteria, auditLog, comments, designVersions, tasks } = schema
 
@@ -13,7 +13,7 @@ describe('PM tools for the Inbox, designs and agents', () => {
   const pmName = 'Planning agent'
   let t: TestApp
   let runner: FakeRunner
-  let job: RunJob
+  let job: TurnJob
   let session: PlanSessionDetail
   let slug: string
 
@@ -24,9 +24,9 @@ describe('PM tools for the Inbox, designs and agents', () => {
     const project = await t.createProject()
     await t.request('PATCH', `/api/projects/${project.slug}`, { paused: true })
     slug = project.slug
-    const response = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'What needs me?' })
+    const response = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'What needs me?' })
     session = await response.json() as PlanSessionDetail
-    job = (await runner.next('run.assign', m => m.job.planSessionId === session.id)).job
+    job = await runner.nextTurn(m => m.planSessionId === session.id)
     runner.send({ type: 'run.started', runId: job.runId, leaseEpoch: job.leaseEpoch, agentSessionId: 'pm-tools-session' })
   })
 
@@ -37,7 +37,7 @@ describe('PM tools for the Inbox, designs and agents', () => {
 
   const call = (tool: Parameters<FakeRunner['call']>[2], input: unknown) => runner.call(job.runId, job.leaseEpoch, tool, input)
   const inbox = async () => (await t.request('GET', '/api/inbox')).json() as Promise<Inbox>
-  const resolve = (id: string, decision: 'confirm' | 'cancel') => t.request('POST', `/api/plan/sessions/${session.id}/actions/${id}`, { decision })
+  const resolve = (id: string, decision: 'confirm' | 'cancel') => t.request('POST', `/api/reins/sessions/${session.id}/actions/${id}`, { decision })
   const statusOf = async (id: string) => (await t.db.select().from(tasks).where(eq(tasks.id, id)))[0]!
   async function task(set: Partial<typeof tasks.$inferInsert>, input: Parameters<TestApp['createTask']>[1] = {}) {
     const created = await t.createTask(slug, input)
@@ -285,7 +285,7 @@ describe('PM tools for the Inbox, designs and agents', () => {
       expect(await call('propose_plan', plan({ ref: open.ref, humanReview: false }))).toMatchObject({ ok: true })
       await t.db.update(tasks).set({ humanReview: true }).where(eq(tasks.id, open.id))
       const [row] = await t.db.select({ planId: schema.planTasks.planId }).from(schema.planTasks).where(eq(schema.planTasks.taskId, open.id))
-      const approved = await t.request('POST', `/api/plan/plans/${row!.planId}/approve`, { to: 'backlog' })
+      const approved = await t.request('POST', `/api/reins/plans/${row!.planId}/approve`, { to: 'backlog' })
       expect(approved.status).toBe(409)
       expect(await approved.json()).toMatchObject({ error: { code: 'plan_not_approvable', problems: [{ code: 'lowers_gate' }] } })
       expect(await statusOf(open.id)).toMatchObject({ humanReview: true })

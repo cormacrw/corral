@@ -18,12 +18,12 @@ it('attaches PM files to chat or a project task, validating scope, criteria and 
   const project = await t.createProject({ name: 'Test app', prefix: 'TA', repository: 'cormacrw/test-app', defaultBranch: 'main' })
   await t.request('PATCH', `/api/projects/${project.slug}`, { paused: true })
   const task = await t.createTask(project.slug)
-  const created = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Review the attached research' }).then(r => r.json()) as PlanSessionDetail
-  const job = (await runner.next('run.assign', m => m.job.role === 'pm')).job
+  const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Review the attached research' }).then(r => r.json()) as PlanSessionDetail
+  const job = await runner.nextTurn()
   const upload = { kind: 'text', note: 'Research notes', fileName: 'research.txt', contentType: 'text/plain', dataBase64: Buffer.from('PM research').toString('base64') }
   const chat = await runner.call(job.runId, job.leaseEpoch, 'attach_evidence', upload)
   expect(chat).toMatchObject({ ok: true, result: { id: expect.any(String) } })
-  const detail = await t.request('GET', `/api/plan/sessions/${created.id}`).then(r => r.json()) as PlanSessionDetail
+  const detail = await t.request('GET', `/api/reins/sessions/${created.id}`).then(r => r.json()) as PlanSessionDetail
   const text = detail.messages.at(-1)!.text
   expect(text).toContain('research.txt')
   expect(t.events.some(e => e.type === 'plan.message' && e.message.text === text)).toBe(true)

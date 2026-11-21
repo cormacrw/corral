@@ -1,19 +1,16 @@
 import { toWireReviewMode } from '@corral/contracts'
-import { approvedPlanSummary, markdownToRichText, richTextToMarkdown, taskRef } from '@corral/core'
+import { approvedPlanSummary, markdownToRichText, richTextToMarkdown, taskRef, type Actor } from '@corral/core'
 import { schema, type Database } from '@corral/db'
-import { and, asc, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNull, ne } from 'drizzle-orm'
 import { agentActivity, UnknownAgent } from './agent-activity.ts'
-import { attachEvidence, getAttachment, getDesign } from './agent-files.ts'
+import { getAttachment, getDesign } from './agent-files.ts'
 import { listTaskAttachments } from './attachments.ts'
-import { auditText } from './audit.ts'
 import type { BlobStore } from './blob-store.ts'
 import type { Commands } from './commands.ts'
 import { ApiFailure } from './errors.ts'
 import { parentFacts } from './parents.ts'
 import type { PlanProposals } from './plan-proposals.ts'
-import type { PlanSessions } from './plan-sessions.ts'
-import { pmRun, type PmToolHandlers } from './pm-tools.ts'
-import { askRecoveryQuestion } from './retry-recovery.ts'
+import type { PmToolHandlers } from './pm-tools.ts'
 import { findTaskByRef } from './task-rows.ts'
 import { loadTask } from './task-views.ts'
 import { ToolError } from './tool-error.ts'
@@ -21,21 +18,22 @@ import { ToolError } from './tool-error.ts'
 // The PM's board tools (flows.md §1): reading the board, commenting,
 // questions and plans. None of them approve, merge or change status.
 
-const { agents, auditLog, comments, epicDependencies, epics, plans, runs, taskDependencies, tasks } = schema
+const { agents, comments, epicDependencies, epics, messages, plans, runs, taskDependencies, tasks } = schema
 
 interface PmBoardToolsDeps {
   db: Database
   blobs: BlobStore
-  sessions: Pick<PlanSessions, 'post'>
+  // Corral's one human, whose approval Juno carries out (D1)
+  owner: Actor
   proposals: Pick<PlanProposals, 'propose' | 'approve'>
   commands: Pick<Commands, 'addComment' | 'createTask'>
 }
 
-type BoardTool = 'list_tasks' | 'get_task' | 'add_comment' | 'get_run_outcomes' | 'get_agent_activity' | 'ask_question' | 'propose_plan' | 'approve_plan' | 'flag_stale_docs'
-  | 'attach_evidence' | 'get_attachment' | 'get_design'
+type BoardTool = 'list_tasks' | 'get_task' | 'add_comment' | 'get_run_outcomes' | 'get_agent_activity' | 'propose_plan' | 'approve_plan' | 'flag_stale_docs'
+  | 'get_attachment' | 'get_design'
 
 export function pmBoardTools(deps: PmBoardToolsDeps): Pick<PmToolHandlers, BoardTool> {
-  const { db, blobs, sessions, proposals, commands } = deps
+  const { db, blobs, proposals, commands } = deps
   return {
     list_tasks: {
       async run({ input: { status, epic, parent, query, includeMerged }, project }) {
@@ -134,39 +132,28 @@ export function pmBoardTools(deps: PmBoardToolsDeps): Pick<PmToolHandlers, Board
       }
     },
 
-    ask_question: {
-      async run(call) {
-        const { input: { question, recommendation, options, retryOptions }, conversation: { id: sessionId } } = call
-        const runId = pmRun(call)
-        if (retryOptions?.some(choice => ![...(options ?? []), recommendation].includes(choice))) throw new ToolError('retryOptions must name exact answer options or the recommendation.')
-        // The session now has a question: its Inbox item moves up (D11)
-        const message = await sessions.post(sessionId, { role: 'pm', kind: 'question', text: question, recommendation, options }, { runId, unread: false })
-        await askRecoveryQuestion(db, sessionId, message.id, retryOptions ?? [])
-        return { result: { ok: true, message: 'The question is shown to the human. Finish your turn; their answer arrives as the next message.' } }
-      }
-    },
-
     propose_plan: {
       async run({ input, project, conversation, runId, actor }) {
         return { result: await proposals.propose(conversation, project, runId, input, actor) }
       }
     },
 
-    // The human's approval, given in chat and carried out by the PM. It's
-    // recorded as the human's, via this run, and only counts if they wrote
-    // after the plan was proposed: the PM can't approve a plan unseen. The
-    // audit entry is what names the human; the message row doesn't.
+    // The human's approval, given in chat and carried out by Juno. It's
+    // recorded as the human's, via this turn, and only counts if they wrote
+    // after the plan was proposed: Juno can't approve a plan unseen. Reins'
+    // messages say who wrote last (one database, D35); Corral's one human is
+    // whose approval it is (D1).
     approve_plan: {
       async run({ input: { to }, conversation: { id: sessionId }, runId }) {
         const [latest] = await db.select().from(plans).where(eq(plans.sessionId, sessionId)).orderBy(desc(plans.version)).limit(1)
         if (!latest || latest.status !== 'proposed') throw new ToolError('There is no plan waiting for approval in this conversation.')
-        const [said] = await db.select({ actor: auditLog.actor, createdAt: auditLog.createdAt }).from(auditLog)
-          .where(and(eq(auditLog.action, 'plan.message'), sql`${auditText('plan.message', 'sessionId')} = ${sessionId}`))
-          .orderBy(desc(auditLog.createdAt)).limit(1)
-        if (!said || said.actor.kind !== 'human' || said.createdAt < latest.createdAt) {
+        const [said] = await db.select({ role: messages.role, createdAt: messages.createdAt }).from(messages)
+          .where(and(eq(messages.sessionId, sessionId), inArray(messages.role, ['human', 'thread']), eq(messages.kind, 'message')))
+          .orderBy(desc(messages.createdAt)).limit(1)
+        if (!said || said.role !== 'human' || said.createdAt < latest.createdAt) {
           throw new ToolError('Not approved. The human hasn\'t replied since this plan was proposed; only approve when their latest message asks you to.')
         }
-        const approved = await proposals.approve(latest.id, said.actor, to, runId ? { runId } : null).catch((error: unknown) => {
+        const approved = await proposals.approve(latest.id, deps.owner, to, runId ? { runId } : null).catch((error: unknown) => {
           if (error instanceof ApiFailure && error.body.code === 'plan_not_approvable') {
             throw new ToolError(`The plan was not approved and nothing was changed: ${error.body.problems.map(p => p.message).join(' ')} Tell the human, and propose a new version without these revisions.`)
           }
@@ -185,21 +172,6 @@ export function pmBoardTools(deps: PmBoardToolsDeps): Pick<PmToolHandlers, Board
           acceptanceCriteria: ['The documentation matches the code it describes']
         }, actor)
         return { result: { ok: true, taskRef: task.ref } }
-      }
-    },
-
-    // To a task of the project, or to the conversation, shown in the chat
-    attach_evidence: {
-      async run(call) {
-        const { input: { evidence: input, taskRef: ref }, project, conversation: { id: sessionId } } = call
-        const runId = pmRun(call)
-        if (ref) return { result: await attachEvidence(db, blobs, { runId, task: await findTaskByRef(db, project, ref) }, input) }
-        if (input.criterionId) throw new ToolError('Pass taskRef to attach evidence for a criterion')
-        const [run] = await db.select({ task: tasks }).from(runs).leftJoin(tasks, eq(tasks.id, runs.taskId)).where(eq(runs.id, runId))
-        const attached = await attachEvidence(db, blobs, { runId, task: run?.task ?? null }, input)
-        const label = (input.kind === 'note' ? 'Evidence' : input.fileName).replace(/[[\]\\]/g, '')
-        await sessions.post(sessionId, { role: 'pm', kind: 'message', text: input.kind === 'note' ? input.note : `${input.note}\n\n[${label}](/api/evidence/${attached.id}/file)` }, { runId, unread: false })
-        return { result: attached }
       }
     },
 

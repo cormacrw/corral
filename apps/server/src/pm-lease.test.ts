@@ -4,9 +4,9 @@ import { schema } from '@corral/db'
 import { and, eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createTestApp, type TestApp } from './test-app.ts'
-import { FakeRunner } from './fake-runner.ts'
+import { FakeRunner, type TurnJob } from './fake-runner.ts'
 
-const { planMessages, planSessions, runs } = schema
+const { messages: conversationMessages, conversations, runs } = schema
 
 // A PM turn the server has to end itself: its run.ended will never count, so
 // the session hears from here, and an orphan can't hold anything up
@@ -24,15 +24,15 @@ describe('PM turns the runner lost', () => {
     await t?.close()
   })
 
-  async function turn(): Promise<RunJob> {
+  async function turn(): Promise<TurnJob> {
     const project = await t.createProject()
-    const created = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan it' }).then(r => r.json()) as PlanSessionDetail
-    return (await runner.next('run.assign', m => m.job.planSessionId === created.id)).job
+    const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan it' }).then(r => r.json()) as PlanSessionDetail
+    return await runner.nextTurn(m => m.planSessionId === created.id)
   }
 
   const run = async (id: string) => (await t.db.select().from(runs).where(eq(runs.id, id)))[0]!
-  const errors = (job: RunJob) => t.db.select().from(planMessages).where(and(eq(planMessages.sessionId, job.planSessionId!), eq(planMessages.kind, 'error')))
-  const unread = async (job: RunJob) => (await t.db.select().from(planSessions).where(eq(planSessions.id, job.planSessionId!)))[0]!.unread
+  const errors = (job: TurnJob) => t.db.select().from(conversationMessages).where(and(eq(conversationMessages.sessionId, job.planSessionId!), eq(conversationMessages.kind, 'error')))
+  const unread = async (job: TurnJob) => (await t.db.select().from(conversations).where(eq(conversations.id, job.planSessionId!)))[0]!.unread
   const later = (ms: number) => {
     t.clock.now = new Date(t.clock.now.getTime() + ms)
   }
@@ -46,7 +46,7 @@ describe('PM turns the runner lost', () => {
     expect((await runner.next('run.stop', m => m.runId === job.runId)).reason).toMatch(/lease expired/i)
     expect((await errors(job)).map(m => m.text)).toEqual([expect.stringContaining('lease expired')])
     expect(await unread(job)).toBe(true)
-    expect((await t.request('POST', `/api/plan/sessions/${job.planSessionId}/messages`, { text: 'Again' })).status).toBe(201)
+    expect((await t.request('POST', `/api/reins/sessions/${job.planSessionId}/messages`, { text: 'Again' })).status).toBe(201)
     await t.orchestrator.controls.holdForUpdate()
     t.orchestrator.controls.releaseUpdate()
   })
@@ -75,7 +75,7 @@ describe('PM turns the runner lost', () => {
     const job = await turn()
     await t.transcripts.append(job.runId, [{ type: 'message', text: 'Half an answer' }])
     await t.orchestrator.controls.stopAll(t.actor)
-    const said = await t.db.select().from(planMessages).where(and(eq(planMessages.runId, job.runId)))
+    const said = await t.db.select().from(conversationMessages).where(and(eq(conversationMessages.runId, job.runId)))
     expect(said).toMatchObject([{ kind: 'message', text: 'Half an answer' }])
     expect(await unread(job)).toBe(true)
     await t.orchestrator.controls.resumeAll(t.actor)
@@ -101,8 +101,8 @@ describe('PM turns the runner lost', () => {
       return live(message, id)
     })
     const sessions: PlanSessionDetail[] = []
-    for (const project of held) sessions.push(await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan it' }).then(r => r.json()) as PlanSessionDetail)
-    const assigned = await runner.next('run.assign', m => m.job.planSessionId === sessions[1]!.id || m.job.planSessionId === sessions[0]!.id)
+    for (const project of held) sessions.push(await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan it' }).then(r => r.json()) as PlanSessionDetail)
+    const assigned = await runner.nextTurn(m => m.planSessionId === sessions[1]!.id || m.planSessionId === sessions[0]!.id)
     spy.mockRestore()
     const lost = sessions.find(s => s.id !== assigned.job.planSessionId)!
     await vi.waitFor(async () => {

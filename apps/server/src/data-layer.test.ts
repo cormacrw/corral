@@ -14,7 +14,7 @@ import { deleteTaskRows } from './tasks.ts'
 import { loadTask, loadTasks } from './task-views.ts'
 import { epicInboxItems, unclaimedEpicItems } from './inbox-epics.ts'
 
-const { agents, auditLog, comments, epics, inboxMessages, planMessages, planSessions, reviews, runs, tasks } = schema
+const { agents, auditLog, comments, epics, inboxMessages, messages: conversationMessages, conversations, reviews, runs, tasks } = schema
 const system = { kind: 'system', component: 'server' } as const
 
 describe.each(['pglite', 'postgres'] as const)('the data layer on %s', (driver) => {
@@ -141,10 +141,10 @@ describe.each(['pglite', 'postgres'] as const)('the data layer on %s', (driver) 
     expect((await unclaimedEpicItems(t.db, conflict!.id)).map(p => p.arrival)).toEqual([`${conflict!.id}:epic_conflict:audit-${entry!.id}`])
     expect((await epicInboxItems(t.db)).map(i => i.subject)).toEqual(['Conflicted'])
 
-    const [session] = await t.db.insert(planSessions).values({ projectId: project.id, title: 'Reply', createdBy: t.actor, unread: true }).returning()
-    await t.db.insert(planMessages).values({ sessionId: session!.id, role: 'pm', text: 'Done' })
-    const [quiet] = await t.db.insert(planSessions).values({ projectId: project.id, title: 'Quiet', createdBy: t.actor, unread: true }).returning()
-    await t.db.insert(planMessages).values({ sessionId: quiet!.id, role: 'human', text: 'Hello' })
+    const [session] = await t.db.insert(conversations).values({ projectId: project.id, title: 'Reply', createdBy: t.actor, unread: true }).returning()
+    await t.db.insert(conversationMessages).values({ sessionId: session!.id, role: 'pm', text: 'Done' })
+    const [quiet] = await t.db.insert(conversations).values({ projectId: project.id, title: 'Quiet', createdBy: t.actor, unread: true }).returning()
+    await t.db.insert(conversationMessages).values({ sessionId: quiet!.id, role: 'human', text: 'Hello' })
     const task = await t.createTask(project.slug)
     await setStatus(task.id, 'human_review')
 
@@ -174,7 +174,7 @@ describe.each(['pglite', 'postgres'] as const)('the data layer on %s', (driver) 
   })
 
   it('answers 404 for a malformed ID in a URL', async () => {
-    for (const path of ['/api/runs/nope', '/api/runs/nope/transcript', '/api/evidence/nope/file', '/api/plan/sessions/nope', '/api/runs?agentId=nope']) {
+    for (const path of ['/api/runs/nope', '/api/runs/nope/transcript', '/api/evidence/nope/file', '/api/reins/sessions/nope', '/api/runs?agentId=nope']) {
       expect((await t.request('GET', path)).status, path).toBe(404)
     }
     expect((await t.request('POST', '/api/inbox/nope/actions', { action: 'send_back' })).status).toBe(404)

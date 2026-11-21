@@ -43,7 +43,7 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     await fail(second)
     const stop = (await row(setup.task.id)).retryStop!
     expect(stop).toMatchObject({ capped: false, sessionId: expect.any(String) })
-    const pm = (await runner.next('run.assign', m => m.job.planSessionId === stop.sessionId)).job
+    const pm = await runner.nextTurn(m => m.planSessionId === stop.sessionId)
     return { ...setup, pm, stop }
   }
   const mine = async (projectId: string) => (await t.request('GET', '/api/inbox').then(r => r.json()) as Inbox).needsYou.filter(i => i.project?.id === projectId)
@@ -111,7 +111,7 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     await fail((await runner.next('run.assign', m => m.job.taskId === first.task.id)).job)
     const stop = (await row(first.task.id)).retryStop!
     expect(stop.sessionId).not.toBe(first.stop.sessionId)
-    await finishPm((await runner.next('run.assign', m => m.job.planSessionId === stop.sessionId)).job, 'Nothing to add.')
+    await finishPm(await runner.nextTurn(m => m.planSessionId === stop.sessionId), 'Nothing to add.')
     const [item] = await mine(first.project.id) as TaskInboxItem[]
     expect(item).toMatchObject({ type: 'stopped' })
     expect(item!.body).not.toContain('Findings from the first stop')
@@ -144,7 +144,7 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     }
     const stop = (await row(task.id)).retryStop!
     expect(stop).toMatchObject({ status: 'agent_review', sessionId: expect.any(String) })
-    return { task, project, stop, pm: (await runner.next('run.assign', m => m.job.planSessionId === stop.sessionId)).job }
+    return { task, project, stop, pm: await runner.nextTurn(m => m.planSessionId === stop.sessionId) }
   }
 
   it('lists an agent_review stop and retries the reviewer without moving its status', async () => {
@@ -228,7 +228,7 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     runner.send({ type: 'run.events', runId: pm.runId, leaseEpoch: pm.leaseEpoch, events: [{ type: 'message', text: 'Waiting for your recovery decision.' }] })
     runner.send({ type: 'run.ended', runId: pm.runId, leaseEpoch: pm.leaseEpoch, exit: { kind: 'exited', code: 0 }, headSha: null })
     await expect.poll(async () => (await t.db.select().from(runs).where(eq(runs.id, pm.runId)))[0]!.state).toBe('completed')
-    expect((await t.request('POST', `/api/plan/sessions/${stop.sessionId}/messages`, { text: 'Unarchive and retry' })).status).toBe(201)
+    expect((await t.request('POST', `/api/reins/sessions/${stop.sessionId}/messages`, { text: 'Unarchive and retry' })).status).toBe(201)
     await t.orchestrator.scheduler.schedule()
     expect((await runner.next('run.assign', m => m.job.taskId === task.id)).job.role).toBe('developer')
   })
@@ -259,7 +259,7 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     expect(await mine(project.id)).toMatchObject([{ id: task.id, type: 'failed' }])
     await t.db.update(agents).set({ paused: false }).where(eq(agents.role, 'pm'))
     await t.orchestrator.scheduler.schedule()
-    const pm = (await runner.next('run.assign', m => m.job.planSessionId === sessionId)).job
+    const pm = await runner.nextTurn(m => m.planSessionId === sessionId)
     expect(await mine(project.id)).toEqual([])
     expect(await runner.call(pm.runId, pm.leaseEpoch, 'add_comment', { taskRef: task.ref, body: 'The base branch was force-pushed.' })).toMatchObject({ ok: true })
     await finishPm(pm)
@@ -310,10 +310,10 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     const { task, job } = await assigned(1)
     await fail(job)
     const stop = (await row(task.id)).retryStop!
-    const pm = (await runner.next('run.assign', m => m.job.planSessionId === stop.sessionId)).job
+    const pm = await runner.nextTurn(m => m.planSessionId === stop.sessionId)
     expect(await runner.call(pm.runId, pm.leaseEpoch, 'ask_question', { question: 'Blocked by exhausted recovery. Retry after the repair?', options: ['Retry', 'Leave stopped'], retryOptions: ['Retry'] })).toMatchObject({ ok: true })
     await finishPm(pm)
-    expect((await t.request('POST', `/api/plan/sessions/${stop.sessionId}/messages`, { text: 'Retry' })).status).toBe(201)
+    expect((await t.request('POST', `/api/reins/sessions/${stop.sessionId}/messages`, { text: 'Retry' })).status).toBe(201)
     await t.orchestrator.scheduler.schedule()
     expect(await row(task.id)).toMatchObject({ status: 'in_progress', failedRuns: 0, retryStop: null })
     expect((await runner.next('run.assign', m => m.job.taskId === task.id)).job.role).toBe('developer')
@@ -323,19 +323,19 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     const { task, job } = await assigned(1)
     await fail(job)
     const stop = (await row(task.id)).retryStop!
-    const pm = (await runner.next('run.assign', m => m.job.planSessionId === stop.sessionId)).job
+    const pm = await runner.nextTurn(m => m.planSessionId === stop.sessionId)
     expect(await runner.call(pm.runId, pm.leaseEpoch, 'ask_question', { question: 'Blocked by exhausted recovery. Decision: retry or leave stopped?', recommendation: 'Retry', options: ['Retry', 'Leave stopped'], retryOptions: ['Retry'] })).toMatchObject({ ok: true })
     await finishPm(pm)
-    expect((await t.request('POST', `/api/plan/sessions/${stop.sessionId}/messages`, { text })).status).toBe(201)
+    expect((await t.request('POST', `/api/reins/sessions/${stop.sessionId}/messages`, { text })).status).toBe(201)
     await t.orchestrator.scheduler.schedule()
     expect(await row(task.id)).toMatchObject({ status: 'failed', failedRuns: 1, retryStop: { runId: job.runId } })
     expect((await t.db.select().from(runs).where(eq(runs.taskId, task.id))).filter(r => r.role === 'developer')).toHaveLength(1)
-    const continuation = (await runner.next('run.assign', m => m.job.planSessionId === stop.sessionId)).job
+    const continuation = await runner.nextTurn(m => m.planSessionId === stop.sessionId)
     expect((await t.request('GET', '/api/inbox').then(r => r.json()) as Inbox).needsYou.filter(i => i.project?.id === task.projectId)).toMatchObject([{ id: task.id, type: 'failed' }])
     await finishPm(continuation)
     expect((await t.request('GET', '/api/inbox').then(r => r.json()) as Inbox).needsYou.filter(i => i.project?.id === task.projectId)).toMatchObject([{ id: task.id, type: 'failed' }])
     // A matching word after the pending question has been answered is not authorization.
-    expect((await t.request('POST', `/api/plan/sessions/${stop.sessionId}/messages`, { text: 'Retry' })).status).toBe(201)
+    expect((await t.request('POST', `/api/reins/sessions/${stop.sessionId}/messages`, { text: 'Retry' })).status).toBe(201)
     expect((await row(task.id)).status).toBe('failed')
   })
 
@@ -352,7 +352,7 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
       const entered = transitions.find(entry => entry.action === 'task.transition' && (entry.detail as { to?: string }).to === 'failed')!
       await t.db.insert(schema.inboxMessages).values({ arrival: `${task.id}:failed:audit-${entered.id}`, message: 'No findings were recorded.' }).onConflictDoUpdate({ target: schema.inboxMessages.arrival, set: { message: 'No findings were recorded.' } })
     }
-    const pm = (await runner.next('run.assign', m => m.job.planSessionId === stop.sessionId)).job
+    const pm = await runner.nextTurn(m => m.planSessionId === stop.sessionId)
     const findings = 'The parser supports both formats. Resolve the format requirement before another attempt.'
     expect(await runner.call(pm.runId, pm.leaseEpoch, 'add_comment', { taskRef: task.ref, body: findings })).toMatchObject({ ok: true })
     expect((await t.request('GET', '/api/inbox').then(r => r.json()) as Inbox).needsYou.filter(i => i.project?.id === task.projectId)).toEqual([])
@@ -371,7 +371,7 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     const { task, job } = await assigned(1)
     await fail(job)
     const stop = (await row(task.id)).retryStop!
-    const pm = (await runner.next('run.assign', m => m.job.planSessionId === stop.sessionId)).job
+    const pm = await runner.nextTurn(m => m.planSessionId === stop.sessionId)
     expect(await runner.call(pm.runId, pm.leaseEpoch, 'propose_plan', { title: 'Repair the parser', summary: 'Fix the implementation before retrying.', tasks: [{ key: 'parser', title: 'Repair the parser', type: 'bug', description: 'Read the configured target branch.', acceptanceCriteria: ['Reads the configured target branch.'] }] })).toMatchObject({ ok: true })
     await finishPm(pm)
     const mine = (await t.request('GET', '/api/inbox').then(r => r.json()) as Inbox).needsYou.filter(i => i.project?.id === task.projectId)
@@ -462,7 +462,7 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     await t.orchestrator.scheduler.schedule()
     const taskRow = await row(task.id)
     expect(taskRow).toMatchObject({ status: 'blocked', retryStop: { sessionId: expect.any(String) } })
-    const pm = (await runner.next('run.assign', m => m.job.planSessionId === taskRow.retryStop!.sessionId)).job
+    const pm = await runner.nextTurn(m => m.planSessionId === taskRow.retryStop!.sessionId)
     expect(pm.prompt).toContain(task.ref)
     expect((await t.request('GET', '/api/inbox').then(r => r.json()) as Inbox).needsYou.some(i => i.taskId === task.id)).toBe(false)
   })
@@ -472,7 +472,7 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     expect(await runner.call(job.runId, job.leaseEpoch, 'report_outcome', { outcome: 'stuck', note: 'Which format?', summary: 'CSV or JSON?' })).toMatchObject({ ok: true })
     await t.orchestrator.scheduler.schedule()
     const stopped = await row(task.id)
-    const pm = (await runner.next('run.assign', m => m.job.planSessionId === stopped.retryStop!.sessionId)).job
+    const pm = await runner.nextTurn(m => m.planSessionId === stopped.retryStop!.sessionId)
     runner.send({ type: 'run.started', runId: pm.runId, leaseEpoch: pm.leaseEpoch, agentSessionId: 'triage' })
     expect(await runner.call(pm.runId, pm.leaseEpoch, 'act_on_inbox', { taskRef: task.ref, action: 'clarify', text: 'Use JSON' })).toMatchObject({ ok: true, result: { status: 'in_progress' } })
     expect(await row(task.id)).toMatchObject({ status: 'in_progress', retryStop: null })

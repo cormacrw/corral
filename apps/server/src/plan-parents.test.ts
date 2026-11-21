@@ -29,14 +29,14 @@ describe('plans with tasks with subtasks', () => {
     return { project, ...await turn(project.id, on) }
   }
   async function turn(projectId: string, on: FakeRunner = runner) {
-    const created = await t.request('POST', '/api/plan/sessions', { projectId, text: 'Plan it' }).then(r => r.json()) as PlanSessionDetail
-    const { job } = await on.next('run.assign', m => m.job.planSessionId === created.id)
+    const created = await t.request('POST', '/api/reins/sessions', { projectId, text: 'Plan it' }).then(r => r.json()) as PlanSessionDetail
+    const job = await on.nextTurn(m => m.planSessionId === created.id)
     const propose = (input: Record<string, unknown>) => on.call(job.runId, job.leaseEpoch, 'propose_plan', { title: 'Plan', ...input })
-    const plans = async () => (await t.request('GET', `/api/plan/sessions/${created.id}`).then(r => r.json()) as PlanSessionDetail).plans
+    const plans = async () => (await t.request('GET', `/api/reins/sessions/${created.id}`).then(r => r.json()) as PlanSessionDetail).plans
     return { session: created, job, propose, plans }
   }
   const listed = (slug: string) => t.request('GET', `/api/projects/${slug}/tasks`).then(r => r.json()) as Promise<Task[]>
-  const approve = async (plans: () => Promise<{ id: string }[]>, to = 'backlog') => t.request('POST', `/api/plan/plans/${(await plans()).at(-1)!.id}/approve`, { to })
+  const approve = async (plans: () => Promise<{ id: string }[]>, to = 'backlog') => t.request('POST', `/api/reins/plans/${(await plans()).at(-1)!.id}/approve`, { to })
 
   it('makes a task of two or more subtasks, and takes no task for a single unit of work', async () => {
     const { project, propose, plans } = await start()
@@ -90,7 +90,7 @@ describe('plans with tasks with subtasks', () => {
     const { project, propose, plans } = await start()
     const big = await t.createTask(project.slug, { title: 'Big one' })
     await propose({ parents: [{ key: 'p', ref: big.ref }], tasks: [item('a', { parent: 'p' }), item('b', { parent: 'p' })] })
-    expect((await t.request('POST', `/api/plan/plans/${(await plans()).at(-1)!.id}/discard`)).status).toBe(200)
+    expect((await t.request('POST', `/api/reins/plans/${(await plans()).at(-1)!.id}/discard`)).status).toBe(200)
     expect((await t.db.select().from(tasks).where(eq(tasks.id, big.id)))[0]).toMatchObject({ status: 'backlog', deletedAt: null })
     expect(await t.db.select().from(epics).where(eq(epics.projectId, project.id))).toEqual([])
   })

@@ -27,7 +27,7 @@ interface EndingRun {
 type RunFields = Partial<typeof runs.$inferInsert>
 
 function runEndValues(end: RunEnd, endedAt: Date): RunFields {
-  return { endedAt, pmJob: null, ...end }
+  return { endedAt, ...end }
 }
 
 // The only way a run ends: if it is still active, records the end and the

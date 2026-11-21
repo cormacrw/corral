@@ -1,10 +1,10 @@
-import { toolRefusal, type RunEvent, type RunJob } from '@corral/contracts'
+import { toolRefusal, type RunEvent } from '@corral/contracts'
 import { schema } from '@corral/db'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { transcriptExcerpt } from './pm-direct-tools.ts'
 import { createTestApp, type TestApp } from './test-app.ts'
-import { FakeRunner } from './fake-runner.ts'
+import { FakeRunner, type TurnJob } from './fake-runner.ts'
 
 const { agents, auditLog, epics, runs, tasks } = schema
 
@@ -14,7 +14,7 @@ const transcriptOf = (events: RunEvent[]) => new TextEncoder().encode(events.map
 describe('list_runs and get_run', () => {
   let t: TestApp
   let runner: FakeRunner
-  let pm: RunJob
+  let pm: TurnJob
   let reviewer: typeof agents.$inferSelect
   let developer: typeof agents.$inferSelect
   let failedReview: typeof runs.$inferSelect
@@ -35,9 +35,9 @@ describe('list_runs and get_run', () => {
     reviewer = all.find(a => a.role === 'reviewer')!
     developer = all.find(a => a.role === 'developer')!
     const home = await t.createProject({ name: 'Planning project' })
-    const res = await t.request('POST', '/api/plan/sessions', { projectId: home.id, text: 'Why did the review fail?' })
+    const res = await t.request('POST', '/api/reins/sessions', { projectId: home.id, text: 'Why did the review fail?' })
     expect(res.status).toBe(201)
-    pm = (await runner.next('run.assign', m => m.job.role === 'pm')).job
+    pm = await runner.nextTurn()
     runner.send({ type: 'run.started', runId: pm.runId, leaseEpoch: pm.leaseEpoch, agentSessionId: 'sess' })
     await vi.waitFor(async () => expect((await t.db.select().from(runs).where(eq(runs.id, pm.runId)))[0]?.state).toBe('running'), { timeout: 5000 })
 

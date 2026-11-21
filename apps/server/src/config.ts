@@ -14,9 +14,14 @@ interface ServerConfig {
   // The token Corral's apps share (CORRAL_STABLE_APP_TOKEN), which other apps
   // also call Factory's agent tools with (D36). Unset: those are refused.
   appToken: string | undefined
-  // Other apps whose agent tools the PM gets, `name=url` pairs (D35); they
+  // Other apps whose agent tools Juno gets, `name=url` pairs (D35); they
   // check the same app token
   appTools: { app: string, url: string }[]
+  // The standalone Reins server (D36), which needs the app token. Unset:
+  // Reins runs inside this process, as in tests and the demo.
+  reinsUrl: string | undefined
+  // How long a conversation's CLI process outlives its turn, for embedded Reins
+  warmSeconds: number
   // Holds pgdata/ and blobs/ (docs/architecture.md, Layout on disk)
   dataDir: string
   host: string
@@ -47,8 +52,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   if (stableUrl && env.CORRAL_RUNNER_LISTEN) {
     throw new Error('CORRAL_RUNNER_LISTEN is for an embedded Stable; with CORRAL_STABLE_URL runners dial the Stable service')
   }
+  const reinsUrl = env.CORRAL_REINS_URL || undefined
+  if (reinsUrl && !env.CORRAL_STABLE_APP_TOKEN) {
+    throw new Error('CORRAL_STABLE_APP_TOKEN is required for CORRAL_REINS_URL: Factory and Reins call each other with it')
+  }
   return {
     runnerToken,
+    reinsUrl,
+    warmSeconds: parseWarmSeconds(env.CORRAL_PM_WARM_SECONDS),
     stable: stableUrl ? { url: stableUrl, appToken: env.CORRAL_STABLE_APP_TOKEN! } : undefined,
     appToken: env.CORRAL_STABLE_APP_TOKEN || undefined,
     appTools: parseAppTools(env.CORRAL_APP_TOOLS),
@@ -63,6 +74,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     slowRequestMs: parseThreshold(env.CORRAL_SLOW_REQUEST_MS, 500),
     slowQueryMs: parseThreshold(env.CORRAL_SLOW_QUERY_MS, DEFAULT_SLOW_QUERY_MS)
   }
+}
+
+export function parseWarmSeconds(value: string | undefined): number {
+  if (value === undefined || value === '') return 300
+  const seconds = Number(value)
+  if (!Number.isInteger(seconds) || seconds < 0) throw new Error(`CORRAL_PM_WARM_SECONDS must be a whole number of seconds, got "${value}"`)
+  return seconds
 }
 
 function parseAppTools(value: string | undefined): { app: string, url: string }[] {

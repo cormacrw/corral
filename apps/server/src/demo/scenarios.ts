@@ -242,7 +242,7 @@ async function wishlistParent(t: Seeder, shop: Project): Promise<void> {
   await t.pmReply(job, 'Here is a plan for the wishlist: one task with three subtasks. The store comes first; the heart button and the wishlist page can then go in parallel. You review the whole thing once, as the task\'s PR, rather than three times.')
   await t.advance('15m')
   const [plan] = (await t.session(session.id)).plans
-  await t.request('POST', `/api/plan/plans/${plan!.id}/approve`, { to: 'ready' })
+  await t.request('POST', `/api/reins/plans/${plan!.id}/approve`, { to: 'ready' })
   await t.advance('10m')
 
   const parentTasks = await t.db.select().from(schema.tasks).where(eq(schema.tasks.projectId, shop.id))
@@ -716,7 +716,7 @@ async function planConversations(t: Seeder, notes: Project): Promise<void> {
   // A global conversation, across projects
   const status = await t.planSession({ text: 'What did the team get done this week?' })
   await t.pmReply(status.job, 'This week on **Storefront**: lazy-loaded product images (LCP 3.1 s → 1.7 s), the review summary, the email currency fix after a second review round, and the whole Wishlist task, whose PR is waiting for you in the Inbox. Apple Pay failed three times on domain verification and needs someone with Stripe dashboard access, and the warehouse sync is blocked on which credentials to use.\n\nOn **Field Notes**: the Expo setup and search are merged, design v2 of the notes screens is ready for you, and the CRDT spike recommends Yjs. I\'ve drafted the offline sync plan from it.')
-  await t.request('POST', `/api/plan/sessions/${status.session.id}/read`)
+  await t.request('POST', `/api/reins/sessions/${status.session.id}/read`)
   await t.advance('30m')
 }
 

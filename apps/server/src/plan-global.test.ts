@@ -1,9 +1,9 @@
-import type { Inbox, PlanSessionDetail, RunJob, Task } from '@corral/contracts'
+import type { Inbox, PlanSessionDetail, Task } from '@corral/contracts'
 import { schema } from '@corral/db'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createTestApp, type TestApp } from './test-app.ts'
-import { FakeRunner } from './fake-runner.ts'
+import { FakeRunner, type TurnJob } from './fake-runner.ts'
 
 // Real HTTP and fenced runner tool requests against an isolated database.
 describe('global and project Plan sessions', () => {
@@ -22,14 +22,14 @@ describe('global and project Plan sessions', () => {
     expect(response.ok).toBe(true)
     return response.json() as Promise<unknown>
   }
-  function call(job: RunJob, tool: Parameters<FakeRunner['call']>[2], input: unknown) {
+  function call(job: TurnJob, tool: Parameters<FakeRunner['call']>[2], input: unknown) {
     return runner.call(job.runId, job.leaseEpoch, tool, input)
   }
-  async function finish(job: RunJob, reply: string) {
+  async function finish(job: TurnJob, reply: string) {
     runner.send({ type: 'run.events', runId: job.runId, leaseEpoch: job.leaseEpoch, events: [{ type: 'message', text: reply }] })
     runner.send({ type: 'run.ended', runId: job.runId, leaseEpoch: job.leaseEpoch, exit: { kind: 'exited', code: 0 }, headSha: null })
     await expect.poll(async () => {
-      const session = await t.request('GET', `/api/plan/sessions/${job.planSessionId}`).then(r => r.json()) as PlanSessionDetail
+      const session = await t.request('GET', `/api/reins/sessions/${job.planSessionId}`).then(r => r.json()) as PlanSessionDetail
       return session.activeRunId === null && session.messages.some(m => m.text === reply)
     }).toBe(true)
   }
@@ -39,7 +39,7 @@ describe('global and project Plan sessions', () => {
     await request('PATCH', `/projects/${project.slug}`, { paused: true })
     const existing = await t.createTask(project.slug)
     const session = await request('POST', '/plan/sessions', { projectId: null, text: 'Plan for another project' }) as PlanSessionDetail
-    const job = (await runner.next('run.assign', m => m.job.planSessionId === session.id)).job
+    const job = await runner.nextTurn(m => m.planSessionId === session.id)
     const proposal = await call(job, 'propose_plan', {
       project: project.slug, title: 'A global plan',
       tasks: [{ key: 'one', title: 'New draft', type: 'task', description: 'Build a screen', acceptanceCriteria: ['The screen opens'] }]
@@ -59,7 +59,7 @@ describe('global and project Plan sessions', () => {
     await request('PATCH', `/projects/${project.slug}`, { paused: true })
     const task = await t.createTask(project.slug, { title: 'Delete me' })
     const session = await request('POST', '/plan/sessions', { text: 'Tidy the board' }) as PlanSessionDetail
-    const job = (await runner.next('run.assign', m => m.job.planSessionId === session.id)).job
+    const job = await runner.nextTurn(m => m.planSessionId === session.id)
     const proposal = await call(job, 'delete_task', { project: project.slug, taskRef: task.ref })
     expect(proposal).toMatchObject({ ok: true, result: { confirmationPending: true } })
     const { actionId } = (proposal as { result: { actionId: string } }).result
@@ -75,7 +75,7 @@ describe('global and project Plan sessions', () => {
     const b = await t.createProject({ name: 'Editing override', repository: 'fixture/edit-override' })
     for (const project of [a, b]) await request('PATCH', `/projects/${project.slug}`, { paused: true })
     const global = await request('POST', '/plan/sessions', { text: 'Manage tasks globally' }) as PlanSessionDetail
-    const job = (await runner.next('run.assign', m => m.job.planSessionId === global.id)).job
+    const job = await runner.nextTurn(m => m.planSessionId === global.id)
     const created = await call(job, 'create_task', { project: b.slug, title: 'Global task', type: 'task', description: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Show the screen' }] }] }, acceptanceCriteria: ['The screen opens'] })
     expect(created).toMatchObject({ ok: true, result: { projectId: b.id } })
     const task = (created as { result: Task }).result
@@ -91,7 +91,7 @@ describe('global and project Plan sessions', () => {
     expect(await request('GET', `/projects/${b.slug}/tasks/${task.number}`)).toMatchObject({ projectId: b.id, status: 'ready' })
 
     const session = await request('POST', '/plan/sessions', { projectId: a.id, text: 'Edit both projects' }) as PlanSessionDetail
-    const projectJob = (await runner.next('run.assign', m => m.job.planSessionId === session.id)).job
+    const projectJob = await runner.nextTurn(m => m.planSessionId === session.id)
     const defaultTask = await call(projectJob, 'create_task', { title: 'Default task', type: 'task' })
     const otherTask = await call(projectJob, 'create_task', { project: b.slug, title: 'Other task', type: 'task' })
     expect(defaultTask).toMatchObject({ ok: true, result: { projectId: a.id } })
@@ -105,7 +105,7 @@ describe('global and project Plan sessions', () => {
   it('runs factory tools without a project and removes a project from a global session', async () => {
     const project = await t.createProject({ name: 'Remove me', repository: 'fixture/remove' })
     const session = await request('POST', '/plan/sessions', { text: 'Clean up' }) as PlanSessionDetail
-    const job = (await runner.next('run.assign', m => m.job.planSessionId === session.id)).job
+    const job = await runner.nextTurn(m => m.planSessionId === session.id)
     expect(await call(job, 'get_status', {})).toMatchObject({ ok: true })
     expect(await call(job, 'list_projects', {})).toMatchObject({ ok: true })
     expect(await call(job, 'list_inbox', {})).toMatchObject({ ok: true })
@@ -121,7 +121,7 @@ describe('global and project Plan sessions', () => {
 
   it('labels factory activity from surviving global sessions and keeps the conversation link', async () => {
     const session = await request('POST', '/plan/sessions', { text: 'Check the factory' }) as PlanSessionDetail
-    const job = (await runner.next('run.assign', m => m.job.planSessionId === session.id)).job
+    const job = await runner.nextTurn(m => m.planSessionId === session.id)
     for (const tool of ['get_status', 'list_projects', 'list_inbox'] as const) {
       expect(await call(job, tool, {})).toMatchObject({ ok: true })
     }
@@ -143,7 +143,7 @@ describe('global and project Plan sessions', () => {
     const taskB = await t.createTask(b.slug, { title: 'Board B' })
     const global = await request('POST', '/plan/sessions', { text: 'Show me the boards' }) as PlanSessionDetail
     expect(global.projectId).toBeNull()
-    const job = (await runner.next('run.assign', m => m.job.planSessionId === global.id)).job
+    const job = await runner.nextTurn(m => m.planSessionId === global.id)
     expect(job).toMatchObject({ projectId: null, repository: '', defaultBranch: '' })
     expect(await call(job, 'list_tasks', { project: a.slug })).toMatchObject({ ok: true, result: { project: { prefix: 'TA' }, tasks: [{ ref: taskA.ref }] } })
     for (const tool of ['list_tasks', 'get_task', 'propose_plan', 'flag_stale_docs', 'get_design', 'get_attachment', 'delete_task', 'create_task', 'update_task', 'move_task', 'approve_task', 'update_parent'] as const) {
@@ -155,12 +155,12 @@ describe('global and project Plan sessions', () => {
     expect(await request('GET', `/runs/${job.runId}`)).toMatchObject({ projectId: null, state: 'completed' })
     expect(await request('GET', '/inbox')).toMatchObject({ needsYou: expect.arrayContaining([expect.objectContaining({ sessionId: global.id, project: null })]) })
     await request('POST', `/plan/sessions/${global.id}/messages`, { text: 'Continue' })
-    const followup = (await runner.next('run.assign', m => m.job.planSessionId === global.id)).job
+    const followup = await runner.nextTurn(m => m.planSessionId === global.id)
     expect(followup.projectId).toBeNull()
     await finish(followup, 'Still global.')
 
     const project = await request('POST', '/plan/sessions', { projectId: a.id, text: 'Show this board' }) as PlanSessionDetail
-    const projectJob = (await runner.next('run.assign', m => m.job.planSessionId === project.id)).job
+    const projectJob = await runner.nextTurn(m => m.planSessionId === project.id)
     expect(await call(projectJob, 'list_tasks', {})).toMatchObject({ ok: true, result: { tasks: [{ ref: taskA.ref }] } })
     expect(await call(projectJob, 'get_task', { taskRef: taskA.ref })).toMatchObject({ ok: true, result: { title: 'Board A' } })
     expect(await call(projectJob, 'list_tasks', { project: b.slug })).toMatchObject({ ok: true, result: { project: { prefix: 'TB' }, tasks: [{ ref: taskB.ref }] } })
@@ -171,6 +171,6 @@ describe('global and project Plan sessions', () => {
     expect(await request('GET', '/plan/sessions')).toEqual(expect.arrayContaining([expect.objectContaining({ id: global.id, projectId: null }), expect.objectContaining({ id: project.id, projectId: a.id })]))
 
     await request('POST', `/plan/sessions/${global.id}/close`)
-    expect((await t.db.select().from(schema.planSessions).where(eq(schema.planSessions.id, project.id)))[0]?.projectId).toBe(a.id)
+    expect((await t.db.select().from(schema.conversations).where(eq(schema.conversations.id, project.id)))[0]?.projectId).toBe(a.id)
   })
 })

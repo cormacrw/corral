@@ -51,7 +51,7 @@ describe('approval notes', () => {
       expect.objectContaining({ body: 'Build this design.', author: t.actor, pinned: false })
     ])
     const [design] = await t.db.select().from(schema.designVersions).where(eq(schema.designVersions.taskId, task.id))
-    const [message] = await t.db.select().from(schema.planMessages).where(eq(schema.planMessages.sessionId, design!.planSessionId!))
+    const [message] = await t.db.select().from(schema.messages).where(eq(schema.messages.sessionId, design!.planSessionId!))
     expect(message!.text).toContain('Build this design.')
     expect(message!.role).toBe('human')
     // Retrying a completed version is idempotent.

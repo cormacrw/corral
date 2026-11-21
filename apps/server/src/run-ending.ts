@@ -8,7 +8,6 @@ import type { EpicPullRequests } from './epic-prs.ts'
 import type { EpicReviewRuns } from './epic-review-runs.ts'
 import type { EventBus } from './events.ts'
 import type { GitHubClient } from './github.ts'
-import type { PlanService } from './plan.ts'
 import { retryContext, stopRepeated } from './retry-recovery.ts'
 import { runActor, type RunContext, type RunContexts } from './run-context.ts'
 import { endRunIn, type RunEnd } from './run-lifecycle.ts'
@@ -22,11 +21,6 @@ import { loadTasks } from './task-views.ts'
 import { lockTask } from './task-rows.ts'
 
 const { runs, tasks } = schema
-
-// A PM turn's reply is the last thing it said (D9)
-export function lastPmReply(events: RunEvent[]): string | null {
-  return events.filter((e): e is Extract<RunEvent, { type: 'message' }> => e.type === 'message').at(-1)?.text ?? null
-}
 
 // D10: a failed run counts towards its task's failed-run cap; at the cap the
 // task fails. A failure that repeats the last one without progress stops the
@@ -46,7 +40,6 @@ interface RunEndingDeps {
   github: GitHubClient
   now(): Date
   runs: RunContexts
-  plans: Pick<PlanService, 'notifyParent' | 'onRunEnded'>
   epicPrs: Pick<EpicPullRequests, 'publish'>
   epicReviews: Pick<EpicReviewRuns, 'reviewFailed'>
   // Asks for a scheduling pass, for these tasks first
@@ -101,11 +94,7 @@ export class RunEnding {
   }
 
   async endRun(ctx: RunContext, end: RunEnd): Promise<boolean> {
-    const ended = await this.#d.db.transaction(tx => this.endRunIn(tx, ctx, end))
-    if (ended && ctx.kind === 'pm' && ctx.run.planSessionId && end.state === 'interrupted') {
-      await this.#d.plans.notifyParent(ctx.run.planSessionId, ctx.run.id, true)
-    }
-    return ended
+    return this.#d.db.transaction(tx => this.endRunIn(tx, ctx, end))
   }
 
   // Ends the run and releases its lease, if it still holds one. Whether this
@@ -120,12 +109,9 @@ export class RunEnding {
     return ended
   }
 
-  // The server ends a run the agent didn't finish. Its run.ended won't count
-  // any more, so a PM turn's session hears now: whatever it said, or why not.
+  // The server ends a run the agent didn't finish. Its run.ended won't count any more.
   async interrupted(ctx: RunContext, error: string): Promise<void> {
-    if (!await this.endRun(ctx, { state: 'interrupted', error })) return
-    if (ctx.kind !== 'pm' || !ctx.run.planSessionId) return
-    await this.#d.plans.onRunEnded(ctx.run.planSessionId, ctx.run.id, lastPmReply(await this.#d.transcripts.read(ctx.run.id, null)), error)
+    await this.endRun(ctx, { state: 'interrupted', error })
   }
 
   // The outcome is recorded; the runner stops the agent's process tree. A
@@ -140,7 +126,7 @@ export class RunEnding {
   // The only way a live run is stopped: it ends the run, then tells the
   // runner, in that order (see Placement.dispatch). A human's stop does its
   // own writes in the ending's transaction, goes no further if the run had
-  // already ended, and leaves a PM turn's reply to the Plan thread's close.
+  // already ended.
   async stop(ctx: RunContext, error: string, message: { reason: string, keepWork?: true }, human?: { alsoIn(tx: Executor): Promise<void> }): Promise<boolean> {
     const ended = await this.#d.db.transaction(async (tx) => {
       if (!await this.endRunIn(tx, ctx, { state: 'interrupted', error })) return false
@@ -148,10 +134,6 @@ export class RunEnding {
       return true
     })
     if (!ended && human) return false
-    if (ended && ctx.kind === 'pm' && ctx.run.planSessionId) {
-      await this.#d.plans.notifyParent(ctx.run.planSessionId, ctx.run.id, true)
-      if (!human) await this.#d.plans.onRunEnded(ctx.run.planSessionId, ctx.run.id, lastPmReply(await this.#d.transcripts.read(ctx.run.id, null)), error)
-    }
     this.#d.runner.send({ type: 'run.stop', runId: ctx.run.id, ...message }, ctx.run.runnerId)
     await this.publish(ctx)
     return ended

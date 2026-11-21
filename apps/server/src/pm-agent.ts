@@ -1,10 +1,11 @@
 import { schema, type Executor } from '@corral/db'
-import { asc, eq } from 'drizzle-orm'
+import { asc } from 'drizzle-orm'
 
-const { agents } = schema
+const { reinsAgent } = schema
 
-// The PM agent: the oldest, should there ever be more than one
+// Juno, whose name Factory shows on what it did: Reins' agent (D36), read
+// from the same database. Factory's own PM agent row is only history now.
 export async function findPmAgent(db: Executor) {
-  const [pm] = await db.select().from(agents).where(eq(agents.role, 'pm')).orderBy(asc(agents.createdAt)).limit(1)
+  const [pm] = await db.select().from(reinsAgent).orderBy(asc(reinsAgent.createdAt)).limit(1)
   return pm ?? null
 }

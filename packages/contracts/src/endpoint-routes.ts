@@ -1,4 +1,5 @@
-import { endpoints, type ApiErrorBody, type EndpointKey, type EndpointParams, type EndpointResponse, type Endpoints, type EndpointSpec } from '@corral/contracts'
+import { endpoints, type EndpointKey, type EndpointParams, type EndpointResponse, type Endpoints, type EndpointSpec } from './endpoints.ts'
+import type { ApiErrorBody } from './errors.ts'
 import { zValidator } from '@hono/zod-validator'
 import type { Context, Hono, MiddlewareHandler, ValidationTargets } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
@@ -16,8 +17,8 @@ type Answer<K extends EndpointKey> = EndpointResponse<K> | Response
 type EndpointHandler<K extends EndpointKey> = (request: EndpointRequest<K>, c: Context) => Answer<K> | Promise<Answer<K>>
 type EndpointRoute<K extends EndpointKey> = EndpointHandler<K> | { use: MiddlewareHandler[], handle: EndpointHandler<K> }
 
-// One route per endpoint: a missing or unknown one doesn't typecheck
-type EndpointRoutes = { [K in EndpointKey]: EndpointRoute<K> }
+// One route per endpoint of the server's: a missing or unknown one doesn't typecheck
+export type EndpointRoutes<Keys extends EndpointKey> = { [K in Keys]: EndpointRoute<K> }
 
 // Validation failures get the same error shape as every other API error
 function validate<Target extends keyof ValidationTargets>(target: Target, schema: ZodType): MiddlewareHandler {
@@ -40,10 +41,13 @@ function optionalJson(schema: ZodType): MiddlewareHandler {
 
 const valid = (c: Context, target: 'json' | 'query') => (c.req.valid as (target: string) => unknown)(target)
 
-export function registerEndpoints(app: Hono, routes: EndpointRoutes): void {
-  for (const key of Object.keys(endpoints) as EndpointKey[]) {
+// Registers a server's endpoints, `keys` (FACTORY_ENDPOINTS or
+// REINS_ENDPOINTS), in their order in endpoints.ts. Node only: web never
+// imports this.
+export function registerEndpoints<Keys extends EndpointKey>(app: Hono, keys: readonly Keys[], routes: EndpointRoutes<Keys>): void {
+  for (const key of keys) {
     const spec: EndpointSpec = endpoints[key]
-    const route = routes[key] as EndpointRoute<EndpointKey>
+    const route = routes[key] as unknown as EndpointRoute<EndpointKey>
     const { use, handle } = typeof route === 'function' ? { use: [], handle: route } : route
     const [method, path] = key.split(' ') as [string, string]
     const json = spec.body && !('raw' in spec.body) ? spec.body : null

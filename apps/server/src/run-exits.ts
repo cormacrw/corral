@@ -4,9 +4,8 @@ import { schema, type Database, type RunRow } from '@corral/db'
 import { and, eq, isNull, lt, or } from 'drizzle-orm'
 import type { EventBus } from './events.ts'
 import type { LeaseReconcile } from './lease-reconcile.ts'
-import type { PlanService } from './plan.ts'
 import type { RunContext, RunContexts } from './run-context.ts'
-import { failAttempt, lastPmReply, type RunEnding } from './run-ending.ts'
+import { failAttempt, type RunEnding } from './run-ending.ts'
 import { runExitError } from './run-exit.ts'
 import { restoreRunEnd } from './run-lifecycle.ts'
 import { hasLastActivity, STOP, stoppedBy, withLastActivity } from './run-stops.ts'
@@ -24,7 +23,6 @@ interface RunExitsDeps {
   runs: Pick<RunContexts, 'load' | 'fenced'>
   ending: Pick<RunEnding, 'endRun' | 'failRun' | 'publish'>
   leases: Pick<LeaseReconcile, 'confirmLease'>
-  plans: Pick<PlanService, 'onRunStarted' | 'onRunEnded'>
   wake(): void
 }
 
@@ -68,7 +66,6 @@ export class RunExits {
         // retry resumes its session
         if (reconciled(owner.run, message.leaseEpoch)) {
           await db.update(runs).set({ startedAt: owner.run.startedAt ?? this.#d.now(), agentSessionId: message.agentSessionId, ...(message.resumeFailed && owner.run.sessionStart ? { sessionStart: 'fresh' as const } : {}) }).where(eq(runs.id, owner.run.id))
-          if (owner.kind === 'pm' && owner.run.planSessionId) await this.#d.plans.onRunStarted(owner.run.planSessionId, message.agentSessionId)
         }
         return
       }
@@ -81,7 +78,6 @@ export class RunExits {
         ...(message.initialHeadSha && ctx.run.retryContext ? { retryContext: { ...ctx.run.retryContext, head: message.initialHeadSha } } : {}) })
         .where(and(eq(runs.id, ctx.run.id), eq(runs.state, 'queued')))
       this.#d.leases.confirmLease(ctx, message.sentAt)
-      if (ctx.kind === 'pm' && ctx.run.planSessionId) await this.#d.plans.onRunStarted(ctx.run.planSessionId, message.agentSessionId)
       await this.#d.ending.publish(ctx)
       return
     }
@@ -90,8 +86,8 @@ export class RunExits {
     const ctx = await this.#d.runs.load(message.runId)
     if (!ctx) return
     const live = isActiveRun(ctx.run.state) && ctx.run.leaseEpoch === message.leaseEpoch
-    if (live && ctx.kind === 'pm') await this.#pmExited(ctx, message.exit, message.lastActivityAt)
-    else if (live) await this.#runExited(ctx, message.exit, message.lastActivityAt, message.wipSha ?? null, message.headSha ?? null)
+    // PM turns are Reins' since D36: a PM run here is history, never live
+    if (live && ctx.kind !== 'pm') await this.#runExited(ctx, message.exit, message.lastActivityAt, message.wipSha ?? null, message.headSha ?? null)
     else if (reconciled(ctx.run, message.leaseEpoch)) await this.#restoreExit(ctx, message.exit, message.lastActivityAt)
     // The server already ended a run it stopped; only the runner knows the agent's last activity
     else if (ctx.run.state === 'interrupted' && ctx.run.error && ctx.run.leaseEpoch === message.leaseEpoch && !hasLastActivity(ctx.run.error)) {
@@ -114,20 +110,13 @@ export class RunExits {
   // where it's safe: facts about the agent always are, but the task only
   // counts the failure if no newer run has claimed it since.
   async #restoreExit(ctx: RunContext, exit: RunExit, lastActivityAt: string | null | undefined): Promise<void> {
-    const { db, transcripts } = this.#d
+    const { db } = this.#d
     const ended = ctx.run.endedAt ?? this.#d.now()
     if (exit.kind === 'rate_limited') {
       await this.#rateLimited(ctx, exit, end => restoreRunEnd(db, ctx.run.id, end, ended, { error: null }))
       return
     }
-    if (ctx.kind === 'pm') {
-      const reply = lastPmReply(await transcripts.read(ctx.run.id, null))
-      if (reply) {
-        await restoreRunEnd(db, ctx.run.id, { state: 'completed', summary: reply }, ended, { error: null })
-        if (ctx.run.planSessionId) await this.#d.plans.onRunEnded(ctx.run.planSessionId, ctx.run.id, reply, null)
-      }
-      return
-    }
+    if (ctx.kind === 'pm') return
     const error = runExitError(exit, lastActivityAt)
     if (exit.kind === 'stopped' || exit.kind === 'runner_shutdown') {
       await db.update(runs).set({ error }).where(and(eq(runs.id, ctx.run.id), eq(runs.state, 'interrupted')))
@@ -155,49 +144,6 @@ export class RunExits {
     const agent = (await listAgents(db)).find(a => a.id === ctx.agent.id)
     if (agent) events.publish({ type: 'agent.updated', agent })
     return resetsAt
-  }
-
-  // A PM turn has no outcome to report: its reply is the last thing it said
-  async #pmExited(ctx: RunContext, exit: RunExit, lastActivityAt: string | null | undefined): Promise<void> {
-    const events = await this.#d.transcripts.read(ctx.run.id, null)
-    const reply = lastPmReply(events)
-    let error: string | null = null
-    switch (exit.kind) {
-      case 'rate_limited': {
-        const resetsAt = await this.#rateLimited(ctx, exit, end => this.#d.ending.endRun(ctx, end))
-        error = `${ctx.agent.name} hit a usage limit; try again after ${resetsAt.toISOString()}`
-        break
-      }
-      case 'exited':
-      case 'signalled':
-        if ((exit.kind === 'exited' && exit.code === 0) || reply) {
-          await this.#d.ending.endRun(ctx, { state: 'completed', summary: reply })
-        } else {
-          error = exit.kind === 'exited' ? `The PM exited with code ${exit.code}` : runExitError(exit, lastActivityAt)
-          await this.#d.ending.endRun(ctx, { state: 'failed', outcome: 'failed', error })
-        }
-        break
-      case 'stopped':
-      case 'runner_shutdown':
-        await this.#d.ending.endRun(ctx, { state: 'interrupted', error: runExitError(exit, lastActivityAt) })
-        error = 'The turn was stopped'
-        break
-      case 'timed_out':
-        await this.#d.ending.endRun(ctx, { state: 'failed', outcome: 'failed', error: runExitError(exit, lastActivityAt) })
-        error = 'The turn hit its time limit'
-        break
-      case 'error':
-        await this.#d.ending.endRun(ctx, { state: 'failed', outcome: 'failed', error: exit.message })
-        error = exit.message
-        break
-    }
-    // A turn that ends without saying anything still answers the human, with
-    // what the runner noted last (e.g. "The agent ended with an error: …")
-    if (!reply && !error) {
-      const note = events.filter((e): e is Extract<RunEvent, { type: 'system' }> => e.type === 'system').at(-1)?.text
-      error = note ?? `${ctx.agent.name} finished without replying`
-    }
-    if (ctx.run.planSessionId) await this.#d.plans.onRunEnded(ctx.run.planSessionId, ctx.run.id, reply, error)
   }
 
   // The agent process ended without its outcome having been accepted

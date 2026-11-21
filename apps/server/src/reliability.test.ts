@@ -134,8 +134,8 @@ describe('server reliability', () => {
 
     it('brings a PM reply to the session once, however often it is replayed', async () => {
       const project = await t.createProject()
-      const session = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan it' }).then(r => r.json()) as PlanSessionDetail
-      const { job } = await runner.next('run.assign', m => m.job.planSessionId === session.id)
+      const session = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan it' }).then(r => r.json()) as PlanSessionDetail
+      const job = await runner.nextTurn(m => m.planSessionId === session.id)
       await t.orchestrator.onConnected([], 'r1')
       await lost(job)
       runner.send({ type: 'run.started', runId: job.runId, leaseEpoch: job.leaseEpoch, agentSessionId: 'pm-session' })
@@ -147,16 +147,16 @@ describe('server reliability', () => {
       runner.send({ type: 'run.events', runId: job.runId, leaseEpoch: job.leaseEpoch, events: [{ type: 'message', text: 'Here is the plan' }] })
       ended(job, { kind: 'exited', code: 0 })
       await replayed
-      const said = await t.db.select().from(schema.planMessages).where(and(eq(schema.planMessages.runId, job.runId), eq(schema.planMessages.kind, 'message')))
+      const said = await t.db.select().from(schema.messages).where(and(eq(schema.messages.runId, job.runId), eq(schema.messages.kind, 'message')))
       expect(said.map(m => m.text)).toEqual(['Here is the plan'])
       expect(await t.transcripts.spooled()).not.toContain(job.runId)
     })
 
     it('clears the failure of a PM turn taken as lost once its real reply is replayed', async () => {
       const project = await t.createProject()
-      const session = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan it' }).then(r => r.json()) as PlanSessionDetail
-      const { job } = await runner.next('run.assign', m => m.job.planSessionId === session.id)
-      const status = async () => (await t.request('GET', `/api/plan/sessions/${session.id}`).then(r => r.json()) as PlanSessionDetail).status
+      const session = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan it' }).then(r => r.json()) as PlanSessionDetail
+      const job = await runner.nextTurn(m => m.planSessionId === session.id)
+      const status = async () => (await t.request('GET', `/api/reins/sessions/${session.id}`).then(r => r.json()) as PlanSessionDetail).status
       await t.orchestrator.onConnected([], 'r1')
       await lost(job)
       await expect.poll(status).toBe('failed')

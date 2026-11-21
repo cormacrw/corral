@@ -8,7 +8,6 @@ import type { EpicPullRequests } from './epic-prs.ts'
 import type { EpicReviewRuns } from './epic-review-runs.ts'
 import type { GitHubClient } from './github.ts'
 import type { Placement } from './placement.ts'
-import type { PmDispatch } from './pm-dispatch.ts'
 import type { RecoveryPass } from './recovery-pass.ts'
 import { retryContext } from './retry-recovery.ts'
 import { Backoff, RETRY_MAX_MS } from './retries.ts'
@@ -39,7 +38,6 @@ interface SchedulerDeps {
   epicPrs: Pick<EpicPullRequests, 'reconcile' | 'publish'>
   epicReviews: Pick<EpicReviewRuns, 'claim' | 'addCiResult'>
   fixes: Pick<EpicFixes, 'claim' | 'job'>
-  pm: Pick<PmDispatch, 'startPmTurns'>
   recovery: Pick<RecoveryPass, 'run'>
 }
 
@@ -114,9 +112,6 @@ export class Scheduler {
     if (gate.stopped) return
     await this.#d.recovery.run()
     if (!runner.online) return
-    // PM turns aren't claimed; they run when the human writes (D9), and
-    // only wait here while the PM was paused or the runner was away
-    await this.#d.pm.startPmTurns()
     if (gate.updating) return
     await this.#d.epicPrs.reconcile()
     if (gate.halted) return

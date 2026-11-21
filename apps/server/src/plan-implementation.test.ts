@@ -27,8 +27,8 @@ describe('implementation plans in proposed plans', { timeout: 30_000 }, () => {
     const project = await t.createProject({ repository: 'cormacrw/test-app', defaultBranch: 'main' })
     await t.request('PATCH', `/api/projects/${project.slug}`, { paused: true })
     const existing = await t.createTask(project.slug, { title: 'Add login', description: markdownToRichText('Let people sign in.') })
-    const session = await (await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Plan login' })).json() as PlanSessionDetail
-    const { job } = await runner.next('run.assign', m => m.job.planSessionId === session.id)
+    const session = await (await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan login' })).json() as PlanSessionDetail
+    const job = await runner.nextTurn(m => m.planSessionId === session.id)
     const propose = (existingPlan: string) => runner.call(job.runId, job.leaseEpoch, 'propose_plan', {
       title: 'Login',
       tasks: [
@@ -36,7 +36,7 @@ describe('implementation plans in proposed plans', { timeout: 30_000 }, () => {
         { key: 'login', ref: existing.ref, title: 'Add login', description: 'Let people sign in.', implementationPlan: existingPlan, type: 'task', acceptanceCriteria: ['It works'] }
       ]
     })
-    const detail = async () => (await t.request('GET', `/api/plan/sessions/${session.id}`)).json() as Promise<PlanSessionDetail>
+    const detail = async () => (await t.request('GET', `/api/reins/sessions/${session.id}`)).json() as Promise<PlanSessionDetail>
     const getTask = async (ref: string) => (await runner.call(job.runId, job.leaseEpoch, 'get_task', { taskRef: ref }) as { result: { description: string, implementationPlan: string } }).result
 
     expect(await propose('Edit `src/login.ts`.')).toMatchObject({ ok: true })
@@ -54,7 +54,7 @@ describe('implementation plans in proposed plans', { timeout: 30_000 }, () => {
     expect(v2.version).toBe(2)
     expect(v2.tasks.map(task => [task.key, task.change])).toEqual([['form', 'unchanged'], ['login', 'changed']])
 
-    expect((await t.request('POST', `/api/plan/plans/${v2.id}/approve`, { to: 'backlog' })).status).toBe(200)
+    expect((await t.request('POST', `/api/reins/plans/${v2.id}/approve`, { to: 'backlog' })).status).toBe(200)
     expect(await getTask(existing.ref)).toMatchObject({ description: 'Let people sign in.', implementationPlan: 'Edit `src/auth.ts` instead.' })
     const task = await (await t.request('GET', `/api/projects/${project.slug}/tasks/${existing.number}`)).json() as Task
     expect(richTextToMarkdown(task.implementationPlan)).toBe('Edit `src/auth.ts` instead.')

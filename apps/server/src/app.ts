@@ -6,6 +6,8 @@ import {
   ATTACHMENT_MAX_BYTES,
   AVATAR_MAX_BYTES,
   SSE_HEARTBEAT_MS,
+  FACTORY_ENDPOINTS,
+  type RunEvent,
   type ApiErrorBody,
   type ServerEvent
 } from '@corral/contracts'
@@ -14,7 +16,8 @@ import type { Database } from '@corral/db'
 import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { streamSSE } from 'hono/streaming'
-import { registerEndpoints } from './endpoint-routes.ts'
+import { registerEndpoints } from '@corral/contracts/endpoint-routes'
+import type { Reins } from '@corral/reins'
 import { apiTiming, type PerformanceSamples } from './performance.ts'
 import { ApiFailure, fromDatabaseError, notFound, requireHuman } from './errors.ts'
 import { checkThumbnail, readThumbnail, thumbnailHash } from './thumbnails.ts'
@@ -38,7 +41,7 @@ import type { RunnerHub } from './runner-hub.ts'
 import { PullRequestGuides } from './pull-request-guides.ts'
 import { getRun, listAgents, listEvidence, listReviews, listRuns, readEvidenceFile, readRunTranscript } from './runs.ts'
 import type { Transcripts } from './transcripts.ts'
-import { checkRepository, detectClis, RepoCatalog, requireRuntimeCli } from './setup.ts'
+import { checkRepository, detectClis, RepoCatalog } from './setup.ts'
 import { listComments } from './comments.ts'
 import { findTaskId, taskAndProjectByRef } from './task-rows.ts'
 import { listHistory } from './audit.ts'
@@ -87,6 +90,8 @@ export interface AppDeps {
   blobs: BlobStore
   transcripts: Transcripts
   releaseNotes: ReleaseNotes
+  // Reins in this process, when CORRAL_REINS_URL is unset (D36)
+  reins: Reins | null
 }
 
 const taskNumber = (value: string) => {
@@ -95,7 +100,7 @@ const taskNumber = (value: string) => {
   return number
 }
 
-export function createApp({ db, events, actor, runner, orchestrator, github, blobs, transcripts, releaseNotes, performance }: AppDeps) {
+export function createApp({ db, events, actor, runner, orchestrator, github, blobs, transcripts, releaseNotes, performance, reins }: AppDeps) {
   const repos = new RepoCatalog(db, runner)
   const guides = new PullRequestGuides({ db, github, runner })
 
@@ -151,7 +156,7 @@ export function createApp({ db, events, actor, runner, orchestrator, github, blo
       return c.body(bytes(file.data), 200, { ...DESIGN_BUNDLE_HEADERS, 'content-type': file.type })
     })
 
-  registerEndpoints(app, {
+  registerEndpoints(app, FACTORY_ENDPOINTS, {
     'POST /perf/client': {
       use: [bodyLimit({ maxSize: CLIENT_PERF_MAX_BYTES, onError: c => c.json({ error: { code: 'invalid_input' } }, 400) })],
       handle: async (_, c) => {
@@ -332,20 +337,6 @@ export function createApp({ db, events, actor, runner, orchestrator, github, blo
     'DELETE /me/avatar': () => orchestrator.commands.setUserAvatar(ownerId(), null),
     'GET /me/avatar': async (_, c) => serveAvatar(c, await readAvatar(db, blobs, { userId: ownerId() })),
 
-    'GET /plan/sessions': () => orchestrator.plans.listSessions(),
-    'POST /plan/sessions': ({ body }) => orchestrator.plans.start(body.projectId, body, actor),
-    'GET /plan/sessions/:id': ({ params }) => orchestrator.plans.getSession(params.id),
-    'PATCH /plan/sessions/:id': async ({ params, body }) => {
-      await requireRuntimeCli(runner, body.runtime)
-      return orchestrator.plans.setRuntime(params.id, body.runtime, actor)
-    },
-    'POST /plan/sessions/:id/messages': ({ params, body }) => orchestrator.plans.message(params.id, { text: body.text, taskRef: body.taskRef }, actor),
-    'POST /plan/sessions/:id/actions/:actionId': ({ params, body }) => orchestrator.pmActions.resolve(params.id, params.actionId, body.decision, actor),
-    'POST /plan/sessions/:id/close': ({ params }) => orchestrator.plans.close(params.id, actor),
-    'POST /plan/sessions/:id/read': ({ params }) => orchestrator.plans.markRead(params.id),
-    'POST /plan/plans/:id/approve': ({ params, body }) => orchestrator.proposals.approve(params.id, actor, body.to),
-    'POST /plan/plans/:id/discard': ({ params }) => orchestrator.proposals.discard(params.id, actor),
-
     'GET /inbox': () => loadInbox(db, runner),
     'POST /inbox/read': async ({ body }) => {
       await markInboxRead(db, body)
@@ -382,7 +373,12 @@ export function createApp({ db, events, actor, runner, orchestrator, github, blo
 
     'GET /runs': ({ query: { agentId, taskId, since, active } }) => listRuns(db, { ...(agentId && { agentId }), ...(taskId && { taskId }), ...(since && { since }), active }),
     'GET /runs/:id': ({ params }) => getRun(db, params.id),
-    'GET /runs/:id/transcript': ({ params }) => readRunTranscript(db, transcripts, params.id),
+    // A Reins turn's too, while the web still asks here for them (D36)
+    'GET /runs/:id/transcript': async ({ params }) => await readRunTranscript(db, transcripts, params.id).catch(async (error: unknown) => {
+      const turn = error instanceof ApiFailure && error.status === 404 ? await reins?.turns.find(params.id).catch(() => null) : null
+      if (!turn) throw error
+      return turn.events as RunEvent[]
+    }),
     'POST /runs/:id/stop': async ({ params }) => {
       await orchestrator.human.stopRun(params.id, actor)
       return getRun(db, params.id)

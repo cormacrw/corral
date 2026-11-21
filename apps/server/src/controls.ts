@@ -1,10 +1,9 @@
 import type { GlobalStatus } from '@corral/contracts'
 import { ACTIVE_RUN_STATES, type Actor } from '@corral/core'
 import { schema, type Database } from '@corral/db'
-import { and, eq, inArray, isNull } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import { appendAudit, auditEvent } from './audit.ts'
 import type { EventBus } from './events.ts'
-import type { PmDispatch } from './pm-dispatch.ts'
 import type { RunContexts } from './run-context.ts'
 import type { RunEnding } from './run-ending.ts'
 import type { RunGate } from './run-gate.ts'
@@ -21,7 +20,6 @@ interface ControlsDeps {
   runs: Pick<RunContexts, 'load'>
   ending: Pick<RunEnding, 'stop'>
   scheduler: Pick<Scheduler, 'idle' | 'poke'>
-  pm: Pick<PmDispatch, 'idle' | 'updatePhase'>
   merges: { readonly inFlight: number }
 }
 
@@ -44,8 +42,9 @@ export class Controls {
     this.#d.gate.stopped = row?.value === true
   }
 
-  // The update hold drains workers/merges while PM turns still start, then
-  // queues new PM turns while active turns finish. Returns the busy count so
+  // The update hold drains workers and merges: nothing new starts, and the
+  // deploy waits for what's running. Juno's turns are Reins' and aren't held
+  // (D16, D36). Returns the busy count so
   // the deploy can call it until that reaches zero. Kept in memory: the
   // redeployed server starts without it.
   async holdForUpdate(): Promise<number> {
@@ -56,10 +55,7 @@ export class Controls {
     }
     // A pass that began before the hold may still be claiming
     await this.#d.scheduler.idle
-    await this.#d.pm.idle
-    await this.#d.pm.updatePhase()
-    // PM turns still waiting for a slot keep their job and start after the update
-    const live = await this.#d.db.select({ id: runs.id }).from(runs).where(and(inArray(runs.state, [...ACTIVE_RUN_STATES]), isNull(runs.pmJob)))
+    const live = await this.#d.db.select({ id: runs.id }).from(runs).where(inArray(runs.state, [...ACTIVE_RUN_STATES]))
     return live.length + this.#d.merges.inFlight
   }
 
@@ -67,7 +63,6 @@ export class Controls {
     const { gate } = this.#d
     if (!gate.updating) return
     gate.updating = false
-    gate.finishingUpdate = false
     this.#d.events.publish({ type: 'global.status', status: this.status })
     this.#d.scheduler.poke()
   }
@@ -79,7 +74,6 @@ export class Controls {
     await this.#stopLive()
     // A pass already claiming can commit a run after that read
     await this.#d.scheduler.idle
-    await this.#d.pm.idle
     await this.#stopLive()
   }
 

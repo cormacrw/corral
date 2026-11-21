@@ -3,7 +3,7 @@ import { schema } from '@corral/db'
 import { and, eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createTestApp, type TestApp } from './test-app.ts'
-import { FakeRunner } from './fake-runner.ts'
+import { FakeRunner, type TurnJob } from './fake-runner.ts'
 
 const { auditLog, tasks } = schema
 
@@ -11,7 +11,7 @@ describe('confirm-required PM actions', () => {
   const pmName = 'Planning agent'
   let t: TestApp
   let runner: FakeRunner
-  let job: RunJob
+  let job: TurnJob
   let session: PlanSessionDetail
   let slug: string
 
@@ -22,9 +22,9 @@ describe('confirm-required PM actions', () => {
     const project = await t.createProject()
     await t.request('PATCH', `/api/projects/${project.slug}`, { paused: true })
     slug = project.slug
-    const response = await t.request('POST', '/api/plan/sessions', { projectId: project.id, text: 'Clean up old tasks' })
+    const response = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Clean up old tasks' })
     session = await response.json() as PlanSessionDetail
-    job = (await runner.next('run.assign', m => m.job.planSessionId === session.id)).job
+    job = await runner.nextTurn(m => m.planSessionId === session.id)
     runner.send({ type: 'run.started', runId: job.runId, leaseEpoch: job.leaseEpoch, agentSessionId: 'confirmation-session' })
   })
 
@@ -38,8 +38,8 @@ describe('confirm-required PM actions', () => {
     expect(response).toMatchObject({ ok: true, result: { confirmationPending: true } })
     return (response as { result: { actionId: string } }).result.actionId
   }
-  const resolve = (id: string, decision: 'confirm' | 'cancel') => t.request('POST', `/api/plan/sessions/${session.id}/actions/${id}`, { decision })
-  const detail = async () => (await t.request('GET', `/api/plan/sessions/${session.id}`)).json() as Promise<PlanSessionDetail>
+  const resolve = (id: string, decision: 'confirm' | 'cancel') => t.request('POST', `/api/reins/sessions/${session.id}/actions/${id}`, { decision })
+  const detail = async () => (await t.request('GET', `/api/reins/sessions/${session.id}`)).json() as Promise<PlanSessionDetail>
 
   it('validates before proposing, changes nothing until Confirm, and records both actors and the PM session', async () => {
     const task = await t.createTask(slug, { title: 'Retire the old welcome page' })
@@ -119,8 +119,8 @@ describe('confirm-required PM actions', () => {
     const task = await t.createTask(slug)
     const id = await propose(task.ref)
     const other = crypto.randomUUID()
-    expect((await t.request('POST', `/api/plan/sessions/${other}/actions/${id}`, { decision: 'confirm' })).status).toBe(404)
-    await expect(t.orchestrator.pmActions.resolve(session.id, id, 'confirm', { kind: 'agent', role: 'pm', runId: job.runId })).rejects.toMatchObject({ status: 403 })
+    expect((await t.request('POST', `/api/reins/sessions/${other}/actions/${id}`, { decision: 'confirm' })).status).toBe(404)
+    await expect(t.reins!.actions.resolve(session.id, id, 'confirm', { kind: 'agent', role: 'pm', runId: job.runId })).rejects.toMatchObject({ status: 403 })
     expect((await detail()).messages.find(m => m.id === id)?.pendingAction?.status).toBe('pending')
   })
 
@@ -128,9 +128,9 @@ describe('confirm-required PM actions', () => {
     const target = await t.createTask(slug)
     const id = await propose(target.ref)
     const waitingId = await propose(target.ref)
-    const [row] = await t.db.select().from(schema.planMessages).where(eq(schema.planMessages.id, id))
-    await t.db.update(schema.planMessages).set({ pendingAction: { ...row!.pendingAction!, status: 'executing' } }).where(eq(schema.planMessages.id, id))
-    await t.orchestrator.pmActions.recoverInterrupted()
+    const [row] = await t.db.select().from(schema.messages).where(eq(schema.messages.id, id))
+    await t.db.update(schema.messages).set({ pendingAction: { ...row!.pendingAction!, status: 'executing' } }).where(eq(schema.messages.id, id))
+    await t.reins!.actions.recoverInterrupted()
     expect((await detail()).messages.find(m => m.id === id)?.pendingAction).toMatchObject({ status: 'failed', error: expect.stringContaining('interrupted') })
     expect((await detail()).messages.find(m => m.id === waitingId)?.pendingAction?.status).toBe('pending')
     expect((await t.request('GET', `/api/projects/${slug}/tasks/${target.number}`)).status).toBe(200)
@@ -141,11 +141,11 @@ describe('confirm-required PM actions', () => {
     const nextMessage = 'What happened to those tasks?'
     runner.send({ type: 'run.ended', runId: job.runId, leaseEpoch: job.leaseEpoch, exit: { kind: 'exited', code: 0 }, headSha: null })
     await vi.waitFor(async () => expect((await detail()).activeRunId).toBeNull(), { timeout: 5000 })
-    expect((await t.request('POST', `/api/plan/sessions/${session.id}/messages`, { text: nextMessage })).status).toBe(201)
-    const next = (await runner.next('run.assign', m => m.job.planSessionId === session.id)).job
+    expect((await t.request('POST', `/api/reins/sessions/${session.id}/messages`, { text: nextMessage })).status).toBe(201)
+    const next = await runner.nextTurn(m => m.planSessionId === session.id)
     expect(next.agentSessionId).toBe('confirmation-session')
     // Every card result so far, whether confirmed, cancelled or failed
-    const results = await t.db.select().from(schema.planMessages).where(and(eq(schema.planMessages.sessionId, session.id), eq(schema.planMessages.kind, 'action_result')))
+    const results = await t.db.select().from(schema.messages).where(and(eq(schema.messages.sessionId, session.id), eq(schema.messages.kind, 'action_result')))
     const statuses = new Set((await detail()).messages.flatMap(m => m.pendingAction ? [m.pendingAction.status] : []))
     expect([...statuses]).toEqual(expect.arrayContaining(['confirmed', 'cancelled', 'failed']))
     expect(results.length).toBeGreaterThanOrEqual(3)

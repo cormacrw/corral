@@ -6,7 +6,7 @@ import { applyTransition } from './tasks.ts'
 import { createTestApp, type TestApp } from './test-app.ts'
 import { lockTask } from './task-rows.ts'
 
-const { auditLog, deployments, epics, planMessages, planSessions, runs, tasks } = schema
+const { auditLog, deployments, epics, messages: conversationMessages, conversations, runs, tasks } = schema
 const server = { kind: 'system', component: 'server' } as const
 
 // D11: Needs you and every badge hold unresolved decisions, nothing else
@@ -38,15 +38,15 @@ describe('the actionable Inbox', () => {
   it('adds neither a row nor a count for routine replies and deployments, and keeps both reachable', async () => {
     const project = await t.createProject()
     const before = await inbox()
-    const [session] = await t.db.insert(planSessions).values({ projectId: project.id, title: 'Chat', createdBy: t.actor, unread: true }).returning()
-    await t.db.insert(planMessages).values({ sessionId: session!.id, role: 'pm', kind: 'message', text: 'All done.' })
+    const [session] = await t.db.insert(conversations).values({ projectId: project.id, title: 'Chat', createdBy: t.actor, unread: true }).returning()
+    await t.db.insert(conversationMessages).values({ sessionId: session!.id, role: 'pm', kind: 'message', text: 'All done.' })
     const [deployment] = await t.db.insert(deployments).values({ projectId: project.id, toSha: 'a'.repeat(40), notes: 'Shipped', notesStatus: 'ready' }).returning()
 
     const after = await inbox()
     expect(await mine(project.id)).toEqual([])
     expect(after.count).toBe(before.count)
     expect(after.activity.find(i => i.id === deployment!.id)).toMatchObject({ type: 'release_notes', notes: 'Shipped', unread: true })
-    const detail = await t.request('GET', `/api/plan/sessions/${session!.id}`).then(r => r.json()) as { status: string, unread: boolean, messages: { text: string }[] }
+    const detail = await t.request('GET', `/api/reins/sessions/${session!.id}`).then(r => r.json()) as { status: string, unread: boolean, messages: { text: string }[] }
     expect(detail).toMatchObject({ status: 'none', unread: true, messages: [{ text: 'All done.' }] })
   })
 

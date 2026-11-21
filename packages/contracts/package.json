@@ -6,7 +6,8 @@
     ".": "./src/index.ts",
     "./agent-tools": "./src/agent-tools.ts",
     "./banner": "./src/banner.ts",
-    "./client": "./src/client.ts"
+    "./client": "./src/client.ts",
+    "./endpoint-routes": "./src/endpoint-routes.ts"
   },
   "scripts": {
     "lint": "eslint .",
@@ -22,6 +23,8 @@
   },
   "dependencies": {
     "@corral/core": "workspace:*",
+    "@hono/zod-validator": "^0.9.1",
+    "hono": "^4.13.14",
     "zod": "^4.6.7",
     "@corral/stable": "workspace:*"
   }

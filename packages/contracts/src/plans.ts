@@ -150,6 +150,27 @@ export const approvePlanInput = z.object({
   to: z.enum(PLAN_APPROVAL_TARGETS).default('ready')
 })
 
+// Reins' agent (Juno, D36): its name, the runtime new conversations default
+// to, and whether its turns are held back (a pause, or a usage limit, D3)
+export interface ReinsAgent {
+  id: string
+  name: string
+  runtime: AgentRuntime
+  model: string | null
+  paused: boolean
+  pausedUntil: string | null
+  // Turns waiting or running
+  activeTurns: number
+}
+
+export const patchReinsAgentInput = z.strictObject({
+  name: z.string().trim().min(1).max(40).optional(),
+  runtime: agentRuntime.optional(),
+  model: z.string().trim().min(1).nullable().optional(),
+  paused: z.boolean().optional()
+})
+export type PatchReinsAgentInput = z.input<typeof patchReinsAgentInput>
+
 // The human's answer to a PM's confirm card
 export const pmActionDecisionInput = z.object({
   decision: z.enum(['confirm', 'cancel'])

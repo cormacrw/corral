@@ -15,6 +15,7 @@
     "@corral/contracts": "workspace:*",
     "@corral/core": "workspace:*",
     "@corral/db": "workspace:*",
+    "@corral/reins": "workspace:*",
     "@corral/stable": "workspace:*",
     "@hono/node-server": "^2.1.5",
     "@hono/node-ws": "^1.3.1",

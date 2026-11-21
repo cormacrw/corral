@@ -1,6 +1,6 @@
-import { ACTIVE_RUN_STATES, LEASE_DURATION_MS, leaseExpiry } from '@corral/core'
+import { ACTIVE_RUN_STATES, leaseExpiry } from '@corral/core'
 import { schema, type Database } from '@corral/db'
-import { and, eq, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, lt } from 'drizzle-orm'
 import type { RunContext, RunKind } from './run-context.ts'
 import { STOP } from './run-stops.ts'
 
@@ -27,14 +27,11 @@ export const Lease = {
     return ctx.kind === 'task' && ctx.task?.leaseExpiresAt != null && ctx.task.leaseExpiresAt <= now
   },
 
-  // Runs whose lease ran out: the runner stopped heartbeating. A PM turn still
-  // holding its job was never sent, and a turn sent before PM leases existed
-  // has none, so it's timed from when it was queued.
+  // Runs whose lease ran out: the runner stopped heartbeating
   async expired(db: Database, now: Date): Promise<string[]> {
     const onRuns = await db.select({ id: runs.id }).from(runs).where(and(
       inArray(runs.state, [...ACTIVE_RUN_STATES]),
-      isNull(runs.pmJob),
-      or(lt(runs.leaseExpiresAt, now), and(eq(runs.role, 'pm'), isNull(runs.leaseExpiresAt), lt(runs.queuedAt, new Date(now.getTime() - LEASE_DURATION_MS))))
+      lt(runs.leaseExpiresAt, now)
     ))
     const onTasks = await db.select({ runId: tasks.leaseRunId }).from(tasks)
       .where(and(isNotNull(tasks.leaseRunId), lt(tasks.leaseExpiresAt, now)))

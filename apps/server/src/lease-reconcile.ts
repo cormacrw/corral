@@ -88,8 +88,6 @@ export class LeaseReconcile {
     // when the runner restarted
     const live = await db.select().from(runs).where(and(eq(runs.runnerId, runnerId), inArray(runs.state, [...ACTIVE_RUN_STATES])))
     for (const run of live) {
-      // A PM turn waiting for a slot was never sent
-      if (run.pmJob !== null) continue
       if (activeRuns.some(a => a.runId === run.id && a.leaseEpoch === run.leaseEpoch)) continue
       const ctx = await this.#d.runs.load(run.id)
       if (!ctx) continue
