@@ -1,7 +1,7 @@
 import { defineTool, type AppTool } from '@corral/app-tools'
 import { z } from 'zod'
 import type { StableHub } from './hub.ts'
-import type { RunnerInfo } from './status.ts'
+import type { RunnerInfo } from '@corral/stable-protocol/status'
 
 // What the Plan agent can do with Stable (D35): see the machines, and ask
 // for an update or to forget one, each only once a human confirms

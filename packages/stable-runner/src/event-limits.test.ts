@@ -1,4 +1,4 @@
-import type { RunEvent } from '@corral/stable/events'
+import type { RunEvent } from '@corral/stable-protocol/events'
 import { describe, expect, it } from 'vitest'
 import { batchEvents, capEvent, MAX_BATCH_CHARS, MAX_EVENT_CHARS } from './event-limits.ts'
 

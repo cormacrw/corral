@@ -9,8 +9,8 @@ import {
   stableToRunnerSchema,
   type ActiveRun,
   type RunnerToStable
-} from '@corral/stable/protocol'
-import type { RunnerCapacity } from '@corral/stable/status'
+} from '@corral/stable-protocol/protocol'
+import type { RunnerCapacity } from '@corral/stable-protocol/status'
 import WebSocket from 'ws'
 import type { Credentials } from './credential.ts'
 import type { UpdateStatus } from './update-status.ts'

@@ -1,4 +1,4 @@
-import type { RunEvent } from '@corral/stable/events'
+import type { RunEvent } from '@corral/stable-protocol/events'
 
 type UsageEvent = Extract<RunEvent, { type: 'usage' }>
 

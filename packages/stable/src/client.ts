@@ -1,7 +1,7 @@
 import WebSocket from 'ws'
 import { RunnerOffline, type AppPeer, type AppSession, type ToolRegistry } from './hub.ts'
-import { APPS_PATH, protocolMessageType, STABLE_MAX_MESSAGE_BYTES, STABLE_PROTOCOL_VERSION, stableToAppSchema, type AppToStable, type RegisteredTools, type ToolsEntry } from './protocol.ts'
-import { emptyStatus, summarise, type RunnerInfo, type RunnerStatus } from './status.ts'
+import { APPS_PATH, protocolMessageType, STABLE_MAX_MESSAGE_BYTES, STABLE_PROTOCOL_VERSION, stableToAppSchema, type AppToStable, type RegisteredTools, type ToolsEntry } from '@corral/stable-protocol/protocol'
+import { emptyStatus, summarise, type RunnerInfo, type RunnerStatus } from '@corral/stable-protocol/status'
 
 const MIN_BACKOFF_MS = 500
 const MAX_BACKOFF_MS = 10_000

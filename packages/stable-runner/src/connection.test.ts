@@ -1,5 +1,5 @@
-import { RUNNER_HEARTBEAT_MS, STABLE_PROTOCOL_VERSION as RUNNER_PROTOCOL_VERSION, type RunnerToStable, type StableToRunner } from '@corral/stable/protocol'
-import type { RunnerCapacity } from '@corral/stable/status'
+import { RUNNER_HEARTBEAT_MS, STABLE_PROTOCOL_VERSION as RUNNER_PROTOCOL_VERSION, type RunnerToStable, type StableToRunner } from '@corral/stable-protocol/protocol'
+import type { RunnerCapacity } from '@corral/stable-protocol/status'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'

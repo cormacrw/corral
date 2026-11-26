@@ -1,6 +1,6 @@
 import { DEFAULT_ROLE_INSTRUCTIONS, hasLibraryTools, LIBRARY_FIRST_NOTE, richOutputNote, outcomeName as outcome, toolName as tool } from '@corral/contracts'
 import { attachmentIdsInMarkdown, HUMAN_DECISIONS_NOTE, UUID_SOURCE, type PlanMessageRole } from '@corral/core'
-import { AGENT_MCP_SERVER, type AppToolSpec } from '@corral/stable/agent'
+import { AGENT_MCP_SERVER, type AppToolSpec } from '@corral/stable-protocol/agent'
 
 // What Juno is told (D9, D30, D36): each turn's prompt, the prompt that
 // reseeds a lost session from the saved conversation, the system prompt the

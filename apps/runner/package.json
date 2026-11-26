@@ -19,7 +19,6 @@
   "dependencies": {
     "@corral/contracts": "workspace:*",
     "@corral/factory-runner": "workspace:*",
-    "@corral/stable": "workspace:*",
     "@corral/stable-runner": "workspace:*"
   }
 }

@@ -1,4 +1,4 @@
-import type { AgentRuntime as RuntimeId } from '@corral/stable/runtimes'
+import type { AgentRuntime as RuntimeId } from '@corral/stable-protocol/runtimes'
 import type { GitAuthor } from './config.ts'
 import type { ParsedLine } from './parsed-line.ts'
 

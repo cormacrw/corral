@@ -1,4 +1,4 @@
-import type { RunEvent } from '@corral/stable/events'
+import type { RunEvent } from '@corral/stable-protocol/events'
 import { batchEvents, capEvent } from './event-limits.ts'
 
 // How an app's run traffic looks: Factory's run.started/run.events/run.ended,

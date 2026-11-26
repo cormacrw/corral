@@ -1,5 +1,5 @@
-import type { RunEvent } from '@corral/stable/events'
-import { STABLE_MAX_MESSAGE_BYTES } from '@corral/stable/protocol'
+import type { RunEvent } from '@corral/stable-protocol/events'
+import { STABLE_MAX_MESSAGE_BYTES } from '@corral/stable-protocol/protocol'
 
 // Sizes are in characters, which is close enough. These sit far above normal
 // agent output: they only stop a huge line from reaching the app whole,

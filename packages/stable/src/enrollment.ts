@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { Enroller } from './hub.ts'
-import { JOIN_TOKEN_TTL_MS } from './status.ts'
+import { JOIN_TOKEN_TTL_MS } from '@corral/stable-protocol/status'
 
 // Join tokens and the per-machine credentials they're swapped for (D34).
 // Only hashes are stored. A token works once, within JOIN_TOKEN_TTL_MS; the

@@ -14,7 +14,6 @@
   "dependencies": {
     "@corral/contracts": "workspace:*",
     "@corral/core": "workspace:*",
-    "@corral/stable": "workspace:*",
     "@corral/stable-runner": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "zod": "^4.6.7"

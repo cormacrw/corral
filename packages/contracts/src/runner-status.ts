@@ -2,10 +2,10 @@ import { AGENT_ROLES, type AgentRole, type CliId } from '@corral/core'
 
 // Runners as the server and the web app see them, from Stable (D34), with
 // Factory's own role names. Free of zod: the web app imports it through /client.
-import type * as Stable from '@corral/stable/status'
+import type * as Stable from '@corral/stable-protocol/status'
 
-export type { SlotSource } from '@corral/stable/status'
-export { RUNNER_UPDATE_GRACE_MS, runnerUpdateProblem } from '@corral/stable/status'
+export type { SlotSource } from '@corral/stable-protocol/status'
+export { RUNNER_UPDATE_GRACE_MS, runnerUpdateProblem } from '@corral/stable-protocol/status'
 
 // Stable doesn't read roles; Factory's runners take Factory's (the runner
 // refuses to start with any other, factory-runner config.ts)

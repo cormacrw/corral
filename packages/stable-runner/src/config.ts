@@ -1,6 +1,6 @@
 import { availableParallelism, homedir, hostname, totalmem } from 'node:os'
 import { join, resolve } from 'node:path'
-import type { SlotSource } from '@corral/stable/status'
+import type { SlotSource } from '@corral/stable-protocol/status'
 import type { Resources } from './resources.ts'
 
 // What every runner on the Stable network has, whichever apps' code it runs

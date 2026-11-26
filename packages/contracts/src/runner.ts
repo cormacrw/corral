@@ -1,6 +1,6 @@
 import { CLI_IDS, RUN_PHASES, TASK_TYPES, type RunTimings } from '@corral/core'
-import { appToolSpecSchema } from '@corral/stable/agent'
-import { runEventSchema } from '@corral/stable/events'
+import { appToolSpecSchema } from '@corral/stable-protocol/agent'
+import { runEventSchema } from '@corral/stable-protocol/events'
 import { z } from 'zod'
 import { agentToolSchema } from './tool-definitions.ts'
 
@@ -15,7 +15,7 @@ export {
   STABLE_PROTOCOL_VERSION as RUNNER_PROTOCOL_VERSION,
   protocolMessageType,
   toolContractReason
-} from '@corral/stable/protocol'
+} from '@corral/stable-protocol/protocol'
 
 // Factory's name on the Stable network
 export const FACTORY_APP = 'factory'
@@ -63,7 +63,7 @@ const taskJobContext = {
   continueFrom: z.string().nullish(),
   checkScope: z.enum(CHECK_SCOPES).nullish()
 }
-export type { AppToolSpec } from '@corral/stable/agent'
+export type { AppToolSpec } from '@corral/stable-protocol/agent'
 
 const pmRunJobSchema = z.object({
   ...runJobCommon, projectId: z.string().nullable(), role: z.literal('pm'), planSessionId: z.string().min(1),
@@ -104,7 +104,7 @@ export function isGlobalPmJob(job: Pick<RunJob, 'role' | 'projectId'>): boolean 
 }
 
 // Structured run events, in the runtime-neutral shape web shows (rule 7)
-export { runEventSchema, type RunEvent } from '@corral/stable/events'
+export { runEventSchema, type RunEvent } from '@corral/stable-protocol/events'
 
 const runTimingsSchema = z.object({
   totalMs: z.number(),

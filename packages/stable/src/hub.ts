@@ -14,8 +14,8 @@ import {
   type StableRefusal,
   type StableToRunner,
   type ToolsEntry
-} from './protocol.ts'
-import { summarise, type RunnerCapacity, type RunnerInfo, type RunnerStatus } from './status.ts'
+} from '@corral/stable-protocol/protocol'
+import { summarise, type RunnerCapacity, type RunnerInfo, type RunnerStatus } from '@corral/stable-protocol/status'
 
 export interface RunnerSocket {
   send(data: string): void

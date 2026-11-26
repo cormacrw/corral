@@ -1,4 +1,4 @@
-import type { RunEvent } from '@corral/stable/events'
+import type { RunEvent } from '@corral/stable-protocol/events'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'

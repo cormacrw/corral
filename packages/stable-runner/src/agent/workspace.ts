@@ -1,4 +1,4 @@
-import type { AgentStart } from '@corral/stable/agent'
+import type { AgentStart } from '@corral/stable-protocol/agent'
 import { createHash } from 'node:crypto'
 import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'

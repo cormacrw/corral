@@ -3,8 +3,8 @@ import { appToolRoutes } from '@corral/app-tools'
 import { Hono } from 'hono'
 import { sharedTokenMatches, type Enrollment } from './enrollment.ts'
 import { RunnerOffline, RunnerOnline, type AppSession, type StableHub, type RunnerAuth } from './hub.ts'
-import { APPS_PATH, appToStableSchema, protocolMessageType, RUNNER_PATH, STABLE_CLOSE_CODES, STABLE_PROTOCOL_VERSION, type StableToApp } from './protocol.ts'
-import type { JoinToken } from './status.ts'
+import { APPS_PATH, appToStableSchema, protocolMessageType, RUNNER_PATH, STABLE_CLOSE_CODES, STABLE_PROTOCOL_VERSION, type StableToApp } from '@corral/stable-protocol/protocol'
+import type { JoinToken } from '@corral/stable-protocol/status'
 import { stableTools } from './tools.ts'
 
 export interface StableHttpOptions {

@@ -1,4 +1,4 @@
-import type { RunEvent } from '@corral/stable/events'
+import type { RunEvent } from '@corral/stable-protocol/events'
 
 // What a run's time went on: each phase, and each tool's calls
 export interface Timings<P extends string = string> {

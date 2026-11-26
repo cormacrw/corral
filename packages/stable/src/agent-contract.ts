@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
-import { agentAppMessageSchema, agentRunnerMessageSchema } from './agent.ts'
+import { agentAppMessageSchema, agentRunnerMessageSchema } from '@corral/stable-protocol/agent'
 
 // The agent capability's toolContract: an app and a runner whose agent
 // protocol differs get no work from each other until the runner updates

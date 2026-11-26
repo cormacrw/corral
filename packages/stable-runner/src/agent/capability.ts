@@ -1,6 +1,6 @@
-import { agentAppMessageSchema } from '@corral/stable/agent'
+import { agentAppMessageSchema } from '@corral/stable-protocol/agent'
 import { AGENT_CONTRACT } from '@corral/stable/agent-contract'
-import { protocolMessageType } from '@corral/stable/protocol'
+import { protocolMessageType } from '@corral/stable-protocol/protocol'
 import type { AgentRuntime } from '../agent-runtime.ts'
 import type { StableRunnerConfig } from '../config.ts'
 import type { StableConnection } from '../connection.ts'

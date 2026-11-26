@@ -1,4 +1,4 @@
-import type { RunEvent } from '@corral/stable/events'
+import type { RunEvent } from '@corral/stable-protocol/events'
 import { LIMIT_TEXT, parseJsonLine, parseResetTime, resultText, type ParsedLine } from './parsed-line.ts'
 
 // Turns `codex exec --json` lines into Corral's runtime-neutral RunEvents

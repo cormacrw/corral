@@ -1,9 +1,10 @@
-// The Stable network (D34): the runner protocol, the hub that owns every
-// runner connection, and the link apps attach through. The web app imports
-// only ./status, which has no zod or Node.
+// The Stable network (D34): the hub that owns every runner connection, and
+// the link apps attach through. The protocol it speaks is
+// @corral/stable-protocol, which the web app can import too; it's re-exported
+// here for the backend.
 export * from './enrollment.ts'
-export * from './events.ts'
+export * from '@corral/stable-protocol/events'
 export * from './hub.ts'
-export * from './protocol.ts'
-export * from './runtimes.ts'
-export * from './status.ts'
+export * from '@corral/stable-protocol/protocol'
+export * from '@corral/stable-protocol/runtimes'
+export * from '@corral/stable-protocol/status'

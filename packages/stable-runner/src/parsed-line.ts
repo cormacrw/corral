@@ -1,4 +1,4 @@
-import type { RunEvent } from '@corral/stable/events'
+import type { RunEvent } from '@corral/stable-protocol/events'
 
 // What every adapter's parser turns one line of its CLI's output into: Corral's
 // runtime-neutral RunEvents (agent-runtime-and-auth.md rule 7), plus what the

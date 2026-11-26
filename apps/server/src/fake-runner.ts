@@ -4,7 +4,7 @@ import type { RunnerHello, RunnerToStable, StableToRunner } from '@corral/stable
 import { AGENT_TOOL_CONTRACT } from '@corral/contracts/agent-tools'
 import { AGENT_RUNTIME_IDS } from '@corral/core'
 import { REINS_APP } from '@corral/reins'
-import type { AgentAppMessage, AgentRunnerMessage, AgentStart } from '@corral/stable/agent'
+import type { AgentAppMessage, AgentRunnerMessage, AgentStart } from '@corral/stable-protocol/agent'
 import { AGENT_CONTRACT } from '@corral/stable/agent-contract'
 import WebSocket from 'ws'
 import type { EventBus } from './events.ts'

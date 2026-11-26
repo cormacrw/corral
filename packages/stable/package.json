@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "@corral/app-tools": "workspace:*",
+    "@corral/stable-protocol": "workspace:*",
     "@hono/node-ws": "^1.3.1",
     "hono": "^4.13.14",
     "ws": "^8.22.0",

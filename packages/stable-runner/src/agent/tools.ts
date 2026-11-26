@@ -1,4 +1,4 @@
-import { AGENT_MCP_SERVER, AGENT_TOOL_CALL_TIMEOUT_MS, type AgentAppMessage, type AgentRunnerMessage, type AppToolSpec } from '@corral/stable/agent'
+import { AGENT_MCP_SERVER, AGENT_TOOL_CALL_TIMEOUT_MS, type AgentAppMessage, type AgentRunnerMessage, type AppToolSpec } from '@corral/stable-protocol/agent'
 import { randomBytes, randomUUID } from 'node:crypto'
 import type { McpServer } from '../agent-runtime.ts'
 import { fileInputs, withFile } from '../media-file.ts'

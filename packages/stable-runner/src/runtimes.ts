@@ -1,4 +1,4 @@
-import { AGENT_RUNTIMES, RUNTIMES_TAKING_MESSAGES, type AgentRuntime as RuntimeId, type DetectedCli } from '@corral/stable/runtimes'
+import { AGENT_RUNTIMES, RUNTIMES_TAKING_MESSAGES, type AgentRuntime as RuntimeId, type DetectedCli } from '@corral/stable-protocol/runtimes'
 import type { AgentRuntime } from './agent-runtime.ts'
 import { claudeCodeRuntime } from './claude.ts'
 import { codexRuntime } from './codex.ts'

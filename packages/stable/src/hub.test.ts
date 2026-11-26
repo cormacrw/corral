@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Enrollment } from './enrollment.ts'
 import { StableHub, type AppPeer } from './hub.ts'
-import { STABLE_PROTOCOL_VERSION, type RunnerToStable, type StableToRunner } from './protocol.ts'
-import type { RunnerStatus } from './status.ts'
+import { STABLE_PROTOCOL_VERSION, type RunnerToStable, type StableToRunner } from '@corral/stable-protocol/protocol'
+import type { RunnerStatus } from '@corral/stable-protocol/status'
 
 function peer() {
   const heard = { messages: [] as unknown[], statuses: [] as RunnerStatus[], connected: [] as string[] }

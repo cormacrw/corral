@@ -1,4 +1,4 @@
-import { runtimeOfCli } from '@corral/stable/runtimes'
+import { runtimeOfCli } from '@corral/stable-protocol/runtimes'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { agentProcess, askOnce, startProcess } from './agent-process.ts'

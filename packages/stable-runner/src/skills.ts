@@ -1,7 +1,7 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { AGENT_RUNTIMES, type CliId } from '@corral/stable/runtimes'
+import { AGENT_RUNTIMES, type CliId } from '@corral/stable-protocol/runtimes'
 import { errorText } from './util.ts'
 import type { Runtimes } from './runtimes.ts'
 

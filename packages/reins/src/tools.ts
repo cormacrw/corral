@@ -2,7 +2,7 @@ import { callTool, defineTool, toolSpec, type AppTool, type AppToolbox, type App
 import { ApiFailure, toolDefinition, type PmTool } from '@corral/contracts'
 import type { Actor, AgentRuntime } from '@corral/core'
 import { schema, type Database, type TurnRow } from '@corral/db'
-import type { AppToolSpec } from '@corral/stable/agent'
+import type { AppToolSpec } from '@corral/stable-protocol/agent'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import type { Actions } from './actions.ts'
