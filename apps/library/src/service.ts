@@ -1,6 +1,7 @@
 import { appToolRoutes, catalogueHash } from '@corral/app-tools'
 import { openDatabase } from '@corral/db'
-import { Library, LIBRARY_APP, libraryRoutes } from '@corral/library'
+import { LIBRARY_APP } from '@corral/contracts/app-links'
+import { Library, libraryRoutes } from '@corral/library'
 import { AGENT_CONTRACT } from '@corral/stable/agent-contract'
 import { StableAppClient } from '@corral/stable/client'
 import { serve, type ServerType } from '@hono/node-server'

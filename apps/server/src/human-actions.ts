@@ -12,7 +12,7 @@ import { applyTransition, deleteTaskRows, setTaskPaused, type TaskContentEdit } 
 import type { EventBus } from './events.ts'
 import type { GitHubClient } from './github.ts'
 import type { MergeOrchestrator } from './merge.ts'
-import type { ReinsLink } from '@corral/reins'
+import type { ReinsLink } from '@corral/contracts/app-links'
 import { startDesignBuild } from './reins-conversations.ts'
 import type { RunContext, RunContexts } from './run-context.ts'
 import type { RunEnding } from './run-ending.ts'

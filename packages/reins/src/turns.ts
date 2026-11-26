@@ -1,3 +1,4 @@
+import { REINS_APP } from '@corral/contracts/app-links'
 import { ApiFailure, HIDDEN_TRANSCRIPT_TOOLS, type RunEvent } from '@corral/contracts'
 import { errorText, leaseExpiry } from '@corral/core'
 import { schema, type Database, type Executor, type TurnRow } from '@corral/db'
@@ -17,7 +18,6 @@ import { systemPrompt } from './prompts.ts'
 // either attaches to a hub in this process (embedded in Factory's server) or
 // links to the standalone Stable service.
 
-export const REINS_APP = 'reins'
 // Runners keep CORRAL_RUNNER_ROLES; Juno's turns go where `pm` is taken
 export const REINS_RUNNER_ROLE = 'pm'
 export const TURN_TIMEOUT_SECONDS = 20 * 60

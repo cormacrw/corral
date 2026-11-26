@@ -1,6 +1,6 @@
 import { ApiFailure, fromDatabaseError, type ApiErrorBody } from '@corral/contracts'
 import { AGENT_ROLES, type Actor } from '@corral/core'
-import type { FactoryLink } from '@corral/reins'
+import type { FactoryLink } from '@corral/contracts/app-links'
 import { Hono } from 'hono'
 import { z } from 'zod'
 

@@ -1,7 +1,7 @@
 import type { Plan } from '@corral/contracts'
 import type { Actor } from '@corral/core'
 import { schema, type Database, type Executor } from '@corral/db'
-import type { FactoryLink } from '@corral/reins'
+import type { FactoryLink } from '@corral/contracts/app-links'
 import { and, eq, inArray, isNull } from 'drizzle-orm'
 import type { EventBus } from './events.ts'
 import { draftSessions } from './plan-items.ts'

@@ -10,9 +10,6 @@ import { ToolError } from './conversations.ts'
 import { isReinsEvent } from './events.ts'
 import type { Reins } from './reins.ts'
 
-// Where other apps reach Reins with the shared app token (D36)
-export const REINS_APP_PATH = '/api/reins/app'
-
 const actorSchema = z.union([
   z.object({ kind: z.literal('human'), userId: z.string() }),
   z.object({ kind: z.literal('agent'), role: z.enum(AGENT_ROLES), runId: z.string() }).loose(),

@@ -5,7 +5,7 @@ import { Actions } from './actions.ts'
 import { ensureAgent } from './agent.ts'
 import { Conversations } from './conversations.ts'
 import type { ReinsEvents } from './events.ts'
-import { NO_FACTORY, type FactoryLink } from './factory-link.ts'
+import { NO_FACTORY, type FactoryLink } from '@corral/contracts/app-links'
 import { ReinsTools } from './tools.ts'
 import { Turns } from './turns.ts'
 

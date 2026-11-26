@@ -1,5 +1,5 @@
 import type { AppToolbox, AppToolContext } from '@corral/app-tools'
-import { REINS_APP } from './turns.ts'
+import { REINS_APP } from '@corral/contracts/app-links'
 
 // Reins' own tools, which work on its conversations
 export const REINS_TOOLSET = 'reins.threads'

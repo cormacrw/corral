@@ -7,10 +7,10 @@ import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import type { Actions } from './actions.ts'
 import { ToolError, type Conversations } from './conversations.ts'
-import type { FactoryLink } from './factory-link.ts'
+import type { FactoryLink } from '@corral/contracts/app-links'
 import { findConversation, insertMessage } from './state.ts'
 import { REINS_TOOLSET, turnContext } from './tool-context.ts'
-import { REINS_APP } from './turns.ts'
+import { REINS_APP } from '@corral/contracts/app-links'
 
 const { conversations, projects } = schema
 

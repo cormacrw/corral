@@ -1,3 +1,4 @@
+import { LIBRARY_APP } from '@corral/contracts/app-links'
 import type { LibraryTurn } from '@corral/contracts'
 import { schema, type Database } from '@corral/db'
 import { emptyStatus, STABLE_PROTOCOL_VERSION, type ActiveRun, type AppPeer, type AppSession, type RunnerStatus, type StableHub } from '@corral/stable'
@@ -17,7 +18,6 @@ const { libraryTurns: turns } = schema
 // in this process (embedded in Factory's server) or links to the Stable
 // service, as Reins does.
 
-export const LIBRARY_APP = 'library'
 export const LIBRARIAN_RUNNER_ROLE = 'pm'
 const TURN_TIMEOUT_SECONDS = 30 * 60
 const GITHUB_TIMEOUT_MS = 90_000

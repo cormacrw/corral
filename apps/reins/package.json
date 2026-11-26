@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@corral/app-tools": "workspace:*",
+    "@corral/contracts": "workspace:*",
     "@corral/core": "workspace:*",
     "@corral/db": "workspace:*",
     "@corral/reins": "workspace:*",

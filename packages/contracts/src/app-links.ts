@@ -1,0 +1,170 @@
+import { ApiFailure } from './api-failure.ts'
+import type { ApiErrorBody } from './errors.ts'
+import type { Plan, PlanSession } from './plans.ts'
+import type { Actor } from '@corral/core'
+
+// How Corral's services ask each other for things (D36, D38): each link's
+// interface, and its client over HTTP with the shared app token. A service
+// embedded in another's process (the demo, tests) hands over an object
+// instead. Backend only; the web app never imports this.
+
+// Each app's id on Stable (D34)
+export const REINS_APP = 'reins'
+export const LIBRARY_APP = 'library'
+
+// Where other apps reach Reins with the shared app token (D36)
+export const REINS_APP_PATH = '/api/reins/app'
+
+// ── Reins, as Factory asks it ─────────────────────────────────────────────
+
+// A conversation another app starts in Reins, with its own id so asking
+// again starts nothing new
+export interface StartFor {
+  id: string
+  projectId: string
+  title: string
+  text: string
+  taskRef?: string | undefined
+  createdBy: Actor
+  // False: `text` is only the first turn's instructions, not a message the
+  // conversation shows (recovery triage, which no one wrote)
+  shown?: boolean | undefined
+}
+
+// Where a recovery triage conversation stands, for Factory's Inbox: whether
+// the human must answer it, and whether its first turn (the triage) is live
+export interface TriageState {
+  id: string
+  createdAt: string
+  closed: boolean
+  status: PlanSession['status']
+  // The first turn while it's live: `placed` once a runner has it. One with
+  // no runner may never start while Juno is paused or no runner can take it.
+  triage: { placed: boolean } | null
+}
+
+// What Factory asks of Reins (D36): to start a conversation (recovery triage,
+// a design's build), whether a turn could start now, that approving or
+// discarding a plan changed its conversation, and where triage stands. In
+// this process when Reins is embedded.
+export interface ReinsLink {
+  // Throws the API failure a message would get: no runner, Juno paused
+  ready(): Promise<void>
+  startFor(input: StartFor): Promise<{ id: string, created: boolean }>
+  planApproved(conversationId: string): Promise<void>
+  // Its plan changed in Factory (discarded): Reins tells the web
+  planChanged(conversationId: string): Promise<void>
+  // Unknown ids are left out
+  triage(conversationIds: string[]): Promise<TriageState[]>
+}
+
+const REINS_TIMEOUT_MS = 30_000
+
+export function reinsOverHttp(url: string, token: string): ReinsLink {
+  const call = async <T>(path: string, body: unknown = {}): Promise<T> => {
+    const response = await fetch(new URL(`${REINS_APP_PATH}${path}`, url), {
+      method: 'POST',
+      headers: { 'authorization': `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(REINS_TIMEOUT_MS)
+    }).catch(() => {
+      throw new ApiFailure(503, { code: 'app_unavailable', app: 'reins' })
+    })
+    if (!response.ok) {
+      const failure = await response.json().catch(() => null) as ApiErrorBody | null
+      if (failure?.error) throw new ApiFailure(response.status as ApiFailure['status'], failure.error)
+      throw new ApiFailure(503, { code: 'app_unavailable', app: 'reins' })
+    }
+    return await response.json() as T
+  }
+  return {
+    ready: async () => {
+      await call('/ready')
+    },
+    startFor: input => call('/conversations', input),
+    planApproved: async (id) => {
+      await call(`/conversations/${encodeURIComponent(id)}/plan-approved`)
+    },
+    planChanged: async (id) => {
+      await call(`/conversations/${encodeURIComponent(id)}/plan-changed`)
+    },
+    triage: async ids => ids.length === 0 ? [] : (await call<{ conversations: TriageState[] }>('/triage', { ids })).conversations
+  }
+}
+
+// ── Factory, as Reins asks it ─────────────────────────────────────────────
+
+// What Reins needs from Factory about a conversation (D36). Factory keeps its
+// data: a conversation's proposed plans and Drafts, and the recovery stops
+// whose triage it is. Embedded, Factory hands Reins an object; standalone,
+// Reins calls Factory's /api/reins-link routes with the app token.
+export interface FactoryLink {
+  // The conversation's plan versions, oldest first, for its detail
+  plans(conversationId: string): Promise<Plan[]>
+  // Whether `actor` may close it: an agent may not while it has a proposed
+  // plan or Drafts (D11/D30); only the human's Close thread discards them
+  closable(conversationId: string, actor: Actor): Promise<{ ok: true } | { ok: false, error: string }>
+  // The conversation is closing, its turns stopped: its Drafts are deleted
+  // and a proposed plan discarded, checked again as for closable
+  closing(conversationId: string, actor: Actor): Promise<{ ok: true } | { ok: false, error: string }>
+  // The human's decision on a proposed plan, which Factory carries out
+  approvePlan(planId: string, actor: Actor, to: 'ready' | 'backlog'): Promise<Plan>
+  discardPlan(planId: string, actor: Actor): Promise<Plan>
+  // ask_question in a recovery conversation: these answers release the stop
+  questionAsked(conversationId: string, questionId: string, retryOptions: string[]): Promise<void>
+  // The human wrote in the conversation; an answer to `questionId` may release
+  // a stopped task (D11)
+  answered(conversationId: string, questionId: string | null, text: string, actor: Actor): Promise<void>
+}
+
+// Nothing to ask: Reins without Factory (a unit test)
+export const NO_FACTORY: FactoryLink = {
+  plans: async () => [],
+  closable: async () => ({ ok: true }),
+  closing: async () => ({ ok: true }),
+  approvePlan: async () => {
+    throw new ApiFailure(404, { code: 'not_found' })
+  },
+  discardPlan: async () => {
+    throw new ApiFailure(404, { code: 'not_found' })
+  },
+  questionAsked: async () => {},
+  answered: async () => {}
+}
+
+export const FACTORY_LINK_PATH = '/api/reins-link'
+
+const FACTORY_TIMEOUT_MS = 60_000
+
+// Factory over HTTP, for standalone Reins
+export function factoryOverHttp(url: string, token: string): FactoryLink {
+  const call = async <T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> => {
+    const response = await fetch(new URL(`${FACTORY_LINK_PATH}${path}`, url), {
+      method,
+      headers: { authorization: `Bearer ${token}`, ...(body !== undefined && { 'content-type': 'application/json' }) },
+      ...(body !== undefined && { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(FACTORY_TIMEOUT_MS)
+    })
+    if (!response.ok) {
+      // Factory's API errors keep their shape, so the web sees them as they were
+      const body = await response.json().catch(() => null) as ApiErrorBody | null
+      if (body?.error) throw new ApiFailure(response.status as ApiFailure['status'], body.error)
+      throw new Error(`Factory refused ${method} ${path} (${response.status})`)
+    }
+    return await response.json() as T
+  }
+  const conversation = (id: string) => `/conversations/${encodeURIComponent(id)}`
+  return {
+    plans: id => call('GET', `${conversation(id)}/plans`),
+    closable: (id, actor) => call('POST', `${conversation(id)}/closable`, { actor }),
+    closing: (id, actor) => call('POST', `${conversation(id)}/closing`, { actor }),
+    approvePlan: (id, actor, to) => call('POST', `/plans/${encodeURIComponent(id)}/approve`, { actor, to }),
+    discardPlan: (id, actor) => call('POST', `/plans/${encodeURIComponent(id)}/discard`, { actor }),
+    questionAsked: async (id, questionId, retryOptions) => {
+      await call('POST', `${conversation(id)}/question`, { questionId, retryOptions })
+    },
+    answered: async (id, questionId, text, actor) => {
+      await call('POST', `${conversation(id)}/answer`, { questionId, text, actor })
+    }
+  }
+}

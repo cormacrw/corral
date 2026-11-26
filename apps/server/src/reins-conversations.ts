@@ -1,7 +1,7 @@
 import { toolName } from '@corral/contracts'
 import { isDesignPinStale, TASK_STATUS_LABELS, taskRef, type Actor, type TaskStatus } from '@corral/core'
 import { schema, type Database } from '@corral/db'
-import type { ReinsLink } from '@corral/reins'
+import type { ReinsLink } from '@corral/contracts/app-links'
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { createHash } from 'node:crypto'
 import { pinStaleness } from './designs.ts'

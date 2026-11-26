@@ -5,6 +5,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./agent-tools": "./src/agent-tools.ts",
+    "./app-links": "./src/app-links.ts",
     "./banner": "./src/banner.ts",
     "./client": "./src/client.ts",
     "./endpoint-routes": "./src/endpoint-routes.ts"

@@ -212,6 +212,9 @@ importers:
       '@corral/app-tools':
         specifier: workspace:*
         version: link:../../packages/app-tools
+      '@corral/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@corral/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -295,6 +298,9 @@ importers:
       '@corral/app-tools':
         specifier: workspace:*
         version: link:../../packages/app-tools
+      '@corral/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@corral/core':
         specifier: workspace:*
         version: link:../../packages/core
