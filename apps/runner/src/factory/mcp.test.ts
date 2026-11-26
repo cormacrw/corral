@@ -330,7 +330,7 @@ describe('ToolServer', () => {
 // A subprocess, because the failure is an uncaught exception that ends Node
 const ABORTED_REQUEST = `
 import { request } from 'node:http'
-import { ToolServer } from './src/mcp.ts'
+import { ToolServer } from './factory/mcp.ts'
 
 const server = new ToolServer()
 await server.start()

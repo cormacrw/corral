@@ -53,7 +53,7 @@ describe('RunManager runtimes', () => {
   })
 
   it('ends a Codex run that hits its usage limit as rate_limited with the reset time', async () => {
-    const fixture = join(import.meta.dirname, '..', '..', 'stable-runner', 'src', 'fixtures', 'codex', 'usage-limit.jsonl')
+    const fixture = join(import.meta.dirname, '..', 'stable', 'fixtures', 'codex', 'usage-limit.jsonl')
     const codexBin = join(dirname(dataDir), 'codex')
     // Stands in for `codex`: logs its arguments and prints the fixture
     await writeFile(codexBin, `#!/bin/sh\nprintf '%s\\n' "$@" > "$0.args"\ncat > "$0.stdin"\ncat ${JSON.stringify(fixture)}\nexit 1\n`)
@@ -83,7 +83,7 @@ describe('RunManager runtimes', () => {
   })
 
   it('reports phase and tool timings on run.ended for a Codex run', async () => {
-    const fixture = join(import.meta.dirname, '..', '..', 'stable-runner', 'src', 'fixtures', 'codex', 'tools.jsonl')
+    const fixture = join(import.meta.dirname, '..', 'stable', 'fixtures', 'codex', 'tools.jsonl')
     const codexBin = join(dirname(dataDir), 'codex')
     await writeFile(codexBin, `#!/bin/sh\ncat ${JSON.stringify(fixture)}\n`)
     await chmod(codexBin, 0o755)
