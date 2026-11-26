@@ -10,7 +10,6 @@ import type { Plan, PlanMessage, PlanSession, PlanSessionDetail, ServerEvent } f
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as vue from 'vue'
-import { api } from '#layers/factory/app/queries/api'
 import PlanConversation from '#layers/reins/app/features/plan/components/PlanConversation.vue'
 import PlanLiveTurn from '#layers/reins/app/features/plan/components/PlanLiveTurn.vue'
 import PlanMessages from '#layers/reins/app/features/plan/components/PlanMessages.vue'
@@ -23,8 +22,7 @@ import PlanRunnerOffline from '#layers/reins/app/features/plan/components/PlanRu
 import PlanSessionHeader from '#layers/reins/app/features/plan/components/PlanSessionHeader.vue'
 import { reinsApi } from '#layers/reins/app/queries/api'
 
-vi.mock('#layers/factory/app/queries/api', () => ({ api: { runs: { transcript: vi.fn() } } }))
-vi.mock('#layers/reins/app/queries/api', () => ({ reinsApi: { session: vi.fn(), read: vi.fn(), message: vi.fn(), approve: vi.fn() } }))
+vi.mock('#layers/reins/app/queries/api', () => ({ reinsApi: { session: vi.fn(), read: vi.fn(), message: vi.fn(), approve: vi.fn(), transcript: vi.fn() } }))
 // Reins' conversations, which related threads link between
 vi.mock('#layers/reins/app/queries/shell', () => ({
   useReinsShell: () => ({
@@ -200,7 +198,7 @@ beforeEach(() => {
   columnWidth.value = 800
   vi.mocked(reinsApi.session).mockImplementation(async id => detail(id))
   vi.mocked(reinsApi.read).mockResolvedValue({ ...planSessions[0]!, unread: false })
-  vi.mocked(api.runs.transcript).mockResolvedValue([])
+  vi.mocked(reinsApi.transcript).mockResolvedValue([])
 })
 
 afterEach(() => {
@@ -221,10 +219,10 @@ describe('Plan conversation', () => {
     vi.mocked(reinsApi.session).mockResolvedValue(current)
     const wrapper = await open(current.id, mobile)
     const nav = wrapper.get('[aria-label="Related threads"]')
-    expect(nav.get('a[href="/reins/parent-thread"]').text()).toContain('Coordinator')
-    expect(nav.get('a[href="/reins/child-thread"]').text()).toContain('Routing check')
+    expect(nav.get('a[href="/chat/parent-thread"]').text()).toContain('Coordinator')
+    expect(nav.get('a[href="/chat/child-thread"]').text()).toContain('Routing check')
     const message = wrapper.get('[data-message-id="agent-message"]')
-    expect(message.get('a[href="/reins/parent-thread"]').text()).toContain('Coordinator')
+    expect(message.get('a[href="/chat/parent-thread"]').text()).toContain('Coordinator')
     expect(message.text()).toContain('Please check the entry point.')
   })
 
@@ -250,7 +248,7 @@ describe('Plan conversation', () => {
     await action('Back to prompt').trigger('click')
     await flushPromises()
     expect(restored.value).toMatchObject({ taskRef: 'TA-1' })
-    expect(push).toHaveBeenCalledWith('/reins')
+    expect(push).toHaveBeenCalledWith('/chat')
   })
 
   it('loads the selected session, marks it read and opens its plan', async () => {

@@ -63,7 +63,7 @@ function approveTo(to: PlanApprovalTarget) {
         <div class="flex flex-wrap items-center gap-2">
           <AppButton
             :to="planThreadPath(item.sessionId)"
-            label="Open in Reins"
+            label="Open in Chat"
             icon="i-hugeicons-bubble-chat"
             variant="outline"
             color="neutral"

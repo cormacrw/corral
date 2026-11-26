@@ -67,7 +67,7 @@ function sendRead({ type, id }: ReadTarget): Promise<unknown> {
   const source = sourceOf(type)
   if (source) return source.read(id)
   if (type === 'release_notes') return api.deployments.read(id)
-  if (type === 'plan_thread') return Promise.reject(new Error('Reins reads its conversations'))
+  if (type === 'plan_thread') return Promise.reject(new Error('Chat reads its conversations'))
   return api.inbox.read({ type, id })
 }
 

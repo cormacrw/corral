@@ -1,5 +1,5 @@
 import type { RunEvent } from '@corral/contracts'
-import { corralToolName } from '@corral/contracts/client'
+import { corralToolName, HIDDEN_TRANSCRIPT_TOOLS } from '@corral/contracts/client'
 import { plural } from '#layers/factory/app/utils/labels'
 
 // Turns a run's events into the transcript's entries (design/agent.md):
@@ -8,7 +8,7 @@ import { plural } from '#layers/factory/app/utils/labels'
 type Kind = 'read' | 'edit' | 'command' | 'search' | 'fetch' | 'phrase' | 'other'
 
 // The CLI's own bookkeeping, not work the agent did
-const HIDDEN_TOOLS = new Set(['ToolSearch'])
+const HIDDEN_TOOLS = new Set(HIDDEN_TRANSCRIPT_TOOLS)
 
 export interface ToolStep {
   key: number

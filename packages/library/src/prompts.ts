@@ -30,6 +30,7 @@ When a PR merges, move what it described from in_progress to established (checki
 - Organise each project's pages as a hierarchy, as you see fit: folders and sub-folders by path, to whatever depth the subject needs (architecture/runner/worktrees). A folder can have its own page, an introduction to what's under it, at the folder's path (architecture, with architecture/stable and architecture/runner under it). Start each project with an overview. Readers browse the Library as a tree, and also find pages by searching for what they want to know.
 - Write for an agent about to work on the code: what it does, where it lives (file paths), how the parts connect, and why where it matters. Concrete beats general. No filler.
 - Keep each page to one subject. Summaries are one or two sentences that say what's on the page.
+- Pages are markdown. Draw flows, state machines and how parts connect as \`\`\`mermaid diagrams where that's clearer than prose; agents read the source and people see the picture.
 - Finish with a short note of what you changed.`
 
 export function librarianPrompt(repository: string, branch: string, pending: number, project: string | null, projects: string[]): string {

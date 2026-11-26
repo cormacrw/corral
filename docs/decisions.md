@@ -150,6 +150,21 @@ Each decision has an ID so code comments, commits and PRs can refer to it (e.g. 
 
 **Why:** Prototype authoring and implementation need different instructions and tools; separate roles keep each run's context focused.
 
+### D39 — Agent output is rich: images, video, charts and diagrams
+
+**Decision:** Everything an agent writes that a person reads (comments, Chat replies, Inbox messages, run summaries and transcripts, findings, Library pages) is markdown that can show **images, videos, charts and diagrams**, wherever it appears. Agents write data, never markup; the web app draws it.
+
+- **Media:** an agent saves the file and calls `upload_media` with its path. The runner reads it from the agent's working or scratch folder (symlinks included, nothing outside them), converts a video other than MP4 to MP4 as it does evidence (D4), and sends it with the call. The server checks the type against the file's first bytes and stores it as a project **attachment**, the same kind a person pastes into task text, and returns the markdown to paste: `![name](attachment:<id>)` for an image, `![name](attachment:<id> "video")` for a video. Images are PNG, JPEG, WebP or GIF up to 10 MB; videos MP4 (WebM only when conversion failed) up to 25 MB, served with byte ranges.
+- **Only Corral's own media show.** Links to images elsewhere stay links, so agent output can't load outside content into the page.
+- **Charts** are a ```` ```chart ```` block of JSON: `type` (`bar`, `line`, `area`, `pie`), `labels`, `series` of `{ name, values }` with one value per label (null for a gap), and optional `title`, `unit` and `stacked`. `parseChart` in `@corral/core` is the one definition; `add_comment` refuses a broken chart with what to fix. The web app draws them with Unovis, which already draws its other charts, loaded only on a page that has one, with a "Show data" table under each.
+- **Diagrams** are a ```` ```mermaid ```` block, drawn by Mermaid in its strict security mode.
+- **Plain text gets stand-ins.** Previews and anything else that shows one line use `richBlocksToText`: "[chart: Lead time]", "[diagram]", "[video: name]".
+- **Every agent is told.** Factory's developers, reviewers and designers, Juno and the librarian get the format in their prompts (`richOutputNote`, `RICH_BLOCKS_RULE`); every role with tools gets `upload_media`. Agents outside Corral (D37) only read, so they don't.
+- **Files on Stable's agent capability:** an app marks a tool input as a file on the runner with `x-corral-file` in its JSON Schema. The runner reads that path and sends the file with the call as `file`, so any app's tool can take one without runner code of its own (D34, D35). A runner from before this forwards the bare path, and the tool refuses it until the runner updates.
+- `get_attachment` still hands agents images only; a video in task text isn't listed for them.
+
+**Why:** A chart, a diagram or a short recording often says in a glance what paragraphs don't, and agents can already make all three. Keeping them as data (JSON, Mermaid source, Corral-hosted files) rather than HTML or outside links keeps agent output safe to show in Corral's origin, readable by other agents, and cheap to show as text where there's no room for a picture.
+
 ## 3. Architecture and storage
 
 ### D7 — A Turborepo of a Nuxt web shell, app servers, Stable and runners
@@ -196,6 +211,7 @@ Details, runner rules and resource estimates are in [architecture.md](architectu
 **Decision:** Factory's Plan becomes **Reins**, an app of its own on Stable: its own server, `reins` schema and web layer. Its agent (Juno) works through every app's tools (D35). Agent turns become a generic Stable service any app can use: the runner's agent capability runs the CLI, keeps warm sessions, checks out a repository read-only and serves the turn's tools, so an app needs no runner code to run an agent. Factory keeps its data, proposals included, and publishes its PM tools; it no longer runs PM turns. The design and the order of the break-out are in [reins.md](reins.md).
 
 - **Done (steps 4 and 5):** `packages/reins` is the server, embedded in Factory's when `CORRAL_REINS_URL` is unset and standalone as `apps/reins` otherwise. Its `reins` schema holds conversations, messages, turns (with their transcripts) and the agent. Juno's turns run on runners taking `pm` through the agent capability; cards, pause and titles are Reins'. Factory's recovery triage and design builds start conversations in Reins; `/api/inbox` lists only Factory's items and Reins serves `/api/reins/attention`.
+- **People see it as Chat.** The module rail, page titles, links (`/chat`, with `/reins` and `/plan` redirecting there) and Juno's prompt say Chat. Reins stays the internal name for compatibility: the packages and layer, the app id on Stable, `/api/reins`, the `reins` schema, `CORRAL_REINS_URL` and the Compose service.
 
 **Why:** The agent you talk to should reach all of Corral and work whether or not Factory is the app in question; and the next apps (Docs) need agents without writing runner code.
 
@@ -232,6 +248,7 @@ Details, runner rules and resource estimates are in [architecture.md](architectu
 - **Fact and work in progress** are a status on each section of a page: `established` (on the default branch), `in_progress` (open PRs), `proposed`, `superseded`, each naming the items it came from.
 - **The librarian organises the pages as it sees fit**, through `library.curate`, and reads the query log. One turn at a time, on runners taking `pm`.
 - **Readers** get `library.read`: Factory's developers, designers and reviewers, Juno, and agents outside Corral given it in Settings → MCP.
+- **The Library comes first.** An agent with `library.read` starts any investigation of a project there, before searching the repository; its prompts say so (`LIBRARY_FIRST_NOTE`). Juno goes to the code only for what the Library doesn't give it, such as details it lacks or the exact files a plan will change. Developers and designers then read the code they will change.
 - `packages/library` is the server, embedded in the Factory server when `CORRAL_LIBRARY_URL` is unset and standalone as `apps/library` otherwise; its tables are in the `library` schema (D35). The repository's own `.corral/wiki/` stays where it is: it's code, so the librarian reads it like the rest.
 
 **Why:** Agents keep re-learning the same things from the code and from PRs. One store that an agent curates, that tells what's built from what's being built, and that learns from how it's read, gives every agent, in Corral or out, the same current picture.

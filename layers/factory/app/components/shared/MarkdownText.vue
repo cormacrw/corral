@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import type { Token, Tokens } from 'marked'
-import { attachmentIdFromSrc, attachmentUrl } from '@corral/core'
+import { attachmentIdFromSrc, attachmentUrl, parseChart, VIDEO_TITLE } from '@corral/core'
 import { marked } from 'marked'
-import { h, ref, type VNode } from 'vue'
+import { defineAsyncComponent, h, ref, type VNode } from 'vue'
 import { useTaskRefText } from '#layers/factory/app/composables/useTaskRefText'
+import RichDiagram from '#layers/factory/app/components/shared/RichDiagram.vue'
 
 // Agents write markdown (PM replies, transcripts, comments, summaries).
 // Rendered from marked's tokens into Vue nodes rather than v-html, so agent
 // output can never inject markup. Images show only when they're attachments
-// (![name](attachment:<id>)), as thumbnails that open full size.
+// (![name](attachment:<id>)), as thumbnails that open full size; a video
+// attachment (titled "video") plays inline. A ```chart block draws a chart and a
+// ```mermaid block a diagram (D39); both load their library only when used.
 // `breaks` keeps single newlines, for text a person typed into a composer.
 // Long paths, URLs and inline code wrap anywhere, so they never widen the
 // thread on a phone; code blocks and tables scroll in their own box instead.
@@ -19,6 +22,23 @@ const lightbox = ref<{ src: string, alt: string } | null>(null)
 const lightboxOpen = ref(false)
 
 const SAFE_HREF = /^(https?:|mailto:|\/|#)/i
+const CODE = 'overflow-x-auto overscroll-x-contain rounded-md border border-border/60 bg-muted/50 px-3 py-2 font-mono text-xs/5 wrap-normal whitespace-pre'
+// Its own chunk, so a page without a chart never loads the chart library.
+// Until it loads, a box of the chart's size holds its place.
+const RichChart = defineAsyncComponent({
+  loader: () => import('#layers/factory/app/components/shared/RichChart.vue'),
+  loadingComponent: () => h('div', { 'class': 'h-64 rounded-md border border-border/60', 'aria-busy': 'true' })
+})
+
+function code(token: Tokens.Code): VNode[] {
+  const lang = token.lang?.trim().split(/\s/)[0]?.toLowerCase()
+  if (lang === 'mermaid') return [h(RichDiagram, { source: token.text })]
+  const pre = h('pre', { class: CODE }, h('code', textNode(token.text)))
+  if (lang !== 'chart') return [pre]
+  const parsed = parseChart(token.text)
+  if (parsed.ok) return [h(RichChart, { chart: parsed.chart })]
+  return [h('div', { class: 'flex flex-col gap-1' }, [pre, h('p', { role: 'alert', class: 'text-xs text-muted-foreground' }, `Couldn't draw this chart: ${parsed.error}`)])]
+}
 
 function blocks(tokens: Token[]): VNode[] {
   return tokens.flatMap((token): VNode[] => {
@@ -36,7 +56,7 @@ function blocks(tokens: Token[]): VNode[] {
       case 'text':
         return [h('p', token.tokens ? inline(token.tokens) : textNode((token as Tokens.Text).text))]
       case 'code':
-        return [h('pre', { class: 'overflow-x-auto overscroll-x-contain rounded-md border border-border/60 bg-muted/50 px-3 py-2 font-mono text-xs/5 wrap-normal whitespace-pre' }, h('code', textNode((token as Tokens.Code).text)))]
+        return code(token as Tokens.Code)
       case 'blockquote':
         return [h('blockquote', { class: 'flex flex-col gap-2 border-s-4 border-input ps-3 text-muted-foreground' }, blocks(token.tokens ?? []))]
       case 'list': {
@@ -85,6 +105,16 @@ function inline(tokens: Token[], linkRefs = true): (VNode | string)[] {
         const id = attachmentIdFromSrc(image.href)
         if (!id) return image.text
         const src = attachmentUrl(id)
+        if (image.title === VIDEO_TITLE) {
+          return h('video', {
+            src,
+            'controls': true,
+            'preload': 'metadata',
+            'playsinline': true,
+            'aria-label': image.text || 'video',
+            'class': 'my-1 block max-h-96 w-full max-w-lg rounded-md border border-border bg-black'
+          }, h('a', { href: src, class: 'text-brand hover:underline' }, image.text || 'Download the video'))
+        }
         return h('button', {
           'type': 'button',
           'class': 'me-1 inline-block cursor-zoom-in overflow-hidden rounded-md border border-border align-top',

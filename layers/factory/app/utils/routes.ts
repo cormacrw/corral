@@ -9,8 +9,8 @@ export const SECTIONS = {
   home: { label: 'Home', to: '/home' },
   // Agents show under Stable (D34); the pages are still Factory's
   agents: { label: 'Agents', to: '/stable/agents' },
-  // Reins, which was Plan (D36)
-  reins: { label: 'Reins', to: '/reins' },
+  // Chat (Reins inside, D36), which was Plan
+  chat: { label: 'Chat', to: '/chat' },
   inbox: { label: 'Inbox', to: '/inbox' },
   projects: { label: 'Projects', to: '/projects' },
   settings: { label: 'Settings', to: '/settings' }
@@ -20,7 +20,7 @@ type Section = keyof typeof SECTIONS
 // The phone's tab bar, in order. Tasks and their subtasks belong to a project.
 const MOBILE_TABS = [
   { section: 'home', icon: 'i-hugeicons-dashboard-square-02', also: ['/'] },
-  { section: 'reins', icon: 'i-hugeicons-horse-head', also: [] },
+  { section: 'chat', icon: 'i-hugeicons-bubble-chat', also: [] },
   { section: 'inbox', icon: 'i-hugeicons-inbox', also: [] },
   { section: 'projects', icon: 'i-hugeicons-folder-01', also: ['/tasks', '/epics'] },
   { section: 'settings', icon: 'i-hugeicons-settings-01', also: [] }
@@ -51,9 +51,9 @@ export const projectPath = (slug: string, page?: ProjectPage) => `/projects/${sl
 export const agentPath = (name: string) => `${SECTIONS.agents.to}/${name.toLowerCase()}`
 export const settingsPath = (section: SettingsSection) => `/settings/${section}`
 export const runPath = (agent: string, runId: string) => `${agentPath(agent)}/${runId}`
-// A new Plan conversation, about a project when given one
-export const planPath = (projectId?: string | null) => projectId ? `/reins?project=${projectId}` : '/reins'
-export const planThreadPath = (sessionId: string) => `/reins/${sessionId}`
+// A new Chat conversation, about a project when given one
+export const planPath = (projectId?: string | null) => projectId ? `/chat?project=${projectId}` : '/chat'
+export const planThreadPath = (sessionId: string) => `/chat/${sessionId}`
 export const inboxPath = (itemId?: string | null) => itemId ? `/inbox/${itemId}` : '/inbox'
 export const taskPath = (ref: string) => `/tasks/${ref}`
 export const epicPath = (id: string) => `/epics/${id}`
@@ -116,8 +116,8 @@ export function mobileChrome(path: string) {
     ownHeader: under('/tasks') || under('/epics'),
     // An agent's run fills the screen
     fullScreen: parts[0] === 'agents' && parts.length >= 3,
-    // A Plan conversation or Inbox item keeps its own composer or action bar in place of the tab bar
-    focused: ['reins', 'inbox'].includes(parts[0] ?? '') && parts.length >= 2,
+    // A conversation or Inbox item keeps its own composer or action bar in place of the tab bar
+    focused: ['chat', 'inbox'].includes(parts[0] ?? '') && parts.length >= 2,
     noTabBar: under('/tasks')
   }
 }

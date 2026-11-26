@@ -1,5 +1,6 @@
-import type { ApiErrorBody, PlanThreadItem, PmActionDecision } from '@corral/contracts'
+import type { ApiErrorBody, PlanThreadItem, PmActionDecision, RunEvent } from '@corral/contracts'
 import type { AgentRuntime, PlanApprovalTarget } from '@corral/core'
+import { api } from '#layers/factory/app/queries/api'
 import { ApiError, describeApiError } from '#layers/factory/app/queries/client'
 import type { ReinsEndpoint, ReinsRequest, ReinsResponse } from './endpoints'
 
@@ -51,6 +52,15 @@ export const reinsApi = {
     call('POST /sessions/:id/actions/:actionId', { params: { id: sessionId, actionId }, body: { decision } }),
   close: (id: string, options?: { keepalive?: boolean }) => call('POST /sessions/:id/close', { params: { id }, ...options }),
   read: (id: string) => call('POST /sessions/:id/read', { params: { id } }),
+  // A turn's steps are Reins'; turns from before Reins ran its own are Factory's runs
+  transcript: async (id: string): Promise<RunEvent[]> => {
+    try {
+      return await call('GET /turns/:id/transcript', { params: { id } })
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return await api.runs.transcript(id)
+      throw error
+    }
+  },
   approve: (planId: string, to: PlanApprovalTarget) => call('POST /plans/:id/approve', { params: { id: planId }, body: { to } }),
   // Until the server's shape settles, a bare list or `{ items }`
   attention: async (): Promise<PlanThreadItem[]> => {

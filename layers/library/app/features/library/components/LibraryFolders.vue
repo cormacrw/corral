@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { richBlocksToText } from '@corral/core'
 import type { LibraryPageSummary } from '@corral/contracts'
 import { folderLabel, pageFolders } from '#layers/library/app/features/library/utils/library'
 import { libraryPagePath } from '#layers/library/app/utils/library-routes'
@@ -29,7 +30,7 @@ const folders = computed(() => pageFolders(props.pages))
             data-testid="library-page-card"
           >
             <span class="font-medium">{{ page.title }}</span>
-            <span class="line-clamp-2 text-sm text-muted-foreground">{{ page.summary }}</span>
+            <span class="line-clamp-2 text-sm text-muted-foreground">{{ richBlocksToText(page.summary) }}</span>
             <span class="mt-auto flex flex-wrap gap-1 pt-1">
               <LibrarySectionStatus
                 v-for="(count, status) in page.statuses"

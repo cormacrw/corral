@@ -53,6 +53,7 @@ Short implementation notes written while building. Not binding: `docs/README.md`
 - [Query layer](query-layer.md)
 - [Release notes in the Inbox](release-notes-inbox.md)
 - [Review round eligibility](review-round-eligibility.md)
+- [Rich agent output: media, charts, diagrams](rich-agent-output.md)
 - [Rich-text description boundaries](rich-text-validation.md)
 - [Run timings](run-timings.md)
 - [Session resumes and cache costs](session-resumes.md)

@@ -16,6 +16,8 @@ import { reinsKeys } from './keys'
 // the threads waiting on you, so those keys are Factory's.
 export const planSessionsQuery = () => queryOptions({ queryKey: reinsKeys.sessions(), queryFn: () => reinsApi.sessions() })
 export const planSessionQuery = (id: string) => queryOptions({ queryKey: reinsKeys.session(id), queryFn: () => reinsApi.session(id) })
+// A turn's steps, under the run transcript key that its live run.events write to
+export const turnTranscriptQuery = (id: string) => queryOptions({ queryKey: keys.runs.transcript(id), queryFn: () => reinsApi.transcript(id), structuralSharing: false })
 
 // The session of a thread on screen, which reads it while unread
 export function useThreadSession(id: () => string, enabled: () => boolean = () => true) {

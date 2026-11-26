@@ -16,7 +16,7 @@ provideInboxThreads({
   pane: vue.defineComponent({ setup: () => () => null }),
   mobilePane: vue.defineComponent({ setup: () => () => null }),
   useDelete: () => ({ pending: vue.ref([]), remove: vi.fn() }),
-  useGoneLink: id => vue.computed(() => id() === 'session-1' ? { to: '/reins/session-1', label: 'Open in Reins' } : null)
+  useGoneLink: id => vue.computed(() => id() === 'session-1' ? { to: '/chat/session-1', label: 'Open in Chat' } : null)
 })
 vi.mock('#layers/factory/app/features/inbox/composables/useInboxView', async importOriginal => ({ ...await importOriginal<object>(), useInboxView: vi.fn() }))
 
@@ -53,7 +53,7 @@ it('explains an empty queue without saying the work is finished', async () => {
 
 it('sends a link to a read conversation to where it can be read, with no decision to make', async () => {
   const { wrapper } = await show('session-1')
-  expect(wrapper.findAll('a').map(a => a.attributes('href'))).toEqual(['/reins/session-1'])
+  expect(wrapper.findAll('a').map(a => a.attributes('href'))).toEqual(['/chat/session-1'])
 })
 
 it('sends a link to a resolved task to the task', async () => {

@@ -63,7 +63,7 @@ describe('confirm-required PM actions', () => {
     expect(confirmed[0]).toMatchObject({ actor: { ...t.actor, viaPm: { sessionId: session.id, runId: job.runId } }, detail: { sessionId: session.id, runId: job.runId, tool: 'delete_task', ok: true, summary: expect.stringContaining(task.ref) } })
     const inbox = await (await t.request('GET', '/api/inbox')).json() as Inbox
     expect(inbox.activity.find(item => item.id === `pm-${confirmed[0]!.id}`)).toMatchObject({
-      taskId: null, taskRef: null, project: { slug }, body: expect.stringContaining(`/reins/${session.id}`)
+      taskId: null, taskRef: null, project: { slug }, body: expect.stringContaining(`/chat/${session.id}`)
     })
     expect(inbox.activity).toContainEqual(expect.objectContaining({ sender: { name: pmName, role: 'pm' }, body: expect.stringContaining(session.id) }))
   })
@@ -79,7 +79,7 @@ describe('confirm-required PM actions', () => {
     const inbox = await (await t.request('GET', '/api/inbox')).json() as Inbox
     const activity = inbox.activity.filter(item => item.subject.includes(task.ref))
     expect(activity).toHaveLength(1)
-    for (const item of activity) expect(item).toMatchObject({ taskId: null, taskRef: null, project: { slug }, body: expect.stringContaining(`/reins/${session.id}`) })
+    for (const item of activity) expect(item).toMatchObject({ taskId: null, taskRef: null, project: { slug }, body: expect.stringContaining(`/chat/${session.id}`) })
   })
 
   it('Cancel leaves the target unchanged, says so in the conversation, and cannot subsequently confirm it', async () => {

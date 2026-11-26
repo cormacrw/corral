@@ -1,4 +1,4 @@
-import { CORRAL_MCP_SERVER, DEFAULT_ROLE_INSTRUCTIONS, isGlobalPmJob, toolName, toolsForJob, type RunExit, type RunJob } from '@corral/contracts'
+import { CORRAL_MCP_SERVER, DEFAULT_ROLE_INSTRUCTIONS, hasLibraryTools, isGlobalPmJob, LIBRARY_FIRST_NOTE, richOutputNote, toolName, toolsForJob, type RunExit, type RunJob } from '@corral/contracts'
 import { isAuthoringRole } from '@corral/core'
 import { join } from 'node:path'
 import type { SavedDesign } from './designs.ts'
@@ -40,6 +40,8 @@ function runnerNotes(job: RunJob, scratchDir: string, design: string | null): st
     '',
     `- Your Corral tools are on the MCP server "${CORRAL_MCP_SERVER}": ${toolsForJob(job).join(', ')}.`,
     `- Save evidence files and other scratch output under ${scratchDir} (outside the repository), then attach them with ${toolName('attach_evidence')} using the absolute path.`,
+    hasLibraryTools(job.appTools) ? LIBRARY_FIRST_NOTE : '',
+    richOutputNote(toolsForJob(job).includes('upload_media')),
     isGlobalPmJob(job) ? '- This is a global session with no repository checkout or worktree. Start a project thread when you need to read code.' : '',
     isAuthoringRole(job.role) && job.branch ? `- You are in a git worktree on branch ${job.branch}. Pushing is disabled.` : '',
     design ?? '',

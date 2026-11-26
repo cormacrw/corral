@@ -3,7 +3,7 @@ import { clip, parseTaskRef, type Actor } from '@corral/core'
 import { schema, type Database, type ProjectRow } from '@corral/db'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
-import { readEvidenceInput } from './agent-files.ts'
+import { parseMediaUpload, readEvidenceInput } from './agent-files.ts'
 import { appendAudit, auditEvent } from './audit.ts'
 import { ApiFailure, failureReason, fromDatabaseError } from './errors.ts'
 import { taskAndProjectByRef } from './task-rows.ts'
@@ -55,7 +55,7 @@ export interface PmConversation {
 
 // The conversation of a tool that only works in one
 export function inConversation(conversation: PmConversation): PmConversation & { id: string } {
-  if (!conversation.id) throw new ToolError('This tool works in a Reins conversation')
+  if (!conversation.id) throw new ToolError('This tool works in a chat')
   return conversation as PmConversation & { id: string }
 }
 
@@ -72,7 +72,8 @@ const READERS = {
   list_tasks: (input: unknown) => refused(listTasksInput.extend({ project: z.string().optional() }), input, error => `The tasks were not listed: ${z.prettifyError(error)}`),
   ask_question: (input: unknown) => refused(askQuestionInput, input, error => `The question was not asked: ${z.prettifyError(error)}`),
   propose_plan: (input: unknown) => refused(proposedPlanInput.extend({ project: z.string().optional() }), input, error => `The plan was not saved: ${z.prettifyError(error)}`),
-  attach_evidence: readEvidenceInput
+  attach_evidence: readEvidenceInput,
+  upload_media: parseMediaUpload
 }
 
 // A scoped tool's `project`, read ahead of the rest so a global session

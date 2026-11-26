@@ -1,10 +1,10 @@
 import { epicReviewReportSchema, IMAGE_CONTENT_TYPES, isDefinedTool, outcomeReportSchema, rebaseReviewReportSchema, toolDefinitions, toolName, toolRefusal, toolsForJob, type RunnerMessage } from '@corral/contracts'
-import { taskRef, richTextToMarkdown } from '@corral/core'
+import { richBlockIssues, taskRef, richTextToMarkdown } from '@corral/core'
 import { schema, type Database } from '@corral/db'
 import { and, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
-import { attachEvidence, getAttachment, getDesign, parseEvidence } from './agent-files.ts'
-import { listTaskAttachments } from './attachments.ts'
+import { attachEvidence, getAttachment, getDesign, parseEvidence, parseMediaUpload } from './agent-files.ts'
+import { createMediaAttachment, listTaskAttachments } from './attachments.ts'
 import { ApiFailure } from './errors.ts'
 import { listEvidence } from './runs.ts'
 import { listTaskSubmissions } from './task-submissions.ts'
@@ -82,6 +82,10 @@ export class AgentTools {
       return getDesign(db, blobs, ctx.project!, ref, version)
     }
     if (tool === 'attach_evidence') return attachEvidence(db, blobs, { runId: ctx.run.id, task: ctx.task }, parseEvidence(input))
+    if (tool === 'upload_media') {
+      const { file, name } = parseMediaUpload(input)
+      return createMediaAttachment(db, blobs, ctx.project!.id, file, name, runActor(ctx))
+    }
 
     if (ctx.kind === 'epic_fix' || ctx.kind === 'epic_review') {
       if (tool === 'get_task') {
@@ -104,6 +108,8 @@ export class AgentTools {
         return this.#getTask(ctx)
       case 'add_comment': {
         const { body } = z.object({ body: z.string().trim().min(1) }).parse(input)
+        const issues = richBlockIssues(body)
+        if (issues.length > 0) throw new ToolError(`Not posted. ${issues.join('. ')}.`)
         await addCommentWithTransition(this.#d.db, ctx.task!.id, { body }, runActor(ctx))
         return { ok: true }
       }

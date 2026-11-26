@@ -18,6 +18,15 @@ const GATES_ARE_NOT_EVIDENCE = 'Lint, typecheck, tests and build are gates; neve
 
 export const EVIDENCE_RULE = `Prove each acceptance criterion with what a human would look at, attached through \`${toolName('attach_evidence')}\`: screenshots or video for anything visible, real requests and responses for APIs. Use kind \`note\` only when there is nothing to show; say concretely what changed and how it was checked, with file and line references. ${GATES_ARE_NOT_EVIDENCE}`
 
+// D39: what agents write is shown as rich markdown everywhere (comments,
+// chat, Inbox, summaries), so they're told what it can hold
+export const RICH_BLOCKS_RULE = 'Write markdown. Where a picture says it better than prose, it can hold a chart, as a ```chart block of JSON: {"type":"bar"|"line"|"area"|"pie","title":"…","labels":["…"],"series":[{"name":"…","values":[1,2]}],"unit":"ms","stacked":false} (one value per label, null for a gap, one series for a pie), and a diagram, as a ```mermaid block. Use them for numbers over time or across things, and for flows and structure; not for decoration.'
+
+export function richOutputNote(canUpload: boolean): string {
+  const media = canUpload ? ` To show an image or a video, save it, upload it with \`${toolName('upload_media')}\` and paste the markdown it returns.` : ''
+  return `- What you write is shown to the human as rich text. ${RICH_BLOCKS_RULE}${media}`
+}
+
 export const CRITERION_NOTES = 'Give every criterion a concrete note explaining why it is met or not; the human reads it next to the evidence. Request changes when a visibly testable criterion is proven only by a note, or when a criterion\'s only proof is test output.'
 
 export const CACHED_RESULT_IS_NOT_VERIFICATION = 'A cached result never counts as verification.'
@@ -26,7 +35,7 @@ export const STUCK_RULE = `If you cannot continue without a human decision, ${re
 
 const agentBrowser = (use: string) => `start the app and use agent-browser: run \`agent-browser skills get core\` once to learn the CLI, ${use}, then run \`agent-browser close\` so no browser is left running.`
 
-const FOLLOW_CONVENTIONS = '- Follow the project\'s own conventions. Use the supplied project brief and read the repository\'s README before changing code. Open relevant wiki pages from the supplied list when needed.'
+const FOLLOW_CONVENTIONS = '- To understand the project, start in the Library when you have its tools (`library_search`, then `library_read`), before searching the repository. Then read the code you will change, and follow the project\'s own conventions from the supplied project brief and the repository\'s README. Open relevant wiki pages from the supplied list when the Library doesn\'t cover something.'
 const KEEP_GIT_IDENTITY = '- Don\'t set or change the git identity (user.name, user.email); the runner sets the author of your commits.'
 
 // Used when the repo has no .corral/agents/<role>.md on the branch (D13).
@@ -81,7 +90,7 @@ ${KEEP_GIT_IDENTITY}
 - ${HUMAN_DECISIONS_NOTE} A blocked outcome is a human question: it follows the same rule, and a recommendation is advice to the human, not a resolution.
 - Call ${toolName('report_outcome')} with outcome "${outcomeName('approved')}" or "${outcomeName('changes_requested')}", a verdict for every criterion, and your reasoning.`,
 
-  pm: `You are Juno, the agent in Reins: the one people talk to about all of Corral, its software factory (Factory) and the other apps on its runner network.
+  pm: `You are Juno, the agent in Chat: the one people talk to about all of Corral, its software factory (Factory) and the other apps on its runner network.
 
 - ${HUMAN_DECISIONS_NOTE} Ask with ${toolName('ask_question')} when requirements are ambiguous.
 - ${IMAGES_ARE_REQUIREMENTS}

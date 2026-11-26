@@ -63,6 +63,8 @@ async function running(pid: number): Promise<boolean> {
   }
 }
 
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+
 // Answers in-process: "call <tool>" calls the tool over the turn's MCP server
 // and says what came back
 const toolRuntime = {
@@ -74,7 +76,12 @@ const toolRuntime = {
       options.onLine('', { events: [], sessionId: 'tool-session', rateLimit: null, result: null })
       const client = new Client({ name: 'test', version: '1' })
       await client.connect(new StreamableHTTPClientTransport(new URL(options.mcpServers.corral!.url!)))
-      const result = await client.callTool({ name: options.prompt.replace('call ', ''), arguments: { taskRef: 'COR-1' } })
+      // "upload <file>": saves an image in the working folder and uploads it
+      const upload = options.prompt.startsWith('upload ') ? join(options.cwd, options.prompt.slice(7)) : null
+      if (upload) await writeFile(upload, PNG)
+      const result = upload
+        ? await client.callTool({ name: 'upload_media', arguments: { path: upload } })
+        : await client.callTool({ name: options.prompt.replace('call ', ''), arguments: { taskRef: 'COR-1' } })
       await client.close()
       options.onLine('', { events: [{ type: 'message', text: JSON.stringify(result.content) }], sessionId: null, rateLimit: null, result: null })
       exit({ code: 0, signal: null })
@@ -212,6 +219,18 @@ describe('agent turns', () => {
     const messages = await finish('t1')
 
     expect(replies(messages).join()).toContain('Fix the login')
+  })
+
+  it('reads a file input from the agent\'s folder and sends it with the call (D39)', async () => {
+    const tool = { app: 'factory', name: 'upload_media', description: 'Upload', inputSchema: { type: 'object', properties: { path: { 'type': 'string', 'x-corral-file': true } }, required: ['path'] }, confirm: 'never' as const }
+    capability.onMessage(turn({ runtime: 'fake', prompt: 'upload shot.png', tools: [tool] }))
+    await expect.poll(() => sent.find(m => m.type === 'tool.call')).toMatchObject({
+      tool: 'upload_media',
+      input: { path: expect.stringMatching(/shot\.png$/), file: { fileName: 'shot.png', contentType: 'image/png', dataBase64: PNG.toString('base64') } }
+    })
+    const call = sent.find(m => m.type === 'tool.call')!
+    capability.onMessage({ type: 'tool.result', callId: 'callId' in call ? call.callId : '', ok: true, result: { markdown: '![shot](attachment:x)' } })
+    await finish('t1')
   })
 
   it('stops a turn the app stops, with the processes it started', async () => {

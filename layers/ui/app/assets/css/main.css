@@ -47,6 +47,11 @@ body {
     from { --glow-angle: 0deg; }
     to { --glow-angle: 360deg; }
   }
+  /* Something new in a thread settling into place: short, so it never holds the reader up */
+  --animate-rise-in: rise-in 160ms cubic-bezier(0.2, 0, 0, 1) both;
+  @keyframes rise-in {
+    from { opacity: 0; transform: translateY(4px); }
+  }
 }
 
 /* Registered so the angle interpolates instead of jumping */

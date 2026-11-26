@@ -79,23 +79,23 @@ afterEach(() => {
 })
 
 it('keeps the sheet open on the parent opened from the attached task', async () => {
-  const { wrapper, router } = await render('/reins?task=COR-1')
+  const { wrapper, router } = await render('/chat?task=COR-1')
   await wrapper.get('[data-drawer] [data-task="COR-1"]').trigger('click')
   await flushPromises()
-  expect(router.currentRoute.value.fullPath).toBe('/reins?epic=epic-1')
+  expect(router.currentRoute.value.fullPath).toBe('/chat?epic=epic-1')
   expect(wrapper.get('[data-drawer] [data-epic="epic-1"]').attributes('data-mode')).toBe('flyout')
   expect(wrapper.find('[data-task]').exists()).toBe(false)
 })
 
 it('closes a parent task with the sheet', async () => {
-  const { wrapper, router } = await render('/reins?epic=epic-1')
+  const { wrapper, router } = await render('/chat?epic=epic-1')
   await wrapper.get('[data-close]').trigger('click')
   await flushPromises()
-  expect(router.currentRoute.value.fullPath).toBe('/reins')
+  expect(router.currentRoute.value.fullPath).toBe('/chat')
 })
 
 it('offers no start options or project picker on phones', async () => {
-  const { wrapper } = await render('/reins')
+  const { wrapper } = await render('/chat')
   expect(wrapper.find('prompt-composer-stub').exists()).toBe(true)
   expect(wrapper.find('[data-testid="plan-start-options"]').exists()).toBe(false)
   expect(wrapper.find('[aria-label="Project"]').exists()).toBe(false)

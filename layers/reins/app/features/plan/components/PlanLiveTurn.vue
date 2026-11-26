@@ -6,7 +6,7 @@ defineProps<{ events: RunEvent[], pmName: string, working: string }>()
 </script>
 
 <template>
-  <div class="flex max-w-full min-w-0 gap-2">
+  <div class="flex max-w-full min-w-0 gap-2 motion-safe:animate-rise-in">
     <AgentAvatar
       :name="pmName"
       size="sm"

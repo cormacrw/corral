@@ -19,7 +19,7 @@ describe('shellTitle', () => {
   })
 
   it('titles nested pages after their section', () => {
-    expect(title('/reins/session-1')).toBe(title('/reins'))
+    expect(title('/chat/session-1')).toBe(title('/chat'))
     expect(title('/inbox/item-1')).toBe(title('/inbox'))
   })
 })

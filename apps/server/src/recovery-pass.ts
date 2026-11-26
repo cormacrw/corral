@@ -91,7 +91,7 @@ export class RecoveryPass {
         const { task: locked } = await lockTask(tx, task.id)
         if (!locked.retryStop || locked.retryStop.sessionId || locked.leaseRunId) return null
         await startTriage(tx, locked, id)
-        return addComment(tx, task.id, { body: `${reason}. PM triage started. [Recovery conversation](/reins/${id})`, pinned: false }, SERVER_ACTOR)
+        return addComment(tx, task.id, { body: `${reason}. PM triage started. [Recovery conversation](/chat/${id})`, pinned: false }, SERVER_ACTOR)
       })
       if (comment) events.publish({ type: 'comment.created', comment })
     }

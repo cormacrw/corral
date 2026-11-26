@@ -33,7 +33,7 @@ export default defineNuxtPlugin({
         const sessions = useQuery(computed(() => ({ ...planSessionsQuery(), enabled: id() !== null })))
         return computed(() => {
           const sessionId = id()
-          return sessionId && sessions.data.value?.some(s => s.id === sessionId) ? { to: planThreadPath(sessionId), label: 'Open in Reins' } : null
+          return sessionId && sessions.data.value?.some(s => s.id === sessionId) ? { to: planThreadPath(sessionId), label: 'Open in Chat' } : null
         })
       }
     })

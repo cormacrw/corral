@@ -1,7 +1,7 @@
 import { EVIDENCE_MAX_BYTES, EVIDENCE_TOO_LARGE, megabytes } from '@corral/contracts'
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { basename, extname, isAbsolute, relative, resolve, sep } from 'node:path'
-import { convertToMp4 } from './evidence-video.ts'
+import { convertToMp4 } from '@corral/stable-runner/video'
 import type { ToolOutcome } from './mcp.ts'
 
 const CONTENT_TYPES: Record<string, string> = {

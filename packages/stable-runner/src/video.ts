@@ -1,9 +1,10 @@
-import { errorText } from '@corral/core'
+import { errorText } from './util.ts'
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
-import { exec } from '@corral/stable-runner/exec'
+import { exec } from './exec.ts'
 
-// Well inside an attach_evidence call's budget, which also has to cover the
+// Well inside an upload tool call's budget (attach_evidence, upload_media),
+// which also has to cover the
 // upload (MCP_TOOL_TIMEOUT_SECONDS in budgets.ts less TOOL_CALL_TIMEOUT_MS)
 const CONVERT_TIMEOUT_MS = 45_000
 const MAX_REASON_CHARS = 300
@@ -32,7 +33,7 @@ export async function convertToMp4(path: string, scratchDir: string, maxBytes: n
   const fileName = `${basename(path, extname(path))}.mp4`
   let dir: string | null = null
   try {
-    dir = await mkdtemp(join(scratchDir, 'evidence-'))
+    dir = await mkdtemp(join(scratchDir, 'video-'))
     const output = join(dir, 'converted.mp4')
     const result = await exec('ffmpeg', ffmpegArgs(path, output), { timeoutMs: CONVERT_TIMEOUT_MS })
     if (result.code !== 0) return { ok: false, error: failure(result.stderr) }

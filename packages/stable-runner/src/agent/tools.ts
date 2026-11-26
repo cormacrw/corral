@@ -1,6 +1,7 @@
 import { AGENT_MCP_SERVER, AGENT_TOOL_CALL_TIMEOUT_MS, type AgentAppMessage, type AgentRunnerMessage, type AppToolSpec } from '@corral/stable/agent'
 import { randomBytes, randomUUID } from 'node:crypto'
 import type { McpServer } from '../agent-runtime.ts'
+import { fileInputs, withFile } from '../media-file.ts'
 import { appTool, type ToolOutcome, type ToolServer } from '../tool-server.ts'
 
 // A turn's tools: exactly the specs the app sent with it, served over the
@@ -12,6 +13,9 @@ export interface ToolTurn {
   turnId: string
   epoch: number
   ended: boolean
+  // Where a tool's file input may point: the agent's working and scratch folders
+  paths: { cwd: string, scratchDir: string }
+  outbox: { note(text: string): void }
 }
 
 // Codex gives up on a tool call after 60 s of its own unless told otherwise
@@ -33,13 +37,19 @@ export class TurnTools {
   // to the turn `current` names: a warm process outlives its turns.
   serve(specs: readonly AppToolSpec[], current: () => ToolTurn | null): { mcpServers: Record<string, McpServer>, unregister: () => void } {
     const secret = randomBytes(24).toString('base64url')
+    // A tool input marked as a file is read here and sent as `file` (D39)
+    const files = new Map(specs.map(spec => [spec.name, fileInputs(spec.inputSchema)]))
     const unregister = this.#server.serve(secret, {
       server: AGENT_MCP_SERVER,
       tools: specs.map(appTool),
-      handler: (tool, input) => {
+      handler: async (tool, input) => {
         const turn = current()
-        if (!turn || turn.ended) return Promise.resolve({ ok: false, error: 'This turn is over. Stop working.' })
-        return this.#forward(turn, tool, input)
+        if (!turn || turn.ended) return { ok: false, error: 'This turn is over. Stop working.' }
+        const names = files.get(tool) ?? []
+        if (names.length === 0) return this.#forward(turn, tool, input)
+        const read = await withFile(input, names, [turn.paths.cwd, turn.paths.scratchDir], text => turn.outbox.note(text))
+        if (!read.ok) return read
+        return turn.ended ? { ok: false, error: 'This turn is over. Stop working.' } : this.#forward(turn, tool, read.result)
       }
     })
     return { mcpServers: { [AGENT_MCP_SERVER]: { type: 'http', url: this.#server.url(secret), toolTimeoutSeconds: MCP_TOOL_TIMEOUT_SECONDS } }, unregister }

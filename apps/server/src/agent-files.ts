@@ -2,7 +2,7 @@ import { EVIDENCE_MAX_BYTES, EVIDENCE_TOO_LARGE, evidenceInputSchema } from '@co
 import { schema, type Database, type TaskRow } from '@corral/db'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
-import { readProjectAttachment } from './attachments.ts'
+import { readProjectAttachment, type MediaUpload } from './attachments.ts'
 import type { BlobStore } from './blob-store.ts'
 import { DesignNotFound, readDesign } from './designs.ts'
 import { ToolError } from './tool-error.ts'
@@ -50,6 +50,22 @@ export async function attachEvidence(db: Database, blobs: BlobStore, to: { runId
     size: data.length
   }).returning()
   return { id: file!.id, sha256: blob }
+}
+
+const mediaUploadInput = z.object({
+  name: z.string().optional(),
+  project: z.string().optional(),
+  // What the runner read from the agent's path (D39)
+  file: z.object({ fileName: z.string().min(1), contentType: z.string().min(1), dataBase64: z.string() }).optional()
+})
+
+// upload_media as the server reads it: the runner has swapped the agent's
+// path for the file. A runner from before D39 forwards the bare path.
+export function parseMediaUpload(input: unknown): { file: MediaUpload, name: string | undefined, project: string | undefined } {
+  const parsed = mediaUploadInput.safeParse(input)
+  if (!parsed.success) throw new ToolError(`Not uploaded. ${z.prettifyError(parsed.error)}`)
+  if (!parsed.data.file) throw new ToolError('Not uploaded: this runner could not read the file. It may need updating; ask the human.')
+  return { file: parsed.data.file, name: parsed.data.name, project: parsed.data.project }
 }
 
 // An image attached to the project's task text, as MCP image content

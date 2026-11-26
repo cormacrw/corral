@@ -1,6 +1,6 @@
 import { TONE_TEXT } from '#layers/ui/app/lib/tone'
 import type { Tone } from '#layers/ui/app/lib/tone'
-import { deliveryCounts, DONE_STATUS, isActiveRun, AGENT_RUNTIMES, parseTaskRef, REVIEW_MODE_CHOICES, TASK_STATUS_LABELS } from '@corral/core'
+import { deliveryCounts, DONE_STATUS, richBlocksToText, isActiveRun, AGENT_RUNTIMES, parseTaskRef, REVIEW_MODE_CHOICES, TASK_STATUS_LABELS } from '@corral/core'
 import { cacheWritesUnknown, EPIC_PR_ACTIVITY, weightedRunCost } from '@corral/contracts/client'
 import type { Agent, AuditEntry, CliStatus, Epic, EpicFixRun, EpicPrEvent, RunnerStatus, InboxItem, Project, Run, Task } from '@corral/contracts'
 import type { AgentRuntime, MergeMethod, PlanStatus, RunSessionStart, DesignVersionStatus, EpicFixKind, EpicReviewMode, EpicReviewState, RunOutcome, RunState, TaskPriority, TaskStatus } from '@corral/core'
@@ -201,7 +201,7 @@ export function runRef(run: Pick<Run, 'taskRef' | 'epicId'>): string {
 }
 
 export function runTitle(run: Pick<Run, 'taskTitle' | 'epicTitle' | 'summary' | 'role'>): string {
-  return run.taskTitle ?? run.epicTitle ?? run.summary ?? (run.role === 'pm' ? 'PM turn' : 'Run')
+  return run.taskTitle ?? run.epicTitle ?? (run.summary ? richBlocksToText(run.summary) : null) ?? (run.role === 'pm' ? 'PM turn' : 'Run')
 }
 
 // design/agent.md outcome badges

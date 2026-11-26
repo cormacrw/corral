@@ -121,6 +121,9 @@ export interface DraftSession {
 export interface PlanSessionDetail extends PlanSession {
   messages: PlanMessage[]
   plans: Plan[]
+  // How many steps each ended turn took, by turn id (a message's runId).
+  // Older turns that ran as Factory's runs aren't counted.
+  turnSteps?: Record<string, number>
 }
 
 // A client UUID makes a start safe to retry within the same project.

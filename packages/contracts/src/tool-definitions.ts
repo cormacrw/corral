@@ -1,6 +1,6 @@
 import { DESIGNER_RUN_OUTCOMES, DEVELOPER_RUN_OUTCOMES, EVIDENCE_KINDS, PLAN_APPROVAL_TARGETS, REVIEWER_RUN_OUTCOMES, type AgentRole, type RunOutcome } from '@corral/core'
 import { z } from 'zod'
-import { EVIDENCE_MAX_BYTES, megabytes } from './limits.ts'
+import { ATTACHMENT_MAX_BYTES, EVIDENCE_MAX_BYTES, MEDIA_MAX_BYTES, megabytes } from './limits.ts'
 import { reportOutcomeInput } from './outcome-report.ts'
 import { advertisedPlanInput } from './plan.ts'
 import { askQuestionInput, listTasksInput, pmActionTools, pmDirectTools, type ToolDefinition } from './pm-tools.ts'
@@ -19,6 +19,12 @@ const outcomes: Record<AgentRole, readonly RunOutcome[]> = {
 
 const FILE_EVIDENCE_KINDS = EVIDENCE_KINDS.filter(kind => kind !== 'note')
 
+// Marks a tool input that names a file on the runner: the runner reads it and
+// sends it with the call as \`file\` (D39). Factory's runner knows its own
+// tools; Stable's agent capability finds the mark in the JSON Schema.
+const FILE_INPUT = 'x-corral-file'
+const RICH_MARKDOWN = 'Markdown. It can show images and videos from upload_media, ```chart blocks and ```mermaid diagrams'
+
 // In the order the PM is offered them
 const generalTools = {
   attach_evidence: {
@@ -32,11 +38,20 @@ const generalTools = {
       path: z.string().min(1).optional().describe('Absolute path of the file to attach; leave out for kind note')
     }
   },
+  upload_media: {
+    pm: true,
+    projectScoped: true,
+    description: `Upload an image (PNG, JPEG, WebP, GIF; up to ${megabytes(ATTACHMENT_MAX_BYTES)}) or a video (MP4 or WebM, converted to MP4; up to ${megabytes(MEDIA_MAX_BYTES)}) to show in something you write: a comment, a message, a summary. Save the file first, then pass its absolute path. It returns \`markdown\`: paste that exactly where the image or video should appear. This is for showing things in text; proving a criterion is still attach_evidence.`,
+    input: {
+      path: z.string().min(1).meta({ [FILE_INPUT]: true }).describe('Absolute path of the file, in your working or scratch folder'),
+      name: z.string().max(200).optional().describe('What it shows, used as its caption; defaults to the file name')
+    }
+  },
   add_comment: {
     pm: true,
     projectScoped: true,
     description: 'Leave a note on the task for the human and the other agents.',
-    input: { body: z.string().min(1).describe('Markdown text') }
+    input: { body: z.string().min(1).describe(RICH_MARKDOWN) }
   },
   get_agent_activity: {
     pm: true,
@@ -146,7 +161,7 @@ const pmRoleTools = {
     description: 'Leave a note on any task in this project, for the human and the other agents, e.g. that a follow-up task changes its behaviour.',
     input: {
       taskRef: z.string().describe('e.g. COR-12'),
-      body: z.string().min(1).describe('Markdown text')
+      body: z.string().min(1).describe(RICH_MARKDOWN)
     }
   }
 } satisfies Partial<Record<DefinedTool, ToolDefinition>>
@@ -173,9 +188,9 @@ export function isPmTool(tool: string): tool is PmTool {
 }
 
 export const ROLE_TOOLS: Record<AgentRole, DefinedTool[]> = {
-  designer: ['get_task', 'add_comment', 'attach_evidence', 'get_attachment', 'get_design', 'submit_design', 'report_outcome'],
-  developer: ['get_task', 'add_comment', 'attach_evidence', 'get_attachment', 'get_design', 'report_outcome'],
-  reviewer: ['get_task', 'add_comment', 'get_evidence', 'get_attachment', 'get_design', 'report_outcome'],
+  designer: ['get_task', 'add_comment', 'upload_media', 'attach_evidence', 'get_attachment', 'get_design', 'submit_design', 'report_outcome'],
+  developer: ['get_task', 'add_comment', 'upload_media', 'attach_evidence', 'get_attachment', 'get_design', 'report_outcome'],
+  reviewer: ['get_task', 'add_comment', 'upload_media', 'get_evidence', 'get_attachment', 'get_design', 'report_outcome'],
   pm: PM_TOOL_NAMES
 }
 

@@ -2,10 +2,10 @@ import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { convertToMp4 } from './evidence-video.ts'
-import { exec } from '@corral/stable-runner/exec'
+import { convertToMp4 } from './video.ts'
+import { exec } from './exec.ts'
 
-vi.mock('@corral/stable-runner/exec', () => ({ exec: vi.fn() }))
+vi.mock('./exec.ts', () => ({ exec: vi.fn() }))
 
 let scratch: string
 

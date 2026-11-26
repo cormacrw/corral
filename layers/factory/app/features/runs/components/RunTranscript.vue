@@ -24,11 +24,15 @@ function summarized(entry: StepsEntry) {
   }
   return group
 }
-const entries = computed(() => fold(props.events).map((entry) => {
-  if (entry.type !== 'steps') return entry
-  const { summary, failed, open } = summarized(entry)
-  return { ...entry, summary, failed, running: props.live && open }
-}))
+// In a thread, a "Thinking" with nothing to open says no more than the
+// working line does, so only thinking with text shows there
+const entries = computed(() => fold(props.events)
+  .filter(entry => !(props.inline && entry.type === 'thinking' && !entry.text))
+  .map((entry) => {
+    if (entry.type !== 'steps') return entry
+    const { summary, failed, open } = summarized(entry)
+    return { ...entry, summary, failed, running: props.live && open }
+  }))
 
 // Groups and steps start closed unless something in them failed; a click
 // overrides that either way
@@ -66,7 +70,8 @@ watch(() => props.events.length, async () => {
     @scroll.passive="onScroll"
   >
     <!-- Off-screen entries skip layout and paint, so a long log stays quick -->
-    <div :class="['flex w-full flex-col gap-3 [&>*]:[contain-intrinsic-block-size:auto_2.5rem] [&>*]:[content-visibility:auto]', !props.inline && 'mx-auto max-w-[880px]']">
+    <!-- A live turn inside a thread eases each new line in; the full log doesn't -->
+    <div :class="['flex w-full flex-col gap-3 [&>*]:[contain-intrinsic-block-size:auto_2.5rem] [&>*]:[content-visibility:auto]', !props.inline && 'mx-auto max-w-[880px]', props.inline && props.live && 'motion-safe:[&>*]:animate-rise-in']">
       <template v-for="entry in entries">
         <div
           v-if="entry.type === 'system'"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { richBlocksToText } from '@corral/core'
 import { refDebounced } from '@vueuse/core'
 import { useQuery } from '@tanstack/vue-query'
 import { librarySearchQuery } from '#layers/library/app/queries/library'
@@ -53,7 +54,7 @@ const where = (project: string | null) => project ? props.projectNames?.[project
           >
             <span class="font-medium">{{ hit.title }}</span>
             <span class="text-xs text-muted-foreground">{{ where(hit.project) }} · <span class="font-mono">{{ hit.path }}</span></span>
-            <span class="text-sm text-muted-foreground">{{ hit.summary }}</span>
+            <span class="text-sm text-muted-foreground">{{ richBlocksToText(hit.summary) }}</span>
           </NuxtLink>
         </li>
       </ul>

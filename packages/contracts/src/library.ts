@@ -7,6 +7,13 @@ export type LibrarySectionStatus = typeof LIBRARY_SECTION_STATUSES[number]
 export const LIBRARY_READ_TOOLSET = 'library.read'
 export const LIBRARY_CURATE_TOOLSET = 'library.curate'
 
+// The runner note telling an agent with the Library's read tools to reach
+// for them first whenever it needs to know about a project or its development
+export const LIBRARY_FIRST_NOTE = '- Start every investigation in the Library. It is where to look first for anything about a project or its development: how its code works and why, its architecture, conventions, decisions and work in flight. Search it with `library_search` (across projects, or one project by the key `library_list` gives) and read hits with `library_read` before searching the repository. Go to the repository\'s docs and code for what the Library doesn\'t answer, or to check the exact code you will change. When the Library had nothing, or a page was wrong or out of date, say so with `library_feedback`.'
+
+// Whether a turn's tools include the Library's reading tools
+export const hasLibraryTools = (tools: readonly { name: string }[] | undefined): boolean => tools?.some(t => t.name === 'library_search') ?? false
+
 export interface LibrarySectionView {
   heading: string
   body: string

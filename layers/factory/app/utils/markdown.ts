@@ -1,4 +1,5 @@
 import type { Token } from 'marked'
+import { richBlocksToText } from '@corral/core'
 import { marked } from 'marked'
 
 // A list re-renders on every keystroke in a composer beside it, and its rows
@@ -6,7 +7,8 @@ import { marked } from 'marked'
 const PREVIEW_CACHE = 1000
 const previews = new Map<string, string>()
 
-// One-line previews of agent markdown: the words, without the syntax
+// One-line previews of agent markdown: the words, without the syntax, and a
+// stand-in such as [chart: Title] for each chart, diagram, image or video
 export function markdownToPlainText(markdown: string): string {
   const known = previews.get(markdown)
   if (known !== undefined) return known
@@ -26,6 +28,6 @@ function plainText(markdown: string): string {
       else if (token.type === 'space' || token.type === 'br') parts.push(' ')
     }
   }
-  walk(marked.lexer(markdown))
+  walk(marked.lexer(richBlocksToText(markdown)))
   return parts.join(' ').replaceAll('&amp;', '&').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&#39;', '\'').replace(/\s+/g, ' ').trim()
 }

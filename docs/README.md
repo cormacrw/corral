@@ -5,13 +5,16 @@ People see **tasks** and **subtasks**. A task can have subtasks, one level deep.
 names kept for compatibility. “Parent” describes only the task a subtask belongs
 to. Delivery prose says “the task's PR” and “the task's branch” (D31, COR-520).
 
+People see **Chat** where they talk to Juno. **Reins** is its internal name, kept in
+packages, the `reins` schema, `/api/reins` and configuration (D36).
+
 Reference material for agents building Corral. Read this file first.
 
 ## Files
 
 | File | What it is | Binding? |
 |---|---|---|
-| [decisions.md](decisions.md) | How Corral works now: decisions D1–D38, grouped by area, overriding the PRD. | **Yes** |
+| [decisions.md](decisions.md) | How Corral works now: decisions D1–D39, grouped by area, overriding the PRD. | **Yes** |
 | [architecture.md](architecture.md) | Processes, repo layout, stack, runner implementation rules, resource estimates (D7). | **Yes** |
 | [flows.md](flows.md) | Walkthroughs: talking to the PM, a task from Ready to Merged, failure handling, a task from its first subtask to its PR merging. | **Yes** |
 | [prd.md](prd.md) | The MVP Product Requirements Document (v1.0, 2026-10-26). | **Yes**, except where `decisions.md` overrides it |

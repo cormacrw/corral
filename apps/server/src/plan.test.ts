@@ -369,6 +369,18 @@ describe('plan sessions', () => {
     await endTurn(job, 'Looked at it.')
   })
 
+  it('lets the PM upload an image into its project to show in what it writes (D39)', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+    const project = await t.createProject()
+    await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Show me the funnel' })
+    const job = await runner.nextTurn(m => m.repository === project.repository)
+    const uploaded = await runner.call(job.runId, job.leaseEpoch, 'upload_media', { path: '/work/funnel.png', file: { fileName: 'funnel.png', contentType: 'image/png', dataBase64: png.toString('base64') } }) as { ok: true, result: Attachment & { markdown: string } }
+    expect(uploaded).toMatchObject({ ok: true, result: { mimeType: 'image/png', fileName: 'funnel.png', markdown: `![funnel](attachment:${uploaded.result.id})` } })
+    const served = await t.request('GET', `/api/attachments/${uploaded.result.id}/file`)
+    expect(Buffer.from(await served.arrayBuffer())).toEqual(png)
+    await endTurn(job, `Here it is: ${uploaded.result.markdown}`)
+  })
+
   it('lists a task\'s images in the PM\'s get_task', async () => {
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
     const project = await t.createProject()

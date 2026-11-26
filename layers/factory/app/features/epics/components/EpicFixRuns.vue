@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { richBlocksToText } from '@corral/core'
 import { runPath } from '#layers/factory/app/utils/routes'
 import type { EpicFixRun } from '@corral/contracts'
 import { EPIC_FIX, epicFixResult } from '#layers/factory/app/utils/labels'
@@ -40,7 +41,7 @@ defineProps<{ runs: EpicFixRun[] }>()
           v-if="run.summary"
           class="mt-1 line-clamp-3 break-words"
         >
-          {{ run.summary }}
+          {{ richBlocksToText(run.summary) }}
         </p>
         <p class="mt-1 font-medium text-muted-foreground">
           {{ epicFixResult(run).join(' · ') }}

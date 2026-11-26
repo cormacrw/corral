@@ -103,6 +103,34 @@ describe('orchestrator', () => {
       .toMatchObject({ ok: false, error: expect.stringContaining(foreign.id) })
   })
 
+  it('lets the developer upload an image and a video to show in its comment (D39)', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+    const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypisom'), Buffer.alloc(64, 1)])
+    const { project, task, job } = await assigned()
+    const file = (fileName: string, contentType: string, data: Buffer) => ({ fileName, contentType, dataBase64: data.toString('base64') })
+
+    const image = await runner.call(job.runId, job.leaseEpoch, 'upload_media', { path: '/scratch/before.png', file: file('before.png', 'image/png', png) }) as { ok: true, result: { id: string, markdown: string } }
+    expect(image).toMatchObject({ ok: true, result: { mimeType: 'image/png', markdown: `![before](attachment:${image.result.id})` } })
+    const video = await runner.call(job.runId, job.leaseEpoch, 'upload_media', { path: '/scratch/flow.mp4', name: 'The new flow', file: file('flow.mp4', 'video/mp4', mp4) }) as { ok: true, result: { id: string, markdown: string } }
+    expect(video).toMatchObject({ ok: true, result: { mimeType: 'video/mp4', markdown: `![The new flow](attachment:${video.result.id} "video")` } })
+
+    const served = await t.request('GET', `/api/attachments/${video.result.id}/file`)
+    expect(served.headers.get('content-type')).toBe('video/mp4')
+    expect(Buffer.from(await served.arrayBuffer())).toEqual(mp4)
+
+    // A file that isn't what it says, and a runner too old to read the file, are refused
+    expect(await runner.call(job.runId, job.leaseEpoch, 'upload_media', { path: '/scratch/fake.mp4', file: file('fake.mp4', 'video/mp4', png) })).toMatchObject({ ok: false })
+    expect(await runner.call(job.runId, job.leaseEpoch, 'upload_media', { path: '/scratch/before.png' })).toMatchObject({ ok: false, error: expect.stringContaining('could not read the file') })
+
+    const body = `Before:\n\n${image.result.markdown}\n\n${video.result.markdown}\n\n\`\`\`chart\n{"type":"bar","labels":["p50","p90"],"series":[{"name":"ms","values":[120,340]}]}\n\`\`\``
+    expect(await runner.call(job.runId, job.leaseEpoch, 'add_comment', { body })).toMatchObject({ ok: true })
+    const broken = await runner.call(job.runId, job.leaseEpoch, 'add_comment', { body: '```chart\n{"type":"bar","labels":["a"],"series":[{"name":"x","values":[1,2]}]}\n```' })
+    expect(broken).toMatchObject({ ok: false, error: expect.stringContaining('2 values for 1 labels') })
+    const posted = await t.request('GET', `/api/projects/${project.slug}/tasks/${task.number}/comments`).then(r => r.json()) as { body: string }[]
+    expect(posted.map(c => c.body)).toEqual([body])
+    await pause(project)
+  })
+
   it('lists the task\'s images in the developer prompt and get_task', async () => {
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
     const project = await t.createProject()

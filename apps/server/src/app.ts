@@ -318,9 +318,10 @@ export function createApp({ db, events, actor, runner, orchestrator, github, blo
     'GET /attachments/:id/file': async ({ params }, c) => {
       const attachment = await readAttachment(db, blobs, params.id)
       if (!attachment) throw new ApiFailure(404, { code: 'not_found' })
-      return c.body(attachment.file.stream(), 200, {
+      // Ranges, so an agent's video (D39) seeks and plays in Safari
+      c.header('accept-ranges', 'bytes')
+      return serveBlob(c, attachment.file, {
         'content-type': attachment.type,
-        'content-length': String(attachment.file.size),
         'cache-control': IMMUTABLE_CACHE,
         'x-content-type-options': 'nosniff'
       })

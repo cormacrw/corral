@@ -9,6 +9,9 @@ export function corralToolName(tool: string): string {
   return tool.startsWith(PREFIX) ? tool.slice(PREFIX.length) : tool
 }
 
+// Tool calls a transcript leaves out of its steps: plumbing, not the agent's work
+export const HIDDEN_TRANSCRIPT_TOOLS: readonly string[] = ['ToolSearch']
+
 // ── The Corral MCP gateway, for agents outside Corral (D37, docs/mcp.md) ──
 
 // A token as Settings → MCP lists it. Its secret is shown once, on creation,

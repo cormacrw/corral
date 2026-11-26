@@ -39,6 +39,7 @@ Until 2026-11-09, `decisions.md` was written as a log: each decision kept its or
 | D32 | Not recorded | — | 2026-11-02 (Hugeicons), 2026-11-03 (`reka-nova`) |
 | D33 | 2026-11-04 | — | — |
 | D38 | 2026-11-21 | — | — |
+| D39 | 2026-11-25 | — | — |
 | D37 | 2026-11-21 | — | Amends D8 (agents outside Corral through the gateway), D12 (the gateway is exposed), D35 (Stable's registry replaces `CORRAL_APP_TOOLS`) |
 | D36 | 2026-11-21 | — | Plan renamed Reins and broken out of Factory |
 | D35 | 2026-11-21 | — | Amended D14 (dev runs embedded Postgres), D34 (Stable's machines in the database) |

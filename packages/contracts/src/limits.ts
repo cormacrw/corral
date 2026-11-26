@@ -11,6 +11,15 @@ export const UNSUPPORTED_IMAGE = 'Use a PNG, JPEG, WebP or GIF image'
 export const imageTooLarge = (maxBytes: number) => `The image is over ${megabytes(maxBytes)}`
 
 export const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024
+
+// Videos agents upload for their messages (D39). Stored as MP4, which every
+// browser plays; WebM only when the runner couldn't convert it.
+export const VIDEO_CONTENT_TYPES = ['video/mp4', 'video/webm'] as const
+export type VideoContentType = typeof VIDEO_CONTENT_TYPES[number]
+export type MediaContentType = ImageContentType | VideoContentType
+// An agent's upload_media: images as people's, videos like evidence
+export const MEDIA_MAX_BYTES = 25 * 1024 * 1024
+export const MEDIA_TOO_LARGE = `Images are limited to ${megabytes(ATTACHMENT_MAX_BYTES)} and videos to ${megabytes(MEDIA_MAX_BYTES)}`
 // Resized in the browser before upload
 export const AVATAR_MAX_BYTES = 2 * 1024 * 1024
 export const THUMBNAIL_MAX_BYTES = 2 * 1024 * 1024

@@ -28,7 +28,7 @@ const project = computed(() => shell.projects.find(p => p.id === session.value?.
 // On a phone the header names the conversation and its project, and goes back
 // to a new one; it takes the full height, with no tab bar
 const mobilePage = computed(() => ({
-  title: session.value?.title ?? 'Reins', eyebrow: project.value?.name ?? 'Global', back: planPath(), backLabel: 'Back to Reins',
+  title: session.value?.title ?? 'Chat', eyebrow: project.value?.name ?? 'Global', back: planPath(), backLabel: 'Back to Chat',
   dot: project.value ? projectColor(project.value) : null
 }))
 const load = () => detail.refetch()
@@ -107,7 +107,6 @@ const { log, content, onLogScroll } = usePlanThreadScroll(() => {
         <PlanSessionHeader
           v-if="!device.isMobile.value"
           :session="session"
-          :project="project"
           :closable="accepted"
         />
         <PlanRelatedThreads

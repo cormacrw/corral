@@ -60,7 +60,7 @@ export interface PinnedDesign {
 
 const ALWAYS_REPORT = `Always finish by calling \`${tool('report_outcome')}\`.`
 const NO_PUSH = 'Do not push and do not use `gh`.'
-const PROJECT_BRIEF = 'Use the supplied project brief and open relevant pages from its wiki file list when needed.'
+const PROJECT_BRIEF = 'Look in the Library first when you have its tools, then use the supplied project brief and open relevant pages from its wiki file list when needed.'
 
 // How every task review ends
 const REPORT_VERDICTS = `Call \`${tool('report_outcome')}\` with outcome "${outcome('approved')}" or "${outcome('changes_requested')}" and a \`criteria\` verdict for every criterion ID above (met true/false with a note).`

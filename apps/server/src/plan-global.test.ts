@@ -128,7 +128,7 @@ describe('global and project Plan sessions', () => {
       expect(await call(job, tool, {})).toMatchObject({ ok: true })
     }
     const inbox = await request('GET', '/inbox') as Inbox
-    const activity = inbox.activity.filter(item => item.type === 'activity' && item.body?.includes(`/reins/${session.id}`))
+    const activity = inbox.activity.filter(item => item.type === 'activity' && item.body?.includes(`/chat/${session.id}`))
     expect(activity).toHaveLength(3)
     for (const item of activity) {
       expect(item).toMatchObject({ project: { slug: '' }, sender: { role: 'pm' }, taskRef: null })

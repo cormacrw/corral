@@ -5,6 +5,7 @@ import { MCP_TOOL_TIMEOUT_SECONDS } from './budgets.ts'
 import type { McpServer } from '@corral/stable-runner/agent-runtime'
 import { packDesign, saveDesign } from './designs.ts'
 import { readEvidence } from './evidence.ts'
+import { withFile } from '@corral/stable-runner/media-file'
 import type { ToolOutcome, ToolServer } from './mcp.ts'
 import type { Run } from './run.ts'
 import type { RunConnection } from './run-outbox.ts'
@@ -89,6 +90,12 @@ export class RunTools {
         const file = await readEvidence(run.scratchDir, String(input.path ?? ''), text => run.outbox.note(text))
         if (!file.ok) return file
         return this.#forward(run, tool, { ...input, ...(file.result as object) })
+      }
+      // D39: the runner reads the image or video, as for evidence
+      case 'upload_media': {
+        const read = await withFile(input, ['path'], [run.scratchDir, ...(run.worktree ? [run.worktree] : [])], text => run.outbox.note(text))
+        if (!read.ok) return read
+        return this.#forward(run, tool, read.result)
       }
       case 'get_design':
         return run.timer.during('design_save', async () => {

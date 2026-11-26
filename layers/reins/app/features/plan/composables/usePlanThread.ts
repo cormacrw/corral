@@ -4,8 +4,7 @@ import type { Plan } from '@corral/contracts'
 import { approvedPlanSummary, errorText, type PlanApprovalTarget } from '@corral/core'
 import { useDraft, writeDraft } from '#layers/factory/app/composables/useDraft'
 import { holdsInbox } from '#layers/factory/app/queries/inbox'
-import { approvePlan, sendPlanMessage, usePlanStarts, useThreadSession } from '#layers/reins/app/queries/conversations'
-import { runTranscriptQuery } from '#layers/factory/app/queries/runs'
+import { approvePlan, sendPlanMessage, turnTranscriptQuery, usePlanStarts, useThreadSession } from '#layers/reins/app/queries/conversations'
 import { withoutMessages } from '#layers/factory/app/features/runs/utils/tool-steps'
 import { latestPlan, previousPlan } from '#layers/reins/app/features/plan/utils/plan-versions'
 import { usePlanRunner } from '#layers/reins/app/features/plan/composables/usePlanRunner'
@@ -48,7 +47,7 @@ export function usePlanThread(id: () => string, options: PlanThreadOptions = {})
   // Answering starts a PM turn. What the screen was shown can be a snapshot
   // from before it, so the session decides once it's loaded.
   const activeRunId = computed(() => session.value?.activeRunId === undefined ? options.snapshotRunId?.() ?? null : session.value.activeRunId)
-  const transcript = useQuery(computed(() => ({ ...runTranscriptQuery(activeRunId.value ?? ''), enabled: Boolean(activeRunId.value) })))
+  const transcript = useQuery(computed(() => ({ ...turnTranscriptQuery(activeRunId.value ?? ''), enabled: Boolean(activeRunId.value) })))
   // What the turn has posted to the log already (a question, a plan) isn't repeated in its transcript
   const repliesOf = (runId: string) => session.value?.messages.filter(m => m.role === 'pm' && m.runId === runId).map(m => m.text) ?? []
   const liveEvents = computed(() => activeRunId.value ? withoutMessages(transcript.data.value ?? [], repliesOf(activeRunId.value)) : [])

@@ -10,7 +10,7 @@ export const pages: LibraryPage[] = [
     project: 'corral', path: 'overview', title: 'Corral', summary: 'A software factory where agents build, review and ship code, run from your own CLIs.', revision: 3, updatedAt: ago(40),
     statuses: { established: 2 },
     sections: [
-      { heading: 'What it is', body: 'Corral runs coding agents through your own `claude` and `codex` logins. **Factory** plans and delivers tasks; **Reins** is the agent you talk to; **Stable** is the network of machines; **Library** keeps the documentation.', status: 'established', sources: ['item-1'] },
+      { heading: 'What it is', body: 'Corral runs coding agents through your own `claude` and `codex` logins. **Factory** plans and delivers tasks; **Chat** is where you talk to the agent; **Stable** is the network of machines; **Library** keeps the documentation.', status: 'established', sources: ['item-1'] },
       { heading: 'Where things live', body: '- `apps/server`: Factory\n- `packages/reins`: Reins\n- `apps/stable`: Stable\n- `packages/library`: Library', status: 'established', sources: [] }
     ],
     items: { 'item-1': { id: 'item-1', kind: 'code_snapshot', title: 'main at a1b2c3d: survey the repository', url: 'https://github.com/cormacrw/corral', state: null } },

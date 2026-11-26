@@ -149,7 +149,7 @@ async function storefrontFoundations(t: Seeder, shop: Project): Promise<void> {
   await t.advance('40m')
   await ship(t, shop, images, {
     head: 'v1',
-    summary: 'Product images below the fold now use loading="lazy" with explicit sizes; the first row stays eager. Largest contentful paint on /new drops from 3.1 s to 1.7 s on the throttled profile.',
+    summary: 'Product images below the fold now use loading="lazy" with explicit sizes; the first row stays eager. Largest contentful paint on /new drops from 3.1 s to 1.7 s on the throttled profile.\n\n```chart\n{"type":"line","title":"LCP by page, throttled","unit":"s","labels":["Home","/new","/sale","Category","Search","Product"],"series":[{"name":"Before","values":[2.4,3.1,2.9,2.7,2.2,1.9]},{"name":"After","values":[1.6,1.7,1.8,1.5,1.6,1.4]}]}\n```',
     note: 'Lazy-loaded product images below the fold',
     files: [
       patch('src/components/ProductImage.vue', ['-<img :src="src" :alt="alt">', '+<img :src="src" :alt="alt" :width="width" :height="height"', '+  :loading="eager ? \'eager\' : \'lazy\'" decoding="async">']),
@@ -436,7 +436,7 @@ async function storefrontStuck(t: Seeder, shop: Project): Promise<void> {
     recommendation: 'An API key from WAREHOUSE_API_KEY: it\'s what the warehouse team issues to other services, and it needs no token refresh job.',
     options: ['API key (WAREHOUSE_API_KEY)', 'OAuth client credentials', 'Wait until I\'ve asked the warehouse team'],
     retryOptions: ['API key (WAREHOUSE_API_KEY)', 'OAuth client credentials'],
-    comment: 'The code side is clear: a scheduled Nitro task polling /v2/stock and upserting by SKU. The only open question is credentials, which I\'ve asked in the recovery conversation.',
+    comment: 'The code side is clear: a scheduled Nitro task polling /v2/stock and upserting by SKU. The only open question is credentials, which I\'ve asked in the recovery conversation.\n\n```mermaid\nflowchart LR\n  cron[Nitro task, every 10 min] --> auth{Credentials?}\n  auth -->|API key| poll[GET /v2/stock]\n  auth -->|OAuth| token[Refresh token job] --> poll\n  poll --> upsert[Upsert stock by SKU]\n  upsert --> cache[Invalidate product cache]\n```',
     reply: 'This needs a decision only you can make: which credentials the warehouse API should use. Everything else about the task is clear.'
   })
   await t.advance('3h')
@@ -466,7 +466,7 @@ async function storefrontStuck(t: Seeder, shop: Project): Promise<void> {
     recommendation: 'Download it from Stripe → Settings → Payment methods → Apple Pay, commit it to public/.well-known/, then retry.',
     options: ['I\'ve added the file, retry', 'Drop Apple Pay for now'],
     retryOptions: ['I\'ve added the file, retry'],
-    comment: 'All three runs stopped at domain verification. The implementation itself (Payment Request button behind a capability check) was done in the first run and is on the branch.',
+    comment: 'All three runs stopped at domain verification. The implementation itself (Payment Request button behind a capability check) was done in the first run and is on the branch.\n\n```chart\n{"type":"pie","title":"Where the three runs spent their time","unit":"min","labels":["Implementation","Tests","Domain verification","Retries"],"series":[{"name":"Minutes","values":[18,9,31,12]}]}\n```',
     reply: 'The work itself is done; it\'s blocked on a file only you can get from the Stripe dashboard.'
   })
   await t.advance('1d')
@@ -663,7 +663,7 @@ async function offlineSpike(t: Seeder, notes: Project): Promise<void> {
   await t.call(job, 'report_outcome', {
     outcome: 'findings_reported',
     note: 'Compared Yjs and Automerge for offline sync',
-    summary: '**Answer:** Yes. Both Yjs and Automerge merged 500 concurrent edits from two offline devices with nothing lost.\n\n**Evidence:** two-devices.mjs runs and sizes.txt. Yjs is 69 kB and about 38 bytes per edit; Automerge is 410 kB with an 840 ms WASM start on Hermes.\n\n**Recommendation:** Use Yjs, one document per note, stored in SQLite and synced through a small relay on the existing API.\n\n**Suggested follow-up tasks:** Store notes as Yjs documents; Sync relay endpoint; Show sync state on each note.'
+    summary: '**Answer:** Yes. Both Yjs and Automerge merged 500 concurrent edits from two offline devices with nothing lost.\n\n**Evidence:** two-devices.mjs runs and sizes.txt. Yjs is 69 kB and about 38 bytes per edit; Automerge is 410 kB with an 840 ms WASM start on Hermes.\n\n```chart\n{"type":"bar","title":"Bytes sent per edit, 500 edits","unit":"B","labels":["Median","p90","p99"],"series":[{"name":"Yjs","values":[38,61,140]},{"name":"Automerge","values":[112,170,390]}]}\n```\n\n**Recommendation:** Use Yjs, one document per note, stored in SQLite and synced through a small relay on the existing API.\n\n**Suggested follow-up tasks:** Store notes as Yjs documents; Sync relay endpoint; Show sync state on each note.'
   })
   await t.ended(job)
   await t.advance('10m')
@@ -715,7 +715,7 @@ async function planConversations(t: Seeder, notes: Project): Promise<void> {
 
   // A global conversation, across projects
   const status = await t.planSession({ text: 'What did the team get done this week?' })
-  await t.pmReply(status.job, 'This week on **Storefront**: lazy-loaded product images (LCP 3.1 s → 1.7 s), the review summary, the email currency fix after a second review round, and the whole Wishlist task, whose PR is waiting for you in the Inbox. Apple Pay failed three times on domain verification and needs someone with Stripe dashboard access, and the warehouse sync is blocked on which credentials to use.\n\nOn **Field Notes**: the Expo setup and search are merged, design v2 of the notes screens is ready for you, and the CRDT spike recommends Yjs. I\'ve drafted the offline sync plan from it.')
+  await t.pmReply(status.job, 'This week on **Storefront**: lazy-loaded product images (LCP 3.1 s → 1.7 s), the review summary, the email currency fix after a second review round, and the whole Wishlist task, whose PR is waiting for you in the Inbox. Apple Pay failed three times on domain verification and needs someone with Stripe dashboard access, and the warehouse sync is blocked on which credentials to use.\n\n```chart\n{"type":"bar","title":"Tasks by day","labels":["Mon","Tue","Wed","Thu","Fri"],"series":[{"name":"Merged","values":[2,1,3,2,4]},{"name":"Needed you","values":[1,2,0,1,2]}],"stacked":true}\n```\n\nThe Wishlist went in this order, so the button and the page could run side by side:\n\n```mermaid\nflowchart TD\n  store[useWishlist store] --> button[Heart button on product cards]\n  store --> page[Wishlist page]\n  button --> review[Integration review]\n  page --> review\n  review --> pr[One PR for you]\n```\n\nOn **Field Notes**: the Expo setup and search are merged, design v2 of the notes screens is ready for you, and the CRDT spike recommends Yjs. I\'ve drafted the offline sync plan from it.')
   await t.request('POST', `/api/reins/sessions/${status.session.id}/read`)
   await t.advance('30m')
 }

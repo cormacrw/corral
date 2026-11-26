@@ -102,7 +102,7 @@ describe('PM tools for projects, runs and the factory', () => {
     expect(updated).toMatchObject({ actor: { kind: 'agent', role: 'pm', runId: job.runId, sessionId: session.id } })
     const item = (await inbox()).activity.find(a => a.preview.includes('reviewRoundCap'))
     expect(item).toMatchObject({ type: 'activity', taskRef: null, sender: { name: pmName, role: 'pm' }, project: { id: project.id } })
-    expect(item).toMatchObject({ body: expect.stringContaining(`/reins/${session.id}`) })
+    expect(item).toMatchObject({ body: expect.stringContaining(`/chat/${session.id}`) })
   })
 
   it('create_project needs every repository check to pass', async () => {
@@ -186,8 +186,8 @@ describe('PM tools for projects, runs and the factory', () => {
     const failure = rows.find(r => detail(r).tool === 'get_project' && detail(r).runId === job.runId && !detail(r).ok)
     const activity = (await inbox()).activity
     const read = activity.find(a => a.id === `pm-${status!.id}`)
-    expect(read).toMatchObject({ taskRef: null, sender: { name: pmName, role: 'pm' }, body: expect.stringContaining(`/reins/${session.id}`) })
-    expect(activity.find(a => a.id === `pm-${failure!.id}`)).toMatchObject({ body: expect.stringContaining(`/reins/${session.id}`) })
+    expect(read).toMatchObject({ taskRef: null, sender: { name: pmName, role: 'pm' }, body: expect.stringContaining(`/chat/${session.id}`) })
+    expect(activity.find(a => a.id === `pm-${failure!.id}`)).toMatchObject({ body: expect.stringContaining(`/chat/${session.id}`) })
   })
 
   async function propose(tool: Parameters<FakeRunner['call']>[2], input: unknown = {}, via = job) {
@@ -243,7 +243,7 @@ describe('PM tools for projects, runs and the factory', () => {
     const confirmed = await confirmedCall('delete_project', own.session.id)
     const item = (await inbox()).activity.find(a => a.id === `pm-${confirmed!.id}`)
     expect(item).toMatchObject({ taskRef: null })
-    expect(item).not.toMatchObject({ body: expect.stringContaining('/reins/') })
+    expect(item).not.toMatchObject({ body: expect.stringContaining('/chat/') })
   })
 
   it('stop_all and resume_all act only after Confirm', async () => {

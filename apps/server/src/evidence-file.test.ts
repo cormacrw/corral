@@ -135,6 +135,18 @@ describe('evidence file byte ranges', () => {
     }
   }, 30_000)
 
+  it('serves an agent\'s video attachment in ranges, so it seeks (D39)', async () => {
+    const [project] = await t.db.select().from(schema.projects)
+    const [row] = await t.db.insert(schema.attachments).values({
+      projectId: project!.id, blob: await t.blobs.put(data), mimeType: 'video/mp4', fileName: 'flow.mp4', byteSize: data.length,
+      createdBy: { kind: 'system', component: 'server' }
+    }).returning()
+    const res = await app.request(`/api/attachments/${row!.id}/file`, { headers: { range: 'bytes=10-19' } })
+    expect(res.status).toBe(206)
+    expect(res.headers.get('content-type')).toBe('video/mp4')
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(data.slice(10, 20))
+  })
+
   it('rejects every valid range on an empty file', () => {
     for (const header of ['bytes=0-0', 'bytes=0-', 'bytes=-1']) {
       expect(byteRange(header, 0)).toBe('unsatisfiable')

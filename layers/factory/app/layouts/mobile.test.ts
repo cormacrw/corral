@@ -72,7 +72,7 @@ describe('mobile layout', () => {
     expect(wrapper.get('h1').text()).toBe(title)
   })
 
-  it.each(['Home', 'Reins', 'Inbox', 'Projects', 'Settings'])('selects the %s tab on its root and adds no header of its own', (title) => {
+  it.each(['Home', 'Chat', 'Inbox', 'Projects', 'Settings'])('selects the %s tab on its root and adds no header of its own', (title) => {
     route.path = route.fullPath = `/${title.toLowerCase()}`
     const wrapper = mount(MobileLayout, { global, slots: { default: () => h(AppPanel, () => h('p', 'Content')) } })
     expect(wrapper.find('[data-testid="mobile-page-header"]').exists()).toBe(false)
@@ -80,13 +80,13 @@ describe('mobile layout', () => {
     expect(wrapper.get('nav [aria-current="page"]').attributes('href')).toBe(`/${title.toLowerCase()}`)
   })
 
-  it('names a page another module describes, such as a Reins conversation', () => {
-    route.path = route.fullPath = '/reins/session-1'
-    const page = { title: 'Push notifications', eyebrow: 'Corral', back: '/reins', backLabel: 'Back to Reins', dot: null }
+  it('names a page another module describes, such as a chat', () => {
+    route.path = route.fullPath = '/chat/session-1'
+    const page = { title: 'Push notifications', eyebrow: 'Corral', back: '/chat', backLabel: 'Back to Chat', dot: null }
     const wrapper = mount(MobilePageHeader, { global, props: { compact: true, page } })
     expect(wrapper.get('h1').text()).toBe('Push notifications')
     expect(wrapper.get('p').text()).toBe('Corral')
-    expect(wrapper.get('[aria-label="Back to Reins"]').attributes('href')).toBe('/reins')
+    expect(wrapper.get('[aria-label="Back to Chat"]').attributes('href')).toBe('/chat')
   })
 
   it('uses the Inbox item context above its task ref', () => {
@@ -99,7 +99,7 @@ describe('mobile layout', () => {
   })
 
   it('renders working actions in the compact row', async () => {
-    route.path = route.fullPath = '/reins/session-1'
+    route.path = route.fullPath = '/chat/session-1'
     const click = vi.fn()
     const wrapper = mount(MobilePageHeader, {
       global, props: { compact: true },
@@ -109,7 +109,7 @@ describe('mobile layout', () => {
     expect(click).toHaveBeenCalledOnce()
   })
 
-  it.each(['/reins/session-1', '/inbox/item-1', '/tasks/COR-1', '/stable/agents/atlas/run-1'])('leaves full-height screens without a shell header or tab bar on %s', (path) => {
+  it.each(['/chat/session-1', '/inbox/item-1', '/tasks/COR-1', '/stable/agents/atlas/run-1'])('leaves full-height screens without a shell header or tab bar on %s', (path) => {
     route.path = route.fullPath = path
     const wrapper = mount(MobileLayout, { global })
     expect(wrapper.find('header').exists()).toBe(false)

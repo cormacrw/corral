@@ -6,7 +6,7 @@ import { epicInboxItems } from './inbox-epics.ts'
 import { fileArtifacts, isNew, workNotes } from './inbox-changes.ts'
 import type { ActionableInboxItem, Comment, Evidence, Inbox, InboxItem, InboxReadInput, TaskInboxItem, TaskInboxItemType } from '@corral/contracts'
 import { arrivalKey, storedMessages, withMessages, type PreparedItem } from './inbox-message.ts'
-import { actorLabel, designPreviewUrl, humanCheckTally, INBOX_TASK_STATUSES, richTextToPlainText, shortSha, statusWords, STOPPED_TASK_STATUSES, taskRef, type Actor, type CriterionVerdict, type TaskStatus } from '@corral/core'
+import { actorLabel, designPreviewUrl, humanCheckTally, INBOX_TASK_STATUSES, richBlocksToText, richTextToPlainText, shortSha, statusWords, STOPPED_TASK_STATUSES, taskRef, type Actor, type CriterionVerdict, type TaskStatus } from '@corral/core'
 import { schema, type Executor } from '@corral/db'
 import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import { actorNames } from './actor-names.ts'
@@ -117,7 +117,7 @@ export async function loadInbox(db: Executor, runner: Pick<RunnerHub, 'status'>)
     // An agent outside Corral reads under its MCP token's name, in no conversation (D37)
     const outside = entry.actor.kind === 'external' ? entry.actor : null
     const sender = outside ? { name: outside.tokenName, role: 'system' as const } : { name: pm?.name ?? 'PM', role: 'pm' as const }
-    const base = { id: `pm-${entry.id}`, type: 'activity' as const, subject: text, preview: text, body: session ? `${text}. [PM conversation](/reins/${session.id})` : `${text}.`, sender, at: entry.createdAt.toISOString(), prUrl: null, resolution: null, unread: true }
+    const base = { id: `pm-${entry.id}`, type: 'activity' as const, subject: text, preview: text, body: session ? `${text}. [PM conversation](/chat/${session.id})` : `${text}.`, sender, at: entry.createdAt.toISOString(), prUrl: null, resolution: null, unread: true }
     const tag = project ? projectTag(project) : { id: '', slug: '', name: outside || (session && session.projectId === null) ? 'Global' : 'Removed project', thumbnailColor: null, thumbnailUrl: null }
     if (project && task && (detail.input as { taskRef?: string } | undefined)?.taskRef) activity.push({ ...base, project: tag, taskId: task.id, taskRef: taskRef(project.prefix, task.number) })
     else activity.push({ ...base, project: tag, taskId: null, taskRef: null })
@@ -127,7 +127,14 @@ export async function loadInbox(db: Executor, runner: Pick<RunnerHub, 'status'>)
   resolved.sort((a, b) => b.at.localeCompare(a.at))
   const readAt = new Map(reads.map(r => [r.key, r.readAt.toISOString()]))
   const withRead = <T extends InboxItem>(item: T): T => OWN_READ_STATE.has(item.type) || !item.unread ? item : { ...item, unread: !isRead(readAt.get(inboxReadKey(item)), item.at) }
-  return { needsYou: needsYou.map(withRead), activity: activity.slice(0, INBOX_LIMIT).map(withRead), resolved: resolved.slice(0, INBOX_LIMIT), count: needsYou.length }
+  return { needsYou: needsYou.map(withRead).map(plainPreview), activity: activity.slice(0, INBOX_LIMIT).map(withRead).map(plainPreview), resolved: resolved.slice(0, INBOX_LIMIT).map(plainPreview), count: needsYou.length }
+}
+
+// A preview is one line of text: charts, diagrams and media in agent
+// markdown become stand-ins such as "[chart: Lead time]" (D39)
+function plainPreview<T extends { preview: string }>(item: T): T {
+  const preview = richBlocksToText(item.preview)
+  return preview === item.preview ? item : { ...item, preview }
 }
 
 // Plan threads and release notes are read through their session or deployment

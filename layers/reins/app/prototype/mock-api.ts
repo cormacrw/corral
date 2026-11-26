@@ -76,6 +76,8 @@ const routes: Routes = {
     return session(id)
   },
   'GET /sessions/:id': ({ params }) => session(params.id),
+  // The fixtures' turns are Factory's runs, so the client falls back to them
+  'GET /turns/:id/transcript': () => notFound(),
   // Approving moves the plan's Drafts to Ready or the Backlog
   'POST /plans/:id/approve': ({ params, body }) => {
     const plan = Object.values(factory.plans).flat().find(p => p.id === params.id) ?? notFound()

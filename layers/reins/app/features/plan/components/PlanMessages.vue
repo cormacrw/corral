@@ -7,7 +7,7 @@ import { isPendingId } from '#layers/factory/app/queries/keys'
 // The messages of a Plan conversation. Its own component with what each message
 // needs worked out once, so typing in the composer re-renders none of this.
 const props = defineProps<{
-  session: Pick<PlanSessionDetail, 'messages' | 'plans'>
+  session: Pick<PlanSessionDetail, 'messages' | 'plans' | 'turnSteps'>
   pmName: string
   activeRunId: string | null
   latest: Plan | null
@@ -23,8 +23,29 @@ const flyout = useTaskFlyout()
 const device = useDevice()
 
 const openQuestion = computed(() => openQuestionId(props.session.messages))
+
+// Rows off screen skip layout and paint (content-visibility), so a long
+// thread opens and scrolls quickly; each keeps its size once it's been seen.
+// Messages that arrive while the thread is open ease in. The ones it opens
+// with are already there, and a sent message taking its placeholder's place
+// is one the human has seen, so neither moves.
+const arrived = new Set<string>()
+let seen = new Set<string>()
+let placeholders = new Set<string>()
+function noteArrivals(messages: PlanMessage[]) {
+  const opening = !messages.some(m => seen.has(m.id))
+  if (opening) arrived.clear()
+  for (const m of messages) {
+    if (opening || seen.has(m.id) || (m.role === 'human' && placeholders.has(m.text))) continue
+    arrived.add(m.id)
+  }
+  seen = new Set(messages.map(m => m.id))
+  placeholders = new Set(messages.filter(m => isPendingId(m.id)).map(m => m.text))
+}
+
 const rows = computed(() => {
   const { messages, plans } = props.session
+  noteArrivals(messages)
   const replies = new Map<string, string[]>()
   const firsts = new Map<string, string>()
   for (const m of messages) {
@@ -38,17 +59,18 @@ const rows = computed(() => {
     // A finished turn's steps sit above its first message
     firstOfTurn: message.runId !== null && message.runId !== props.activeRunId && firsts.get(message.runId) === message.id,
     replies: message.runId === null ? [] : replies.get(message.runId) ?? [],
-    answer: message.kind === 'question' ? answerTo(messages, message.id) : undefined
+    answer: message.kind === 'question' ? answerTo(messages, message.id) : undefined,
+    entering: arrived.has(message.id)
   }))
 })
 </script>
 
 <template>
   <div
-    v-for="{ message, plan, firstOfTurn, replies, answer } in rows"
+    v-for="{ message, plan, firstOfTurn, replies, answer, entering } in rows"
     :key="message.id"
     :data-message-id="message.id"
-    :class="['flex', message.role === 'human' ? 'justify-end' : 'justify-start']"
+    :class="['flex [contain-intrinsic-block-size:auto_6rem] [content-visibility:auto]', message.role === 'human' ? 'justify-end' : 'justify-start', entering && 'motion-safe:animate-rise-in']"
   >
     <div
       v-if="message.role === 'human'"
@@ -97,6 +119,7 @@ const rows = computed(() => {
           :run-id="message.runId!"
           :replies="replies"
           :agent-name="props.pmName"
+          :steps="props.session.turnSteps?.[message.runId!]"
         />
         <AppAlert
           v-if="message.kind === 'error'"

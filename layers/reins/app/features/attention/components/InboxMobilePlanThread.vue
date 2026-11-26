@@ -29,7 +29,7 @@ const canReply = computed(() => Boolean(props.item.failure))
       <template #actions>
         <AppButton
           :to="planThreadPath(item.sessionId)"
-          label="Open in Reins"
+          label="Open in Chat"
           variant="ghost"
           color="neutral"
           class="min-h-11"

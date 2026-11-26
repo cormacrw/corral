@@ -1,10 +1,10 @@
 import { toWireReviewMode } from '@corral/contracts'
-import { approvedPlanSummary, markdownToRichText, richTextToMarkdown, taskRef, type Actor } from '@corral/core'
+import { approvedPlanSummary, markdownToRichText, richBlockIssues, richTextToMarkdown, taskRef, type Actor } from '@corral/core'
 import { schema, type Database } from '@corral/db'
 import { and, asc, desc, eq, inArray, isNull, ne } from 'drizzle-orm'
 import { agentActivity, UnknownAgent } from './agent-activity.ts'
 import { getAttachment, getDesign } from './agent-files.ts'
-import { listTaskAttachments } from './attachments.ts'
+import { createMediaAttachment, listTaskAttachments } from './attachments.ts'
 import type { BlobStore } from './blob-store.ts'
 import type { Commands } from './commands.ts'
 import { ApiFailure } from './errors.ts'
@@ -30,7 +30,7 @@ interface PmBoardToolsDeps {
 }
 
 type BoardTool = 'list_tasks' | 'get_task' | 'add_comment' | 'get_run_outcomes' | 'get_agent_activity' | 'propose_plan' | 'approve_plan' | 'flag_stale_docs'
-  | 'get_attachment' | 'get_design'
+  | 'get_attachment' | 'get_design' | 'upload_media'
 
 export function pmBoardTools(deps: PmBoardToolsDeps): Pick<PmToolHandlers, BoardTool> {
   const { db, blobs, proposals, commands } = deps
@@ -104,6 +104,8 @@ export function pmBoardTools(deps: PmBoardToolsDeps): Pick<PmToolHandlers, Board
 
     add_comment: {
       async run({ input: { taskRef: ref, body }, project, actor }) {
+        const issues = richBlockIssues(body)
+        if (issues.length > 0) throw new ToolError(`Not posted. ${issues.join('. ')}.`)
         await commands.addComment((await findTaskByRef(db, project, ref)).id, { body, pinned: false }, actor)
         return { result: { ok: true } }
       }
@@ -179,6 +181,13 @@ export function pmBoardTools(deps: PmBoardToolsDeps): Pick<PmToolHandlers, Board
     get_attachment: {
       async run({ input: { attachmentId }, project }) {
         return { result: await getAttachment(db, blobs, project.id, attachmentId) }
+      }
+    },
+
+    // An image or video for Juno to show in what it writes (D39)
+    upload_media: {
+      async run({ input: { file, name }, project, actor }) {
+        return { result: await createMediaAttachment(db, blobs, project.id, file, name, actor) }
       }
     },
 

@@ -1,4 +1,4 @@
-import { ApiFailure, type RunEvent } from '@corral/contracts'
+import { ApiFailure, HIDDEN_TRANSCRIPT_TOOLS, type RunEvent } from '@corral/contracts'
 import { errorText, leaseExpiry } from '@corral/core'
 import { schema, type Database, type Executor, type TurnRow } from '@corral/db'
 import { emptyStatus, RunnerOffline, STABLE_PROTOCOL_VERSION, type ActiveRun, type AppPeer, type AppSession, type RunnerInfo, type RunnerStatus, type StableHub } from '@corral/stable'
@@ -216,6 +216,18 @@ export class Turns {
   async find(turnId: string): Promise<TurnRow | null> {
     const [row] = await this.#d.db.select().from(turns).where(eq(turns.id, turnId))
     return row ?? null
+  }
+
+  // How many steps each of a conversation's ended turns took, counted where
+  // the events are kept, so the web needn't load every transcript to leave
+  // out the turns that took none. Counted as the transcript counts them.
+  async stepCounts(conversationId: string): Promise<Record<string, number>> {
+    const hidden = sql.join(HIDDEN_TRANSCRIPT_TOOLS.map(tool => sql`${tool}`), sql`, `)
+    const rows = await this.#d.db.select({
+      id: turns.id,
+      steps: sql<number>`(select count(*)::int from jsonb_array_elements(${turns.events}) as e where e->>'type' = 'tool_call' and e->>'tool' not in (${hidden}))`
+    }).from(turns).where(and(eq(turns.conversationId, conversationId), eq(turns.state, 'ended')))
+    return Object.fromEntries(rows.map(row => [row.id, row.steps]))
   }
 
   // The turn's transcript so far
