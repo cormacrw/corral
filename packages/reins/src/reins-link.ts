@@ -1,4 +1,4 @@
-import { ApiFailure, type ApiErrorBody } from '@corral/contracts'
+import { ApiFailure, type ApiErrorBody, type PlanSession } from '@corral/contracts'
 import type { Actor } from '@corral/core'
 import type { Reins } from './reins.ts'
 import { REINS_APP_PATH } from './routes.ts'
@@ -17,21 +17,40 @@ export interface StartFor {
   shown?: boolean | undefined
 }
 
+// Where a recovery triage conversation stands, for Factory's Inbox: whether
+// the human must answer it, and whether its first turn (the triage) is live
+export interface TriageState {
+  id: string
+  createdAt: string
+  closed: boolean
+  status: PlanSession['status']
+  // The first turn while it's live: `placed` once a runner has it. One with
+  // no runner may never start while Juno is paused or no runner can take it.
+  triage: { placed: boolean } | null
+}
+
 // What Factory asks of Reins (D36): to start a conversation (recovery triage,
-// a design's build), whether a turn could start now, and that approving a
-// plan closed its conversation. In this process when Reins is embedded.
+// a design's build), whether a turn could start now, that approving or
+// discarding a plan changed its conversation, and where triage stands. In
+// this process when Reins is embedded.
 export interface ReinsLink {
   // Throws the API failure a message would get: no runner, Juno paused
   ready(): Promise<void>
   startFor(input: StartFor): Promise<{ id: string, created: boolean }>
   planApproved(conversationId: string): Promise<void>
+  // Its plan changed in Factory (discarded): Reins tells the web
+  planChanged(conversationId: string): Promise<void>
+  // Unknown ids are left out
+  triage(conversationIds: string[]): Promise<TriageState[]>
 }
 
 export function reinsInProcess(reins: () => Reins): ReinsLink {
   return {
     ready: () => reins().conversations.assertTurnPossible(),
     startFor: input => reins().conversations.startFor(input),
-    planApproved: id => reins().conversations.planApproved(id)
+    planApproved: id => reins().conversations.planApproved(id),
+    planChanged: id => reins().conversations.planChanged(id),
+    triage: ids => reins().conversations.triage(ids)
   }
 }
 
@@ -61,6 +80,10 @@ export function reinsOverHttp(url: string, token: string): ReinsLink {
     startFor: input => call('/conversations', input),
     planApproved: async (id) => {
       await call(`/conversations/${encodeURIComponent(id)}/plan-approved`)
-    }
+    },
+    planChanged: async (id) => {
+      await call(`/conversations/${encodeURIComponent(id)}/plan-changed`)
+    },
+    triage: async ids => ids.length === 0 ? [] : (await call<{ conversations: TriageState[] }>('/triage', { ids })).conversations
   }
 }

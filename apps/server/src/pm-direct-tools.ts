@@ -9,6 +9,7 @@ import { loadInbox } from './inbox.ts'
 import { LIST_TEXT_MAX, taskByAnyRef, type PmToolHandlers } from './pm-tools.ts'
 import { findProjectBySlug, listProjects, toProject } from './projects.ts'
 import type { RunnerHub } from './runner-hub.ts'
+import type { ReinsLink } from '@corral/reins'
 import { findRun, getRun, listAgents, listRuns, readRunTranscript } from './runs.ts'
 import { checkRepository } from './setup.ts'
 import type { Transcripts } from './transcripts.ts'
@@ -29,6 +30,7 @@ const TOOL_OUTPUT_MAX = 500
 interface PmDirectToolsDeps {
   db: Database
   runner: RunnerHub
+  reins: Pick<ReinsLink, 'triage'>
   transcripts: Transcripts
   controls: Pick<Controls, 'status' | 'releaseUpdate'>
   human: Pick<HumanActions, 'messageRun'>
@@ -75,7 +77,7 @@ type DirectTool = 'list_projects' | 'get_project' | 'create_project'
   | 'list_runs' | 'get_run' | 'message_run' | 'get_status' | 'clear_update_hold' | 'list_inbox' | 'list_agents' | 'update_agent' | 'create_agent'
 
 export function pmDirectTools(deps: PmDirectToolsDeps): Pick<PmToolHandlers, DirectTool> {
-  const { db, runner, transcripts, controls, human, commands } = deps
+  const { db, runner, reins, transcripts, controls, human, commands } = deps
   return {
     list_projects: {
       goal: 'list projects',
@@ -176,7 +178,7 @@ export function pmDirectTools(deps: PmDirectToolsDeps): Pick<PmToolHandlers, Dir
     list_inbox: {
       goal: 'read the Inbox',
       async run() {
-        const items = (await loadInbox(db, runner)).needsYou
+        const items = (await loadInbox(db, runner, reins)).needsYou
         return { result: items.map(toolItem), summary: `Read the Inbox: ${plural(items.length, 'item', 'items')}` }
       }
     },

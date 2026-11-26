@@ -29,6 +29,8 @@ const startForInput = z.object({
   shown: z.boolean().optional()
 })
 
+const triageInput = z.object({ ids: z.array(z.uuid()).max(1000) })
+
 function onError(error: Error, c: Parameters<Parameters<Hono['onError']>[0]>[1]) {
   const failure = error instanceof ApiFailure ? error : fromDatabaseError(error)
   if (failure) return c.json<ApiErrorBody>({ error: failure.body }, failure.status)
@@ -105,6 +107,14 @@ export function reinsRoutes(reins: () => Reins, options: { appToken?: string | u
   apps.post('/conversations/:id/plan-approved', async (c) => {
     await r().conversations.planApproved(c.req.param('id'))
     return c.json({ ok: true })
+  })
+  apps.post('/conversations/:id/plan-changed', async (c) => {
+    await r().conversations.planChanged(c.req.param('id'))
+    return c.json({ ok: true })
+  })
+  apps.post('/triage', async (c) => {
+    const { ids } = triageInput.parse(await c.req.json())
+    return c.json({ conversations: await r().conversations.triage(ids) })
   })
   app.route('/reins/app', apps)
   return app

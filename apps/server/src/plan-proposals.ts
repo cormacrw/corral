@@ -11,7 +11,6 @@ import type { EventBus } from './events.ts'
 import { checkParentCycles, collapseUnstartedParent, createDelivery, deleteEpicWithParent, isParent, promoteToParent, promotionRefusal, syncParentContent } from './parents.ts'
 import { HUMAN_PLAN_KEY, draftSessions } from './plan-items.ts'
 import type { ReinsLink } from '@corral/reins'
-import { publishConversation } from './reins-conversations.ts'
 import { lowersMode, matchCriteria, newTaskLowersReview, reviewModeName, taskGatesLowered } from './review-gates.ts'
 import { createTask, deleteTaskRows, patchTask, transitionTask } from './tasks.ts'
 import { taskByRef } from './task-rows.ts'
@@ -63,7 +62,7 @@ interface PlanProposalsDeps {
   db: Database
   events: EventBus
   // Reins, whose conversation approving a plan closes (D36)
-  reins: Pick<ReinsLink, 'planApproved'>
+  reins: Pick<ReinsLink, 'planApproved' | 'planChanged'>
   wake(taskIds?: readonly string[]): void
 }
 
@@ -432,7 +431,8 @@ export class PlanProposals {
     const full = await this.toPlan((await db.select().from(plans).where(eq(plans.id, planId)))[0]!)
     events.publish({ type: 'plan.updated', plan: full })
     await this.#publishTasks(full)
-    await publishConversation(db, events, plan.sessionId)
+    // Its conversation's state follows; Reins tells the web (D36)
+    await this.#d.reins.planChanged(plan.sessionId).catch(error => console.error(`Republishing conversation ${plan.sessionId} after its plan was discarded failed`, error))
     await this.publishDrafts(plan.projectId)
     return full
   }

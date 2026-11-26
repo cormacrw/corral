@@ -125,10 +125,10 @@ describe.each(['pglite', 'postgres'] as const)('the data layer on %s', (driver) 
     expect(high!.id).toBeGreaterThan(low!.id)
 
     const arrival = `${task.id}:failed:audit-${high!.id}`
-    expect((await unclaimedTaskItems(t.db, task.id)).map(p => p.arrival)).toEqual([arrival])
+    expect((await unclaimedTaskItems(t.db, t.orchestrator.reins, task.id)).map(p => p.arrival)).toEqual([arrival])
     await t.db.insert(inboxMessages).values({ arrival, message: 'Stored before the bulk read' })
     expect((await inbox()).needsYou.find(i => i.taskId === task.id)).toMatchObject({ message: 'Stored before the bulk read', at: at.toISOString() })
-    expect(await unclaimedTaskItems(t.db, task.id)).toEqual([])
+    expect(await unclaimedTaskItems(t.db, t.orchestrator.reins, task.id)).toEqual([])
     await t.db.update(tasks).set({ status: 'merged', statusReason: null }).where(eq(tasks.id, task.id))
   })
 
@@ -148,7 +148,7 @@ describe.each(['pglite', 'postgres'] as const)('the data layer on %s', (driver) 
     const task = await t.createTask(project.slug)
     await setStatus(task.id, 'human_review')
 
-    const listed = await loadInbox(t.db, t.runner)
+    const listed = await loadInbox(t.db, t.runner, t.orchestrator.reins)
     expect(listed.needsYou.some(i => i.type === 'plan_thread' && i.subject === 'Quiet')).toBe(false)
     expect(listed.needsYou.some(i => i.type === 'plan_thread' && i.subject === 'Reply')).toBe(false)
     expect(listed.needsYou.some(i => i.type === 'epic_conflict')).toBe(true)

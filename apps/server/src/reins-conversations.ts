@@ -2,12 +2,10 @@ import { toolName } from '@corral/contracts'
 import { isDesignPinStale, TASK_STATUS_LABELS, taskRef, type Actor, type TaskStatus } from '@corral/core'
 import { schema, type Database } from '@corral/db'
 import type { ReinsLink } from '@corral/reins'
-import { conversationState, findConversation } from '@corral/reins/state'
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { createHash } from 'node:crypto'
 import { pinStaleness } from './designs.ts'
 import { notFound } from './errors.ts'
-import type { EventBus } from './events.ts'
 
 const { designVersions, projects, taskDesignPins, tasks } = schema
 
@@ -66,11 +64,4 @@ function designBuildMessage(ref: string, title: string, version: number, note: s
     ? `These build tasks haven't started and are pinned to an older version, so they're flagged as design changed. Compare their screens with v${version} and propose revisions (include each with its \`ref\`) that repin them to v${version} and update what changed; don't create duplicates of them:\n${stale.map(t => `- ${t.ref} "${t.title}" (${TASK_STATUS_LABELS[t.status]}): pinned to v${t.version}, design changed: v${t.version} → v${version}`).join('\n')}`
     : ''
   return [ask, flagged, note ? `Approval note: ${note}` : ''].filter(Boolean).join('\n\n')
-}
-
-// A conversation's state changed with Factory's data (a plan discarded): the
-// web hears it on Factory's stream, where it listens for Reins' events too
-export async function publishConversation(db: Database, events: EventBus, conversationId: string): Promise<void> {
-  const row = await findConversation(db, conversationId).catch(() => null)
-  if (row) events.publish({ type: 'plan.session', session: (await conversationState(db, row)).session })
 }

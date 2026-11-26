@@ -5,6 +5,7 @@ import { asc, eq } from 'drizzle-orm'
 import { afterAll, describe, expect, it } from 'vitest'
 import { createTestApp, type TestApp } from './test-app.ts'
 import { humanInput, triageCap } from './retry-recovery.ts'
+import { loadInbox } from './inbox.ts'
 import { STOP } from './run-stops.ts'
 import { FakeRunner, type TurnJob } from './fake-runner.ts'
 
@@ -80,6 +81,15 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     expect(resumed.role).toBe('developer')
     expect((await row(task.id)).retryStop).toBeNull()
     await t.db.update(schema.projects).set({ paused: true }).where(eq(schema.projects.id, project.id))
+  })
+
+  it('hides a stop while Reins triages it, and shows it when Reins cannot say', async () => {
+    const { task } = await stopped()
+    expect((await mine(task.projectId)).map(i => i.id)).not.toContain(task.id)
+    const unreachable = { triage: () => Promise.reject(new Error('Reins is down')) }
+    const listed = await loadInbox(t.db, t.runner, unreachable)
+    expect(listed.needsYou).toContainEqual(expect.objectContaining({ id: task.id, type: 'stopped' }))
+    await t.db.update(tasks).set({ deletedAt: new Date() }).where(eq(tasks.id, task.id))
   })
 
   it('keeps the PM triage lease independent when resumed worker work expires', async () => {

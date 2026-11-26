@@ -5,8 +5,9 @@ import { and, asc, desc, eq, gt, inArray, isNull, lte, ne, or } from 'drizzle-or
 import { agentHeld, ensureAgent } from './agent.ts'
 import type { ReinsEvents } from './events.ts'
 import type { FactoryLink } from './factory-link.ts'
+import type { TriageState } from './reins-link.ts'
 import { cleanSessionTitle, pmFallbackPrompt, pmPrompt, sessionTitlePrompt, TITLE_MAX_LENGTH, type PmHistoryMessage } from './prompts.ts'
-import { conversationState, conversationStates, findConversation, insertMessage, toMessage, touchConversation, type MessageLinks } from './state.ts'
+import { conversationState, conversationStates, findConversation, insertMessage, liveTurns, toMessage, touchConversation, type MessageLinks } from './state.ts'
 import type { TurnOutcome, Turns } from './turns.ts'
 
 const { conversations, messages, projects, tasks, turns } = schema
@@ -130,6 +131,24 @@ export class Conversations {
   async planApproved(conversationId: string): Promise<void> {
     await this.#d.db.update(conversations).set({ closedAt: this.#d.now() }).where(and(eq(conversations.id, conversationId), isNull(conversations.closedAt)))
     await this.publish(conversationId)
+  }
+
+  // Factory changed its plan (discarded it): the conversation's state follows
+  async planChanged(conversationId: string): Promise<void> {
+    const row = await findConversation(this.#d.db, conversationId).catch(() => null)
+    if (row) this.#d.events.publish({ type: 'plan.session', session: await this.toSession(row) })
+  }
+
+  // Recovery triage, for Factory's Inbox: each conversation's state and its
+  // first turn while live (later turns answer the human)
+  async triage(conversationIds: string[]): Promise<TriageState[]> {
+    if (conversationIds.length === 0) return []
+    const rows = await this.#d.db.select().from(conversations).where(inArray(conversations.id, conversationIds))
+    const live = new Map((await liveTurns(this.#d.db, conversationIds)).filter(t => t.first).map(t => [t.conversationId, t]))
+    return (await conversationStates(this.#d.db, rows)).map(({ session }) => {
+      const turn = live.get(session.id)
+      return { id: session.id, createdAt: session.createdAt, closed: session.closed, status: session.status, triage: turn ? { placed: turn.placed } : null }
+    })
   }
 
   // ── starting ───────────────────────────────────────────────────────────

@@ -147,7 +147,7 @@ export function createServices(options: ServiceOptions, owner: Actor): Services 
       library.librarian.link(libraryStableLink)
     }
   }
-  new InboxMessages(db, events, runner)
+  new InboxMessages(db, events, runner, orchestrator.reins)
   const mcp = new McpTokens({ db, toolbox, url: options.mcpUrl ?? null, ...(options.now && { now: options.now }) })
   const gateway = options.mcpGateway === false ? null : new McpGateway({ toolbox, auth: mcp })
   return { runner, stableLink, reinsStableLink, reins: embeddedReins, library, libraryStableLink, orchestrator, blobs, transcripts, github, releaseNotes, mcp, gateway, performance: new PerformanceSamples(db, options.slowRequestMs) }

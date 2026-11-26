@@ -37,6 +37,8 @@ export const pmRouteExclusions: Record<string, string> = {
   'POST /api/reins/app/ready': 'Factory asks whether a turn could start before approving a design; not an agent operation.',
   'POST /api/reins/app/conversations': 'Factory starts recovery triage and design-build conversations; the agent starts threads with start_thread.',
   'POST /api/reins/app/conversations/:id/plan-approved': 'Factory closes a conversation whose plan was approved; part of approve_plan.',
+  'POST /api/reins/app/conversations/:id/plan-changed': 'Factory says a conversation\'s plan was discarded, so Reins republishes it; part of the human\'s discard.',
+  'POST /api/reins/app/triage': 'Factory reads where recovery triage stands for its Inbox; the agent reads the Inbox with its own tool.',
   // Library, embedded (D38): Juno reads it through Library's own tools
   // (library_search, library_read, library_list), which every app's agent gets
   'GET /api/library/status': 'The Library module\'s sources and librarian turns; operating the Library is the human\'s, and the librarian\'s.',

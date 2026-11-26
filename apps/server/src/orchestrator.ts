@@ -69,6 +69,8 @@ type ActiveRuns = { runId: string, leaseEpoch: number }[]
 // call, each fenced by its lease epoch, and run-ending owns how runs end.
 export class Orchestrator implements RunnerHandlers {
   readonly gate = new RunGate()
+  // Reins, where Juno's conversations are (D36): the Inbox asks it about triage
+  readonly reins: ReinsLink
   readonly runs: RunContexts
   readonly ending: RunEnding
   readonly placement: Placement
@@ -107,6 +109,7 @@ export class Orchestrator implements RunnerHandlers {
     // The scheduler is built last; the parts before it only wake it later
     const wake = (taskIds: readonly string[] = []) => this.scheduler.poke(taskIds)
     this.#runner = runner
+    this.reins = deps.reins
     this.#releaseNotes = deps.releaseNotes
     this.#now = now
 
@@ -144,7 +147,7 @@ export class Orchestrator implements RunnerHandlers {
     // as Factory's app tools for Juno in Reins (D36)
     const pmRunner = new PmToolRunner(db, {
       ...pmBoardTools({ db, blobs, owner: deps.owner, proposals, commands }),
-      ...pmDirectTools({ db, runner, transcripts, controls, human, commands }),
+      ...pmDirectTools({ db, runner, reins: deps.reins, transcripts, controls, human, commands }),
       ...pmCalls({ db, runs, human, controls, commands }),
       ...pmDecisions({ db, human })
     })

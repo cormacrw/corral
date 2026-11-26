@@ -363,7 +363,7 @@ export function createApp({ db, events, actor, runner, orchestrator, github, blo
     'DELETE /me/avatar': () => orchestrator.commands.setUserAvatar(ownerId(), null),
     'GET /me/avatar': async (_, c) => serveAvatar(c, await readAvatar(db, blobs, { userId: ownerId() })),
 
-    'GET /inbox': () => loadInbox(db, runner),
+    'GET /inbox': () => loadInbox(db, runner, orchestrator.reins),
     'POST /inbox/read': async ({ body }) => {
       await markInboxRead(db, body)
       events.publish({ type: 'inbox.read', itemType: body.type, id: body.id })

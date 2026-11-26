@@ -2,6 +2,7 @@ import { schema, type Database } from '@corral/db'
 import { eq } from 'drizzle-orm'
 import type { EventBus } from './events.ts'
 import type { RunnerHub } from './runner-hub.ts'
+import type { ReinsLink } from '@corral/reins'
 import { INBOX_CANDIDATE_STATUSES, unclaimedTaskItems } from './inbox.ts'
 import { publishEpic } from './epics.ts'
 import { cleanMessage, fallbackMessage, messageFacts, messagePrompt, type MessageItem, type PreparedItem } from './inbox-message.ts'
@@ -16,9 +17,11 @@ export class InboxMessages {
   #db: Database
   #events: EventBus
   #runner: RunnerHub
+  #reins: Pick<ReinsLink, 'triage'>
 
-  constructor(db: Database, events: EventBus, runner: RunnerHub) {
+  constructor(db: Database, events: EventBus, runner: RunnerHub, reins: Pick<ReinsLink, 'triage'>) {
     this.#db = db
+    this.#reins = reins
     this.#events = events
     this.#runner = runner
     events.subscribe((event) => {
@@ -32,7 +35,7 @@ export class InboxMessages {
 
   refresh(id?: string, kind?: 'task' | 'epic'): void {
     this.#pending = this.#pending.then(async () => {
-      const items = [...(kind === 'epic' ? [] : await unclaimedTaskItems(this.#db, id)), ...(kind === 'task' ? [] : await unclaimedEpicItems(this.#db, id))]
+      const items = [...(kind === 'epic' ? [] : await unclaimedTaskItems(this.#db, this.#reins, id)), ...(kind === 'task' ? [] : await unclaimedEpicItems(this.#db, id))]
       for (const item of items) await this.#claim(item)
     }).catch(error => console.error('Preparing Inbox messages failed', error))
   }

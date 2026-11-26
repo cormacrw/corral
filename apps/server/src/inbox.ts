@@ -13,7 +13,7 @@ import { actorNames } from './actor-names.ts'
 import { isFindingsComment } from './outcome-text.ts'
 import { projectTag } from './projects.ts'
 import { pullRequestUrl } from './github-urls.ts'
-import { conversationStates, liveTurns } from '@corral/reins/state'
+import type { ReinsLink, TriageState } from '@corral/reins'
 import { findPmAgent } from './pm-agent.ts'
 import type { RunnerHub } from './runner-hub.ts'
 import { listEvidenceFor } from './runs.ts'
@@ -36,9 +36,9 @@ const ACTIVITY_EVENTS: readonly string[] = ['pr_opened', 'pr_updated', 'pr_rebas
 // Resolved hold what's informational. Items are derived from tasks, Plan
 // sessions, the audit log, deployments and the runners connected now; only
 // their short conversational prose is stored.
-export async function loadInbox(db: Executor, runner: Pick<RunnerHub, 'status'>): Promise<Inbox> {
+export async function loadInbox(db: Executor, runner: Pick<RunnerHub, 'status'>, reins: Pick<ReinsLink, 'triage'>): Promise<Inbox> {
   const [taskItems, epicItems, pm, recent, reads] = await Promise.all([
-    taskMessageItems(db),
+    taskMessageItems(db, reins),
     epicInboxItems(db),
     findPmAgent(db),
     db.select({ deployment: deployments, project: projects }).from(deployments)
@@ -190,29 +190,30 @@ async function taskTransitions(db: Executor, taskIds: string[]) {
 // first, and when and how it arrived. The item arrived when the task entered
 // its status: updates that keep the status (a PR head moving, an edit) don't
 // move it.
-async function openTasks(db: Executor, taskId?: string) {
+// Where each stop's triage stands, from Reins (D36). Unreachable, none is
+// known: the stops show as waiting on the human rather than vanishing.
+async function triageStates(reins: Pick<ReinsLink, 'triage'>, ids: string[]): Promise<Map<string, TriageState>> {
+  const states = await reins.triage(ids).catch((error: unknown) => {
+    console.error('Reading recovery triage from Reins failed', error)
+    return []
+  })
+  return new Map(states.map(state => [state.id, state]))
+}
+
+async function openTasks(db: Executor, reins: Pick<ReinsLink, 'triage'>, taskId?: string) {
   const candidates = await db.select({ task: tasks, project: projects }).from(tasks)
     .innerJoin(projects, eq(projects.id, tasks.projectId))
     .where(openTaskFilter(taskId))
   const recoveryIds = [...new Set(candidates.flatMap(({ task }) => stopOf(task)?.sessionId ?? []))]
-  // Triage is a Reins conversation (D36), read from the same database
-  const sessions = recoveryIds.length ? await db.select().from(conversations).where(inArray(conversations.id, recoveryIds)) : []
-  const recovery = new Map((await conversationStates(db, sessions)).map(state => [state.session.id, state]))
-  // Only the first turn is the triage; later ones answer the human
-  const activeTriage = (await liveTurns(db, recoveryIds)).filter(t => t.first)
-  // A turn with no runner may never start while Juno is paused or no runner can take it
-  const triageOf = (placed: boolean) => new Set(candidates.flatMap(({ task }) => {
-    const sessionId = stopOf(task)?.sessionId
-    return sessionId && activeTriage.some(t => t.conversationId === sessionId && t.placed === placed) ? [`${task.id}:${sessionId}`] : []
-  }))
-  const triaging = triageOf(true)
-  const waiting = triageOf(false)
+  const recovery = await triageStates(reins, recoveryIds)
+  // A triage turn with no runner may never start while Juno is paused or no runner can take it
+  const triage = (sessionId: string | null | undefined) => sessionId ? recovery.get(sessionId)?.triage ?? null : null
   const open = candidates.filter(({ task }) => {
     const sessionId = stopOf(task)?.sessionId
     // No PM has it yet, and there may never be one
     if (!sessionId) return true
     const state = recovery.get(sessionId)
-    return !state || state.session.closed || (!triaging.has(`${task.id}:${sessionId}`) && !['question', 'needs_approval'].includes(state.attention.status))
+    return !state || state.closed || (!triage(sessionId)?.placed && !['question', 'needs_approval'].includes(state.status))
   })
   const histories = await taskTransitions(db, open.map(o => o.task.id))
   // No status change marks a stop's arrival: it arrived when its last run ended.
@@ -233,23 +234,23 @@ async function openTasks(db: Executor, taskId?: string) {
     const at = ((idle ? stoppedAt.get(stop!.runId ?? '') : entered?.createdAt) ?? task.updatedAt).toISOString()
     const arrival = arrivalKey({ id: task.id, type, at }, arrivals)
     // The post-triage decision needs fresh findings, not a pre-triage summary.
-    const triaged = stop?.sessionId && !waiting.has(`${task.id}:${stop.sessionId}`)
+    const triaged = stop?.sessionId && triage(stop.sessionId)?.placed !== false
     // Triage began when its conversation did
-    const triageStart = stop?.sessionId ? recovery.get(stop.sessionId)?.session.createdAt ?? null : null
+    const triageStart = stop?.sessionId ? recovery.get(stop.sessionId)?.createdAt ?? null : null
     return { task, project, history, type, at, triageStart, arrival: triaged ? `${arrival}:recovery-${stop.sessionId}` : arrival }
   })
 }
 
 type Open = Awaited<ReturnType<typeof openTasks>>[number]
 
-async function taskMessageItems(db: Executor, taskId?: string): Promise<TaskInboxItem[]> {
-  return withMessages(db, await prepareTaskItems(db, await openTasks(db, taskId)))
+async function taskMessageItems(db: Executor, reins: Pick<ReinsLink, 'triage'>, taskId?: string): Promise<TaskInboxItem[]> {
+  return withMessages(db, await prepareTaskItems(db, await openTasks(db, reins, taskId)))
 }
 
 // The arrivals that have no message yet, for InboxMessages. Tasks already
 // claimed cost two queries and skip building their items.
-export async function unclaimedTaskItems(db: Executor, taskId?: string): Promise<PreparedItem<TaskInboxItem>[]> {
-  const open = await openTasks(db, taskId)
+export async function unclaimedTaskItems(db: Executor, reins: Pick<ReinsLink, 'triage'>, taskId?: string): Promise<PreparedItem<TaskInboxItem>[]> {
+  const open = await openTasks(db, reins, taskId)
   const stored = await storedMessages(db, open.map(o => o.arrival))
   return prepareTaskItems(db, open.filter(o => !stored.has(o.arrival)))
 }
