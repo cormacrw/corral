@@ -2,9 +2,9 @@
 
 Factory's messages travel inside Stable's `app` envelopes (D34,
 [the Stable network](stable-network.md)); the socket itself, hello, heartbeats,
-drain and protocol refusals are Stable's (`packages/stable/src/protocol.ts`).
+drain and protocol refusals are Stable's (`packages/shared/stable-protocol/src/protocol.ts`).
 Factory's own messages use the exported Zod schemas in
-`packages/contracts/src/runner.ts`. Invalid JSON and invalid message shapes are
+`packages/shared/contracts/src/runner.ts`. Invalid JSON and invalid message shapes are
 logged with the direction, message type (or unknown/invalid JSON), and decoding
 reason, then dropped before dispatch. The connection remains usable. Payloads
 are not included in diagnostic messages.
@@ -49,7 +49,7 @@ else could ask. Any other fix without one stops the task for a human to retry.
 ## Run lifecycle
 
 Every run ending goes through `RunEnd` and `runEndValues` in
-`apps/server/src/run-lifecycle.ts`. `runLifecycleSchema` in contracts is the
+`apps/factory-svc/src/run-lifecycle.ts`. `runLifecycleSchema` in contracts is the
 shape of a serialised run, and `toRun` parses each row with it, so it must allow
 everything the checks on `runs` allow, or a stored row fails the read.
 

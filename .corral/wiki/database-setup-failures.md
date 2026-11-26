@@ -1,6 +1,6 @@
 # Database setup failures
 
-`packages/db/src/failures.ts` holds the failure handling for opening a database
+`packages/backend/db/src/failures.ts` holds the failure handling for opening a database
 and for test databases. `attemptAll` runs every step even after one fails.
 `operationError` wraps the first failure as `cause`, with the operation in the
 message; when cleanup also failed it returns an `AggregateError` holding both.

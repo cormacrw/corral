@@ -1,6 +1,6 @@
 # Connecting agents outside Corral (D37)
 
-Agents outside Corral, such as Claude Code on your laptop, use Corral's tools through the **MCP gateway** (`apps/mcp`, [mcp.md](../mcp.md)). A request needs two keys, checked independently:
+Agents outside Corral, such as Claude Code on your laptop, use Corral's tools through the **MCP gateway** (`apps/mcp-svc`, [mcp.md](../mcp.md)). A request needs two keys, checked independently:
 
 1. **A Cloudflare Access service token**, which Cloudflare checks before the request reaches your home server.
 2. **A Corral token** from Settings → MCP, which the gateway checks on every request. It grants only the toolsets you pick. Agents outside Corral can read Factory but not change it, and can't confirm anything.

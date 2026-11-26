@@ -100,7 +100,7 @@ to `.corral/backups/` (or `CORRAL_BACKUP_DIR`), and deletes backups older
 than 14 days (`CORRAL_BACKUP_KEEP_DAYS`). It runs:
 
 - every night at 03:30, from `corral-backup.timer`
-- before any deploy that changes `packages/db/migrations`, because the new
+- before any deploy that changes `packages/backend/db/migrations`, because the new
   server runs its migrations when it starts and they can't be undone. These
   files are labelled `pre-<new commit>`. If that backup fails, the deploy stops.
   It doesn't need the server running, so a broken server can still be fixed.

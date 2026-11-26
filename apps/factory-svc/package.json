@@ -1,0 +1,41 @@
+{
+  "name": "@corral/factory-svc",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/main.ts",
+    "start": "node src/main.ts",
+    "lint": "eslint .",
+    "typecheck": "tsc",
+    "test": "vitest run",
+    "perf": "vitest run --config vitest.perf.config.ts"
+  },
+  "dependencies": {
+    "@corral/app-tools": "workspace:*",
+    "@corral/contracts": "workspace:*",
+    "@corral/core": "workspace:*",
+    "@corral/db": "workspace:*",
+    "@corral/library-svc": "workspace:*",
+    "@corral/mcp-svc": "workspace:*",
+    "@corral/mcp-tokens": "workspace:*",
+    "@corral/reins-svc": "workspace:*",
+    "@corral/stable": "workspace:*",
+    "@corral/stable-protocol": "workspace:*",
+    "@hono/node-server": "^2.1.5",
+    "@hono/node-ws": "^1.3.1",
+    "@hono/zod-validator": "^0.9.1",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.14",
+    "ws": "^8.22.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@corral/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "@types/ws": "^8.18.2",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

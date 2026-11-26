@@ -1,0 +1,30 @@
+{
+  "name": "@corral/mcp-tokens",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/tokens.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@corral/app-tools": "workspace:*",
+    "@corral/contracts": "workspace:*",
+    "@corral/db": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.14"
+  },
+  "devDependencies": {
+    "@corral/tsconfig": "workspace:*",
+    "@hono/node-server": "^2.1.5",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "zod": "^4.6.7"
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "name": "@corral/library-svc",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "dev": "node --watch src/main.ts",
+    "start": "node src/main.ts",
+    "lint": "eslint .",
+    "typecheck": "tsc",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@corral/app-tools": "workspace:*",
+    "@corral/contracts": "workspace:*",
+    "@corral/core": "workspace:*",
+    "@corral/db": "workspace:*",
+    "@corral/stable": "workspace:*",
+    "@corral/stable-protocol": "workspace:*",
+    "@hono/node-server": "^2.1.5",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.14",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@corral/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

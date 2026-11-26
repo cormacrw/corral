@@ -13,18 +13,18 @@ const packages = (JSON.parse(execFileSync('pnpm', ['ls', '-r', '--depth', '-1', 
 const assertion = 'import { test, expect } from \'vitest\'; test(\'exit assertion probe\', () => expect(\'actual\').toBe(\'expected\'))'
 const probes = [
   ...packages.map(([dir, name]) => ({ dir, name, label: 'assertion', source: assertion, diagnostic: /exit assertion probe/, fails: true })),
-  ...packages.filter(([, name]) => name === '@corral/server' || name === '@corral/db').map(([dir, name]) => ({
+  ...packages.filter(([, name]) => name === '@corral/factory-svc' || name === '@corral/db').map(([dir, name]) => ({
     dir, name, label: 'worker kill',
     source: 'import { test } from \'vitest\'; test(\'exit kill probe\', () => process.kill(process.pid, \'SIGKILL\'))',
     diagnostic: /SIGKILL/, fails: true
   })),
   {
-    dir: 'apps/server', name: '@corral/server', label: 'hook timeout',
+    dir: 'apps/factory-svc', name: '@corral/factory-svc', label: 'hook timeout',
     source: 'import { beforeAll, test } from \'vitest\'; beforeAll(() => new Promise(() => {}), 50); test(\'exit hook probe\', () => {})',
     diagnostic: /Hook timed out/, fails: true
   },
   {
-    dir: 'apps/server', name: '@corral/server', label: 'passing control',
+    dir: 'apps/factory-svc', name: '@corral/factory-svc', label: 'passing control',
     source: 'import { test, expect } from \'vitest\'; test(\'exit passing probe\', () => expect(1).toBe(1))',
     diagnostic: /1 passed/, fails: false
   }

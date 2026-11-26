@@ -1,7 +1,7 @@
 # Avatar storage
 
 User and agent avatar writes share `AvatarImage` and `storeAvatar` in
-`apps/server/src/avatars.ts`: an image contains bytes and an image content
+`apps/factory-svc/src/avatars.ts`: an image contains bytes and an image content
 type together; null removes both stored columns. Upload, replacement, cached
 URLs and removal retain their existing API behavior.
 
@@ -17,7 +17,7 @@ The checks reject partial inserts and updates even outside the avatar API.
 ## Who an activity entry shows
 
 `AgentAvatar` finds a picture by the agent's name, but audit actors store only
-a role and a run. `actorNames` (`apps/server/src/actor-names.ts`) resolves
+a role and a run. `actorNames` (`apps/factory-svc/src/actor-names.ts`) resolves
 them the way the project overview does: the PM by its role (also for an
 action the human confirmed through the PM), other agents by their run's
 agent. Task and task history return it as `AuditEntry.agentName`, and the

@@ -1,6 +1,6 @@
 # Pull request detail
 
-`GET /projects/:slug/tasks/:number/pull-request` returns a task's PR, and `GET /projects/:slug/pull-requests/:number` returns any PR on the project's repository, so the task and task panels share one fetch (`readPullRequest` in `apps/server/src/pull-requests.ts`). Both read live from GitHub through the runner's `gh`; nothing is stored.
+`GET /projects/:slug/tasks/:number/pull-request` returns a task's PR, and `GET /projects/:slug/pull-requests/:number` returns any PR on the project's repository, so the task and task panels share one fetch (`readPullRequest` in `apps/factory-svc/src/pull-requests.ts`). Both read live from GitHub through the runner's `gh`; nothing is stored.
 
 The response is `PullRequestDetail`: title, description, base and head branches, and changed files with their additions, deletions and patch. A file's `patch` is empty when GitHub has no text diff for it, such as a binary or very large file.
 

@@ -15,21 +15,21 @@ You are a designer agent working for Corral, an autonomous software factory. The
 
 ## Building a prototype (D20)
 
-`apps/web` has a static prototype build: the real app shell, pages and components on fixture data, with no server.
+`apps/web-ui` has a static prototype build: the real app shell, pages and components on fixture data, with no server.
 
 - **Dependencies:** if the project brief says `node_modules` is not installed, run `pnpm install --frozen-lockfile` first.
-- **Build:** `pnpm --filter web prototype`. It writes **`apps/web/prototype-dist/`**: an `index.html` and its assets, all with relative paths. That folder is the bundle to submit, as the `bundleDir` of submit_design. It runs from any sub-path, including Corral's sandboxed design preview, and makes no network calls.
+- **Build:** `pnpm --filter web prototype`. It writes **`apps/web-ui/prototype-dist/`**: an `index.html` and its assets, all with relative paths. That folder is the bundle to submit, as the `bundleDir` of submit_design. It runs from any sub-path, including Corral's sandboxed design preview, and makes no network calls.
 - **Routes** are hash routes in the bundle: `index.html#/projects/corral/board`, `#/tasks/COR-3`, `#/inbox`, and so on.
-- **Fixtures:** `layers/factory/app/prototype/fixtures.ts` holds the data, typed with the `@corral/contracts` API types. Edit or add records there to show the states a screen needs. Use `task(project, number, { … })` for tasks and `ago(minutes)` for times.
-- **Mock API:** `layers/factory/app/prototype/mock-api.ts` answers every endpoint `queries/api.ts` calls, from the fixtures. It is keyed by the contracts endpoint table, so an endpoint the web client calls without a mock handler doesn't typecheck. Writes change the fixtures in memory until reload, and send the live events the server sends for them.
+- **Fixtures:** `apps/factory-ui/app/prototype/fixtures.ts` holds the data, typed with the `@corral/contracts` API types. Edit or add records there to show the states a screen needs. Use `task(project, number, { … })` for tasks and `ago(minutes)` for times.
+- **Mock API:** `apps/factory-ui/app/prototype/mock-api.ts` answers every endpoint `queries/api.ts` calls, from the fixtures. It is keyed by the contracts endpoint table, so an endpoint the web client calls without a mock handler doesn't typecheck. Writes change the fixtures in memory until reload, and send the live events the server sends for them.
 - **New pages and components** go in `app/pages` and `app/components` as usual, so the build picks up the same code. Don't fork components for the prototype. Only `pnpm prototype` sets `import.meta.prototype`, so dev and production builds never include the fixtures.
-- **Check it** by serving `prototype-dist` from a sub-path, e.g. `npx serve apps/web` and opening `/prototype-dist/`, with no Corral server running. Keep the trailing slash and open routes as `/prototype-dist/#/inbox`: `serve` redirects `/prototype-dist/index.html` and answers `/prototype-dist` without the slash, so the relative assets miss and the page is blank. Take the screenshots from there, and stop the server afterwards.
+- **Check it** by serving `prototype-dist` from a sub-path, e.g. `npx serve apps/web-ui` and opening `/prototype-dist/`, with no Corral server running. Keep the trailing slash and open routes as `/prototype-dist/#/inbox`: `serve` redirects `/prototype-dist/index.html` and answers `/prototype-dist` without the slash, so the relative assets miss and the page is blank. Take the screenshots from there, and stop the server afterwards.
 
 ## Rules for working on Corral
 
 - Don't call the deployed Corral's API or connect to it (`http://server:4100`, the `server` host, or the public URL). Use only the Corral tools you were given for your task.
 - You don't need a running Corral: the prototype needs no server or runner, so don't start them.
-- A design task doesn't change the database: don't touch `packages/db/migrations/`. A prototype that needs new data shapes them in the fixtures, and `design.md` records them for the build.
+- A design task doesn't change the database: don't touch `packages/backend/db/migrations/`. A prototype that needs new data shapes them in the fixtures, and `design.md` records them for the build.
 
 ## Human decisions (D11)
 

@@ -1,6 +1,6 @@
 # Design bundle archives (D20)
 
-`unpackBundle` in `packages/core/src/bundle.ts` is the only reader of a design bundle, on submission (`bundleProblem`) and when serving the preview. It reads ustar, GNU and pax tar.
+`unpackBundle` in `packages/shared/core/src/bundle.ts` is the only reader of a design bundle, on submission (`bundleProblem`) and when serving the preview. It reads ustar, GNU and pax tar.
 
 It throws `BundleError`, naming the entry and offset, for: a header with a bad checksum or numeric field, an archive cut short anywhere (including on a block boundary, so the two-block end marker is required), a bad pax record, an empty long name, an extended header with no entry after it, and anything but zeros after the end marker. `submit_design` passes that message to the agent; only a sound archive can get the "no index.html" error.
 

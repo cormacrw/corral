@@ -1,6 +1,6 @@
 # Orchestrator structure
 
-`Orchestrator` (`apps/server/src/orchestrator.ts`) is the composition root: it
+`Orchestrator` (`apps/factory-svc/src/orchestrator.ts`) is the composition root: it
 builds every part with only what that part calls (each part's `*Deps`
 interface), implements the runner hub's handlers and runs the tick. Routes call
 the part that owns the action (`orchestrator.human.stopRun`,

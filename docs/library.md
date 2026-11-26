@@ -71,7 +71,7 @@ The Library is split by **project**. Each repository it reads is a project (`lib
 
 ## The Library module
 
-`layers/library`, a module in the rail:
+`apps/library-ui`, a module in the rail:
 
 - **Pages** (`/library`): search, the projects (each with its page count and statuses) and the top-level pages across them. A project (`/library/projects/<key>`) has its own search, covering it and the top level, and its pages by folder; a page (`/library/projects/<key>/<path>`, or `/library/doc/<path>` at the top level) shows its sections with their statuses, links to the PRs and commits they came from, and its revisions. The sidebar holds the docs as a tree: the top-level pages (Across projects), then each project as a branch of folders and pages to any depth, a folder's own page at its row. Rows use the page's path as a short label, with its title on hover. Which branches are open is kept per device, and the way to the page you're on always opens.
 - **Sources** (`/library/sources`): each source with its last sync, its staged items by status, the librarian's turns, **Add source** (a repository) and **Sync now**.
@@ -79,4 +79,4 @@ The Library is split by **project**. Each repository it reads is a project (`lib
 
 ## Processes
 
-`packages/library` is the server (routes, sources, staging, pages, librarian turns), embedded in the Factory server when `CORRAL_LIBRARY_URL` is unset (tests, the demo) and standalone as `apps/library` (port 4600) otherwise, in `pnpm dev` and Compose. Its tables are in the `library` schema. It registers its tools with Stable's registry (D37).
+`apps/library-svc` is the server (routes, sources, staging, pages, librarian turns), embedded in the Factory server when `CORRAL_LIBRARY_URL` is unset (tests, the demo) and standalone as `apps/library-svc` (port 4600) otherwise, in `pnpm dev` and Compose. Its tables are in the `library` schema. It registers its tools with Stable's registry (D37).

@@ -52,7 +52,7 @@ Each decision has an ID so code comments, commits and PRs can refer to it (e.g. 
 
 ### D14 — Postgres in Docker for the deployed instance; PGlite for tests
 
-**Decision:** `packages/db` has one Drizzle schema (Postgres dialect) and two drivers, chosen by configuration:
+**Decision:** `packages/backend/db` has one Drizzle schema (Postgres dialect) and two drivers, chosen by configuration:
 
 | Where | Database | How it's chosen |
 |---|---|---|
@@ -176,7 +176,7 @@ Each decision has an ID so code comments, commits and PRs can refer to it (e.g. 
 - `stable`: the runner network's hub (D34).
 - `runner`: Node/TypeScript daemon that dials out to Stable over WebSocket, spawns agents, and carries each app's runner code.
 
-Shared code lives in `packages/stable` (the network's protocol, hub and app link), `packages/stable-runner` (every runner's connection and agent CLI adapters), `packages/factory-runner` (Factory's runner code), `packages/contracts`, `packages/core` (pure domain logic) and `packages/db` (Drizzle, one database with a schema per app, D35; Postgres deployed and in `pnpm dev`, PGlite in tests and the demo, D14). Node 26 runs the TypeScript directly.
+Shared code lives in `packages/backend/stable` (the network's protocol, hub and app link), `apps/runner/src/stable` (every runner's connection and agent CLI adapters), `apps/runner/src/factory` (Factory's runner code), `packages/shared/contracts`, `packages/shared/core` (pure domain logic) and `packages/backend/db` (Drizzle, one database with a schema per app, D35; Postgres deployed and in `pnpm dev`, PGlite in tests and the demo, D14). Node 26 runs the TypeScript directly.
 
 Details, runner rules and resource estimates are in [architecture.md](architecture.md).
 
@@ -187,7 +187,7 @@ Details, runner rules and resource estimates are in [architecture.md](architectu
 **Decision:** Runners belong to **Stable**, a network of machines that apps build on, not to Factory. Factory (everything else in this document) is the first app on it; a central documentation store is planned as the next. All of them live in this repo.
 
 - **Stable owns machines, apps own work.** The `stable` service holds every runner connection: identity, enrollment, capacity (slots, roles, runtimes), heartbeats, drain and updates, and `/runner/version`. It knows nothing about tasks, leases or prompts. Each app's server attaches to it (`/apps`, with `CORRAL_STABLE_APP_TOKEN`) and gets the runners, their traffic for that app, and a way to send to them. Leases, fencing (D8) and placement decisions stay in each app.
-- **One runner, many apps.** A runner is one process and one image with a capability per app: Stable's runner core (`packages/stable-runner`: connection, credential, update status, Claude and Codex adapters) plus each app's runner package (Factory's is `packages/factory-runner`). Apps' messages travel in envelopes named by app, so each app hears only its own. Each capability advertises its app's contract hash; a runner whose code for an app differs gets no work from it and is drained, as before (COR-435). Slots are the machine's: Stable counts what every app holds, and an app places its runs on what's left. There is one shared `gh` login per machine (D8).
+- **One runner, many apps.** A runner is one process and one image with a capability per app: Stable's runner core (`apps/runner/src/stable`: connection, credential, update status, Claude and Codex adapters) plus each app's runner package (Factory's is `apps/runner/src/factory`). Apps' messages travel in envelopes named by app, so each app hears only its own. Each capability advertises its app's contract hash; a runner whose code for an app differs gets no work from it and is drained, as before (COR-435). Slots are the machine's: Stable counts what every app holds, and an app places its runs on what's left. There is one shared `gh` login per machine (D8).
 - **Adding a machine** is Stable → **Add machine** → run the command it prints on the new machine (`scripts/deploy/join.sh`), which builds the runner, joins with a one-time token and keeps its own credential (D25). Machines are listed, updated and forgotten in the Stable module of the web app.
 - **Embedded for tests and the demo.** With `CORRAL_STABLE_URL` unset, the Factory server runs Stable in-process and serves `/runner` and `/api/stable` itself, so tests and `pnpm dev:demo` need no second process. `pnpm dev` and the deployment run it standalone.
 - **The web app** is one Nuxt shell with a module rail; each module (Factory, Stable, then Docs) is a Nuxt layer with its own pages, queries and API client. Factory keeps its URLs; Stable lives under `/stable`.
@@ -199,7 +199,7 @@ Details, runner rules and resource estimates are in [architecture.md](architectu
 
 **Decision:** Corral has one database. Each app keeps its tables in its own Postgres schema: `factory`, `reins` (Reins' conversations and messages, D36; first named `plan`), `stable` (enrolled machines and join tokens), and `corral` for what every app shares (people). Plan is a top-level module, and its agent uses every app's tools, not only Factory's.
 
-- **One database, separate schemas.** Foreign keys may cross schemas, since it's one database: Factory's runs and proposed plans still point at Plan's conversations. Every connection puts all the schemas on its search path, so raw SQL and older triggers find tables unqualified. Drizzle defines each table in its app's schema (`packages/db/src/schema/schemas.ts`), and migration 0069 moved the existing tables out of `public`. Migrations stay one stream, run by whichever app starts first under an advisory lock.
+- **One database, separate schemas.** Foreign keys may cross schemas, since it's one database: Factory's runs and proposed plans still point at Plan's conversations. Every connection puts all the schemas on its search path, so raw SQL and older triggers find tables unqualified. Drizzle defines each table in its app's schema (`packages/backend/db/src/schema/schemas.ts`), and migration 0069 moved the existing tables out of `public`. Migrations stay one stream, run by whichever app starts first under an advisory lock.
 - **Every process opens it.** The Stable service stores its machines there (it used to keep a JSON file). `pnpm dev` starts one embedded Postgres in `.corral/postgres` that every process shares, replacing the per-checkout PGlite of D14 for development. Tests and `pnpm dev:demo` still use PGlite, with Stable inside the Factory server.
 - **Agent tools from every app.** An app publishes its tools for the Plan agent through `@corral/app-tools`: name, description, input as JSON Schema, and whether a human must confirm. A tool outside Factory is named for its app (`stable_update_machine`). Reins gathers the catalogues (Stable's always; every other app's from Stable's registry, D37), offers them with each turn, and the runner serves them over the turn's MCP server like Factory's own. A call goes back to the owning app; one that needs confirming becomes the same confirm card as Factory's (D30), and Confirm calls the app again with the human's approval. Apps check the shared app token.
 - **Plan in the web app** is its own module in the rail (Reins, D36), with its own sidebar of conversations. Reins runs the conversations, turns and tools; the Factory server only hosts it in process when `CORRAL_REINS_URL` is unset.
@@ -210,7 +210,7 @@ Details, runner rules and resource estimates are in [architecture.md](architectu
 
 **Decision:** Factory's Plan becomes **Reins**, an app of its own on Stable: its own server, `reins` schema and web layer. Its agent (Juno) works through every app's tools (D35). Agent turns become a generic Stable service any app can use: the runner's agent capability runs the CLI, keeps warm sessions, checks out a repository read-only and serves the turn's tools, so an app needs no runner code to run an agent. Factory keeps its data, proposals included, and publishes its PM tools; it no longer runs PM turns. The design and the order of the break-out are in [reins.md](reins.md).
 
-- **Done (steps 4 and 5):** `packages/reins` is the server, embedded in Factory's when `CORRAL_REINS_URL` is unset and standalone as `apps/reins` otherwise. Its `reins` schema holds conversations, messages, turns (with their transcripts) and the agent. Juno's turns run on runners taking `pm` through the agent capability; cards, pause and titles are Reins'. Factory's recovery triage and design builds start conversations in Reins; `/api/inbox` lists only Factory's items and Reins serves `/api/reins/attention`.
+- **Done (steps 4 and 5):** `apps/reins-svc` is the server, embedded in Factory's when `CORRAL_REINS_URL` is unset and standalone as `apps/reins-svc` otherwise. Its `reins` schema holds conversations, messages, turns (with their transcripts) and the agent. Juno's turns run on runners taking `pm` through the agent capability; cards, pause and titles are Reins'. Factory's recovery triage and design builds start conversations in Reins; `/api/inbox` lists only Factory's items and Reins serves `/api/reins/attention`.
 - **People see it as Chat.** The module rail, page titles, links (`/chat`, with `/reins` and `/plan` redirecting there) and Juno's prompt say Chat. Reins stays the internal name for compatibility: the packages and layer, the app id on Stable, `/api/reins`, the `reins` schema, `CORRAL_REINS_URL` and the Compose service.
 
 **Why:** The agent you talk to should reach all of Corral and work whether or not Factory is the app in question; and the next apps (Docs) need agents without writing runner code.
@@ -221,16 +221,16 @@ Details, runner rules and resource estimates are in [architecture.md](architectu
 
 - **Done (step 1):** toolsets, caller identity and the call hook in `@corral/app-tools`; Factory's, Stable's and Reins' tools declare their toolsets, and Reins names Juno's turn as the caller.
 - **Done (step 2):** the registry. Apps register their tools URL with Stable, which pushes the list to every attached app; Factory registers `CORRAL_FACTORY_URL`, and Juno follows the registry.
-- **Done (step 6):** the gateway runs on its own as `apps/mcp`, in `pnpm dev` and Compose, published on the host's loopback for the tunnel ([operations/mcp-clients.md](operations/mcp-clients.md)).
+- **Done (step 6):** the gateway runs on its own as `apps/mcp-svc`, in `pnpm dev` and Compose, published on the host's loopback for the tunnel ([operations/mcp-clients.md](operations/mcp-clients.md)).
 - **Done (step 5):** tokens in `corral.mcp_tokens`, Settings → MCP to make and revoke them, and the gateway at `/mcp` on the Factory server.
-- **Done (step 4):** `McpGateway` (`packages/mcp-gateway`): MCP over Streamable HTTP with sessions, every request's token checked, the token's toolsets offered, confirm cards refused. Apps with no runner code can attach to Stable. Agents outside Corral only read Factory: its `factory.read` tools take them, as a new actor kind (`external`, named for its token) that D10 lets move nothing, and `factory.act` refuses them.
+- **Done (step 4):** `McpGateway` (`apps/mcp-svc`): MCP over Streamable HTTP with sessions, every request's token checked, the token's toolsets offered, confirm cards refused. Apps with no runner code can attach to Stable. Agents outside Corral only read Factory: its `factory.read` tools take them, as a new actor kind (`external`, named for its token) that D10 lets move nothing, and `factory.act` refuses them.
 - **Done (step 3):** Factory's developers, designers and reviewers are given `wiki.read`. A run is offered every other app's tool in its role's toolsets that never takes a card, and calls it as itself after its lease is checked.
 
 - **A registry in Stable.** An app attaching to Stable registers its tools URL and its catalogue's hash. Reins, Factory and the gateway read every app's tools from Stable. This replaces `CORRAL_APP_TOOLS`.
 - **Toolsets.** Every tool belongs to a named toolset (`wiki.read`, `factory.read`). A run gets the toolsets its starting app chooses for its role. An outside client gets the ones its token grants. The owning app checks the toolset again on every call.
 - **Every call names its caller.** `AppToolContext.caller` is either a run (`app`, `runId`, `role`), which the starting app fills in after checking the run's lease, or an outside client (`tokenId`, `tokenName`, `client`, `sessionId`), which the gateway fills in from the token and the MCP session. Apps may log calls with their caller (the living wiki audits its queries this way).
 - **Inside Corral** nothing changes in transport: the runner's per-run loopback MCP server, calls forwarded over Stable to the app that started the run, which checks the lease (D8) before calling the owning app.
-- **Outside Corral** a new **MCP gateway** (`packages/mcp-gateway`, standalone as `apps/mcp`, embedded in the Factory server for tests and the demo) serves MCP over Streamable HTTP on its own tunnel hostname. A request needs both a **Corral token** (created, granted toolsets, listed and revoked in Settings, stored hashed in the `corral` schema) and a **Cloudflare Access service token**. The token check is one interface, so OAuth can replace it when Corral is hosted for more than one user.
+- **Outside Corral** a new **MCP gateway** (`apps/mcp-svc`, standalone as `apps/mcp-svc`, embedded in the Factory server for tests and the demo) serves MCP over Streamable HTTP on its own tunnel hostname. A request needs both a **Corral token** (created, granted toolsets, listed and revoked in Settings, stored hashed in the `corral` schema) and a **Cloudflare Access service token**. The token check is one interface, so OAuth can replace it when Corral is hosted for more than one user.
 - **Agents outside Corral only read Factory,** as actor `{ kind: 'external', tokenId, tokenName }`, which no transition (D10) admits.
 - **No confirm cards outside Corral.** A tool whose `confirm` is `always`, or a `maybe` call that needs a card, is refused for an outside caller with a message saying to do it from Corral. An outside agent's request isn't the human's approval (D30).
 - The gateway is the second thing reachable from outside, after `web` (D12).
@@ -249,13 +249,13 @@ Details, runner rules and resource estimates are in [architecture.md](architectu
 - **The librarian organises the pages as it sees fit**, through `library.curate`, and reads the query log. One turn at a time, on runners taking `pm`.
 - **Readers** get `library.read`: Factory's developers, designers and reviewers, Juno, and agents outside Corral given it in Settings → MCP.
 - **The Library comes first.** An agent with `library.read` starts any investigation of a project there, before searching the repository; its prompts say so (`LIBRARY_FIRST_NOTE`). Juno goes to the code only for what the Library doesn't give it, such as details it lacks or the exact files a plan will change. Developers and designers then read the code they will change.
-- `packages/library` is the server, embedded in the Factory server when `CORRAL_LIBRARY_URL` is unset and standalone as `apps/library` otherwise; its tables are in the `library` schema (D35). The repository's own `.corral/wiki/` stays where it is: it's code, so the librarian reads it like the rest.
+- `apps/library-svc` is the server, embedded in the Factory server when `CORRAL_LIBRARY_URL` is unset and standalone as `apps/library-svc` otherwise; its tables are in the `library` schema (D35). The repository's own `.corral/wiki/` stays where it is: it's code, so the librarian reads it like the rest.
 
 **Why:** Agents keep re-learning the same things from the code and from PRs. One store that an agent curates, that tells what's built from what's being built, and that learns from how it's read, gives every agent, in Corral or out, the same current picture.
 
 ### D32 — The web app uses shadcn-nuxt, not Nuxt UI
 
-**Decision:** `apps/web` is built on shadcn-vue through the `shadcn-nuxt` module, with shadcn preset `a31Y6GXo`. The server and runner are unaffected.
+**Decision:** `apps/web-ui` is built on shadcn-vue through the `shadcn-nuxt` module, with shadcn preset `a31Y6GXo`. The server and runner are unaffected.
 
 - **The look:** component style `reka-nova` (`components.json`), neutral base, emerald primary, Geist and Hugeicons. The dark palette picker defaults to `neutral`; a palette a device already saved is kept.
 - **Layers:** `components/ui` is stock shadcn-vue and is never edited, so `shadcn-vue diff` keeps working. `components/app` holds the `App*` composites, the only layer features build on for common controls. `features/<name>` owns each product area. `app/queries` is the only code that talks to the server.
@@ -290,7 +290,7 @@ The full table, disk layout and the known push limitation are in [architecture.m
 | **Design** (`design`) | A UI or flow to agree before it's built (D20) | An approved design version |
 
 - **Evidence follows the acceptance criteria**, not the type (D21). PRD §7.7's kinds are guidance.
-- **The PM picks the type** in `propose_plan`; `flag_stale_docs` creates a `task`. `TASK_TYPES` in `packages/core` is the single list the database enum, contracts and plan schema are built from.
+- **The PM picks the type** in `propose_plan`; `flag_stale_docs` creates a `task`. `TASK_TYPES` in `packages/shared/core` is the single list the database enum, contracts and plan schema are built from.
 - **Board cards** (COR-154) show a muted icon for Bug, Spike and Design and nothing for Task, so colour on a card belongs to priority. Backlog rows show a badge for Bug, Spike and Design. The flyout and task page show the type, ref, status reason, review round, design-changed badge, PR link and Paused banner ([design/board.md](design/board.md)).
 - **Type lock (COR-298):** a task can't enter or leave `spike` or `design` once it has left Draft or Backlog, and can't switch between `task` and `bug` once it's approved or awaiting merge (`409 task_type_locked`).
 
@@ -365,7 +365,7 @@ A status says whose turn it is. Whether a run is active is shown by the lease. T
 | Blocked | In progress | The PM answers a developer's own `stuck` question (`answer`, D30) | PM |
 | Blocked, Failed | Backlog, Ready or In progress | Human resolves it (In progress keeps the branch and PR) | **Human only** |
 
-All transitions go through `packages/core` and are enforced by the server; anything not in this table is rejected. The PM can propose any human transition on a confirm card, and it runs on the human's click with the human as actor (D30). Merged work can't be edited, by the PM or the human (`409 task_merged`, COR-240).
+All transitions go through `packages/shared/core` and are enforced by the server; anything not in this table is rejected. The PM can propose any human transition on a confirm card, and it runs on the human's click with the human as actor (D30). Merged work can't be edited, by the PM or the human (`409 task_merged`, COR-240).
 
 #### Blocked vs Failed
 
@@ -725,7 +725,7 @@ This isn't a role restriction: the PM can propose any of these at any time. Task
 
 #### API coverage
 
-Every server API route, Reins' included, has a PM tool or an **explicit, reasoned exclusion**. Each endpoint's entry in [`packages/contracts/src/endpoints.ts`](../packages/contracts/src/endpoints.ts) names its PM tools (`pm`) or its reason (`noPm`), such as a route only the deploy script calls; [`apps/server/src/pm-route-coverage.ts`](../apps/server/src/pm-route-coverage.ts) derives `pmRouteTools` and `pmRouteExclusions` from it. Keys are exact methods and paths. `pm-route-coverage.test.ts` assembles the real listener through `createServerApp` and checks Hono's route table, with the normal server tests in CI, and checks tool names against `PM_TOOL_NAMES` in `packages/contracts/src/tool-definitions.ts`. A new route needs a mapping or a reasoned exclusion. A mapping records the operation, not an identical transport.
+Every server API route, Reins' included, has a PM tool or an **explicit, reasoned exclusion**. Each endpoint's entry in [`packages/shared/contracts/src/endpoints.ts`](../packages/shared/contracts/src/endpoints.ts) names its PM tools (`pm`) or its reason (`noPm`), such as a route only the deploy script calls; [`apps/factory-svc/src/pm-route-coverage.ts`](../apps/factory-svc/src/pm-route-coverage.ts) derives `pmRouteTools` and `pmRouteExclusions` from it. Keys are exact methods and paths. `pm-route-coverage.test.ts` assembles the real listener through `createServerApp` and checks Hono's route table, with the normal server tests in CI, and checks tool names against `PM_TOOL_NAMES` in `packages/shared/contracts/src/tool-definitions.ts`. A new route needs a mapping or a reasoned exclusion. A mapping records the operation, not an identical transport.
 
 #### Threads and global sessions
 
@@ -756,7 +756,7 @@ An item stays until its decision is resolved. Reading it, marking a conversation
 
 A failed run isn't necessarily a Failed task. While reconciliation, retry, conflict resolution or a CI fix is still within its limits, the failure is informational and recovery continues. Keep the caps (D10: three failed runs, five review rounds; D27: three failed merge attempts on a task's PR). When recovery is exhausted, unsafe or needs authority the agents lack, show a persistent decision with what was tried and why progress stopped. Never hide it, retry past the cap or auto-approve it. Human resolution resets counters only as D10 says.
 
-**Agent escalation contract:** resolve implementation details from the repository, board, evidence and agent review. Ask the human only for requirements, authority or recovery choices that can't be resolved there, explaining what is blocked, the decision needed and a recommendation when available (or why none is safe), with attempted recovery and remaining options where relevant. `HUMAN_DECISIONS_NOTE` in `packages/core` is the one copy the server's prompts and built-in role instructions use.
+**Agent escalation contract:** resolve implementation details from the repository, board, evidence and agent review. Ask the human only for requirements, authority or recovery choices that can't be resolved there, explaining what is blocked, the decision needed and a recommendation when available (or why none is safe), with attempted recovery and remaining options where relevant. `HUMAN_DECISIONS_NOTE` in `packages/shared/core` is the one copy the server's prompts and built-in role instructions use.
 
 **PM sessions in the Inbox:** PM questions and plan approvals stay in their Plan session, actionable from Inbox or Plan through the same endpoints. Only open sessions with unresolved decisions count. Approving or closing a session removes its thread; messaging it reopens it. **Close thread** needs confirmation, discards Drafts and the unapproved plan (only unstaging revised Backlog tasks) and stops its PM turn. The PM can read and act on the Inbox (D30). There is no notification bell.
 
@@ -776,7 +776,7 @@ A failed run isn't necessarily a Failed task. While reconciliation, retry, confl
 
 **Status:** Brings into scope part of what PRD §3.2 lists as a non-goal.
 
-**Decision:** Corral has a mobile UI for phones, as a layout of `apps/web`, not a separate app.
+**Decision:** Corral has a mobile UI for phones, as a layout of `apps/web-ui`, not a separate app.
 
 - **Same app, same server, same URLs:** `app.vue` decides whether the device is mobile and renders `layouts/mobile.vue` instead of the default layout. `/tasks/COR-1` is the same page in both. There's no separate route tree, API or build.
 - **No native app and no new auth:** installable as a PWA at most, with no store builds or push notifications, and reached through Cloudflare Access like a laptop (D12). Auto / Desktop / Mobile is a per-device preference in `localStorage`.

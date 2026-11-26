@@ -33,24 +33,24 @@ ENV AGENT_BROWSER_EXECUTABLE_PATH=/usr/bin/chromium
 WORKDIR /app
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY patches patches
-COPY packages/tsconfig/package.json packages/tsconfig/
-COPY packages/stable/package.json packages/stable/
-COPY packages/stable-runner/package.json packages/stable-runner/
-COPY packages/core/package.json packages/core/
-COPY packages/contracts/package.json packages/contracts/
-COPY packages/factory-runner/package.json packages/factory-runner/
+COPY packages/shared/tsconfig/package.json packages/shared/tsconfig/
+COPY packages/backend/app-tools/package.json packages/backend/app-tools/
+COPY packages/backend/stable/package.json packages/backend/stable/
+COPY packages/shared/contracts/package.json packages/shared/contracts/
+COPY packages/shared/core/package.json packages/shared/core/
+COPY packages/shared/stable-protocol/package.json packages/shared/stable-protocol/
 COPY apps/runner/package.json apps/runner/
 # The store is a BuildKit cache: a lockfile change downloads only what changed
 RUN --mount=type=cache,id=corral-pnpm,target=/pnpm/store,sharing=locked \
   pnpm install --store-dir /pnpm/store --frozen-lockfile --prod --filter @corral/runner...
 
-COPY packages/stable packages/stable
-# Includes packages/stable-runner/skills, which the runner copies into the claude
+COPY packages/backend/app-tools packages/backend/app-tools
+COPY packages/backend/stable packages/backend/stable
+COPY packages/shared/contracts packages/shared/contracts
+COPY packages/shared/core packages/shared/core
+COPY packages/shared/stable-protocol packages/shared/stable-protocol
+# Includes apps/runner/skills, which the runner copies into the claude
 # and codex skill directories at startup (they're on volumes, so it can't be baked in)
-COPY packages/stable-runner packages/stable-runner
-COPY packages/core packages/core
-COPY packages/contracts packages/contracts
-COPY packages/factory-runner packages/factory-runner
 COPY apps/runner apps/runner
 
 ENV NODE_ENV=production
@@ -74,4 +74,4 @@ ARG CORRAL_BUILD_SHA=development
 ENV CORRAL_BUILD_SHA=$CORRAL_BUILD_SHA
 USER runner
 WORKDIR /app/apps/runner
-CMD ["node", "src/index.ts"]
+CMD ["node", "src/main.ts"]

@@ -2,7 +2,7 @@
 
 Code and branch names still say `epic`: see [Tasks with subtasks](parent-tasks.md). The `epics` row is a task's delivery record.
 
-`EpicSynchronizer` (`apps/server/src/epic-sync.ts`) keeps a task's branch on its
+`EpicSynchronizer` (`apps/factory-svc/src/epic-sync.ts`) keeps a task's branch on its
 target (D27, COR-290). It runs inside `TaskIntegrator`'s per-task pass, so a
 checkpoint is the moment between two integrations. Don't start a rebase from
 anywhere else: `EpicMerger` and `EpicPullRequests.reconcile` only wait, and the
@@ -16,7 +16,7 @@ the task merge.
 
 A conflict before the final checkpoint isn't resolved at all (COR-445). `#defer`
 ends the operation as `failed` with the `conflictDeferred` ending
-(`apps/server/src/operations.ts`), so the lock goes and
+(`apps/factory-svc/src/operations.ts`), so the lock goes and
 nothing runs. Resolving one earlier costs a run each time the target moves, and
 the target usually moves again before the task lands.
 
@@ -105,7 +105,7 @@ it may come back with `base_conflict` when a resolved file differs.
 
 ## Approval
 
-`approvalFate` (`packages/core/src/approval-fate.ts`) is the one place that decides what a
+`approvalFate` (`packages/shared/core/src/approval-fate.ts`) is the one place that decides what a
 published head inherits. It runs in `#complete`, on the journal row returned by
 the state change, so a stale copy can't decide. Everything starts from
 `prHeadSha === expectedTargetSha`: a head that reached the branch any other way
@@ -134,7 +134,7 @@ behaviour, or a question closed some other way, never carries approval.
 
 ## Testing the whole workflow
 
-`apps/server/src/mixed-workflow.test.ts` drives agents over the WebSocket against
+`apps/factory-svc/src/mixed-workflow.test.ts` drives agents over the WebSocket against
 real git, with GitHub's merges and branch updates as real git operations. Each test
 gets its own app and repository. The operator guide
 (`docs/operations/epic-rollout.md`) describes what it proves, and the suite runs

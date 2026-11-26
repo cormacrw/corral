@@ -1,6 +1,6 @@
 # The Reins server: why it's shaped this way
 
-D36 and `docs/reins.md` say what Reins is. These are the choices behind `packages/reins` and Factory's side of it.
+D36 and `docs/reins.md` say what Reins is. These are the choices behind `apps/reins-svc` and Factory's side of it.
 
 - **Embedded like Stable.** With `CORRAL_REINS_URL` unset, `services.ts` builds a `Reins`, mounts `reinsRoutes` before Factory's routes in `createServerApp`, attaches `reins.turns.peer` to the embedded `StableHub` as app `reins` (or to its own `StableAppClient` when Stable is standalone), and passes Factory's `EventBus`, so `/api/events` carries `plan.session`, `plan.message` and turns' `run.events` as before. Routes read `Reins` through a getter, so the route-coverage test's inert deps never touch it.
 - **One database, so reads cross schemas.** Reins reads `factory.projects`, `tasks` and `plans` (prompts, the checkout, `needs_approval`, `/attention`'s plan counts); Factory reads `reins.conversations`, `messages` and `turns` (proposals lock the conversation row, `approve_plan` checks who wrote last, the Inbox's recovery items, Drafts grouped by conversation). Writes don't cross, except Factory's agents page editing Juno (below): anything that changes the other app's rows goes through `FactoryLink` / `ReinsLink`, in process when embedded and over `/api/reins-link` / `/api/reins/app` with the app token otherwise.

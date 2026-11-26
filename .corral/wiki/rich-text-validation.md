@@ -1,7 +1,7 @@
 # Rich-text description boundaries
 
 Task create and patch inputs validate the full description tree before writing.
-`packages/core/src/rich-text.ts` exports `richTextIssue`, shared by the contracts
+`packages/shared/core/src/rich-text.ts` exports `richTextIssue`, shared by the contracts
 schema and stored-document readers. API failures use `invalid_input` with an
 issue path such as `description.content[0].content[1]` (encoded as path segments).
 

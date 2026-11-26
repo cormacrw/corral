@@ -166,7 +166,7 @@ Run: Queued → Running. A heartbeat every 2 minutes renews the lease, and every
 - **Agent review → In progress** (no lease), with the feedback posted as a comment.
 - The next developer run works in the **same worktree and branch**, reports `pr_updated`, and the flow returns to step 5.
 - If this would be round 6 (past the cap of 5): **→ Blocked**, and the human is notified.
-- If the previous round also requested changes and this feedback repeats it (normalised token similarity of the summary and unmet-criterion notes at or above 0.8, `REPEATED_FEEDBACK_THRESHOLD` in `packages/core`): **→ Blocked** with "The reviewer asked for the same changes twice", and it reaches the Inbox like any Blocked task. The score is kept in the `review.recorded` and `task.transition` audit entries. The round cap still applies on its own.
+- If the previous round also requested changes and this feedback repeats it (normalised token similarity of the summary and unmet-criterion notes at or above 0.8, `REPEATED_FEEDBACK_THRESHOLD` in `packages/shared/core`): **→ Blocked** with "The reviewer asked for the same changes twice", and it reaches the Inbox like any Blocked task. The score is kept in the `review.recorded` and `task.transition` audit entries. The round cap still applies on its own.
 
 ### Step 7b — Approved
 
@@ -194,7 +194,7 @@ A `spike` follows steps 1–7 with these differences, and never reaches step 7c:
 
 ### Step 8 — Final gate check
 
-A pure function in `packages/core`, run against live GitHub data:
+A pure function in `packages/shared/core`, run against live GitHub data:
 
 - The approval is for the current commit.
 - Required CI checks passed.

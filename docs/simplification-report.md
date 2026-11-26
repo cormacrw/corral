@@ -32,7 +32,7 @@ Runner state isn't stored in the database (there's no runners table; `runs.runne
 - **What:** hello flags that gate PR-free submission, integration jobs, task rebases and task fix runs. When a flag is missing, the server picks the PR path or leaves the work waiting.
 - **Kept by:** D27 COR-286 "Compatibility" and "Staged implementation" (decisions.md:752-753), COR-290 "Rollout" (:768), and D29 "Run" (:878).
 - **Where:**
-  - **Contracts:** `packages/contracts/src/runner.ts:125-133`, :249 and :275; `runner-status.ts:45-52`.
+  - **Contracts:** `packages/shared/contracts/src/runner.ts:125-133`, :249 and :275; `runner-status.ts:45-52`.
   - **Server:** `runner-hub.ts:182`, :190, :279-287 (`integrationRunner`, `epicRebaseRunner`) and :298-299; `placement.ts:51-53`; `run-jobs.ts:181-191` (`#canSkipTaskPr`); `task-integration.ts:63`, :160 and :278; `epic-sync.ts:44`, :115, :191, :272 and :316.
   - **Runner:** `apps/runner/src/connection.ts:150`.
   - **Tests that only cover this:** `runner-admission.test.ts:84-90`, `task-submissions.test.ts:58-72`, the legacy-runner half of `task-submission-flow.test.ts:222-241`, and `mixed-workflow.test.ts:407-434`.
@@ -48,7 +48,7 @@ Runner state isn't stored in the database (there's no runners table; `runs.runne
 
 - **What:** old tool-contract hashes that still count as matching.
 - **Kept by:** D31 "Rollout boundary" (decisions.md:1008), which says "Remove the entry once runners have updated".
-- **Where:** `packages/contracts/src/wire-compat.ts:59-64` and `runner.ts:139`. The only test that exists for it is `plan-parents.test.ts:116-136`.
+- **Where:** `packages/shared/contracts/src/wire-compat.ts:59-64` and `runner.ts:139`. The only test that exists for it is `plan-parents.test.ts:116-136`.
 - **Safe to remove when:** no runner is on a listed build, that is `2d4a4b8b^` or `2cc91176`–`95a068fb`.
 - **Check:** in `GET /api/runner`, every runner must have `behind: false`. Its `commit` is the backend build SHA, so web-only commits don't count as behind.
 - **After removal:** those runners get `toolContractReason`, are drained and kept off agent runs. That's the existing mechanism; no new code is needed.
@@ -62,7 +62,7 @@ Runner state isn't stored in the database (there's no runners table; `runs.runne
   - `wire-compat.ts:37-57`.
   - `tool-definitions.ts:130` and :164-165 (`update_epic` is still in `agentToolSchema`).
   - Callers: `agent-tools.ts:63` and **`pm-actions.ts:91-92`**, where a confirm card saved before D31 keeps its old names. That second caller depends on stored data.
-  - Tests: `packages/contracts/src/agent-tools.test.ts:39-42`, `pm-decisions.test.ts:177-190` and `plan-global.test.ts:85,101,149`. `pm-task-tools.test.ts:83-392` uses `update_epic` throughout; rename those calls rather than deleting the tests.
+  - Tests: `packages/shared/contracts/src/agent-tools.test.ts:39-42`, `pm-decisions.test.ts:177-190` and `plan-global.test.ts:85,101,149`. `pm-task-tools.test.ts:83-392` uses `update_epic` throughout; rename those calls rather than deleting the tests.
 - **Safe to remove when:** L2's condition holds **and** no pending confirm card uses the old names.
 - **Check:** L2's API check, plus query **Q1**:
   ```sql
@@ -82,7 +82,7 @@ Runner state isn't stored in the database (there's no runners table; `runs.runne
 
 - **What:** `proposedPlanInput` accepts the pre-D31 shapes, and `normalizeProposedPlan` folds them into `parents`.
 - **Kept by:** D31 "Rollout boundary".
-- **Where:** `packages/contracts/src/plan.ts:8-9`, :40-56, :65 and :81-84 (`legacyEpic`); parsed at `pm-tools.ts:35`. Tests: `apps/server/src/plan.test.ts:145-160` and `packages/contracts/src/plan.test.ts:8`.
+- **Where:** `packages/shared/contracts/src/plan.ts:8-9`, :40-56, :65 and :81-84 (`legacyEpic`); parsed at `pm-tools.ts:35`. Tests: `apps/factory-svc/src/plan.test.ts:145-160` and `packages/shared/contracts/src/plan.test.ts:8`.
 - **Safe to remove when:** L2's condition holds. Plans are stored after normalisation, so no stored data depends on this.
 - **Check:** same as L2.
 - **Size:** about 20 product lines and 20 test lines.
@@ -125,8 +125,8 @@ Notes for the queries in this section:
   - `run-outcomes.ts:67`, :170 (`recordResolutionReview`) and :270.
   - `run-jobs.ts:114`, :246-249 and :282.
   - `prompts.ts:148`, :186 and :224-258 (`epicResolutionSection`, `targetFilesNote`, `targetFilesSection`). Keep `targetFileDiffs`, which the fix prompt uses.
-  - `packages/core/src/approval-fate.ts:19-20` and :72-78. **The "clean rebase" branch at :72 must become `!operation.fix`.**
-  - `apps/server/src/epics.ts:104` and :116-119 (sync states `resolving`/`deciding` with a `taskId`).
+  - `packages/shared/core/src/approval-fate.ts:19-20` and :72-78. **The "clean rebase" branch at :72 must become `!operation.fix`.**
+  - `apps/factory-svc/src/epics.ts:104` and :116-119 (sync states `resolving`/`deciding` with a `taskId`).
   - `contracts/epics.ts:11,13` and `outcome-report.ts:47-48` (`preservesApproval`).
   - Web: `utils/labels.ts:128` and `EpicSyncAlerts.vue:31`.
   - flows.md:344, the resolution-task rows in `docs/operations/epic-rollout.md`, `.corral/wiki/epic-rebases.md:49-65,143-165` and `bounded-checks.md:22`.
@@ -270,7 +270,7 @@ Notes for the queries in this section:
   - `core/run.ts:11-14` (the values), and :22-25, where `ACTIVE_RUN_STATES` and `LIVE_RUN_STATES` differ only by these values
   - `run-exits.ts:82`
   - `human-actions.ts:104,146` (`run.state === 'stopping'`)
-  - `apps/web/.../run-composer.ts:22`
+  - `apps/web-ui/.../run-composer.ts:22`
 - **Action:** remove them from the TypeScript sets and delete the branches that can't run. Then merge `LIVE_RUN_STATES` into `ACTIVE_RUN_STATES` (3 call sites).
 - **Enum:** dropping the values from the `run_state` pg enum needs a generated migration. Q8 has to return 0 first:
   ```sql
@@ -286,8 +286,8 @@ Notes for the queries in this section:
   - `server`: `slugify`, `thumbnailUrl`, `runnerOffline`, `RUN_HISTORY_LIMIT`, `FAKE_CLIS`
   - about 60 exported types (mostly `*Deps` interfaces)
   - These remove almost no lines but shrink every package's public surface.
-- **Code only tests use:** `packages/core/src/bundle.ts:182` `packBundle` (37 lines). Its only callers are `designs.test.ts` and `approval-notes.test.ts`; the runner builds bundles with `tar` (`apps/runner/src/designs.ts:116`). Move it to a server test helper.
-- **Unused dependency:** `@tiptap/markdown` (`apps/web/package.json:28`). Nothing imports it.
+- **Code only tests use:** `packages/shared/core/src/bundle.ts:182` `packBundle` (37 lines). Its only callers are `designs.test.ts` and `approval-notes.test.ts`; the runner builds bundles with `tar` (`apps/runner/src/designs.ts:116`). Move it to a server test helper.
+- **Unused dependency:** `@tiptap/markdown` (`apps/web-ui/package.json:28`). Nothing imports it.
 - **Keep:** `pm-route-coverage.ts`. It's only called from its test, but it's the deliberate D30 coverage guard.
 - **Web app:** every component and feature composable is referenced, so it has no dead components. Knip reports about 70 unused sub-exports in vendored shadcn `components/ui`; D32 says that folder is never edited, so leave them.
 
@@ -295,13 +295,13 @@ Notes for the queries in this section:
 
 | Duplicate | Where | Evidence | Action |
 |---|---|---|---|
-| Startup banner | `apps/runner/src/banner.ts` (19 lines) and `apps/server/src/banner.ts:1-19` | `diff` shows the files are identical | Move to one place. It can't go in `core`, which has no I/O. A small shared module, or `contracts` if acceptable |
-| Error to text | `core/ids.ts:9` `errorText` and `apps/web/app/lib/errors.ts:2` `errorMessage` | Same function body; `errorMessage` is used in 33 web files | Re-export `errorText` |
+| Startup banner | `apps/runner/src/banner.ts` (19 lines) and `apps/factory-svc/src/banner.ts:1-19` | `diff` shows the files are identical | Move to one place. It can't go in `core`, which has no I/O. A small shared module, or `contracts` if acceptable |
+| Error to text | `core/ids.ts:9` `errorText` and `apps/web-ui/app/lib/errors.ts:2` `errorMessage` | Same function body; `errorMessage` is used in 33 web files | Re-export `errorText` |
 | Short SHA | `core/ids.ts:14` `shortSha` (10 characters) vs inline `.slice(0, 7)` / `(0, 10)` in `inbox.ts:55`, `InboxEpicTasks.vue:15` (its own `shortSha`, 7 characters), `TaskCommitLinks.vue:7`, `DesignReview.vue:88`, `InboxEpicOverview.vue:42`, `InboxPanelDetails.vue:39`, `InboxPanelGuide.vue:153,195`, `pull-requests.ts:26` and `auditText.ts:34` | The same commit shows as 7 characters on some screens and 10 on others | Use `shortSha` everywhere |
 | Truncate with an ellipsis | `core/ids.ts:19` `clip`, `server/plan.ts:424` and `web/.../inbox-summary.ts:7` | Same pattern, with off-by-N differences | Use `clip` |
 | `plural` | `web/utils/labels.ts:254` and `web/.../runs/utils/tool-steps.ts:224` | Identical bodies | Delete the copy in `tool-steps.ts` |
 
-### D4. Repetition in `apps/server/src/prompts.ts` (888 lines)
+### D4. Repetition in `apps/factory-svc/src/prompts.ts` (888 lines)
 
 1. **The PM's first-turn intro (:539, 6.7k characters) repeats `PM_CONTACT_GUIDANCE` (:523-534, 3.5k characters), and both are sent in the same message (:547).** Sentences that appear in both:
    - propose all new work with `propose_plan`, "even a single task", and use `create_task` only on explicit request
@@ -402,7 +402,7 @@ The file says settled items should leave (:3), but most are still listed:
 | R11 | Built | `contracts/runner.ts:55-82` | Remove |
 | R12 | Obsolete (walking skeleton) | — | Remove |
 | R15 | Built and accepted in D29 | `runner-github.ts:88`; decisions.md:901 | Fold into D8; fix architecture.md:140 ("the user's `gh` token") |
-| R16 | Built | no `hc` imports (`apps/web/app/queries/api.ts`) | Remove; fix architecture.md:29 and :136 |
+| R16 | Built | no `hc` imports (`apps/web-ui/app/queries/api.ts`) | Remove; fix architecture.md:29 and :136 |
 | R3, R9, R13, R17, R18, R19 | Partly open | — | Trim to the open part. R17's "the current flow never pushes without a PR" has been stale since PR-free subtasks |
 
 ### prd.md

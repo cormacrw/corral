@@ -11,7 +11,7 @@
 // data in .corral/demo/server, seeded on first start (`--reseed` starts
 // over), a saved fake GitHub and, instead of the runner, a demo one that
 // only answers the PM with a note, so no agent ever starts
-// (apps/server/src/demo/seed.ts). Stable runs inside the server there.
+// (apps/factory-svc/src/demo/seed.ts). Stable runs inside the server there.
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -93,7 +93,7 @@ const env = {
 }
 
 if (demo && (reseed || !existsSync(demoDataDir))) {
-  const seed = spawnSync(process.execPath, [join(root, 'apps', 'server', 'src', 'demo', 'seed.ts'), '--data-dir', demoDataDir, '--force'], { cwd: root, env: { ...env, CORRAL_DEMO_SEEDING_FOR_DEV: '1' }, stdio: 'inherit' })
+  const seed = spawnSync(process.execPath, [join(root, 'apps', 'factory-svc', 'src', 'demo', 'seed.ts'), '--data-dir', demoDataDir, '--force'], { cwd: root, env: { ...env, CORRAL_DEMO_SEEDING_FOR_DEV: '1' }, stdio: 'inherit' })
   if (seed.status !== 0) process.exit(seed.status ?? 1)
 }
 
@@ -114,7 +114,7 @@ await mkdir(instanceDir, { recursive: true })
 await writeFile(join(root, DEV_INSTANCE_FILE), JSON.stringify(instance, null, 2) + '\n')
 console.log(`corral dev${demo ? ' (demo)' : ''}: web ${instance.webUrl}, server ${serverUrl}${stableUrl ? `, Stable ${stableUrl}` : ''}${reinsUrl ? `, Reins ${reinsUrl}` : ''}${libraryUrl ? `, Library ${libraryUrl}` : ''}${mcpUrl ? `, MCP ${mcpUrl}/mcp` : ''} (details in .corral/dev.json)`)
 
-const turbo = spawn('turbo', ['run', 'dev', ...(demo ? ['--filter=!@corral/runner', '--filter=!@corral/stable-service', '--filter=!@corral/reins-service', '--filter=!@corral/library-service', '--filter=!@corral/mcp-service'] : []), ...turboArgs], { cwd: root, env, stdio: 'inherit' })
+const turbo = spawn('turbo', ['run', 'dev', ...(demo ? ['--filter=!@corral/runner', '--filter=!@corral/stable-svc', '--filter=!@corral/reins-svc', '--filter=!@corral/library-svc', '--filter=!@corral/mcp-svc'] : []), ...turboArgs], { cwd: root, env, stdio: 'inherit' })
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => turbo.kill(signal))
 }

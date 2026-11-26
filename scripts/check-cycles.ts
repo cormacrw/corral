@@ -9,17 +9,24 @@ import { dirname, join, normalize, resolve } from 'node:path'
 const root = resolve(import.meta.dirname, '..')
 
 // The schema's tables reference each other, which Drizzle allows inside
-// `references(() => ...)` callbacks (packages/db/src/schema.ts explains the rules)
+// `references(() => ...)` callbacks (packages/backend/db/src/schema.ts explains the rules)
 const ALLOWED = [
-  ['packages/db/src/schema/epics.ts', 'packages/db/src/schema/plans.ts', 'packages/db/src/schema/reins.ts', 'packages/db/src/schema/runs.ts', 'packages/db/src/schema/tasks.ts']
+  ['packages/backend/db/src/schema/epics.ts', 'packages/backend/db/src/schema/plans.ts', 'packages/backend/db/src/schema/reins.ts', 'packages/backend/db/src/schema/runs.ts', 'packages/backend/db/src/schema/tasks.ts']
 ]
 
 const IMPORT = /(?:import|export)\s[^'"]*?from\s+['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g
 
-const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard', 'apps', 'layers', 'packages'], { cwd: root, encoding: 'utf8' })
+const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard', 'apps', 'packages'], { cwd: root, encoding: 'utf8' })
   .split('\n')
   .filter(file => /\.(ts|vue)$/.test(file) && !/\.test\.ts$|\.perf\.ts$|\/migrations\/|components\/ui\//.test(file) && existsSync(join(root, file)))
 const known = new Set(files)
+
+// A layer's alias is its Nuxt name (`$meta.name`): `ui` is packages/frontend/ui,
+// any other is apps/<name>-ui
+function layerPath(rest: string): string {
+  const [name, ...path] = rest.split('/')
+  return join(name === 'ui' ? 'packages/frontend/ui' : `apps/${name}-ui`, ...path)
+}
 
 // Relative imports, Nuxt's `#layers/<name>/…` between the web app's layers,
 // and `~/` and `@/` (the shell's app dir; the ui layer points `@/` at its own).
@@ -29,11 +36,11 @@ function resolveImport(from: string, specifier: string): string | undefined {
   const base = specifier.startsWith('.')
     ? normalize(join(dirname(from), specifier))
     : specifier.startsWith('#layers/')
-      ? join('layers', specifier.slice('#layers/'.length))
-      : /^[~@]\//.test(specifier) && from.startsWith('apps/web/')
-        ? join('apps/web/app', specifier.slice(2))
-        : specifier.startsWith('@/') && from.startsWith('layers/ui/')
-          ? join('layers/ui/app', specifier.slice(2))
+      ? layerPath(specifier.slice('#layers/'.length))
+      : /^[~@]\//.test(specifier) && from.startsWith('apps/web-ui/')
+        ? join('apps/web-ui/app', specifier.slice(2))
+        : specifier.startsWith('@/') && from.startsWith('packages/frontend/ui/')
+          ? join('packages/frontend/ui/app', specifier.slice(2))
           : undefined
   if (!base) return undefined
   return [base, base.replace(/\.js$/, '.ts'), `${base}.ts`, `${base}/index.ts`, `${base}.vue`].find(candidate => known.has(candidate))

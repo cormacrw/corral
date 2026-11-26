@@ -21,7 +21,7 @@ kill "$(jq -r .pid .corral/dev.json)"   # stops this instance's web, server and 
 
 Settings come from environment variables; see [.env.example](.env.example).
 
-`apps/server`, `apps/runner` and `packages/*` have no build step. Node runs their TypeScript directly (type stripping), so:
+`apps/factory-svc`, `apps/runner` and `packages/*` have no build step. Node runs their TypeScript directly (type stripping), so:
 
 - relative imports use the `.ts` extension (`import { loadConfig } from './config.ts'`)
 - only erasable TypeScript is allowed: no `enum`, `namespace` or constructor parameter properties (`erasableSyntaxOnly` enforces this)

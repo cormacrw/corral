@@ -1,0 +1,10 @@
+import { SETUP_STEP_TIMEOUTS } from '@corral/contracts'
+import { openRepo as openClone, type Repo } from '../stable/repos.ts'
+
+export { remoteRef, type Repo } from '../stable/repos.ts'
+
+// A repository's bare clone (apps/runner/src/stable/repos), with Factory's
+// limits for fetching and pushing
+export function openRepo(dataDir: string, repository: string): Repo {
+  return openClone(dataDir, repository, SETUP_STEP_TIMEOUTS)
+}

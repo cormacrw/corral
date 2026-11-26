@@ -1,9 +1,9 @@
 # Evidence videos
 
 Agents record `.webm` with agent-browser, and Safari on macOS and iOS often
-can't decode that. `readEvidence` in `packages/factory-runner/src/evidence.ts` therefore
+can't decode that. `readEvidence` in `apps/runner/src/factory/evidence.ts` therefore
 sends any video other than MP4 through `convertToMp4`
-(`packages/stable-runner/src/video.ts`, shared with `upload_media`, D39). The stored evidence is then `video/mp4`
+(`apps/runner/src/stable/video.ts`, shared with `upload_media`, D39). The stored evidence is then `video/mp4`
 with the same base name and an `.mp4` extension. An attached `.mp4` is never
 re-encoded, even if its codec is something Safari can't play.
 

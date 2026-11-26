@@ -1,6 +1,6 @@
 # Evidence shapes (COR-212)
 
-D21 keeps all eight kinds. `Evidence` in `packages/contracts/src/tasks.ts` is a
+D21 keeps all eight kinds. `Evidence` in `packages/shared/contracts/src/tasks.ts` is a
 union discriminated by `kind`: notes have text, null file fields and size zero;
 all other kinds have a file name, content type, download URL and byte size.
 The shared `evidenceInputSchema` validates the agent API write boundary.
@@ -16,7 +16,7 @@ retain their IDs and metadata, so existing listing and download links continue
 working. The SQL check also rejects negative sizes and whitespace-only metadata,
 using the same Unicode whitespace set as JavaScript trim (including NBSP and BOM).
 
-`packages/db/src/migrations.test.ts` exercises upgrades and invalid writes on
-PGlite and Postgres; `apps/server/src/orchestrator.test.ts` covers the API and
+`packages/backend/db/src/migrations.test.ts` exercises upgrades and invalid writes on
+PGlite and Postgres; `apps/factory-svc/src/orchestrator.test.ts` covers the API and
 note-only submissions through review. File range requests remain covered by
-`apps/server/src/evidence-file.test.ts`.
+`apps/factory-svc/src/evidence-file.test.ts`.

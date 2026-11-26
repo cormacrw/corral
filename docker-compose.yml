@@ -28,7 +28,7 @@ services:
   web:
     build:
       context: .
-      dockerfile: apps/web/Dockerfile
+      dockerfile: apps/web-ui/Dockerfile
       args:
         CORRAL_SERVER_URL: http://server:4100
         CORRAL_STABLE_URL: http://stable:4300
@@ -59,7 +59,7 @@ services:
   server:
     build:
       context: .
-      dockerfile: apps/server/Dockerfile
+      dockerfile: apps/factory-svc/Dockerfile
       args:
         CORRAL_BUILD_SHA: ${CORRAL_BUILD_SHA:-development}
     container_name: corral-server
@@ -105,7 +105,7 @@ services:
   stable:
     build:
       context: .
-      dockerfile: apps/stable/Dockerfile
+      dockerfile: apps/stable-svc/Dockerfile
       args:
         CORRAL_BUILD_SHA: ${CORRAL_BUILD_SHA:-development}
     container_name: corral-stable
@@ -141,7 +141,7 @@ services:
   reins:
     build:
       context: .
-      dockerfile: apps/reins/Dockerfile
+      dockerfile: apps/reins-svc/Dockerfile
       args:
         CORRAL_BUILD_SHA: ${CORRAL_BUILD_SHA:-development}
     container_name: corral-reins
@@ -169,7 +169,7 @@ services:
   library:
     build:
       context: .
-      dockerfile: apps/library/Dockerfile
+      dockerfile: apps/library-svc/Dockerfile
       args:
         CORRAL_BUILD_SHA: ${CORRAL_BUILD_SHA:-development}
     container_name: corral-library
@@ -196,7 +196,7 @@ services:
   mcp:
     build:
       context: .
-      dockerfile: apps/mcp/Dockerfile
+      dockerfile: apps/mcp-svc/Dockerfile
       args:
         CORRAL_BUILD_SHA: ${CORRAL_BUILD_SHA:-development}
     container_name: corral-mcp

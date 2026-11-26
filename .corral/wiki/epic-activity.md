@@ -16,6 +16,6 @@ the existing limit. A live conflict remains an `epic_conflict` in Needs you.
 The selected history item opens read-only in `InboxEpicPanel`, on desktop and on
 a phone, with no task load and no actions.
 
-Coverage: `apps/server/src/inbox-history.test.ts` checks existing raw audit
+Coverage: `apps/factory-svc/src/inbox-history.test.ts` checks existing raw audit
 shapes, every task event, mixed ordering, empty/deleted tasks, human resolutions,
 and the separate live conflict item using PGlite HTTP requests.

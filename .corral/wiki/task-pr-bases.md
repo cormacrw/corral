@@ -21,7 +21,7 @@ which sent every task to human review, is retired: nothing accepts it. Standalon
 `direct` task PRs use the target branch. Designs and spikes retain their separate
 non-merge workflows.
 
-The focused server scenarios in `apps/server/src/task-base.test.ts` use `develop`
+The focused server scenarios in `apps/factory-svc/src/task-base.test.ts` use `develop`
 as the target and exercise assignment, PR submission, approval, merge, dependency
 claims and conflicts. Runner workspace tests use real local git commits to check
 that a new task starts at the task tip. These tests use a simulated GitHub; they
@@ -69,7 +69,7 @@ A changed task's PR head likewise starts fresh integration review.
 
 ## Merging an approved task's PR
 
-`EpicMerger` (`apps/server/src/epic-merge.ts`) runs in the merge pass. It reads
+`EpicMerger` (`apps/factory-svc/src/epic-merge.ts`) runs in the merge pass. It reads
 every open task's PR, so a PR merged by hand still counts, and advances only
 `ready_to_merge` ones. It compares the head with the target through the compare
 API first: `mergeable_state` says `behind` only under branch protection that

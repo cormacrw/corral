@@ -1,6 +1,6 @@
 # Plan validation and revision equality
 
-`packages/core/src/plan.ts` validates each proposed task with the same
+`packages/shared/core/src/plan.ts` validates each proposed task with the same
 `checkDefinitionOfReady` function used for stored task content. Each Ready
 problem carries the proposed task's key. Graph, ref and design validation
 remain additional plan checks.

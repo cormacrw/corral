@@ -1,7 +1,5 @@
 packages:
   - apps/*
-  - layers/*
-  - packages/*
   - packages/*/*
   - scripts
 

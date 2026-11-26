@@ -8,12 +8,12 @@ Prompts and delivery messages say “the task's PR” and “the task's branch�
 
 A task with subtasks is a `tasks` row with status `parent`;
 `epics.task_id` points at it and each subtask's `tasks.epicId` points at that
-delivery record. `apps/server/src/parents.ts` is the only module that reads
+delivery record. `apps/factory-svc/src/parents.ts` is the only module that reads
 that encoding: promotion, creating and deleting delivery records, the rollup,
 syncing title and description between the two rows, and the dependency-cycle
 check. Deleting either row keeps it while it has comments. The delivery rules
 themselves are core's (`hasPrToLand`, `holdsDeliveryOpen`, `parentHolds`,
-`boardComplete` in `packages/core/src/parent.ts`); `delivery-sql.ts` has their
+`boardComplete` in `packages/shared/core/src/parent.ts`); `delivery-sql.ts` has their
 SQL forms, held to them by `delivery-sql.test.ts`.
 
 - `ensureParent` runs whenever a task joins a delivery record. Its second

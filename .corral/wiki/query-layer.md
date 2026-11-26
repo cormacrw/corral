@@ -1,8 +1,8 @@
 # Query layer
 
-Server data in `apps/web` lives in TanStack Query, in `app/queries/`. `app/plugins/query.client.ts` installs the client (`client.ts`) and connects it (`live.ts`) to the stream in `stream.ts`, real or mock, so the prototype works the same way. `useLive` in `stream.ts` holds only the SSE connection and its status; components import it from there.
+Server data in `apps/web-ui` lives in TanStack Query, in `app/queries/`. `app/plugins/query.client.ts` installs the client (`client.ts`) and connects it (`live.ts`) to the stream in `stream.ts`, real or mock, so the prototype works the same way. `useLive` in `stream.ts` holds only the SSE connection and its status; components import it from there.
 
-Only `app/queries/` talks to the server. The transport (`api.ts`, and the stream in `stream.ts`) lives there, outside auto-imports, and lint fails on any other import of `~/queries/api`, or of `subscribeLive` or `subscribeReconnect`, in `layers/factory/app` (tests aside); the Stable layer has the same rule for its own `queries/`. Pages tell failures apart with `ApiError` from `~/queries/client`. A request with no query or mutation shape, such as `checkRepo` or the page-exit `closePlanThreadOnExit`, is a small function there too.
+Only `app/queries/` talks to the server. The transport (`api.ts`, and the stream in `stream.ts`) lives there, outside auto-imports, and lint fails on any other import of `~/queries/api`, or of `subscribeLive` or `subscribeReconnect`, in `apps/factory-ui/app` (tests aside); the Stable layer has the same rule for its own `queries/`. Pages tell failures apart with `ApiError` from `~/queries/client`. A request with no query or mutation shape, such as `checkRepo` or the page-exit `closePlanThreadOnExit`, is a small function there too.
 
 ## Shell data
 
@@ -112,7 +112,7 @@ On SSE reconnect, everything is invalidated and active queries refetch. Inactive
 
 ## Reins conversations
 
-These live in `layers/reins` with their own client and keys (`reinsKeys`); their events still come on Factory's stream and reach Reins' cache through `connectReins` (`layers/reins/app/queries/events.ts`), which also reads a reply to the thread on screen before it lands. See frontend-structure.md.
+These live in `apps/reins-ui` with their own client and keys (`reinsKeys`); their events still come on Factory's stream and reach Reins' cache through `connectReins` (`apps/reins-ui/app/queries/events.ts`), which also reads a reply to the thread on screen before it lands. See frontend-structure.md.
 
 Plan, Inbox Plan panes, session navigation, drafts and finished turn steps now read queries. `plan.message` and `plan.updated` update the shared session detail even while its thread is unmounted. Session snapshots preserve messages, plan revisions and metadata that arrived during the request, so an older response cannot briefly hide a live reply. Conversation scrolling watches the session ID and message/transcript counts individually; read echoes and metadata updates do not move the log.
 

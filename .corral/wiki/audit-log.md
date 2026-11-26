@@ -1,6 +1,6 @@
 # Audit log
 
-`apps/server/src/audit.ts` is the persistence boundary for `audit_log`. Add an
+`apps/factory-svc/src/audit.ts` is the persistence boundary for `audit_log`. Add an
 action or detail key to `AuditDetails` there, then write it with
 `appendAudit(tx, scope, auditEvent(action, detail))`. A missing, extra or
 misnamed key fails `tsc`, and the server's ESLint config rejects any other
@@ -17,4 +17,4 @@ Add new shapes to `readAudit` rather than migrating stored rows.
 `GET .../history` still returns details as stored.
 
 The task Activity tab lists every row whose detail has that `epicId`, so an action
-that stores `epicId` also needs wording in `epicHistoryText` (`layers/factory/app/utils/labels.ts`).
+that stores `epicId` also needs wording in `epicHistoryText` (`apps/factory-ui/app/utils/labels.ts`).

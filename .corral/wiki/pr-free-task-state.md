@@ -6,7 +6,7 @@ submission and review; COR-288 added integration into the task's branch.
 
 `tasks.integrationProtocol = 0` preserves all existing paths. The additive
 0051 migration changes no branches, PR links, review/evidence rows or task
-modes. `recordTaskSubmission` in `apps/server/src/task-submissions.ts` selects
+modes. `recordTaskSubmission` in `apps/factory-svc/src/task-submissions.ts` selects
 protocol 1 only for ordinary task-mode build tasks without PRs, recording a
 versioned submission and its base/target atomically. It rejects direct,
 standalone, spike and design submissions.
@@ -78,9 +78,9 @@ branch but GitHub still serves the commit.
 
 ## Integrating (COR-288)
 
-`TaskIntegrator` (`apps/server/src/task-integration.ts`) runs in the merge pass.
+`TaskIntegrator` (`apps/factory-svc/src/task-integration.ts`) runs in the merge pass.
 The server decides and the runner does the git, in the bare clone
-(`packages/factory-runner/src/integration.ts`), so the reviewed task branch and worktree are
+(`apps/runner/src/factory/integration.ts`), so the reviewed task branch and worktree are
 never touched. Any available runner gets these jobs (`RunnerHub.jobRunner`): one
 that's online, not draining and on the server's tool contract.
 

@@ -4,7 +4,7 @@ import { runEventSchema } from './events.ts'
 // Agent turns as a Stable service (D36, docs/reins.md §1). Any app runs an
 // agent turn on a runner through these messages, inside its own `app`
 // envelopes, with no runner code of its own: the runner's agent capability
-// (@corral/stable-runner/agent) runs the CLI, keeps warm sessions, checks out
+// (apps/runner/src/stable/agent) runs the CLI, keeps warm sessions, checks out
 // a repository read-only and serves the turn's tools, forwarding each call to
 // the app. No Node here: Factory's contracts, which web imports, take
 // AppToolSpec from it. The contract hash is ./agent-contract.

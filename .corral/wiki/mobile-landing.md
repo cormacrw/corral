@@ -7,5 +7,5 @@ manifest still starts at `/`. No projects still leads to onboarding;
 `/setup?add=1` stays open for adding a project. Deep links keep their
 destination. Finishing the wizard or adding a project still opens that project.
 
-Implementation: `layers/factory/app/middleware/setup.global.ts` and
-`layers/factory/app/features/setup/utils/onboarding.ts`. Both have unit coverage beside them.
+Implementation: `apps/factory-ui/app/middleware/setup.global.ts` and
+`apps/factory-ui/app/features/setup/utils/onboarding.ts`. Both have unit coverage beside them.

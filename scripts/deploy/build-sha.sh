@@ -11,7 +11,7 @@ cd "$(dirname "$0")/../.."
 
 commit=${1:-HEAD}
 sha=$(git log -1 --format=%H "$commit" -- \
-  apps/server apps/runner packages patches \
+  apps/factory-svc apps/runner packages patches \
   pnpm-lock.yaml pnpm-workspace.yaml package.json \
   docker-compose.yml .dockerignore deploy/runner \
   scripts/deploy/runner-update.sh scripts/deploy/runner-update-io.py)

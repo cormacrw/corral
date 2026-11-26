@@ -31,5 +31,5 @@ null (its task row is gone) stays unclickable, since there is nothing to
 open. The flyout has no plan to go back to.
 
 The demo's offline-sync session (`planConversations` in
-`apps/server/src/demo/scenarios.ts`) has a v2, so the card's Changes from v1
+`apps/factory-svc/src/demo/scenarios.ts`) has a v2, so the card's Changes from v1
 can be seen in `pnpm dev:demo`.

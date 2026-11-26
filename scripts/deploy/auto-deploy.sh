@@ -189,7 +189,7 @@ fi
 # back up first. Anything it can't compare counts as a change. A retry after a
 # failed start keeps the first backup, which is the one from before the migrations.
 if [ "$(cat "$state_dir/backed-up" 2>/dev/null || true)" != "$remote_sha" ] \
-  && { [ -z "$deployed_sha" ] || ! git diff --quiet "$deployed_sha" "$remote_sha" -- packages/db/migrations 2>/dev/null; }; then
+  && { [ -z "$deployed_sha" ] || ! git diff --quiet "$deployed_sha" "$remote_sha" -- packages/backend/db/migrations 2>/dev/null; }; then
   log "migrations may have changed; backing up first"
   scripts/deploy/backup.sh "pre-${remote_sha:0:7}" || { log "backup failed; not deploying"; exit 1; }
   echo "$remote_sha" >"$state_dir/backed-up"

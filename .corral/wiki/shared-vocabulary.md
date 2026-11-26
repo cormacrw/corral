@@ -9,7 +9,7 @@ Dependencies run one way: `core` <- `contracts` <- apps, and `db` imports only
 `core`. So anything db needs (a pgEnum, a SQL check, a `$type`) has to live in
 core.
 
-## `@corral/core` (packages/core/src)
+## `@corral/core` (packages/shared/core/src)
 
 | What | Where |
 | --- | --- |
@@ -29,7 +29,7 @@ core.
 | Merge gates, approval fate, leases | `merge-gates.ts`, `approval-fate.ts`, `lease.ts` |
 | Task state machine | `task-machine.ts` |
 
-## `@corral/contracts` (packages/contracts/src)
+## `@corral/contracts` (packages/shared/contracts/src)
 
 | What | Where |
 | --- | --- |
@@ -51,6 +51,6 @@ The web app imports the zod-free parts through `@corral/contracts/client`.
 
 The root `eslint.config.mjs` (`sharedVocabulary`) rejects, outside core and
 tests, the literal `'claude-code'` and a hand-written copy of the task-ref
-regex. `apps/web/eslint.config.mjs` spreads it into its own rule. `apps/server/eslint.config.mjs` adds the append-only audit-log rule.
+regex. `apps/web-ui/eslint.config.mjs` spreads it into its own rule. `apps/factory-svc/eslint.config.mjs` adds the append-only audit-log rule.
 `scripts/check-cycles.ts`, run by the scripts package's lint, fails the gate
 on any new import cycle.

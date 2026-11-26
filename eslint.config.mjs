@@ -1,6 +1,6 @@
 // @ts-check
-// Lint config for every package except apps/web and layers/*, which have their own Nuxt configs.
-// Stylistic options match apps/web/nuxt.config.ts so the whole repo reads alike.
+// Lint config for every package except the -ui apps and packages/frontend, which have their own Nuxt configs.
+// Stylistic options match apps/web-ui/nuxt.config.ts so the whole repo reads alike.
 import js from '@eslint/js'
 import stylistic from '@stylistic/eslint-plugin'
 import tseslint from 'typescript-eslint'
@@ -19,7 +19,7 @@ export const sharedVocabulary = [
 ]
 
 export default tseslint.config(
-  { ignores: ['**/node_modules/**', '**/dist/**', '**/.turbo/**', 'apps/web/**', 'layers/**'] },
+  { ignores: ['**/node_modules/**', '**/dist/**', '**/.turbo/**', 'apps/*-ui/**', 'packages/frontend/**'] },
   js.configs.recommended,
   tseslint.configs.recommended,
   stylistic.configs.customize({ commaDangle: 'never', braceStyle: '1tbs' }),
@@ -31,7 +31,7 @@ export default tseslint.config(
   },
   {
     files: ['**/*.ts'],
-    ignores: ['packages/core/**', 'packages/shared/stable-protocol/src/runtimes.ts', '**/*.test.ts'],
+    ignores: ['packages/shared/core/**', 'packages/shared/stable-protocol/src/runtimes.ts', '**/*.test.ts'],
     rules: { 'no-restricted-syntax': ['error', ...sharedVocabulary] }
   }
 )

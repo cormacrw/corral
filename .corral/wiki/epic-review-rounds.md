@@ -20,6 +20,6 @@ No historical data is rewritten. The additive migration creates the new table.
 A mechanical rebase may retain approval, so the item's current head can differ
 from the reviewed head retained on a round.
 
-Coverage: `apps/server/src/epic-prs.test.ts` exercises runner WebSocket reports,
+Coverage: `apps/factory-svc/src/epic-prs.test.ts` exercises runner WebSocket reports,
 round history across changed heads, empty reports, duplicate rejection, and
 legacy Inbox HTTP responses. These transaction tests use opt-in Postgres.

@@ -1,6 +1,6 @@
 # Proposed-plan boundary
 
-`packages/contracts/src/plan.ts` owns `proposedPlanInput`, the Zod wire
+`packages/shared/contracts/src/plan.ts` owns `proposedPlanInput`, the Zod wire
 schema used by the server and by the runner's `propose_plan` MCP input shape.
 Field descriptions live on that schema and appear in MCP tool discovery.
 Add wire fields there so both boundaries accept and validate them together.
@@ -24,8 +24,8 @@ Sequential work or work changing the same files stays in one task. A big
 feature always gets one task, even with one task, so it appears in task views;
 independent fixes stay standalone. There is no task-size target.
 
-This guidance lives in the server's opening PM prompt (`apps/server/src/prompts.ts`)
-and the `propose_plan` tool description (`packages/contracts/src/tool-definitions.ts`).
+This guidance lives in the server's opening PM prompt (`apps/factory-svc/src/prompts.ts`)
+and the `propose_plan` tool description (`packages/shared/contracts/src/tool-definitions.ts`).
 The server sends its opening prompt for every new session, regardless of project
 role overrides, and includes it again when reconstructing a lost session.
 Existing sessions retain their conversation and are not sent a new opening
@@ -35,7 +35,7 @@ prompt on each turn.
 
 `normalizeProposedPlan` reads a missing `humanReview` as `false`, so the
 server's `propose_plan` handler records which keys left it out and `propose`
-in `apps/server/src/plan-proposals.ts` resolves them before checking the plan: a new
+in `apps/factory-svc/src/plan-proposals.ts` resolves them before checking the plan: a new
 top-level task (no `ref`, no parent) takes `project.humanReviewDefault`, a new
 sub-task stays off, and a task with a `ref` keeps the existing task's flag.
 Where the project reviews by default, an explicit `humanReview: false` on a new

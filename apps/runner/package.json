@@ -2,9 +2,13 @@
   "name": "@corral/runner",
   "private": true,
   "type": "module",
+  "exports": {
+    "./stable/*": "./src/stable/*.ts",
+    "./stable/agent": "./src/stable/agent/index.ts"
+  },
   "scripts": {
-    "dev": "node --watch src/index.ts",
-    "start": "node src/index.ts",
+    "dev": "node --watch src/main.ts",
+    "start": "node src/main.ts",
     "lint": "eslint .",
     "typecheck": "tsc",
     "test": "vitest run"
@@ -12,13 +16,18 @@
   "devDependencies": {
     "@corral/tsconfig": "workspace:*",
     "@types/node": "catalog:",
+    "@types/ws": "^8.18.2",
     "eslint": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },
   "dependencies": {
     "@corral/contracts": "workspace:*",
-    "@corral/factory-runner": "workspace:*",
-    "@corral/stable-runner": "workspace:*"
+    "@corral/core": "workspace:*",
+    "@corral/stable": "workspace:*",
+    "@corral/stable-protocol": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "ws": "^8.22.0",
+    "zod": "^4.6.7"
   }
 }

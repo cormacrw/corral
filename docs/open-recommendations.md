@@ -10,7 +10,7 @@ Settled items have been removed. Each line below says where an item went, so old
 - **R6** (reviewer shouldn't rebase): settled by D24, D27 and D29. The server does clean rebases, a developer resolves conflicts, and the reviewer stays read-only.
 - **R7** (approval invalidation): built and recorded in D24 and D27. A clean rebase keeps approval and reruns CI; any other new head needs review.
 - **R8** (wiki conflict hotspots): done. The wiki is many small per-area pages.
-- **R11** (runner contract and job spec): built (`packages/contracts/src/runner.ts`).
+- **R11** (runner contract and job spec): built (`packages/shared/contracts/src/runner.ts`).
 - **R12** (walking skeleton): obsolete.
 - **R15** (GitHub calls through the runner's `gh`): built and folded into D8.
 - **R16** (typed fetch wrappers instead of `hc`): built and recorded in architecture.md.

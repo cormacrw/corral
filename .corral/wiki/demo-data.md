@@ -7,7 +7,7 @@ screenshots. Data lives in `.corral/demo/server`, apart from `pnpm dev`'s
 `.corral/server`. The first start seeds it (about 8 s); `pnpm dev:demo
 --reseed` starts over, and `pnpm seed:demo` rebuilds it while nothing runs on it.
 
-**Seeded through the real flows.** `apps/server/src/demo/harness.ts` starts
+**Seeded through the real flows.** `apps/factory-svc/src/demo/harness.ts` starts
 the server with `boot()` (`src/boot.ts`, the same start as `index.ts` and the
 tests) and drives it with `FakeRunner` and `FakeGitHub` (`src/fake-runner.ts`,
 `src/fake-github.ts`), the fakes the tests use.

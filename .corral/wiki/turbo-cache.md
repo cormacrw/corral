@@ -4,7 +4,7 @@ Turbo's local cache would otherwise live in each worktree's `.turbo/cache`, so
 every new task started cold and ran lint, typecheck and build again for
 packages it never touched. The runner instead gives every agent process
 `TURBO_CACHE_DIR=<dataDir>/turbo-cache/<projectId>` (`agentEnv` in
-`packages/stable-runner/src/agent-process.ts`, path from `turboCachePath` in `layout.ts`).
+`apps/runner/src/stable/agent-process.ts`, path from `turboCachePath` in `layout.ts`).
 
 - **Where it lives.** One folder per project under the runner's data dir, which
   is the runner's Docker volume, so it survives container rebuilds. Keyed by

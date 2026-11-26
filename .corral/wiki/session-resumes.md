@@ -1,7 +1,7 @@
 # Session resumes and cache costs
 
 Fresh fix rounds aren't cheaper by default, so warm resumes stay. The decision is
-in `#authorJob` (`apps/server/src/run-jobs.ts`):
+in `#authorJob` (`apps/factory-svc/src/run-jobs.ts`):
 
 - A developer revision resumes only when the previous session's run ended under
   55 minutes ago, inside the hour a prompt cache lives. CI-fix rounds count as

@@ -21,7 +21,7 @@ Both look tools up in the same registry and call them the same way. The differen
 
 ## 1. The registry, in Stable
 
-Apps already attach to Stable (`packages/stable/src/protocol.ts`). Once attached, an app says where its tools are with `app.tools { tools: { url, catalogueHash } | null }`:
+Apps already attach to Stable (`packages/shared/stable-protocol/src/protocol.ts`). Once attached, an app says where its tools are with `app.tools { tools: { url, catalogueHash } | null }`:
 
 - `url` is the app's base URL as other apps reach it; its tools are at `<url>/api/agent-tools`. `catalogueHash` is `catalogueHash(app, tools)` from `@corral/app-tools`, which changes with any tool's name, description, input, confirm rule or toolset.
 - `AppSession.registerTools` sends it. `StableAppClient` says it again after every reconnect, and Factory's `RunnerHub` again after every attach.
@@ -50,11 +50,11 @@ Stable still knows nothing about what the tools do. It holds a URL and a hash pe
 
 The runner's copy of the spec (`@corral/stable/agent`) doesn't carry `toolset`: the runner doesn't need it, and leaving it out keeps the agent contract hash, so runners need no update.
 
-- **Runs:** the starting app picks the toolsets for each role, as config in that app. Reins gives Juno everything, as now. Factory gives developers, designers and reviewers `wiki.read` (`RUN_TOOLSETS` in `apps/server/src/run-app-tools.ts`), which offers nothing until an app registers it. The wiki will give its librarian `wiki.read` and `wiki.curate`.
+- **Runs:** the starting app picks the toolsets for each role, as config in that app. Reins gives Juno everything, as now. Factory gives developers, designers and reviewers `wiki.read` (`RUN_TOOLSETS` in `apps/factory-svc/src/run-app-tools.ts`), which offers nothing until an app registers it. The wiki will give its librarian `wiki.read` and `wiki.curate`.
 - **Outside clients:** the token lists the toolsets it was granted.
 - **Checked twice.** The caller decides which tools an agent is offered, and `callTool` refuses a call whose toolset isn't in the context's `toolsets`, before any card or input check. A misconfigured caller still can't reach a tool it wasn't granted. `AppToolbox.toolsets()` lists every toolset on offer, for a caller given all of them.
 
-Factory's own role tools (`packages/contracts/src/tool-definitions.ts`) aren't app tools. They stay as they are, and a run's app tools are added beside them:
+Factory's own role tools (`packages/shared/contracts/src/tool-definitions.ts`) aren't app tools. They stay as they are, and a run's app tools are added beside them:
 
 - **Offering:** when a run is dispatched, Factory puts the specs of every other app's tool in the role's toolsets that never takes a card into the job's `appTools`, and the runner serves them beside the role's tools. A run has no conversation to show a card in, so `always` and `maybe` tools aren't offered.
 - **Calling:** the runner forwards the call with the run's lease epoch as for any tool. Factory checks the lease, then calls the owning app with the run as the caller (`{ kind: 'run', app: 'factory', runId, role }`), the role's toolsets, and the run's project.
@@ -88,9 +88,9 @@ interface AppToolContext {
 
 ## 4. The gateway
 
-`McpGateway` in `packages/mcp-gateway`, built like Stable and Reins:
+`McpGateway` in `apps/mcp-svc`, built like Stable and Reins:
 
-- It will run embedded in the Factory server when `CORRAL_MCP_GATEWAY_URL` is unset (tests, the demo), and standalone as `apps/mcp` otherwise, in `pnpm dev` and in Compose. Standalone, it attaches to Stable for the registry as an app with no runner code (`toolContract: null` in `app.hello`), which Stable drains no runner for.
+- It will run embedded in the Factory server when `CORRAL_MCP_GATEWAY_URL` is unset (tests, the demo), and standalone as `apps/mcp-svc` otherwise, in `pnpm dev` and in Compose. Standalone, it attaches to Stable for the registry as an app with no runner code (`toolContract: null` in `app.hello`), which Stable drains no runner for.
 - **Transport:** MCP over Streamable HTTP at `/mcp` (`routes()`), with the SDK's web-standard transport, so it mounts on any Hono app. Sessions are kept so a client's searches and reads can be tied together. Responses are plain JSON, not SSE, so Cloudflare's idle limit (D12) never cuts one off. A session unused for an hour is closed, and its client starts a new one.
 - **Every request is authenticated** through `GatewayAuth.authenticate(request)`, so a revoked token stops working at once. A session belongs to the token that opened it; another token gets 403.
 - **Listing:** on every `tools/list`, the token's toolsets as the toolbox has them then, each served with its own JSON Schema (the SDK's low-level `Server`), so an app that registers after a session opened is listed without a new one. A call is checked against the same list.
@@ -123,8 +123,8 @@ claude mcp add --transport http corral https://mcp.<domain>/mcp \
 1. **`app-tools`:** `toolset` on tools, the new `AppToolContext` with `caller` and `toolsets`, the toolset check in `callTool`, the `onCall` hook. Reins fills in run callers. Existing tools get toolsets. **Done.**
 2. **Registry:** `app.tools` and `tools` on the app protocol, `ToolRegistry` on the hub and the client, `AppToolbox.follow`. Factory registers `CORRAL_FACTORY_URL`, and `CORRAL_APP_TOOLS` goes. **Done.**
 3. **Toolsets per role in Factory:** developers, designers and reviewers get other apps' tools beside their role tools, by toolset (`wiki.read`). **Done.**
-4. **The gateway:** `McpGateway` in `packages/mcp-gateway`, with the token check behind `GatewayAuth` and the confirm refusal; apps may attach to Stable without runner code. **Done.** Agents outside Corral only read Factory (§4).
+4. **The gateway:** `McpGateway` in `apps/mcp-svc`, with the token check behind `GatewayAuth` and the confirm refusal; apps may attach to Stable without runner code. **Done.** Agents outside Corral only read Factory (§4).
 5. **Tokens:** `corral.mcp_tokens` (migration 0072; the secret's hash, its last four characters, toolsets, when and by which client it last opened a session), `McpTokens` in the Factory server as the gateway's `GatewayAuth`, `GET /api/mcp` and `/api/mcp/tokens` (list, create, revoke), Settings → MCP, and the gateway at `/mcp` on the Factory server. `CORRAL_MCP_URL` says where clients connect; `pnpm dev` sets it to the server's `/mcp`. **Done.**
-6. **Standalone:** `apps/mcp` (port 4500) attaches to Stable as `mcp` with no runner code and opens the database for the tokens (`McpTokens` is in `@corral/mcp-gateway/tokens`, shared with the Factory server, which keeps Settings' endpoints). With `CORRAL_MCP_GATEWAY_URL` set the Factory server doesn't serve `/mcp`. `pnpm dev` and Compose start it; Compose publishes it on the host's loopback for the tunnel. Setting up the hostname, its Access policy and clients: [operations/mcp-clients.md](operations/mcp-clients.md). **Done.**
+6. **Standalone:** `apps/mcp-svc` (port 4500) attaches to Stable as `mcp` with no runner code and opens the database for the tokens (`McpTokens` is in `@corral/mcp-gateway/tokens`, shared with the Factory server, which keeps Settings' endpoints). With `CORRAL_MCP_GATEWAY_URL` set the Factory server doesn't serve `/mcp`. `pnpm dev` and Compose start it; Compose publishes it on the host's loopback for the tunnel. Setting up the hostname, its Access policy and clients: [operations/mcp-clients.md](operations/mcp-clients.md). **Done.**
 
 The living wiki (its sources, staging, librarian and query audit) builds on steps 1–3 and is designed separately.

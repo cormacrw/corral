@@ -1,12 +1,12 @@
 # Worktree sweep
 
 The `sweep_worktrees` setup job (`sweepWorktrees` in
-`packages/factory-runner/src/sweep.ts`) removes folders under `<dataDir>/worktrees/`
+`apps/runner/src/factory/sweep.ts`) removes folders under `<dataDir>/worktrees/`
 outside the job's keep list. Only `<uuid>`, `<uuid>-review`, `epic-<uuid>`,
 `epic-<uuid>-review` and `pm-<uuid>-<uuid>` names are candidates; a looser
 pattern can't tell a task folder from anything else. Each folder kind's path
 builder and the pattern the sweep matches it by sit side by side in
-`packages/factory-runner/src/layout.ts`, with `discardsChanges`, which says whose
+`apps/runner/src/factory/layout.ts`, with `discardsChanges`, which says whose
 uncommitted changes go: review and PM checkouts', never a developer's (task or
 epic). `cleanup_worktrees` uses it too. `keepEpicIds` is optional for older servers, and
 without it epic checkouts are left alone. A global Plan session's folder,
@@ -33,7 +33,7 @@ The running-turn check happens synchronously before `removeWorktree` joins the
 repo queue, so a turn that starts later checks out after the removal and
 recreates its worktree.
 
-The server sends the job from `WorktreeSweep` (`apps/server/src/worktree-sweep.ts`)
+The server sends the job from `WorktreeSweep` (`apps/factory-svc/src/worktree-sweep.ts`)
 when a runner connects and hourly. The keep list filters on `deletedAt`: a
 deleted task that had started is only soft-deleted, so it's still in the table.
 A pm worktree that outlives `PM_WORKTREE_TTL` is recreated at the same path by

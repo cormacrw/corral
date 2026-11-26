@@ -67,8 +67,8 @@ jobs:
       - name: Migrations match the schema
         run: |
           pnpm --filter @corral/db generate
-          git diff --exit-code --stat -- packages/db/migrations
-          test -z "$(git status --porcelain -- packages/db/migrations)"
+          git diff --exit-code --stat -- packages/backend/db/migrations
+          test -z "$(git status --porcelain -- packages/backend/db/migrations)"
 
       # The deployed database has already run every migration on main, so
       # changing one would leave it out of step with the schema. Add a new
@@ -79,7 +79,7 @@ jobs:
           base=$(git merge-base origin/main HEAD)
           if [ "$base" = "$(git rev-parse HEAD)" ]; then base=${{ github.event.before }}; fi
           git cat-file -e "$base^{commit}" 2>/dev/null || { echo "No earlier commit to compare with"; exit 0; }
-          changed=$(git diff --name-only --diff-filter=MDR "$base" HEAD -- 'packages/db/migrations/*.sql')
+          changed=$(git diff --name-only --diff-filter=MDR "$base" HEAD -- 'packages/backend/db/migrations/*.sql')
           if [ -n "$changed" ]; then
             echo "These migrations are already on main and must not change:"
             echo "$changed"

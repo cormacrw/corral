@@ -1,6 +1,6 @@
 # Task review endpoint
 
-`GET /epics/:id/review` (`apps/server/src/epic-review.ts`) returns `EpicReview`,
+`GET /epics/:id/review` (`apps/factory-svc/src/epic-review.ts`) returns `EpicReview`,
 what the human needs to judge a task as a whole. Nothing is stored: the PR,
 checks, target movement and diff are read live from GitHub on each request, so
 an offline runner is 503, as it is for `readPullRequest`. Actions stay on

@@ -1,6 +1,6 @@
 # Run timings
 
-The runner times every run with a `RunTimer` (`packages/factory-runner/src/run-timings.ts`)
+The runner times every run with a `RunTimer` (`apps/runner/src/factory/run-timings.ts`)
 and sends the result on `run.ended` as `timings`. The server stores it in the
 nullable `runs.timings` jsonb column and returns it on the run API. It is stored
 even when the run has already ended, because an accepted `report_outcome` ends

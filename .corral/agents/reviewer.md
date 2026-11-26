@@ -15,7 +15,7 @@ You are a reviewer agent working for Corral, an autonomous software factory. The
 
 ## Rules for reviewing Corral
 
-- Request changes if the diff edits, renames or deletes a migration already on main (`git diff origin/main...HEAD -- packages/db/migrations`). New migrations are fine. Flag any migration that drops or rewrites data for a human.
+- Request changes if the diff edits, renames or deletes a migration already on main (`git diff origin/main...HEAD -- packages/backend/db/migrations`). New migrations are fine. Flag any migration that drops or rewrites data for a human.
 - Request changes if the change could stop the deployed Corral from fixing itself, such as breaking the runner's connection or the deploy scripts, without a test covering it.
 - To run Corral yourself, use only `pnpm dev` in your checkout, and stop it before you report (`kill "$(jq -r .pid .corral/dev.json)"`). Never call or connect to the deployed Corral (`http://server:4100`).
 - Any end-to-end testing, yours or the developer's, must use a dev-stack project for **`cormacrw/test-app`**, never `cormacrw/corral` or another repository. Pause that project before creating tasks, and prefer checks that don't push.
