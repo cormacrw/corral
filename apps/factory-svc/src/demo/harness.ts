@@ -10,6 +10,7 @@ import type { CheckResult } from '../github.ts'
 import { answerSetupJob, FakeRunner, runStartHandled, type TurnJob } from '../fake-runner.ts'
 import { LONGEST_POLL_MS } from '../retries.ts'
 import type { Services } from '../services.ts'
+import type { Embeds } from '../embeds.ts'
 import { DemoGitHub, demoSha } from './demo-github.ts'
 
 // Drives a real server, on a real data dir, through the same flows the tests
@@ -52,7 +53,9 @@ export class Seeder {
     this.#concurrency = parts.concurrency
   }
 
-  static async open(dataDir: string, publicUrl: string): Promise<Seeder> {
+  // `embeds`: Reins, Library and the gateway, from whoever composes them
+  // (apps/demo-svc, the seed test)
+  static async open(dataDir: string, publicUrl: string, embeds: Embeds): Promise<Seeder> {
     const handle = await openDatabase(databaseLocation(undefined, dataDir))
     const events = new EventBus()
     const github = new DemoGitHub()
@@ -65,7 +68,8 @@ export class Seeder {
       github,
       publicUrl,
       now: () => new Date(Date.now() + clock.offsetMs),
-      listeners: [{ host: '127.0.0.1', port: 0 }]
+      listeners: [{ host: '127.0.0.1', port: 0 }],
+      embeds
     })
     // Every role and slot, so nothing waits on capacity while seeding
     const concurrency = await handle.db.select({ id: schema.agents.id, concurrency: schema.agents.concurrency }).from(schema.agents)
@@ -236,7 +240,7 @@ export class Seeder {
 
   // Run traffic goes to Factory, a turn's to Reins; each says when it's handled
   #handled(job: RunJob | TurnJob, type: 'run.started' | 'run.events' | 'run.ended'): Promise<void> {
-    if ('turn' in job) return this.services.reins!.turns.handled(job.runId, type === 'run.started' ? 'agent.started' : type === 'run.events' ? 'agent.events' : 'agent.ended')
+    if ('turn' in job) return this.services.reins!.turnHandled(job.runId, type === 'run.started' ? 'agent.started' : type === 'run.events' ? 'agent.events' : 'agent.ended')
     return type === 'run.started' ? runStartHandled(this.#events, job.runId) : this.services.runner.handled(job.runId, type)
   }
 

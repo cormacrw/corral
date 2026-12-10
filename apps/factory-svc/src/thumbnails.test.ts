@@ -34,7 +34,7 @@ describe.each(['pglite', 'postgres'] as const)('project thumbnails on %s', (driv
     expect(etag).toMatch(/^"[0-9a-f]{64}"$/)
     expect(first.headers.get('cache-control')).toBe('private, no-cache')
     const read = vi.spyOn(t.blobs, 'get')
-    const app = createApp({ ...t, events: t.bus })
+    const app = createApp({ ...t.deps })
     const revalidate = (tag: string) => app.request(path, { headers: { 'if-none-match': tag } })
     for (const tag of [etag, `W/${etag}`, `"other", ${etag}`, '*']) {
       const res = await revalidate(tag)

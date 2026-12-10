@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { AppDeps } from './app.ts'
 import { checkPmRouteCoverage, pmRouteExclusions, pmRouteTools } from './pm-route-coverage.ts'
 import { createServerApp } from './server.ts'
+import { libraryRoutes } from '@corral/library-svc'
+import { reinsRoutes } from '@corral/reins-svc'
 
 // Registration is synchronous and does not touch dependencies. Refuse any
 // accidental service access instead of starting a DB, runner or listener.
@@ -13,7 +15,11 @@ function registeredApp() {
   const inert = Object.fromEntries([
     'db', 'events', 'actor', 'runner', 'orchestrator', 'blobs', 'transcripts', 'plans', 'releaseNotes', 'mcp', 'gateway'
   ].map(key => [key, deps])) as unknown as AppDeps
-  return createServerApp(inert).app
+  // Reins' and Library's routes as the demo and tests embed them (D36, D38)
+  const unused = () => {
+    throw new Error('Route enumeration must not access services')
+  }
+  return createServerApp({ ...inert, reins: { routes: reinsRoutes(unused) }, library: { routes: libraryRoutes(unused) } } as unknown as AppDeps).app
 }
 
 describe('PM API route coverage', () => {

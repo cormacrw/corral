@@ -96,7 +96,7 @@ describe('resuming a paused task', () => {
   it('refuses anyone but a human', async () => {
     const { project, task } = await stopped()
     const [run] = await runsOf(task.id)
-    const agentApi = createApp({ ...t, events: t.bus, actor: { kind: 'agent', role: 'developer', runId: run!.id } })
+    const agentApi = createApp({ ...t.deps, actor: { kind: 'agent', role: 'developer', runId: run!.id } })
     const res = await agentApi.request(`/api/projects/${project.slug}/tasks/${task.number}/resume`, { method: 'POST' })
     expect(res.status).toBe(403)
     expect(await res.json()).toEqual({ error: { code: 'forbidden' } })

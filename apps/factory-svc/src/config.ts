@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 
 // Everything environment-specific comes from env vars (D12). The defaults are
 // for local development only; the Docker images set every value explicitly.
-interface ServerConfig {
+export interface ServerConfig {
   runnerToken: string | undefined
   runnerListen: { host: string, port: number } | undefined
   // The standalone Stable service, which runners dial instead of this server
@@ -18,18 +18,14 @@ interface ServerConfig {
   // registers its agent tools there with Stable (D37). Unset: other apps
   // don't get Factory's tools.
   factoryUrl: string | undefined
-  // The standalone MCP gateway (CORRAL_MCP_GATEWAY_URL, D37). Unset: this
-  // server serves /mcp itself, as in tests and the demo.
-  mcpGatewayUrl: string | undefined
   // Where agents outside Corral connect (CORRAL_MCP_URL), shown in Settings
   // → MCP: the public address once it's behind the tunnel. Unset: the
-  // gateway's own /mcp, or this server's.
+  // gateway's own /mcp (CORRAL_MCP_GATEWAY_URL, D37), or this server's when
+  // it's embedded (the demo).
   mcpUrl: string | undefined
-  // The standalone Reins server (D36), which needs the app token. Unset:
-  // Reins runs inside this process, as in tests and the demo.
+  // The Reins service (D36), which needs the app token. Factory needs it
+  // unless Reins is embedded (apps/demo-svc, tests).
   reinsUrl: string | undefined
-  // The standalone Library server (D38). Unset: Library runs inside this process.
-  libraryUrl: string | undefined
   // How long a conversation's CLI process outlives its turn, for embedded Reins
   warmSeconds: number
   // Holds pgdata/ and blobs/ (docs/architecture.md, Layout on disk)
@@ -69,12 +65,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   return {
     runnerToken,
     reinsUrl,
-    libraryUrl: env.CORRAL_LIBRARY_URL ? parseUrl('CORRAL_LIBRARY_URL', env.CORRAL_LIBRARY_URL) : undefined,
     warmSeconds: parseWarmSeconds(env.CORRAL_PM_WARM_SECONDS),
     stable: stableUrl ? { url: stableUrl, appToken: env.CORRAL_STABLE_APP_TOKEN! } : undefined,
     appToken: env.CORRAL_STABLE_APP_TOKEN || undefined,
     factoryUrl: env.CORRAL_FACTORY_URL ? parseUrl('CORRAL_FACTORY_URL', env.CORRAL_FACTORY_URL) : undefined,
-    mcpGatewayUrl: env.CORRAL_MCP_GATEWAY_URL ? parseUrl('CORRAL_MCP_GATEWAY_URL', env.CORRAL_MCP_GATEWAY_URL) : undefined,
     mcpUrl: mcpUrl(env),
     runnerListen: env.CORRAL_RUNNER_LISTEN ? parseListen(env.CORRAL_RUNNER_LISTEN) : undefined,
     dataDir: resolve(env.CORRAL_SERVER_DATA_DIR || join(homedir(), '.corral', 'server')),

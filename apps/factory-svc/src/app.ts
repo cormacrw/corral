@@ -7,7 +7,6 @@ import {
   AVATAR_MAX_BYTES,
   SSE_HEARTBEAT_MS,
   FACTORY_ENDPOINTS,
-  type RunEvent,
   type ApiErrorBody,
   type ServerEvent
 } from '@corral/contracts'
@@ -17,11 +16,10 @@ import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { streamSSE } from 'hono/streaming'
 import { registerEndpoints } from '@corral/contracts/endpoint-routes'
-import type { Reins } from '@corral/reins-svc'
 import { apiTiming, type PerformanceSamples } from './performance.ts'
 import { ApiFailure, fromDatabaseError, notFound, requireHuman } from './errors.ts'
-import type { Library } from '@corral/library-svc'
-import type { McpGateway } from '@corral/mcp-svc'
+import type { EmbeddedApp } from '@corral/stable/embed'
+import type { EmbeddedGateway, EmbeddedReins } from './embeds.ts'
 import type { McpTokens } from '@corral/mcp-tokens'
 import { checkThumbnail, readThumbnail, thumbnailHash } from './thumbnails.ts'
 import { byteRange } from './byte-range.ts'
@@ -93,13 +91,12 @@ export interface AppDeps {
   blobs: BlobStore
   transcripts: Transcripts
   releaseNotes: ReleaseNotes
-  // Reins in this process, when CORRAL_REINS_URL is unset (D36)
-  reins: Reins | null
-  // Library in this process, when CORRAL_LIBRARY_URL is unset (D38)
-  library: Library | null
+  // Reins (D36) and Library (D38) in this process, when they're embedded
+  reins: EmbeddedReins | null
+  library: EmbeddedApp | null
   // Tokens for agents outside Corral, and the gateway they connect to (D37)
   mcp: McpTokens
-  gateway: Pick<McpGateway, 'handle'> | null
+  gateway: Pick<EmbeddedGateway, 'handle'> | null
 }
 
 const taskNumber = (value: string) => {
@@ -401,9 +398,9 @@ export function createApp({ db, events, actor, runner, orchestrator, github, blo
     'GET /runs/:id': ({ params }) => getRun(db, params.id),
     // A Reins turn's too, while the web still asks here for them (D36)
     'GET /runs/:id/transcript': async ({ params }) => await readRunTranscript(db, transcripts, params.id).catch(async (error: unknown) => {
-      const turn = error instanceof ApiFailure && error.status === 404 ? await reins?.turns.find(params.id).catch(() => null) : null
+      const turn = error instanceof ApiFailure && error.status === 404 ? await reins?.turnEvents(params.id) : null
       if (!turn) throw error
-      return turn.events as RunEvent[]
+      return turn
     }),
     'POST /runs/:id/stop': async ({ params }) => {
       await orchestrator.human.stopRun(params.id, actor)

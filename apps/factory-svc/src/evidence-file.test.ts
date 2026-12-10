@@ -17,7 +17,7 @@ describe('evidence file byte ranges', () => {
 
   beforeAll(async () => {
     t = await createTestApp('pglite')
-    app = createApp({ ...t, events: t.bus })
+    app = createApp({ ...t.deps })
     const project = await t.createProject({ repository: 'cormacrw/test-app' })
     await t.request('PATCH', `/api/projects/${project.slug}`, { paused: true })
     const task = await t.createTask(project.slug)

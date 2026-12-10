@@ -13,7 +13,8 @@
     "./events": "./src/events.ts",
     "./tools": "./src/tools.ts",
     "./agent": "./src/agent.ts",
-    "./agent-contract": "./src/agent-contract.ts"
+    "./agent-contract": "./src/agent-contract.ts",
+    "./embed": "./src/embed.ts"
   },
   "scripts": {
     "lint": "eslint .",

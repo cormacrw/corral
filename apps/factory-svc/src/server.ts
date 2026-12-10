@@ -7,8 +7,6 @@ import { Hono } from 'hono'
 import type { AddressInfo } from 'node:net'
 import { createApp, type AppDeps } from './app.ts'
 import { FACTORY_LINK_PATH } from '@corral/contracts/app-links'
-import { reinsRoutes } from '@corral/reins-svc'
-import { libraryRoutes } from '@corral/library-svc'
 import { FACTORY_TOOLS_APP } from './factory-tools.ts'
 import { reinsLinkRoutes } from './reins-link-routes.ts'
 
@@ -17,12 +15,6 @@ interface ListenerOptions {
   runnerOnly?: boolean | undefined
   joinUrl?: string | undefined
   stableLinked?: boolean | undefined
-  // Reins runs standalone (CORRAL_REINS_URL), so this server doesn't serve /api/reins
-  reinsLinked?: boolean | undefined
-  // The MCP gateway runs on its own (apps/mcp-svc), so this server doesn't serve /mcp
-  mcpLinked?: boolean | undefined
-  // Library runs on its own (CORRAL_LIBRARY_URL), so this server doesn't serve /api/library
-  libraryLinked?: boolean | undefined
   // The token every Corral app shares (CORRAL_STABLE_APP_TOKEN): other apps
   // call Factory's agent tools with it. Without one they're refused.
   appToken?: string | undefined
@@ -83,29 +75,15 @@ export function createServerApp(deps: AppDeps, options: ListenerOptions = {}) {
   if (!options.runnerOnly) {
     // Factory's tools for any app's agent (D36), read once a call comes in
     root.route('/api/agent-tools', appToolRoutes(FACTORY_TOOLS_APP, () => deps.orchestrator.appTools, options.appToken))
-    // The MCP gateway for agents outside Corral (D37), which checks its own tokens
-    if (!options.mcpLinked) {
-      root.all('/mcp', (context) => {
-        if (!deps.gateway) throw new Error('The MCP gateway is not served by this server')
-        return deps.gateway.handle(context.req.raw)
-      })
-    }
+    // The MCP gateway for agents outside Corral (D37), when it's embedded;
+    // it checks its own tokens
+    const { gateway } = deps
+    if (gateway) root.all('/mcp', context => gateway.handle(context.req.raw))
     // What standalone Reins asks of Factory about its conversations (D36)
     root.route(FACTORY_LINK_PATH, reinsLinkRoutes(() => deps.orchestrator.forReins, options.appToken))
-    // Reins in this process unless it runs standalone (D36), as Stable is above
-    if (!options.reinsLinked) {
-      root.route('/', reinsRoutes(() => {
-        if (!deps.reins) throw new Error('Reins is not embedded in this server')
-        return deps.reins
-      }, { appToken: options.appToken }))
-    }
-    // Library in this process unless it runs standalone (D38)
-    if (!options.libraryLinked) {
-      root.route('/', libraryRoutes(() => {
-        if (!deps.library) throw new Error('Library is not embedded in this server')
-        return deps.library
-      }))
-    }
+    // Reins (D36) and Library (D38), when they're embedded (embeds.ts)
+    if (deps.reins) root.route('/', deps.reins.routes)
+    if (deps.library) root.route('/', deps.library.routes)
     root.route('/', createApp(deps))
   }
 

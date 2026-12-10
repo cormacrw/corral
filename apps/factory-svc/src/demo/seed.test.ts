@@ -6,13 +6,14 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { DemoGitHub } from './demo-github.ts'
 import { Seeder } from './harness.ts'
+import { testEmbeds } from '../test-app.ts'
 import { seedDemo } from './scenarios.ts'
 
 // The demo is told through the real flows, so a change to one can break it.
 // This runs the whole story and checks the states the demo promises.
 it('seeds every board state, the Inbox items and a GitHub that reloads', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'corral-demo-test-'))
-  const seeder = await Seeder.open(dir, 'http://corral.test')
+  const seeder = await Seeder.open(dir, 'http://corral.test', testEmbeds())
   try {
     await seedDemo(seeder)
     const statuses = (await seeder.db.select({ status: schema.tasks.status }).from(schema.tasks)).map(r => r.status)

@@ -2,6 +2,9 @@
   "name": "@corral/factory-svc",
   "private": true,
   "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "scripts": {
     "dev": "node --watch src/main.ts",
     "start": "node src/main.ts",
@@ -15,10 +18,7 @@
     "@corral/contracts": "workspace:*",
     "@corral/core": "workspace:*",
     "@corral/db": "workspace:*",
-    "@corral/library-svc": "workspace:*",
-    "@corral/mcp-svc": "workspace:*",
     "@corral/mcp-tokens": "workspace:*",
-    "@corral/reins-svc": "workspace:*",
     "@corral/stable": "workspace:*",
     "@corral/stable-protocol": "workspace:*",
     "@hono/node-server": "^2.1.5",
@@ -30,8 +30,11 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@corral/library-svc": "workspace:*",
+    "@corral/mcp-svc": "workspace:*",
+    "@corral/reins-svc": "workspace:*",
     "@corral/tsconfig": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@types/node": "catalog:",
     "@types/ws": "^8.18.2",
     "eslint": "catalog:",

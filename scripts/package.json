@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "lint": "eslint . && node check-cycles.ts",
+    "lint": "eslint . && node check-cycles.ts && node check-boundaries.ts",
     "typecheck": "tsc",
     "test": "vitest run"
   },

@@ -1,10 +1,10 @@
 // `pnpm seed:demo`: builds a demo data dir with projects, tasks in every
 // state, Inbox items, Plan conversations and agent history, by driving the
-// real server through its flows (harness.ts). `pnpm dev:demo` runs it on first
-// start. The finished dir is moved into place at the end, so an interrupted
+// real server through its flows (apps/factory-svc/src/demo/harness.ts).
+// `pnpm dev:demo` runs it on first start. The finished dir is moved into place at the end, so an interrupted
 // seed never leaves half a demo behind.
 //
-//   node apps/factory-svc/src/demo/seed.ts [--data-dir <dir>] [--force]
+//   node apps/demo-svc/src/seed.ts [--data-dir <dir>] [--force]
 //
 // The default dir is .corral/demo/server in this checkout. --force replaces
 // an existing demo there.
@@ -13,10 +13,10 @@ import { mkdir, rename, rm } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { DEV_INSTANCE_FILE, type DevInstance } from '@corral/contracts'
-import { Seeder } from './harness.ts'
-import { seedDemo } from './scenarios.ts'
+import { Seeder, seedDemo } from '@corral/factory-svc'
+import { demoEmbeds } from './embeds.ts'
 
-const root = resolve(import.meta.dirname, '..', '..', '..', '..')
+const root = resolve(import.meta.dirname, '..', '..', '..')
 const { values } = parseArgs({ options: { 'data-dir': { type: 'string' }, 'force': { type: 'boolean', default: false } } })
 const dataDir = resolve(values['data-dir'] ?? join(root, '.corral', 'demo', 'server'))
 const building = `${dataDir}.seeding`
@@ -58,7 +58,7 @@ function isRunning(pid: number): boolean {
 const started = performance.now()
 await rm(building, { recursive: true, force: true })
 await mkdir(building, { recursive: true })
-const seeder = await Seeder.open(building, process.env.CORRAL_PUBLIC_URL || 'http://localhost:3000')
+const seeder = await Seeder.open(building, process.env.CORRAL_PUBLIC_URL || 'http://localhost:3000', demoEmbeds)
 try {
   await seedDemo(seeder)
   seeder.github.save(building)

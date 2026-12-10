@@ -1,0 +1,27 @@
+{
+  "name": "@corral/demo-svc",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/main.ts",
+    "start": "node src/main.ts",
+    "seed": "node src/seed.ts --force",
+    "lint": "eslint .",
+    "typecheck": "tsc",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@corral/contracts": "workspace:*",
+    "@corral/factory-svc": "workspace:*",
+    "@corral/library-svc": "workspace:*",
+    "@corral/mcp-svc": "workspace:*",
+    "@corral/reins-svc": "workspace:*"
+  },
+  "devDependencies": {
+    "@corral/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

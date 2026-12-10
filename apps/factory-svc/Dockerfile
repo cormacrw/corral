@@ -10,9 +10,6 @@ WORKDIR /app
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY patches patches
 COPY packages/shared/tsconfig/package.json packages/shared/tsconfig/
-COPY apps/library-svc/package.json apps/library-svc/
-COPY apps/mcp-svc/package.json apps/mcp-svc/
-COPY apps/reins-svc/package.json apps/reins-svc/
 COPY packages/backend/app-tools/package.json packages/backend/app-tools/
 COPY packages/backend/db/package.json packages/backend/db/
 COPY packages/backend/mcp-tokens/package.json packages/backend/mcp-tokens/
@@ -25,9 +22,6 @@ COPY apps/factory-svc/package.json apps/factory-svc/
 RUN --mount=type=cache,id=corral-pnpm,target=/pnpm/store,sharing=locked \
   pnpm install --store-dir /pnpm/store --frozen-lockfile --prod --filter @corral/factory-svc...
 
-COPY apps/library-svc apps/library-svc
-COPY apps/mcp-svc apps/mcp-svc
-COPY apps/reins-svc apps/reins-svc
 COPY packages/backend/app-tools packages/backend/app-tools
 COPY packages/backend/db packages/backend/db
 COPY packages/backend/mcp-tokens packages/backend/mcp-tokens

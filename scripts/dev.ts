@@ -7,11 +7,12 @@
 // They share one Corral database (D35): an embedded Postgres kept in
 // .corral/postgres, started here and stopped with the rest.
 //
-// `pnpm dev:demo` (`--demo`) runs web and server on a seeded demo instead:
-// data in .corral/demo/server, seeded on first start (`--reseed` starts
-// over), a saved fake GitHub and, instead of the runner, a demo one that
-// only answers the PM with a note, so no agent ever starts
-// (apps/factory-svc/src/demo/seed.ts). Stable runs inside the server there.
+// `pnpm dev:demo` (`--demo`) runs web and apps/demo-svc on a seeded demo
+// instead: every service in one process (Factory with Stable, Reins, Library
+// and the MCP gateway embedded), data in .corral/demo/server, seeded on first
+// start (`--reseed` starts over), a saved fake GitHub and, instead of the
+// runner, a demo one that only answers the PM with a note, so no agent ever
+// starts (apps/demo-svc/src/seed.ts).
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -93,7 +94,7 @@ const env = {
 }
 
 if (demo && (reseed || !existsSync(demoDataDir))) {
-  const seed = spawnSync(process.execPath, [join(root, 'apps', 'factory-svc', 'src', 'demo', 'seed.ts'), '--data-dir', demoDataDir, '--force'], { cwd: root, env: { ...env, CORRAL_DEMO_SEEDING_FOR_DEV: '1' }, stdio: 'inherit' })
+  const seed = spawnSync(process.execPath, [join(root, 'apps', 'demo-svc', 'src', 'seed.ts'), '--data-dir', demoDataDir, '--force'], { cwd: root, env: { ...env, CORRAL_DEMO_SEEDING_FOR_DEV: '1' }, stdio: 'inherit' })
   if (seed.status !== 0) process.exit(seed.status ?? 1)
 }
 
@@ -114,7 +115,9 @@ await mkdir(instanceDir, { recursive: true })
 await writeFile(join(root, DEV_INSTANCE_FILE), JSON.stringify(instance, null, 2) + '\n')
 console.log(`corral dev${demo ? ' (demo)' : ''}: web ${instance.webUrl}, server ${serverUrl}${stableUrl ? `, Stable ${stableUrl}` : ''}${reinsUrl ? `, Reins ${reinsUrl}` : ''}${libraryUrl ? `, Library ${libraryUrl}` : ''}${mcpUrl ? `, MCP ${mcpUrl}/mcp` : ''} (details in .corral/dev.json)`)
 
-const turbo = spawn('turbo', ['run', 'dev', ...(demo ? ['--filter=!@corral/runner', '--filter=!@corral/stable-svc', '--filter=!@corral/reins-svc', '--filter=!@corral/library-svc', '--filter=!@corral/mcp-svc'] : []), ...turboArgs], { cwd: root, env, stdio: 'inherit' })
+// The demo's one process replaces every service's own
+const skipped = demo ? ['runner', 'factory-svc', 'stable-svc', 'reins-svc', 'library-svc', 'mcp-svc'] : ['demo-svc']
+const turbo = spawn('turbo', ['run', 'dev', ...skipped.map(name => `--filter=!@corral/${name}`), ...turboArgs], { cwd: root, env, stdio: 'inherit' })
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => turbo.kill(signal))
 }
