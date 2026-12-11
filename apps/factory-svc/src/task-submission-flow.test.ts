@@ -36,11 +36,50 @@ async function assigned(task: Created, role: RunJob['role'], s = runner) {
   return (await s.next('run.assign', m => 'taskId' in m.job && m.job.taskId === task.id && m.job.role === role)).job as RunJob & { branch: string, baseBranch: string, integrationProtocol?: number }
 }
 
-async function submit(job: RunJob, repository: string, task: Created, head: string, base = 'epic-tip', outcome = 'commit_submitted', s = runner) {
+async function submit(job: RunJob, repository: string, task: Created, head: string, base = 'epic-tip', outcome = 'commit_submitted', s = runner, extra: Record<string, unknown> = {}) {
   t.github.setBranch(repository, (job as { branch: string }).branch, head)
   for (const c of task.acceptanceCriteria) await s.call(job.runId, job.leaseEpoch, 'attach_evidence', { criterionId: c.id, kind: 'note', note: `Evidence for ${head}` })
-  return s.call(job.runId, job.leaseEpoch, 'report_outcome', { outcome, note: 'Implemented it', summary: 'The change', headSha: head, baseSha: base })
+  return s.call(job.runId, job.leaseEpoch, 'report_outcome', { outcome, note: 'Implemented it', summary: 'The change', headSha: head, baseSha: base, ...extra })
 }
+
+const conflictFix = (review: 'trivial' | 'needs_review') => ({ review, behaviourChanged: false, conflictedFiles: ['app.ts'] })
+
+// An approved subtask sent back after its task's branch moved from epic-tip to
+// epic-tip-2, with a conflict in app.ts
+async function conflictRound() {
+  const { project, task } = await epicTask()
+  const dev = await assigned(task, 'developer')
+  await submit(dev, project.repository, task, 'head-1')
+  const review = await assigned(task, 'reviewer')
+  await runner.call(review.runId, review.leaseEpoch, 'report_outcome', verdict(task, 'approved', 'head-1'))
+  await t.db.update(schema.tasks).set({ status: 'in_progress', rebaseOnly: true, approvedHeadSha: 'head-1' }).where(eq(schema.tasks.id, task.id))
+  t.github.setBranch(project.repository, dev.baseBranch, 'epic-tip-2')
+  const file = (filename: string, patch: string) => ({ filename, status: 'modified', sha: patch, additions: 1, deletions: 0, patch })
+  t.github.setComparison('epic-tip-2', 'head-1', { mergeBase: 'epic-tip', files: [file('a.ts', '+a'), file('app.ts', '+mine')] })
+  t.github.setComparison('epic-tip', 'epic-tip-2', { mergeBase: 'epic-tip', files: [file('app.ts', '+theirs')] })
+  return { project, task, rebase: await assigned(task, 'developer'), setRebased: (files: ReturnType<typeof file>[]) => t.github.setComparison('epic-tip-2', 'head-2', { mergeBase: 'epic-tip-2', files }), file }
+}
+
+it('carries approval through a conflict fix the server confirms touched only the conflicted files', async () => {
+  const { project, task, rebase, setRebased, file } = await conflictRound()
+  expect(rebase.prompt).toContain('conflictedFiles')
+  setRebased([file('a.ts', '+a'), file('app.ts', '+mine and theirs')])
+  expect(await submit(rebase, project.repository, task, 'head-2', 'epic-tip-2', 'commit_submitted', runner, { review: 'trivial' })).toMatchObject({ ok: false, error: expect.stringContaining('conflictedFiles') })
+  expect(await submit(rebase, project.repository, task, 'head-2', 'epic-tip-2', 'commit_submitted', runner, conflictFix('trivial'))).toMatchObject({ ok: true })
+
+  expect(await row(task)).toMatchObject({ status: 'ready_to_merge', headSha: 'head-2' })
+  expect(await t.db.select().from(schema.taskSubmissions).where(eq(schema.taskSubmissions.taskId, task.id)).orderBy(schema.taskSubmissions.sequence)).toMatchObject([{ agentApprovedHeadSha: 'head-1' }, { agentApprovedHeadSha: 'head-2' }])
+  await t.orchestrator.scheduler.schedule()
+  expect(await t.db.select().from(schema.runs).where(eq(schema.runs.taskId, task.id))).toHaveLength(3)
+})
+
+it('sends a conflict fix to review when it changed more than the conflicted files', async () => {
+  const { project, task, rebase, setRebased, file } = await conflictRound()
+  setRebased([file('a.ts', '+a, reworked'), file('app.ts', '+mine and theirs')])
+  expect(await submit(rebase, project.repository, task, 'head-2', 'epic-tip-2', 'commit_submitted', runner, conflictFix('trivial'))).toMatchObject({ ok: true })
+  expect(await row(task)).toMatchObject({ status: 'agent_review', headSha: 'head-2' })
+  expect((await assigned(task, 'reviewer')).headSha).toBe('head-2')
+})
 
 const verdict = (task: Created, outcome: string, headSha: string) => ({
   outcome, summary: 'Checked', headSha, criteria: task.acceptanceCriteria.map(c => ({ criterionId: c.id, met: outcome === 'approved', note: 'Checked' }))
@@ -110,7 +149,7 @@ it('binds an approved rebase review to the new commit and carries the approval t
 
   const rebase = await assigned(task, 'developer')
   expect(rebase.prompt).toContain('commit_submitted')
-  await submit(rebase, project.repository, task, 'head-2')
+  await submit(rebase, project.repository, task, 'head-2', 'epic-tip', 'commit_submitted', runner, conflictFix('needs_review'))
   const check = await assigned(task, 'reviewer')
   const report = { outcome: 'approved', summary: 'The resolution holds', headSha: 'head-2' }
   expect(await runner.call(check.runId, check.leaseEpoch, 'report_outcome', { ...report, headSha: 'head-1' })).toMatchObject({ ok: false, error: expect.stringContaining('the submitted commit is head-2') })
@@ -132,7 +171,7 @@ it('leaves a human check open through a rebase review, for the task approval', a
   expect(await row(task)).toMatchObject({ status: 'ready_to_merge' })
   await t.db.update(schema.tasks).set({ status: 'in_progress', rebaseOnly: true, approvedHeadSha: 'head-1' }).where(eq(schema.tasks.id, task.id))
 
-  await submit(await assigned(task, 'developer'), project.repository, task, 'head-2')
+  await submit(await assigned(task, 'developer'), project.repository, task, 'head-2', 'epic-tip', 'commit_submitted', runner, conflictFix('needs_review'))
   const check = await assigned(task, 'reviewer')
   expect(await runner.call(check.runId, check.leaseEpoch, 'report_outcome', { outcome: 'approved', summary: 'The resolution holds', headSha: 'head-2' })).toMatchObject({ ok: true })
   expect(await row(task)).toMatchObject({ status: 'ready_to_merge', rebaseOnly: false, headSha: 'head-2' })

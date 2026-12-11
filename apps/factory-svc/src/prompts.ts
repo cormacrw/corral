@@ -674,9 +674,7 @@ function rebaseDeveloperPrompt(task: PromptTask, agentName: string): string {
 - ${NO_PUSH} Corral pushes with --force-with-lease.
 ${WORK_NOTE}
 - ${HUMAN_DECISIONS_NOTE}
-- ${task.prFree
-  ? `Report \`${outcome('commit_submitted')}\`.`
-  : `Report \`${outcome('pr_rebased')}\` with \`conflictedFiles\`: a non-empty list of every file in which you resolved a conflict, \`behaviourChanged\`: \`true\` if the resolution changes what the code does, otherwise \`false\`, and \`review\`: \`trivial\` only if the resolution just combines both sides with no new logic, renames or behaviour changes; otherwise choose \`needs_review\`. The server checks a \`trivial\` choice with \`behaviourChanged: false\`: if only the conflicted files changed and no project doc moved on the base, the approval carries over without a review. Anything else goes to Agent review.`}
+- Report \`${outcome(task.prFree ? 'commit_submitted' : 'pr_rebased')}\` with \`conflictedFiles\`: a non-empty list of every file in which you resolved a conflict, \`behaviourChanged\`: \`true\` if the resolution changes what the code does, otherwise \`false\`, and \`review\`: \`trivial\` only if the resolution just combines both sides with no new logic, renames or behaviour changes; otherwise choose \`needs_review\`. The server checks a \`trivial\` choice with \`behaviourChanged: false\`: if only the conflicted files changed and no project doc moved on the base, the approval carries over without a review. Anything else goes to Agent review.
 - Include a summary naming every conflicted file and how each was resolved, and a one-line note naming the conflicted files and their resolutions.
 - ${STUCK_RULE}
 - ${ALWAYS_REPORT}`),
