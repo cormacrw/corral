@@ -103,6 +103,9 @@ interface Runner {
   connection: number
   status: Status
   apps: Record<string, { toolContract: string, activeRuns: ActiveRun[] }>
+  // What apps sent while they reconciled this connection (a run.stop for a
+  // run they don't know), delivered right after the welcome
+  held?: { app: string, message: unknown }[]
 }
 
 interface App {
@@ -349,6 +352,7 @@ export class StableHub implements ToolRegistry {
       socket,
       connection,
       apps,
+      held: [],
       status: {
         id: runnerId,
         name: message.name,
@@ -386,6 +390,9 @@ export class StableHub implements ToolRegistry {
     runner.status.online = true
     const reasons = Object.fromEntries([...this.#apps].map(([name, app]) => [name, { toolContractReason: toolContractReason(apps[name]?.toolContract, app.toolContract) }]))
     this.#send(runner, { type: 'welcome', runnerId, commit: this.commit, draining: runner.status.draining, updateRequested: runner.status.updateRequested, apps: reasons, ...(credential && { credential }) })
+    const held = runner.held ?? []
+    delete runner.held
+    for (const { app, message } of held) this.#send(runner, { type: 'app', app, message })
     this.#publish()
   }
 
@@ -488,7 +495,12 @@ export class StableHub implements ToolRegistry {
 
   #sendApp(app: string, runnerId: string, message: unknown): boolean {
     const runner = this.#runners.get(runnerId)
-    if (!runner?.socket || !runner.status.online) return false
+    if (!runner?.socket) return false
+    if (!runner.status.online) {
+      if (!runner.held) return false
+      runner.held.push({ app, message })
+      return true
+    }
     return this.#send(runner, { type: 'app', app, message })
   }
 
