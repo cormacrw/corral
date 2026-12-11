@@ -8,6 +8,7 @@ import { activeOperation, beginOperation, countsAsFailure, endedBy, endingText, 
 import { lockTask } from './task-rows.ts'
 import { applyTransition, recordTaskMerged } from './tasks.ts'
 import { ciFailed, settleTask, type ServerChange } from './task-settle.ts'
+import { Backoff, LONGEST_POLL_MS } from './retries.ts'
 import { addCommentWithTransition } from './comments.ts'
 
 const { epics, projects, taskIntegrationOperations: operations, taskSubmissions: submissions, tasks } = schema
@@ -23,6 +24,8 @@ const MAX_OPERATIONS_PER_PASS = 5
 // such a commit (a PR-only workflow, say), and is left to the epic PR's merge gate
 const CHECK_APPEAR_MS = 3 * 60_000
 const CHECK_FINISH_MS = 60 * 60_000
+// How often a candidate's checks are read, at first and at most
+const CHECK_POLL_MS = 30_000
 
 interface IntegrationDeps extends BranchWriterDeps {
   // Rebases the epic branch between integrations, at its checkpoint
@@ -45,9 +48,11 @@ export class TaskIntegrator {
   // Operations whose candidate is waiting on CI or a pause, neither of which
   // needs a remote read. The push's compare-and-swap catches a branch that moved.
   #awaitingChecks = new Set<string>()
+  #checkPoll: Backoff
 
   constructor(deps: IntegrationDeps) {
     this.#d = deps
+    this.#checkPoll = new Backoff(CHECK_POLL_MS, LONGEST_POLL_MS, () => this.#now())
   }
 
   #now(): Date {
@@ -153,7 +158,11 @@ export class TaskIntegrator {
   async #step(operation: OperationRow): Promise<boolean> {
     const ctx = await this.#context(operation)
     if (operation.state === 'pending') return this.#prepare(operation, ctx)
-    if (operation.state === 'running' && this.#awaitingChecks.has(operation.id)) return this.#gate(operation, ctx)
+    if (operation.state === 'running' && this.#awaitingChecks.has(operation.id)) {
+      // Waiting on CI: GitHub is read less often the longer it takes
+      if (!this.#checkPoll.due(operation.id)) return false
+      return this.#gate(operation, ctx)
+    }
     return this.#reconcile(operation, ctx)
   }
 
@@ -223,10 +232,12 @@ export class TaskIntegrator {
     const verdict = await this.#checks(project, operation)
     if (verdict.state === 'waiting') {
       this.#awaitingChecks.add(operation.id)
+      this.#checkPoll.later(operation.id)
       return false
     }
     if (this.#d.gate.halted) return false
     this.#awaitingChecks.delete(operation.id)
+    this.#checkPoll.clear(operation.id)
     if (verdict.state === 'failed') {
       await this.#fail(operation, ctx, `Required checks failed on candidate ${operation.resultHeadSha}: ${verdict.checks.map(c => c.name).join(', ')}`)
       await this.#settle(task.id, await ciFailed(db, task.id, verdict.checks, task.headSha, 'CI failed on this task\'s work applied to the task\'s branch, which has not moved. Fix it and report commit_submitted.'))
@@ -345,6 +356,7 @@ export class TaskIntegrator {
 
   async #finish(operation: OperationRow, ctx: Context): Promise<void> {
     this.#awaitingChecks.delete(operation.id)
+    this.#checkPoll.clear(operation.id)
     if (ctx.project.requiredChecks.length === 0) return
     await this.#d.github.deleteBranch(ctx.project.repository, candidateRef(operation)).catch(error => console.error(`Could not delete ${candidateRef(operation)}`, error))
   }

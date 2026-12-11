@@ -104,7 +104,8 @@ const row = async (task: { id: string }) => (await t.db.select().from(schema.tas
 const submission = async (task: { submissionId: string }) => (await t.db.select().from(schema.taskSubmissions).where(eq(schema.taskSubmissions.id, task.submissionId)))[0]!
 const ops = (epicId: string) => t.db.select().from(schema.taskIntegrationOperations).where(eq(schema.taskIntegrationOperations.epicId, epicId)).orderBy(schema.taskIntegrationOperations.leaseEpoch)
 const trailers = async (branch: string, id: string) => (await git('log', '--format=%H', '--fixed-strings', `--grep=Corral-Submission: ${id}`, branch)).split('\n').filter(Boolean)
-const tick = () => t.orchestrator.mergePass()
+// Each pass a poll apart, as the orchestrator's passes are once CI is slow
+const tick = () => t.mergePass()
 
 it('puts two concurrently approved tasks on the task\'s branch once each, neither overwriting the other', async () => {
   const epic = await createEpic()
@@ -266,6 +267,22 @@ it('checks the exact candidate on CI: a failure sends the task back and the bran
   expect((await ops(epic.id))[0]).toMatchObject({ state: 'failed' })
   expect(await git('rev-parse', epic.branch)).toBe(epic.base)
   await expect(git('rev-parse', '--verify', '--quiet', `refs/heads/corral/candidates/${op!.id}`)).rejects.toThrow()
+})
+
+it('reads a slow candidate\'s checks less often the longer they take', async () => {
+  await t.db.update(schema.projects).set({ requiredChecks: ['ci'] }).where(eq(schema.projects.id, project.id))
+  const epic = await createEpic()
+  await approved(epic, 'a.txt')
+  await tick()
+  const candidate = (await ops(epic.id))[0]!.resultHeadSha!
+  t.github.setChecks(candidate, [{ name: 'ci', conclusion: 'pending', url: null }])
+  const reads = () => t.github.calls.filter(c => c.method === 'checks' && c.args[1] === candidate).length
+  const before = reads()
+  // Passes as often as the orchestrator ticks, with the clock barely moving
+  for (let n = 0; n < 4; n++) await t.orchestrator.mergePass()
+  expect(reads()).toBe(before)
+  await tick()
+  expect(reads()).toBe(before + 1)
 })
 
 it('integrates once CI passes the candidate', async () => {
