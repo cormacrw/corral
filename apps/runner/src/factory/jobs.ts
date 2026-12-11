@@ -117,8 +117,9 @@ type GitHubResult = Extract<SetupJobResult, { kind: 'github' }>
 
 const MAX_LOG_HEADER_CHARS = 64 * 1024
 
+// A REST path, or `graphql`, which gh sends to the host's GraphQL endpoint
 function assertGitHubPath(path: string): void {
-  if (!path.startsWith('/')) throw new Error(`Invalid GitHub API path: ${path}`)
+  if (path !== 'graphql' && !path.startsWith('/')) throw new Error(`Invalid GitHub API path: ${path}`)
 }
 
 // One GitHub REST call through `gh api`, returning the status and JSON body.

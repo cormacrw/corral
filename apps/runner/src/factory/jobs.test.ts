@@ -149,6 +149,13 @@ case "$*" in *--allow-escape-sequences*) ;; *)
 esac
 cat '\${LOG}'`
 
+  it('sends GraphQL to gh as graphql, and refuses other paths without a leading slash', async () => {
+    await fakeGh(`printf 'HTTP/2.0 200 OK\\r\\nContent-Type: application/json\\r\\n\\r\\n'
+printf '{"endpoint":"%s"}' "$(eval echo \\\${$#})"`)
+    expect(await githubRequest('POST', 'graphql', { query: '{ viewer { login } }' })).toEqual({ kind: 'github', status: 200, body: { endpoint: 'graphql' } })
+    await expect(githubRequest('GET', 'repos/a/b')).rejects.toThrow('Invalid GitHub API path')
+  })
+
   it('reads a log that gh refuses to print unless told to, and only a log', async () => {
     const log = join(root, 'log')
     await writeFile(log, '\u001B[31mFAIL\u001B[0m a.test.ts\n##[error]Process completed with exit code 1.\n')
