@@ -17,7 +17,7 @@ import { runUsage } from '../usage.ts'
 import { errorText } from '../util.ts'
 import { WarmSessions, type WarmSession } from '../warm-sessions.ts'
 import { TurnTools } from './tools.ts'
-import { prepareWorkspace, releaseWorkspace, spoolDir, turnPaths, type TurnPaths } from './workspace.ts'
+import { prepareWorkspace, releaseWorkspace, spoolDir, sweepIdleWorkspaces, turnPaths, type TurnPaths } from './workspace.ts'
 
 // An app's agent turns on this runner (D36, docs/reins.md §1): start, run the
 // CLI one-shot or in a warm session kept per warm key, serve the turn's tools,
@@ -26,6 +26,9 @@ import { prepareWorkspace, releaseWorkspace, spoolDir, turnPaths, type TurnPaths
 // the prompt, instructions and tools, and gets the transcript back.
 
 type StopReason = 'stopped' | 'timed_out' | 'runner_shutdown'
+
+// How often a turn's start sweeps the app's idle folders
+const SWEEP_EVERY_MS = 60 * 60_000
 type TurnPhase = 'workspace_prepare' | 'agent_cold_start' | 'agent_resume' | 'agent_warm_turn'
 type TurnTraffic = Extract<AgentRunnerMessage, { type: 'agent.started' | 'agent.events' | 'agent.ended' }>
 type UsageEvent = Extract<RunEvent, { type: 'usage' }>
@@ -82,6 +85,9 @@ export class AgentTurns {
   #tools: TurnTools
   #warm = new WarmSessions<Turn>()
   #turns = new Map<string, Turn>()
+  #lastSweep = 0
+  // A sweep under way; turns wait for it before touching their folders
+  #sweeping: Promise<void> = Promise.resolve()
 
   constructor(app: string, options: AgentTurnsOptions) {
     this.#app = app
@@ -150,6 +156,7 @@ export class AgentTurns {
       unregisterTools: null
     }
     this.#turns.set(start.turnId, turn)
+    this.#sweep()
     void this.#options.channel.refreshUpdateStatus()
     this.#run(turn).catch((error: unknown) => this.#end(turn, { kind: 'error', message: errorText(error) }))
   }
@@ -170,6 +177,15 @@ export class AgentTurns {
     for (const turn of live) this.stop(turn.turnId, 'runner_shutdown', 'The runner is shutting down')
     await Promise.all([...live.map(turn => turn.process?.exited), this.#warm.killAll()])
     for (const turn of live) this.#end(turn, stopExit(turn))
+  }
+
+  #sweep(): void {
+    const now = Date.now()
+    if (now - this.#lastSweep < SWEEP_EVERY_MS) return
+    this.#lastSweep = now
+    const inUse = (path: string) => [...this.#turns.values()].some(turn => turn.paths.cwd === path || turn.paths.scratchDir === path)
+    this.#sweeping = sweepIdleWorkspaces(this.#options.dataDir, this.#app, inUse, now)
+      .catch((error: unknown) => console.warn(`Could not sweep ${this.#app}'s idle agent folders: ${errorText(error)}`))
   }
 
   #job(jobId: string, job: AgentJob): void {
@@ -199,6 +215,7 @@ export class AgentTurns {
     await mkdir(spoolDir(this.#options.dataDir, this.#app), { recursive: true })
     turn.spool = new RunSpool(turn.paths.spool, error => turn.outbox.note(`The runner stopped keeping a local copy of this transcript: ${error}`))
     if (start.workspace.kind === 'checkout' && !start.resumeSessionId) turn.outbox.note(`Checking out ${start.workspace.repository} at ${start.workspace.ref}`)
+    await this.#sweeping
     const error = await turn.timer.during('workspace_prepare', () => prepareWorkspace(this.#options.dataDir, start, turn.paths))
     if (error) {
       this.#end(turn, { kind: 'error', message: error })
