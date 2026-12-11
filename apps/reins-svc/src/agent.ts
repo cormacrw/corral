@@ -1,20 +1,26 @@
 import type { PatchReinsAgentInput, ReinsAgent } from '@corral/contracts'
 import { DEFAULT_AGENT_RUNTIME, type AgentRuntime } from '@corral/core'
 import { schema, type Executor, type ReinsAgentRow } from '@corral/db'
-import { asc, count, eq, ne } from 'drizzle-orm'
+import { asc, count, eq, ne, sql } from 'drizzle-orm'
 
 const { reinsAgent, turns } = schema
 
 // Juno, until someone names it otherwise
 export const DEFAULT_AGENT_NAME = 'Juno'
+const AGENT_LOCK = 4_217_003
 
 // Reins' one agent (D36). Migration 0071 copied Factory's PM agent; a new
 // database gets the default.
 export async function ensureAgent(db: Executor): Promise<ReinsAgentRow> {
   const [existing] = await db.select().from(reinsAgent).orderBy(asc(reinsAgent.createdAt)).limit(1)
   if (existing) return existing
-  const [created] = await db.insert(reinsAgent).values({ name: DEFAULT_AGENT_NAME, runtime: DEFAULT_AGENT_RUNTIME }).returning()
-  return created!
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${AGENT_LOCK})`)
+    const [found] = await tx.select().from(reinsAgent).orderBy(asc(reinsAgent.createdAt)).limit(1)
+    if (found) return found
+    const [created] = await tx.insert(reinsAgent).values({ name: DEFAULT_AGENT_NAME, runtime: DEFAULT_AGENT_RUNTIME }).returning()
+    return created!
+  })
 }
 
 // A pause holds every turn back, and so does a usage limit until it resets (D3)
@@ -35,7 +41,7 @@ export async function toReinsAgent(db: Executor, row: ReinsAgentRow): Promise<Re
   }
 }
 
-export async function patchAgent(db: Executor, input: PatchReinsAgentInput): Promise<ReinsAgentRow> {
+export async function patchAgent(db: Executor, input: PatchReinsAgentInput, now = new Date()): Promise<ReinsAgentRow> {
   const agent = await ensureAgent(db)
   const [updated] = await db.update(reinsAgent).set({
     ...(input.name !== undefined && { name: input.name }),
@@ -43,14 +49,16 @@ export async function patchAgent(db: Executor, input: PatchReinsAgentInput): Pro
     ...(input.model !== undefined && { model: input.model }),
     // Resuming also lifts a usage-limit hold: the human says to try again
     ...(input.paused !== undefined && { paused: input.paused, ...(!input.paused && { pausedUntil: null }) }),
-    updatedAt: new Date()
+    updatedAt: now
   }).where(eq(reinsAgent.id, agent.id)).returning()
   return updated!
 }
 
 // A usage limit pauses the agent until it resets; a later reset wins (D3)
-export async function holdUntil(db: Executor, resetsAt: Date): Promise<void> {
+export async function holdUntil(db: Executor, resetsAt: Date, now = new Date()): Promise<void> {
   const agent = await ensureAgent(db)
-  if (agent.pausedUntil && agent.pausedUntil >= resetsAt) return
-  await db.update(reinsAgent).set({ pausedUntil: resetsAt, updatedAt: new Date() }).where(eq(reinsAgent.id, agent.id))
+  await db.update(reinsAgent).set({
+    pausedUntil: sql`greatest(coalesce(${reinsAgent.pausedUntil}, ${resetsAt}), ${resetsAt})`,
+    updatedAt: now
+  }).where(eq(reinsAgent.id, agent.id))
 }

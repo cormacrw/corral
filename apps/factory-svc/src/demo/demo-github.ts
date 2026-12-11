@@ -48,6 +48,9 @@ export class DemoGitHub extends FakeGitHub {
     return super.merge(repository, number, method, expectedHeadSha)
   }
 
+  // Never accumulate an unbounded call log in long-running demo mode
+  protected override recordCall(): void {}
+
   protected override changed(): void {
     this.save()
   }

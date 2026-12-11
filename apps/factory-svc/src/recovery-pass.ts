@@ -7,11 +7,11 @@ import type { GitHubClient } from './github.ts'
 import type { ReinsLink } from '@corral/contracts/app-links'
 import { conversationId } from './reins-conversations.ts'
 import { Backoff } from './retries.ts'
-import { endStop, humanInput, REPETITION_REASON, startTriage } from './retry-recovery.ts'
+import { endStop, humanInputs, REPETITION_REASON, startTriage } from './retry-recovery.ts'
 import { taskBase } from './task-base.ts'
 import { addComment } from './comments.ts'
 import { loadTask } from './task-views.ts'
-import { lockTask } from './task-rows.ts'
+import { lockLiveTask } from './task-rows.ts'
 
 const { projects, tasks } = schema
 
@@ -48,10 +48,12 @@ export class RecoveryPass {
     // New stop markers only: deploying must not replay historical Failed tasks.
     const stopped = await db.select({ task: tasks, project: projects }).from(tasks).innerJoin(projects, eq(projects.id, tasks.projectId))
       .where(and(isNull(tasks.deletedAt), isNotNull(tasks.retryStop)))
+    if (stopped.length === 0) return
+    const latestHuman = await humanInputs(db, stopped.map(s => s.task.id))
     for (const { task, project } of stopped) {
       const stop = task.retryStop!
       // Whether or not triage was queued: with no PM a stop must still release.
-      const human = await humanInput(db, task.id)
+      const human = latestHuman.get(task.id) ?? ':'
       let target: string | null = null
       if (human === stop.human && this.#d.runner.online && !stop.capped && task.status !== 'blocked' && stop.target && this.#targetPoll.due(task.id)) {
         this.#targetPoll.later(task.id)
@@ -60,17 +62,24 @@ export class RecoveryPass {
         } catch { /* An unavailable target is not evidence of change. */ }
       }
       if (!stop.capped && task.status !== 'blocked' && (human !== stop.human || (target && target !== stop.target))) {
-        await db.transaction(async (tx) => {
-          const { task: current } = await lockTask(tx, task.id)
-          if (current.retryStop?.runId === stop.runId && !current.leaseRunId) await endStop(tx, task.id)
+        const released = await db.transaction(async (tx) => {
+          const locked = await lockLiveTask(tx, task.id)
+          if (!locked || locked.task.retryStop?.runId !== stop.runId || locked.task.leaseRunId) return false
+          await endStop(tx, task.id)
+          return true
         })
-        this.#targetPoll.clear(task.id)
-        events.publish({ type: 'task.updated', task: await loadTask(db, task.id) })
+        if (released) {
+          this.#targetPoll.clear(task.id)
+          events.publish({ type: 'task.updated', task: await loadTask(db, task.id) })
+        }
         continue
       }
       // A human explicitly resolved a capped task through D10.
       if ((stop.capped && task.status !== 'failed') || (!stop.capped && task.status !== 'blocked' && task.status !== stop.status)) {
-        await endStop(db, task.id)
+        await db.transaction(async (tx) => {
+          const locked = await lockLiveTask(tx, task.id)
+          if (locked && locked.task.retryStop?.runId === stop.runId) await endStop(tx, task.id)
+        })
         this.#targetPoll.clear(task.id)
         continue
       }
@@ -88,9 +97,9 @@ export class RecoveryPass {
         continue
       }
       const comment = await db.transaction(async (tx) => {
-        const { task: locked } = await lockTask(tx, task.id)
-        if (!locked.retryStop || locked.retryStop.sessionId || locked.leaseRunId) return null
-        await startTriage(tx, locked, id)
+        const locked = await lockLiveTask(tx, task.id)
+        if (!locked || !locked.task.retryStop || locked.task.retryStop.sessionId || locked.task.leaseRunId) return null
+        await startTriage(tx, locked.task, id)
         return addComment(tx, task.id, { body: `${reason}. PM triage started. [Recovery conversation](/chat/${id})`, pinned: false }, SERVER_ACTOR)
       })
       if (comment) events.publish({ type: 'comment.created', comment })

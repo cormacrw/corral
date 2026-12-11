@@ -53,7 +53,7 @@ const runnerAppSchema = z.object({ toolContract: z.string(), activeRuns: z.array
 const helloSchema = z.object({
   type: z.literal('hello'),
   protocol: z.number(),
-  runnerId: z.string(),
+  runnerId: z.string().min(1),
   name: z.string(),
   commit: z.string().default('unknown').transform(commit => commit || 'unknown'),
   updateTarget: z.string().optional(),

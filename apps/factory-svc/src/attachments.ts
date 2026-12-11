@@ -3,15 +3,14 @@ import { attachmentIdsInMarkdown, attachmentIdsInRichText, attachmentUrl, isUuid
 import { schema, type Executor } from '@corral/db'
 import { and, eq, inArray } from 'drizzle-orm'
 import type { BlobHandle, BlobStore } from './blob-store.ts'
-import { declaredImageType, hasImageSignature, validateImage } from './images.ts'
+import { ascii, declaredImageType, hasImageSignature, validateImage } from './images.ts'
 import { findProjectBySlug } from './projects.ts'
-import { ToolError } from './tool-error.ts'
+import { ToolError } from './errors.ts'
 
 const { attachments } = schema
 
 const EXTENSIONS: Record<MediaContentType, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'video/mp4': 'mp4', 'video/webm': 'webm' }
 
-const ascii = (b: Uint8Array, start: number, end: number) => String.fromCharCode(...b.slice(start, end))
 const VIDEO_SIGNATURES: Record<VideoContentType, (b: Uint8Array) => boolean> = {
   // An ISO base media file starts with its ftyp box
   'video/mp4': b => ascii(b, 4, 8) === 'ftyp',
@@ -20,7 +19,7 @@ const VIDEO_SIGNATURES: Record<VideoContentType, (b: Uint8Array) => boolean> = {
 }
 
 // The declared type, if it's an image or video Corral keeps
-export function declaredMediaType(contentType: string | undefined): MediaContentType | null {
+function declaredMediaType(contentType: string | undefined): MediaContentType | null {
   const image = declaredImageType(contentType)
   if (image) return image
   const type = (contentType ?? '').split(';')[0]!.trim().toLowerCase() as VideoContentType

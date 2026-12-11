@@ -1,5 +1,5 @@
 import type { UpgradeWebSocket } from 'hono/ws'
-import { appToolRoutes } from '@corral/app-tools'
+import { appToolRoutes, parseBearerHeader } from '@corral/app-tools'
 import { Hono } from 'hono'
 import { sharedTokenMatches, type Enrollment } from './enrollment.ts'
 import { RunnerOffline, RunnerOnline, type AppSession, type StableHub, type RunnerAuth } from './hub.ts'
@@ -85,7 +85,15 @@ export function mountStable(root: Hono, upgradeWebSocket: UpgradeWebSocket, opti
             return
           }
           const message = parsed.data
-          const send = (out: StableToApp) => ws.send(JSON.stringify(out))
+          const send = (out: StableToApp) => {
+            if (ws.readyState !== 1) return false
+            try {
+              ws.send(JSON.stringify(out))
+              return true
+            } catch {
+              return false
+            }
+          }
           if (message.type === 'app.hello') {
             if (session || !allowed) return
             if (message.protocol !== STABLE_PROTOCOL_VERSION) {
@@ -109,18 +117,22 @@ export function mountStable(root: Hono, upgradeWebSocket: UpgradeWebSocket, opti
                 })
                 send({ type: 'runner.connected', runnerId, connection, activeRuns })
               }),
-              runnerHeartbeat: (runnerId, activeRuns, sentAt) => send({ type: 'runner.heartbeat', runnerId, activeRuns, ...(sentAt !== undefined && { sentAt }) }),
-              runnerDisconnected: runnerId => send({ type: 'runner.disconnected', runnerId }),
-              message: (runnerId, payload) => {
-                if (ws.readyState !== 1) return false
-                send({ type: 'message', runnerId, message: payload })
-                return true
+              runnerHeartbeat: (runnerId, activeRuns, sentAt) => {
+                send({ type: 'runner.heartbeat', runnerId, activeRuns, ...(sentAt !== undefined && { sentAt }) })
               },
-              status: status => send({ type: 'status', status })
+              runnerDisconnected: (runnerId) => {
+                send({ type: 'runner.disconnected', runnerId })
+              },
+              message: (runnerId, payload) => send({ type: 'message', runnerId, message: payload }),
+              status: (status) => {
+                send({ type: 'status', status })
+              }
             })
             // The registry: now, and whenever an app's tools change (D37)
             send({ type: 'tools', apps: hub.tools() })
-            stopTools = hub.onTools(apps => send({ type: 'tools', apps }))
+            stopTools = hub.onTools((apps) => {
+              send({ type: 'tools', apps })
+            })
             return
           }
           if (!session) return
@@ -159,7 +171,7 @@ export function mountStable(root: Hono, upgradeWebSocket: UpgradeWebSocket, opti
 
   root.route('/api/stable', stableApi(options))
   // Stable's tools for the Plan agent, for apps holding the app token (D35)
-  if (options.appToken) root.route('/api/agent-tools', appToolRoutes('stable', stableTools(options.hub), options.appToken))
+  if (options.appToken) root.route('/api/agent-tools', appToolRoutes('stable', () => stableTools(options.hub), options.appToken))
 }
 
 // The API the Stable module of the web app uses
@@ -186,7 +198,8 @@ export function stableApi(options: StableHttpOptions): Hono {
   api.post('/join-tokens', async (context) => {
     const enrollment = options.enrollment
     if (!enrollment) return context.json({ error: { code: 'enrollment_unavailable' } }, 409)
-    const body = await context.req.json().catch(() => ({})) as { name?: unknown }
+    const raw = await context.req.json().catch(() => null)
+    const body = raw && typeof raw === 'object' ? raw as { name?: unknown } : {}
     const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 64) : null
     const { token, expiresAt } = enrollment.issue(name)
     return context.json({ token, expiresAt, commands: joinCommands(token, name, options) } satisfies JoinToken, 201)
@@ -213,7 +226,7 @@ function quote(value: string): string {
 
 function authenticate(header: string | undefined, options: StableHttpOptions): RunnerAuth | null {
   if (options.runnerToken && sharedTokenMatches(header, options.runnerToken)) return { kind: 'shared' }
-  const bearer = header?.startsWith('Bearer ') ? header.slice('Bearer '.length) : null
+  const bearer = parseBearerHeader(header)
   const enrolled = bearer && options.enrollment ? options.enrollment.check(bearer) : null
   if (enrolled) return enrolled
   // Without a shared token the internal listener stays open to the local runner

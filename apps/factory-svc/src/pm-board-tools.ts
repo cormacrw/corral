@@ -7,13 +7,12 @@ import { getAttachment, getDesign } from './agent-files.ts'
 import { createMediaAttachment, listTaskAttachments } from './attachments.ts'
 import type { BlobStore } from './blob-store.ts'
 import type { Commands } from './commands.ts'
-import { ApiFailure } from './errors.ts'
+import { ApiFailure, ToolError } from './errors.ts'
 import { parentFacts } from './parents.ts'
 import type { PlanProposals } from './plan-proposals.ts'
 import { inConversation, type PmToolHandlers } from './pm-tools.ts'
 import { findTaskByRef } from './task-rows.ts'
 import { loadTask } from './task-views.ts'
-import { ToolError } from './tool-error.ts'
 
 // The PM's board tools (flows.md §1): reading the board, commenting,
 // questions and plans. None of them approve, merge or change status.
@@ -38,20 +37,31 @@ export function pmBoardTools(deps: PmBoardToolsDeps): Pick<PmToolHandlers, Board
     list_tasks: {
       async run({ input: { status, epic, parent, query, includeMerged }, project }) {
         const statuses = status === undefined ? [] : [status].flat()
-        const rows = await db.select({ id: tasks.id, number: tasks.number, title: tasks.title, status: tasks.status, type: tasks.type, priority: tasks.priority, epicId: tasks.epicId, humanReview: tasks.humanReview, statusReason: tasks.statusReason, prUrl: tasks.prUrl }).from(tasks)
-          .where(and(
-            eq(tasks.projectId, project.id),
-            isNull(tasks.deletedAt),
-            statuses.length > 0 ? inArray(tasks.status, statuses) : includeMerged ? undefined : ne(tasks.status, 'merged')
-          ))
-          .orderBy(asc(tasks.number))
-        const deps = await db.select({ taskId: taskDependencies.taskId, number: tasks.number }).from(taskDependencies)
-          .innerJoin(tasks, eq(tasks.id, taskDependencies.dependsOnId))
-          .where(eq(tasks.projectId, project.id))
-        const epicRows = await db.select().from(epics).where(eq(epics.projectId, project.id))
-        const epicDeps = await db.select().from(epicDependencies).innerJoin(epics, eq(epics.id, epicDependencies.epicId)).where(eq(epics.projectId, project.id))
+        const [rows, deps, epicRows, epicDeps] = await Promise.all([
+          db.select({ id: tasks.id, number: tasks.number, title: tasks.title, status: tasks.status, type: tasks.type, priority: tasks.priority, epicId: tasks.epicId, humanReview: tasks.humanReview, statusReason: tasks.statusReason, prUrl: tasks.prUrl }).from(tasks)
+            .where(and(
+              eq(tasks.projectId, project.id),
+              isNull(tasks.deletedAt),
+              statuses.length > 0 ? inArray(tasks.status, statuses) : includeMerged ? undefined : ne(tasks.status, 'merged')
+            ))
+            .orderBy(asc(tasks.number)),
+          db.select({ taskId: taskDependencies.taskId, number: tasks.number }).from(taskDependencies)
+            .innerJoin(tasks, eq(tasks.id, taskDependencies.dependsOnId))
+            .where(eq(tasks.projectId, project.id)),
+          db.select().from(epics).where(eq(epics.projectId, project.id)),
+          db.select().from(epicDependencies).innerJoin(epics, eq(epics.id, epicDependencies.epicId)).where(eq(epics.projectId, project.id))
+        ])
+        const parentTaskIds = epicRows.flatMap(e => e.taskId ? [e.taskId] : [])
+        const [facts, parentTaskRows] = await Promise.all([
+          parentFacts(db, project, rows),
+          parentTaskIds.length > 0
+            ? db.select({ id: tasks.id, number: tasks.number, status: tasks.status }).from(tasks).where(and(inArray(tasks.id, parentTaskIds), isNull(tasks.deletedAt)))
+            : []
+        ])
+        const parentTaskById = new Map(parentTaskRows.map(t => [t.id, t]))
+        const depsByTask = Map.groupBy(deps, d => d.taskId)
+        const epicDepsByEpic = Map.groupBy(epicDeps, d => d.epic_dependencies.epicId)
         const needle = query?.toLowerCase()
-        const facts = await parentFacts(db, project, rows)
         const parentOf = (t: { epicId: string | null }) => t.epicId ? facts.parents.get(t.epicId) ?? null : null
         const matches = rows
           .map(t => ({ ...t, ref: taskRef(project.prefix, t.number) }))
@@ -61,9 +71,13 @@ export function pmBoardTools(deps: PmBoardToolsDeps): Pick<PmToolHandlers, Board
         return {
           result: {
             project: { name: project.name, prefix: project.prefix, defaultBranch: project.defaultBranch, epicReviewModeDefault: project.epicReviewModeDefault },
-            epics: epicRows.map(e => ({ id: e.id, title: e.title, reviewMode: e.reviewMode, dependsOn: epicDeps.filter(d => d.epic_dependencies.epicId === e.id).map(d => d.epic_dependencies.dependsOnEpicId) })),
+            epics: epicRows.map(e => ({ id: e.id, title: e.title, reviewMode: e.reviewMode, dependsOn: (epicDepsByEpic.get(e.id) ?? []).map(d => d.epic_dependencies.dependsOnEpicId) })),
             // `epics` and `epicId` are for runners from before D31
-            parents: epicRows.filter(e => e.taskId).map(e => ({ parentId: e.id, ref: rows.find(t => t.id === e.taskId) && taskRef(project.prefix, rows.find(t => t.id === e.taskId)!.number), title: e.title, reviewMode: toWireReviewMode(e.reviewMode), dependsOn: epicDeps.filter(d => d.epic_dependencies.epicId === e.id).map(d => d.epic_dependencies.dependsOnEpicId) })),
+            parents: epicRows.flatMap((e) => {
+              const parentTask = e.taskId ? parentTaskById.get(e.taskId) : undefined
+              if (!parentTask || parentTask.status !== 'parent') return []
+              return [{ parentId: e.id, ref: taskRef(project.prefix, parentTask.number), title: e.title, reviewMode: toWireReviewMode(e.reviewMode), dependsOn: (epicDepsByEpic.get(e.id) ?? []).map(d => d.epic_dependencies.dependsOnEpicId) }]
+            }),
             tasks: matches.map(t => ({
               ref: t.ref,
               title: t.title,
@@ -75,7 +89,7 @@ export function pmBoardTools(deps: PmBoardToolsDeps): Pick<PmToolHandlers, Board
               ...(t.humanReview && { humanReview: true }),
               ...(t.statusReason && { statusReason: t.statusReason }),
               ...(t.prUrl && { pr: t.prUrl }),
-              dependsOn: deps.filter(d => d.taskId === t.id).map(d => taskRef(project.prefix, d.number)),
+              dependsOn: (depsByTask.get(t.id) ?? []).map(d => taskRef(project.prefix, d.number)),
               ...(parentOf(t) && { parent: parentOf(t)!.ref }),
               ...(facts.rollups.has(t.id) && { stage: facts.rollups.get(t.id)!.stage, subTasks: { done: facts.rollups.get(t.id)!.done, total: facts.rollups.get(t.id)!.total } })
             }))

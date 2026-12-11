@@ -2,10 +2,9 @@ import type { Project, PullRequestFile, RunEvent, RunJob, ServerEvent, Task } fr
 import { isActiveRun } from '@corral/core'
 import { schema } from '@corral/db'
 import { eq } from 'drizzle-orm'
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { packBundle } from '../test-bundle.ts'
 import { demoGuideAnswer } from './demo-guide.ts'
 import { demoSha } from './demo-github.ts'
 import type { Seeder } from './harness.ts'
@@ -578,13 +577,7 @@ async function releaseNotes(t: Seeder, shop: Project): Promise<void> {
 }
 
 function tarball(dir: string): Buffer {
-  const out = mkdtempSync(join(tmpdir(), 'corral-demo-bundle-'))
-  try {
-    execFileSync('tar', ['--format=ustar', '-cf', join(out, 'bundle.tar'), '-C', dir, 'index.html', 'styles.css'], { env: { ...process.env, COPYFILE_DISABLE: '1' } })
-    return readFileSync(join(out, 'bundle.tar'))
-  } finally {
-    rmSync(out, { recursive: true, force: true })
-  }
+  return Buffer.from(packBundle(['index.html', 'styles.css'].map(path => ({ path, data: readFileSync(join(dir, path)) }))))
 }
 
 async function notesDesign(t: Seeder, notes: Project): Promise<void> {

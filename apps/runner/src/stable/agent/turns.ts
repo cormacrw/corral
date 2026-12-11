@@ -238,6 +238,7 @@ export class AgentTurns {
   #startTimeout(turn: Turn): void {
     const seconds = turn.start.timeoutSeconds
     turn.timeoutTimer = setTimeout(() => this.stop(turn.turnId, 'timed_out', `${seconds} s`), seconds * 1000)
+    turn.timeoutTimer.unref()
   }
 
   async #coldStart(turn: Turn): Promise<void> {
@@ -257,6 +258,7 @@ export class AgentTurns {
       agent.sessionId = null
       agent.rateLimit = null
       agent.runtimeError = null
+      agent.killedBy = null
       agent.resumeFailed = true
       await this.#spawn(turn, start.fallbackPrompt, null, mcpServers)
     }
@@ -268,9 +270,11 @@ export class AgentTurns {
     const { agent } = turn
     agent.signalledByCorral = false
     agent.usageBase = agent.usage
-    const exit = await turn.timer.during(resume ? 'agent_resume' : 'agent_cold_start', async () => turn.warm
-      ? await this.#warm.turn(turn, await this.#spawnWarm(turn, prompt, resume), prompt)
-      : await this.#spawnOnce(turn, prompt, resume, mcpServers))
+    const exit = await turn.timer.during(resume ? 'agent_resume' : 'agent_cold_start', async () => {
+      if (!turn.warm) return this.#spawnOnce(turn, prompt, resume, mcpServers)
+      const warm = await this.#spawnWarm(turn, prompt, resume)
+      return warm ? this.#warm.turn(turn, warm, prompt) : { code: null, signal: null }
+    })
     turn.outbox.flush()
     // A failed --resume waits: the fresh session that replaces it is the one
     // the app must record, or its next turn tries the dead one again
@@ -291,13 +295,17 @@ export class AgentTurns {
 
   // A process kept for the warm key's next turns. Tool calls and output go
   // to whichever turn it is answering.
-  async #spawnWarm(turn: Turn, prompt: string, resume: string | null): Promise<WarmSession<Turn>> {
+  async #spawnWarm(turn: Turn, prompt: string, resume: string | null): Promise<WarmSession<Turn> | null> {
     let warm: WarmSession<Turn> | null = null
     const tools = this.#tools.serve(turn.start.tools, () => warm?.run ?? null)
     try {
       const options = await this.#runtimeOptions(turn, prompt, resume, tools.mcpServers, (raw, parsed) => {
         if (warm?.run) this.#onLine(warm.run, raw, parsed)
       })
+      if (turn.stop || turn.ended) {
+        tools.unregister()
+        return null
+      }
       const { start } = turn
       warm = this.#warm.add(start.warm!.key, { runtime: start.runtime, model: start.model, fingerprint: turn.fingerprint }, turn.runtime!.spawnSession!(options), start.warm!.idleSeconds, tools.unregister)
       return warm
@@ -358,6 +366,7 @@ export class AgentTurns {
     if (turn.ended) return
     turn.ended = true
     if (turn.timeoutTimer) clearTimeout(turn.timeoutTimer)
+    this.#tools.cancelTurn(turn.turnId)
     turn.outbox.close()
     turn.unregisterTools?.()
     turn.spool?.close()
@@ -386,7 +395,8 @@ const GITHUB_READ_TIMEOUT_MS = 60_000
 // A GET of GitHub's REST API with the runner's own `gh` login (D8): the
 // app never sees a credential, and can't write
 async function githubRead(path: string): Promise<unknown> {
-  const result = await gh(['api', '-X', 'GET', '-H', 'Accept: application/vnd.github+json', path], { timeoutMs: GITHUB_READ_TIMEOUT_MS })
+  if (!path.startsWith('/')) throw new Error(`Invalid GitHub API path: ${path}`)
+  const result = await gh(['api', '-X', 'GET', '-H', 'Accept: application/vnd.github+json', '--', path], { timeoutMs: GITHUB_READ_TIMEOUT_MS })
   if (result.code !== 0) throw new Error(result.stderr.trim() || result.stdout.trim() || `gh api ${path} failed`)
   return JSON.parse(result.stdout)
 }

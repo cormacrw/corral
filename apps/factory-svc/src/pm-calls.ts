@@ -5,15 +5,14 @@ import { eq } from 'drizzle-orm'
 import type { Commands } from './commands.ts'
 import type { Controls } from './controls.ts'
 import { getEpic } from './epics.ts'
-import { ApiFailure } from './errors.ts'
+import { ApiFailure, ToolError } from './errors.ts'
 import type { HumanActions } from './human-actions.ts'
-import { heldHumanChecks, humanApprovalSummary } from './pm-approval-summary.ts'
+import { heldHumanChecks, humanApprovalSummary, lostByDeleting } from './pm-approval-summary.ts'
 import { resetNote } from './pm-decisions.ts'
 import { type PmToolCall, type PmToolHandlers, type PreparedPmAction } from './pm-tools.ts'
 import { findProjectBySlug } from './projects.ts'
 import { newTaskLowersReview, PROJECT_GATES, projectGatesLowered, reviewModeName, lowersMode, taskGatesLowered } from './review-gates.ts'
 import type { RunContexts } from './run-context.ts'
-import { ToolError } from './tool-error.ts'
 import { isProjectRef, taskByRef } from './task-rows.ts'
 
 // The PM's calls that change tasks, parents, projects and the factory: what a
@@ -35,12 +34,6 @@ const others = (changes: Record<string, unknown>, gates: readonly string[]) => O
 function gateCard(subject: string, lowered: string[], also: string[], target: { id: string, taskId: string | null, projectId: string }): Omit<PreparedPmAction, 'input'> | null {
   if (lowered.length === 0) return null
   return { summary: `Lower the gates on ${subject}: ${lowered.join('; ')}${also.length ? `. Also changes ${also.join(', ')}` : ''}`, targetId: target.id, taskId: target.taskId, projectId: target.projectId }
-}
-
-// Deleting a task takes its human gates with it, so the card says which
-async function lostByDeleting(db: Database, task: TaskRow): Promise<string> {
-  const lost = [...(task.humanReview ? ['its human review'] : []), ...(await heldHumanChecks(db, task.id)).map(c => `the human check "${c.text}"`)]
-  return lost.length ? `. This drops ${lost.join(', ')}` : ''
 }
 
 interface PmCallsDeps {
@@ -80,7 +73,9 @@ export function pmCalls(deps: PmCallsDeps): Pick<PmToolHandlers, CallTool> {
 
   const updateParent = async ({ input, project, actor }: PmToolCall<'update_parent'>) => {
     const { parentId: epicId, dependsOn, summary, ...fields } = input
-    if ((await getEpic(db, epicId)).projectId !== project.id) throw new ToolError('Use a task with subtasks from this conversation’s project')
+    const [row] = await db.select({ projectId: epics.projectId }).from(epics).where(eq(epics.id, epicId))
+    if (!row) throw new ToolError('This task with subtasks no longer exists')
+    if (row.projectId !== project.id) throw new ToolError('Use a task with subtasks from this conversation’s project')
     const epic = await commands.updateParent(epicId, { fields: { ...fields, ...(summary !== undefined && { description: summary }) }, dependsOn }, actor)
     return { result: epic, projectId: project.id, summary: `Updated task ${epic.title}` }
   }
@@ -134,7 +129,7 @@ export function pmCalls(deps: PmCallsDeps): Pick<PmToolHandlers, CallTool> {
           { ...task, mode: await modeOf(task.epicId), criteria: changes.acceptanceCriteria ? await heldHumanChecks(db, task.id) : [] },
           { ...changes, paused, ...(moves && { movesTo: { mode: await modeOf(changes.epicId ?? null) } }) }
         )
-        return gateCard(`${taskRef(project.prefix, task.number)}: ${task.title}`, lowered, others({ ...changes, paused: paused || undefined }, ['humanReview']), { id: task.id, taskId: task.id, projectId: project.id })
+        return gateCard(`${taskRef(project.prefix, task.number)}: ${task.title}`, lowered, others({ ...changes, paused: paused || undefined }, ['humanReview', 'paused', 'epicId', 'type', 'acceptanceCriteria']), { id: task.id, taskId: task.id, projectId: project.id })
       },
       execute: async call => (await updateTask(call)).summary
     },

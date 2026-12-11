@@ -37,12 +37,11 @@ async function timeQuery<T>(sql: string, slowQueryMs: number, run: () => Promise
 // writes them with their schema since tables moved into app schemas (D35).
 // The table is still the one the query names, so dropping the schema there
 // changes nothing else.
-const LOCKING_CLAUSE = /\bfor (?:no key update|key share|update|share) of /i
+const LOCKING_TABLES = /\b(for (?:no key update|key share|update|share) of )((?:"[a-z_][a-z0-9_]*"\.)?"[a-z_][a-z0-9_]*"(?:\s*,\s*(?:"[a-z_][a-z0-9_]*"\.)?"[a-z_][a-z0-9_]*")*)/gi
 
 export function unqualifyLocking(text: string): string {
-  const at = text.search(LOCKING_CLAUSE)
-  if (at < 0) return text
-  return text.slice(0, at) + text.slice(at).replace(/"[a-z_][a-z0-9_]*"\."([a-z_][a-z0-9_]*)"/g, '"$1"')
+  return text.replace(LOCKING_TABLES, (_, clause: string, tables: string) =>
+    clause + tables.replace(/"[a-z_][a-z0-9_]*"\."([a-z_][a-z0-9_]*)"/g, '"$1"'))
 }
 
 export function timedDriver<T extends object>(client: T, slowQueryMs: number): T {
@@ -52,12 +51,19 @@ export function timedDriver<T extends object>(client: T, slowQueryMs: number): T
       if (typeof value !== 'function') return value
       if (key === 'query') {
         return (raw: string | { text: string }, ...args: unknown[]) => {
-          const query = typeof raw === 'string' ? unqualifyLocking(raw) : { ...raw, text: unqualifyLocking(raw.text) }
+          const query = typeof raw === 'string'
+            ? unqualifyLocking(raw)
+            : Object.getPrototypeOf(raw) === Object.prototype
+              ? { ...raw, text: unqualifyLocking(raw.text) }
+              : Object.assign(raw, { text: unqualifyLocking(raw.text) })
           return timeQuery(typeof query === 'string' ? query : query.text, slowQueryMs, () => value.call(target, query, ...args))
         }
       }
       if (key === 'connect') {
-        return async () => timedDriver(await value.call(target), slowQueryMs)
+        return async (...args: unknown[]) => {
+          const connected = await value.call(target, ...args)
+          return connected && typeof connected === 'object' ? timedDriver(connected, slowQueryMs) : connected
+        }
       }
       if (key === 'transaction') {
         return (callback: (tx: object) => unknown, ...args: unknown[]) => value.call(

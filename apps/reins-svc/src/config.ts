@@ -1,3 +1,5 @@
+import { parseNonNegativeIntEnv, parsePortEnv, requiredEnv } from '@corral/stable/service-runtime'
+
 // Everything environment-specific comes from env vars (D12). The defaults are
 // for local development only; the image sets every value explicitly.
 export interface ReinsConfig {
@@ -19,32 +21,13 @@ export interface ReinsConfig {
 export const DEFAULT_REINS_PORT = 4400
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ReinsConfig {
-  const required = (name: string, why: string) => {
-    const value = env[name]
-    if (!value) throw new Error(`${name} is required: ${why}`)
-    return value
-  }
   return {
     host: env.CORRAL_REINS_HOST || '127.0.0.1',
-    port: parsePort(env.CORRAL_REINS_PORT, DEFAULT_REINS_PORT),
-    databaseUrl: required('CORRAL_DATABASE_URL', 'Reins keeps its conversations in the Corral database'),
-    stableUrl: required('CORRAL_STABLE_URL', 'Juno\'s turns run on Stable\'s runners'),
-    appToken: required('CORRAL_STABLE_APP_TOKEN', 'Reins attaches to Stable and calls Factory with it'),
-    factoryUrl: required('CORRAL_FACTORY_URL', 'Factory keeps the proposals Juno makes'),
-    warmSeconds: parseSeconds(env.CORRAL_PM_WARM_SECONDS, 300)
+    port: parsePortEnv(env, 'CORRAL_REINS_PORT', DEFAULT_REINS_PORT),
+    databaseUrl: requiredEnv(env, 'CORRAL_DATABASE_URL', 'Reins keeps its conversations in the Corral database'),
+    stableUrl: requiredEnv(env, 'CORRAL_STABLE_URL', 'Juno\'s turns run on Stable\'s runners'),
+    appToken: requiredEnv(env, 'CORRAL_STABLE_APP_TOKEN', 'Reins attaches to Stable and calls Factory with it'),
+    factoryUrl: requiredEnv(env, 'CORRAL_FACTORY_URL', 'Factory keeps the proposals Juno makes'),
+    warmSeconds: parseNonNegativeIntEnv(env, 'CORRAL_PM_WARM_SECONDS', 300)
   }
-}
-
-function parsePort(value: string | undefined, fallback: number): number {
-  if (!value) return fallback
-  const port = Number(value)
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`CORRAL_REINS_PORT must be a port number, got "${value}"`)
-  return port
-}
-
-function parseSeconds(value: string | undefined, fallback: number): number {
-  if (value === undefined || value === '') return fallback
-  const seconds = Number(value)
-  if (!Number.isInteger(seconds) || seconds < 0) throw new Error(`CORRAL_PM_WARM_SECONDS must be a whole number of seconds, got "${value}"`)
-  return seconds
 }

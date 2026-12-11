@@ -50,13 +50,19 @@ function mcpConfigPath(scratchDir: string): string {
 
 type ArgOptions = Pick<SessionOptions, 'systemPrompt' | 'model' | 'resumeSessionId'> & { mcpConfigPath: string }
 
-// One-shot runs pass the prompt with -p. A streaming session passes none: it
-// reads user messages from stdin, which the CLI only allows with --print, and
-// echoes each one as it takes it in.
-export function agentArgs(options: ArgOptions & ({ prompt: string } | { input: 'stream-json' })): string[] {
+// Above this, or when the prompt starts with '-', pass it on stdin so Linux's
+// 128 KiB argv limit (E2BIG) and flag parsing never break a one-shot run.
+const MAX_ARGV_PROMPT_CHARS = 64 * 1024
+
+// One-shot runs pass the prompt with -p (or on stdin when large / flag-like).
+// A streaming session passes none: it reads user messages from stdin, which the
+// CLI only allows with --print, and echoes each one as it takes it in.
+export function agentArgs(options: ArgOptions & ({ prompt: string } | { input: 'stream-json' | 'stdin' })): string[] {
   const args = 'prompt' in options
     ? ['-p', options.prompt]
-    : ['--print', '--input-format', 'stream-json', '--replay-user-messages']
+    : options.input === 'stdin'
+      ? ['-p']
+      : ['--print', '--input-format', 'stream-json', '--replay-user-messages']
   args.push(
     '--output-format', 'stream-json',
     '--verbose',
@@ -71,7 +77,10 @@ export function agentArgs(options: ArgOptions & ({ prompt: string } | { input: '
 }
 
 export function spawnAgent(bin: string, options: RuntimeOptions): AgentProcess {
-  const { child, exited } = startAgent(bin, agentArgs({ ...options, mcpConfigPath: mcpConfigPath(options.scratchDir) }), 'ignore', options)
+  const useStdin = options.prompt.length > MAX_ARGV_PROMPT_CHARS || options.prompt.startsWith('-')
+  const base = { systemPrompt: options.systemPrompt, model: options.model, resumeSessionId: options.resumeSessionId, mcpConfigPath: mcpConfigPath(options.scratchDir) }
+  const args = useStdin ? agentArgs({ ...base, input: 'stdin' }) : agentArgs({ ...base, prompt: options.prompt })
+  const { child, exited } = startAgent(bin, args, useStdin ? 'pipe' : 'ignore', options, useStdin ? options.prompt : undefined)
   return agentProcess(child, exited)
 }
 
@@ -93,9 +102,13 @@ export function spawnAgentSession(bin: string, options: SessionOptions): AgentSe
     onLine(raw, parsed) {
       options.onLine(raw, parsed)
       if (parsed.replayed !== undefined) {
+        // One replay matches at most one sent entry: check mid-run messages first
         for (const list of [unreplayed, unreplayedPrompts]) {
           const index = list.indexOf(parsed.replayed)
-          if (index >= 0) list.splice(index, 1)
+          if (index >= 0) {
+            list.splice(index, 1)
+            break
+          }
         }
       }
       if (!parsed.result || (parsed.emptyTurn && unreplayedPrompts.length > 0)) return
@@ -153,7 +166,7 @@ interface Turn {
   idle: boolean
 }
 
-function startAgent(bin: string, args: string[], stdin: 'ignore' | 'pipe', options: SessionOptions) {
+function startAgent(bin: string, args: string[], stdin: 'ignore' | 'pipe', options: SessionOptions, input?: string) {
   const parser = new StreamJsonParser({ quietResumeOf: options.quietResume ? options.resumeSessionId : null })
-  return { ...startProcess({ bin, args, stdin, envToStrip: ENV_TO_STRIP, parser }, options), parser }
+  return { ...startProcess({ bin, args, stdin, ...(input === undefined ? {} : { input }), envToStrip: ENV_TO_STRIP, parser }, options), parser }
 }

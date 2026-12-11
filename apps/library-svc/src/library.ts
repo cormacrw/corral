@@ -29,13 +29,17 @@ export class Library {
   readonly reads: Reads
   readonly librarian: Librarian
   readonly tools: AppTool[]
+  readonly readTools: AppTool[]
   readonly hooks: ToolHooks
   #syncMinutes: number
   #runtime: string
   #db: Database
   #now: () => Date
+  #firstTimer: NodeJS.Timeout | null = null
   #timer: NodeJS.Timeout | null = null
+  #sweepTimer: NodeJS.Timeout | null = null
   #syncing: Promise<void> | null = null
+  #syncAgain = false
   #dispatching = false
   // Each librarian turn's project: where its pages go unless it says otherwise
   #turnProjects = new Map<string, string | null>()
@@ -49,13 +53,18 @@ export class Library {
     this.reads = new Reads(options.db)
     this.librarian = new Librarian(options.db, now)
     this.tools = libraryTools({ pages: this.pages, sources: this.sources, reads: this.reads, now })
+    this.readTools = this.tools.filter(tool => tool.toolset === LIBRARY_READ_TOOLSET)
     // Every read through the tools is logged, whoever calls them
     this.hooks = { onCall: call => this.reads.record(call) }
     this.#syncMinutes = options.syncMinutes ?? 15
     this.#runtime = options.runtime ?? DEFAULT_AGENT_RUNTIME
     this.librarian.setHandlers({
       toolCall: (turnId, tool, input) => this.#librarianCall(turnId, tool, input),
-      ended: () => void this.dispatch().catch(error => console.error('Library: starting the librarian failed', error))
+      ended: (turnId) => {
+        this.#turnProjects.delete(turnId)
+        void this.dispatch().catch(error => console.error('Library: starting the librarian failed', error))
+      },
+      available: () => void this.dispatch().catch(error => console.error('Library: starting the librarian failed', error))
     })
   }
 
@@ -65,16 +74,28 @@ export class Library {
 
   // Syncs on a timer, the first soon after start, once a runner is there to read GitHub
   start(): void {
+    if (!this.#sweepTimer) {
+      this.#sweepTimer = setInterval(() => void this.librarian.sweep().catch(error => console.error('Library: sweep failed', error)), 15_000)
+      this.#sweepTimer.unref()
+    }
     if (this.#syncMinutes <= 0 || this.#timer) return
-    const first = setTimeout(() => void this.sync(), 15_000)
-    first.unref()
+    this.#firstTimer = setTimeout(() => {
+      this.#firstTimer = null
+      void this.sync()
+    }, 15_000)
+    this.#firstTimer.unref()
     this.#timer = setInterval(() => void this.sync(), this.#syncMinutes * 60_000)
     this.#timer.unref()
   }
 
   stop(): void {
+    if (this.#firstTimer) clearTimeout(this.#firstTimer)
     if (this.#timer) clearInterval(this.#timer)
+    if (this.#sweepTimer) clearInterval(this.#sweepTimer)
+    this.#firstTimer = null
     this.#timer = null
+    this.#sweepTimer = null
+    this.librarian.detach()
   }
 
   get syncing(): boolean {
@@ -83,10 +104,17 @@ export class Library {
 
   // Every source, then the librarian if anything is waiting. One at a time.
   sync(): Promise<void> {
-    this.#syncing ??= (async () => {
+    if (this.#syncing) {
+      this.#syncAgain = true
+      return this.#syncing
+    }
+    this.#syncing = (async () => {
       try {
-        if (this.librarian.canRead()) await this.sources.syncAll(this.librarian)
-        await this.dispatch()
+        do {
+          this.#syncAgain = false
+          if (this.librarian.canRead()) await this.sources.syncAll(this.librarian)
+          await this.dispatch()
+        } while (this.#syncAgain)
       } catch (error) {
         console.error('Library: sync failed', error)
       } finally {

@@ -87,9 +87,11 @@ export class Outbox<M> {
 
   // Sends what waited, once Stable has welcomed this runner again
   drain(): void {
-    for (let next = this.#waiting[0]; next; next = this.#waiting[0]) {
-      if (!this.#send(next.message)) return
-      this.#waiting.shift()
+    let sent = 0
+    while (sent < this.#waiting.length) {
+      const next = this.#waiting[sent]!
+      if (!this.#send(next.message)) break
+      sent += 1
       this.#bytes -= next.bytes
       if (next === this.#dropNote) {
         this.#dropNote = null
@@ -97,6 +99,7 @@ export class Outbox<M> {
       }
       if (this.#messages.isEnd(next.message)) this.#onEnded()
     }
+    if (sent > 0) this.#waiting.splice(0, sent)
   }
 
   // The newest events are the ones to keep: they hold how the run ended, and a

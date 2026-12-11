@@ -151,6 +151,7 @@ export class StreamJsonParser {
     this.#cacheReadTokens = 0
     this.#outputTokens = 0
     this.#turnStart = { inputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0, outputTokens: 0 }
+    this.#countedMessages.clear()
   }
 
   // Cache writes and reads are kept apart: they cost differently from fresh input

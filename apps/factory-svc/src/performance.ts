@@ -13,6 +13,7 @@ declare module 'hono' {
 
 const RETENTION_MS = 7 * 24 * 60 * 60 * 1000
 const BATCH_SIZE = 1000
+const MAX_PENDING_SAMPLES = 20_000
 const WINDOW_MS: Record<PerfWindow, number> = { '1h': 60 * 60 * 1000, '24h': 24 * 60 * 60 * 1000, '7d': RETENTION_MS }
 const VITALS = ['LCP', 'INP', 'CLS'] as const
 
@@ -41,7 +42,8 @@ export class PerformanceSamples {
   }
 
   record(sample: Sample) {
-    if (!this.stopped) this.pending.push(sample)
+    if (this.stopped || this.pending.length >= MAX_PENDING_SAMPLES) return
+    this.pending.push(sample)
   }
 
   flush(): Promise<void> {
@@ -63,8 +65,9 @@ export class PerformanceSamples {
 
   prune(): Promise<void> {
     if (this.pruning) return this.pruning
+    // Filter by kind so the (kind, created_at) composite index is used
     this.pruning = this.db.delete(schema.perfSamples)
-      .where(lt(schema.perfSamples.createdAt, new Date(Date.now() - RETENTION_MS)))
+      .where(and(inArray(schema.perfSamples.kind, ['api', 'page']), lt(schema.perfSamples.createdAt, new Date(Date.now() - RETENTION_MS))))
       .then(() => {}, (error) => { console.error('Pruning performance samples failed', error) })
       .finally(() => { this.pruning = undefined })
     return this.pruning

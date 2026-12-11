@@ -72,8 +72,11 @@ export async function serveFactory(config: ServerConfig, embeds?: Embeds): Promi
 
   // Docker sends SIGTERM on stop; close the listener so in-flight requests
   // finish, then close the database so PGlite flushes to disk
+  let shuttingDown = false
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-    process.once(signal, () => {
+    process.on(signal, () => {
+      if (shuttingDown) return
+      shuttingDown = true
       const stopping = booted.stop()
       stopDemoRunner?.()
       void stopping.finally(() => database.close().finally(() => process.exit(0)))

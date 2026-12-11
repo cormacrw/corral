@@ -23,7 +23,7 @@ export interface EmbeddedLibrary extends EmbeddedApp {
 // Library inside another app's process (apps/demo-svc, Factory's tests)
 export function embedLibrary(context: LibraryEmbedContext): EmbeddedLibrary {
   const library = new Library({ db: context.db, syncMinutes: context.syncMinutes, ...(context.now && { now: context.now }) })
-  context.toolbox.add({ kind: 'local', app: LIBRARY_APP, tools: library.tools, hooks: library.hooks })
+  context.toolbox.add({ kind: 'local', app: LIBRARY_APP, tools: library.readTools, hooks: library.hooks })
   const link = attachToStable(context.stable, LIBRARY_APP, AGENT_CONTRACT, library.librarian)
   return {
     library,

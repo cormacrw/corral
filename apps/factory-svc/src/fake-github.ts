@@ -13,7 +13,7 @@ export interface FakeGitHubSnapshot {
   ciLogs: [string, { step: string | null, log: string }][]
 }
 
-type FakePullRequest = PullRequest & { head: string, base: string, title: string, body: string }
+type FakePullRequest = PullRequest & { head: string, base: string, title: string, body: string, repository?: string | undefined }
 
 // An in-memory GitHub for tests and the demo (src/demo/): branches, PRs,
 // checks and a configurable merge result. Tests push a branch head with
@@ -72,7 +72,7 @@ export class FakeGitHub implements GitHubClient {
   setBranch(repository: string, branch: string, sha: string): void {
     this.branches.set(this.#key(repository, branch), sha)
     for (const pr of this.pulls.values()) {
-      if (pr.head === branch && pr.state === 'open') pr.headSha = sha
+      if ((!pr.repository || pr.repository === repository) && pr.head === branch && pr.state === 'open') pr.headSha = sha
     }
   }
 
@@ -84,7 +84,7 @@ export class FakeGitHub implements GitHubClient {
     this.comparisons.set(`${base}...${head}`, result)
   }
 
-  #record(method: string, ...args: unknown[]): void {
+  protected recordCall(method: string, ...args: unknown[]): void {
     this.calls.push({ method, args })
   }
 
@@ -92,33 +92,33 @@ export class FakeGitHub implements GitHubClient {
   protected changed(): void {}
 
   async createBranch(repository: string, branch: string, sha: string): Promise<void> {
-    this.#record('createBranch', repository, branch, sha)
+    this.recordCall('createBranch', repository, branch, sha)
     if (!this.branches.has(this.#key(repository, branch))) this.setBranch(repository, branch, sha)
     this.changed()
   }
 
   async branchHead(repository: string, branch: string): Promise<string | null> {
-    this.#record('branchHead', repository, branch)
+    this.recordCall('branchHead', repository, branch)
     return this.branches.get(this.#key(repository, branch)) ?? null
   }
 
   async ciFailure(repository: string, check: GateCheck) {
-    this.#record('ciFailure', repository, check.name)
+    this.recordCall('ciFailure', repository, check.name)
     const found = this.ciLogs.get(check.name)
     if (!found) throw new GitHubError(404, 'No such log')
     return found
   }
 
   async findOpenPullRequest(repository: string, branch: string): Promise<PullRequest | null> {
-    this.#record('findOpenPullRequest', repository, branch)
+    this.recordCall('findOpenPullRequest', repository, branch)
     for (const pr of this.pulls.values()) {
-      if (pr.head === branch && pr.state === 'open') return { ...pr }
+      if ((!pr.repository || pr.repository === repository) && pr.head === branch && pr.state === 'open') return { ...pr }
     }
     return null
   }
 
   async openPullRequest(repository: string, input: { head: string, base: string, title: string, body: string }): Promise<PullRequest> {
-    this.#record('openPullRequest', repository, input)
+    this.recordCall('openPullRequest', repository, input)
     const head = this.branches.get(this.#key(repository, input.head))
     if (!head) throw new GitHubError(422, `Branch ${input.head} doesn't exist on ${repository}`)
     const number = this.nextNumber++
@@ -132,6 +132,7 @@ export class FakeGitHub implements GitHubClient {
       headSha: head,
       mergeable: true,
       mergeableState: 'clean',
+      repository,
       ...input
     }
     this.pulls.set(number, pr)
@@ -140,7 +141,7 @@ export class FakeGitHub implements GitHubClient {
   }
 
   async updatePullRequest(repository: string, number: number, input: { title?: string, body?: string }): Promise<void> {
-    this.#record('updatePullRequest', repository, number, input)
+    this.recordCall('updatePullRequest', repository, number, input)
     const pr = this.pulls.get(number)
     if (!pr) throw new GitHubError(404, `No PR #${number}`)
     if (input.title !== undefined) pr.title = input.title
@@ -149,14 +150,14 @@ export class FakeGitHub implements GitHubClient {
   }
 
   async getPullRequest(repository: string, number: number): Promise<PullRequest> {
-    this.#record('getPullRequest', repository, number)
+    this.recordCall('getPullRequest', repository, number)
     const pr = this.pulls.get(number)
     if (!pr) throw new GitHubError(404, `No PR #${number}`)
     return { ...pr }
   }
 
   async getPullRequestDiff(repository: string, number: number, fileLimit: number) {
-    this.#record('getPullRequestDiff', repository, number, fileLimit)
+    this.recordCall('getPullRequestDiff', repository, number, fileLimit)
     const pr = this.pulls.get(number)
     if (!pr) throw new GitHubError(404, 'Not Found')
     const files = this.pullFiles.get(number) ?? []
@@ -174,17 +175,17 @@ export class FakeGitHub implements GitHubClient {
   }
 
   async checks(repository: string, sha: string): Promise<CheckResult[]> {
-    this.#record('checks', repository, sha)
+    this.recordCall('checks', repository, sha)
     return this.checkResults.get(sha) ?? []
   }
 
   async behindBy(repository: string, base: string, head: string): Promise<number> {
-    this.#record('behindBy', repository, base, head)
+    this.recordCall('behindBy', repository, base, head)
     return this.behind.get(head) ?? 0
   }
 
   async compare(repository: string, base: string, head: string): Promise<Comparison> {
-    this.#record('compare', repository, base, head)
+    this.recordCall('compare', repository, base, head)
     const result = this.comparisons.get(`${base}...${head}`)
     if (result === undefined) throw new GitHubError(404, `No comparison ${base}...${head}`)
     if (result instanceof Error) throw result
@@ -194,7 +195,7 @@ export class FakeGitHub implements GitHubClient {
   // Rebases onto the base: the head commit is rewritten, so the test pushes
   // the new head with `setBranch` the way GitHub would
   async updateBranch(repository: string, pull: { number: number, nodeId: string }, expectedHeadSha: string): Promise<boolean> {
-    this.#record('updateBranch', repository, pull.number, expectedHeadSha)
+    this.recordCall('updateBranch', repository, pull.number, expectedHeadSha)
     const pr = this.pulls.get(pull.number)
     if (!pr) throw new GitHubError(404, `No PR #${pull.number}`)
     if (this.onUpdateBranch) await this.onUpdateBranch()
@@ -204,7 +205,7 @@ export class FakeGitHub implements GitHubClient {
   }
 
   async merge(repository: string, number: number, method: MergeMethod, expectedHeadSha: string) {
-    this.#record('merge', repository, number, method, expectedHeadSha)
+    this.recordCall('merge', repository, number, method, expectedHeadSha)
     if (this.mergeResult instanceof Error) throw this.mergeResult
     const pr = this.pulls.get(number)
     if (!pr) throw new GitHubError(404, `No PR #${number}`)
@@ -223,14 +224,14 @@ export class FakeGitHub implements GitHubClient {
   }
 
   async closePullRequest(repository: string, number: number): Promise<void> {
-    this.#record('closePullRequest', repository, number)
+    this.recordCall('closePullRequest', repository, number)
     const pr = this.pulls.get(number)
     if (pr) pr.state = 'closed'
     this.changed()
   }
 
   async deleteBranch(repository: string, branch: string): Promise<void> {
-    this.#record('deleteBranch', repository, branch)
+    this.recordCall('deleteBranch', repository, branch)
     this.branches.delete(this.#key(repository, branch))
     this.changed()
   }

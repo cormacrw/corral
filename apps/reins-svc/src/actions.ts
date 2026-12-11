@@ -1,9 +1,9 @@
 import type { AppToolbox } from '@corral/app-tools'
 import { failureReason, notFound, requireHuman, type PlanMessage, type PmActionDecision } from '@corral/contracts'
-import type { Actor, PmAction } from '@corral/core'
+import { clip, type Actor, type PmAction } from '@corral/core'
 import { schema, type Database } from '@corral/db'
 import { and, eq, sql } from 'drizzle-orm'
-import type { Conversations } from './conversations.ts'
+import { ToolError, type Conversations } from './conversations.ts'
 import { insertMessage, toMessage, touchConversation } from './state.ts'
 import { turnContext } from './tool-context.ts'
 
@@ -64,7 +64,7 @@ export class Actions {
     const action: PmAction = { app: card.app, tool: card.tool, input: card.input, summary: oneLine(card.summary), status: 'pending', targetId: null, error: null, result: null, ...(card.prepared !== undefined && { prepared: card.prepared }) }
     const message = await this.#d.db.transaction(async (tx) => {
       const [conversation] = await tx.select().from(conversations).where(eq(conversations.id, conversationId)).for('update')
-      if (!conversation || conversation.closedAt) throw new Error('This conversation is closed or no longer exists')
+      if (!conversation || conversation.closedAt) throw new ToolError('This conversation is closed or no longer exists')
       const row = await insertMessage(tx, conversationId, { role: 'pm', kind: 'confirmation', text: action.summary }, { runId: turnId, pendingAction: action })
       await touchConversation(tx, conversationId, { unread: true })
       return row
@@ -114,11 +114,12 @@ export class Actions {
         action.error = failureReason(error)
       }
     }
+    const resultText = action.result === undefined ? 'ok' : typeof action.result === 'string' ? action.result : JSON.stringify(action.result)
     const text = decision === 'cancel'
       ? `Cancelled: ${action.summary}. Nothing was changed.`
       : action.status === 'failed'
         ? `Could not confirm: ${action.summary}. ${action.error}`
-        : `Confirmed: ${action.summary}. ${typeof action.result === 'string' ? action.result : JSON.stringify(action.result)}`
+        : `Confirmed: ${action.summary}. ${clip(resultText, 4000)}`
     const resolved = await db.transaction(async (tx) => {
       // Removing the conversation's own project took the conversation with it
       const [alive] = await tx.select({ id: conversations.id }).from(conversations).where(eq(conversations.id, conversationId))

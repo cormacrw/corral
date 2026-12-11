@@ -2,7 +2,7 @@ import type { SetupJob } from '@corral/contracts'
 import { errorText } from '@corral/core'
 import { readdir, realpath, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { cloneRepository, discardsChanges, globalSessionPath, reposDir, scratchDir, scratchFolder, sessionFolder, sessionsDir, spoolDir, spoolFile, turboCacheDir, worktreeFolder, worktreesDir } from './layout.ts'
+import { cloneRepository, discardsChanges, globalSessionPath, reposDir, scratchDir, scratchFolder, sessionFolder, sessionsDir, spoolDir, spoolFile, turboCacheDir, worktreeFolder, worktreesDir, type WorktreeFolder } from './layout.ts'
 import { openRepo, type Repo } from './repos.ts'
 import { removeScratch } from './designs.ts'
 import { removeOrphan, removeWorktree } from './workspace.ts'
@@ -15,6 +15,8 @@ export interface LocalRuns {
   hasRun(runId: string): boolean
   // A project has a run here, so its Turbo cache isn't pruned
   projectRunning(projectId: string): boolean
+  // Any active/closing run using this worktree folder (task, epic or pm)
+  workspaceInUse?(folder: WorktreeFolder): boolean
 }
 
 type KeepLists = Omit<Extract<SetupJob, { kind: 'sweep_worktrees' }>, 'kind'>
@@ -40,9 +42,12 @@ export async function sweepWorktrees(dataDir: string, keep: KeepLists, runs: Loc
     if (keptHere) continue
 
     const path = join(root, entry.name)
-    const repo = registered.get(await realpath(path))
+    const real = await realpath(path).catch(() => null)
+    if (!real) continue
+    const repo = registered.get(real)
     // Nothing awaits between this check and removeWorktree taking its place
     // in the repo queue, so a turn starting later checks out after the removal
+    if (runs.workspaceInUse?.(folder)) continue
     if (folder.kind === 'pm' && runs.pmTurnRunning(folder.planSessionId)) continue
     const gone = repo ? await removeWorktree(repo, path, discardsChanges(folder)) : await removeOrphan(path)
     ;(gone ? removed : kept).push(path)
@@ -115,6 +120,7 @@ export async function pruneTurboCaches(
     const oldestFirst = [...entries.values()].sort((a, b) => a.used - b.used)
     let total = oldestFirst.reduce((sum, entry) => sum + entry.bytes, 0)
     for (const entry of oldestFirst) {
+      if (projectRunning(project.name)) break
       if (now - entry.used <= limits.maxAgeMs && total <= limits.maxBytes) break
       for (const file of entry.files) await rm(join(folder, file), { force: true })
       total -= entry.bytes
@@ -130,8 +136,13 @@ async function registeredWorktrees(dataDir: string): Promise<Map<string, Repo>> 
   for (const name of await readdir(reposDir(dataDir)).catch(() => [])) {
     const repository = cloneRepository(name)
     if (!repository) continue
-    const repo = openRepo(dataDir, repository)
-    const list = await repo.git(['worktree', 'list', '--porcelain'])
+    let repo: Repo
+    try {
+      repo = openRepo(dataDir, repository)
+    } catch (error) {
+      throw new Error(`git worktree list failed in ${name}: ${errorText(error)}`, { cause: error })
+    }
+    const list = await repo.withLock(() => repo.git(['worktree', 'list', '--porcelain']))
     if (list.code !== 0) throw new Error(`git worktree list failed in ${name}: ${list.stderr.trim()}`)
     for (const [, path] of list.stdout.matchAll(/^worktree (.+)$/gm)) {
       registered.set(await realpath(path!).catch(() => path!), repo)

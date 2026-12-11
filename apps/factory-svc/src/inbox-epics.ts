@@ -4,8 +4,8 @@ import { schema, type EpicRow, type Executor, type ProjectRow, type TaskRow } fr
 import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import { auditText, readAudit } from './audit.ts'
 import { listCommentsFor } from './comments.ts'
-import { boardsWithEvidence, CHANGES_EVENT, listEpicRounds, REVIEW_FAILED, type EpicBoard } from './epic-review.ts'
-import { pullRequestUrl, treeUrl } from './github-urls.ts'
+import { boardsWithEvidence, CHANGES_EVENT, listEpicRoundsFor, REVIEW_FAILED, type EpicBoard } from './epic-review.ts'
+import { pullRequestUrl, treeUrl } from './github.ts'
 import { fileArtifacts, workNotes } from './inbox-changes.ts'
 import { arrivalKey, storedMessages, withMessages, type PreparedItem } from './inbox-message.ts'
 import { openDecision, rebasingEpics } from './operations.ts'
@@ -95,44 +95,58 @@ async function waitingEpics(db: Executor, epicId?: string) {
   })
 }
 
-async function prepareEpicItems(db: Executor, epicId?: string): Promise<PreparedItem<EpicReviewItem | EpicConflictItem>[]> {
+async function openEpics(db: Executor, epicId?: string) {
   const waiting = await waitingEpics(db, epicId)
+  if (waiting.length === 0) return []
   const entries = await epicEntries(db, waiting.map(w => w.epic.id))
-  const boards = await boardsWithEvidence(db, waiting.map(({ project, board }) => ({ project, rows: board })))
-  const changed = waiting.flatMap(({ epic }, i) => entries.get(epic.id)?.some(e => e.event === CHANGES_EVENT) ? boards[i]!.map(b => b.task.id) : [])
-  const comments = await listCommentsFor(db, changed)
-  const rounds = await Promise.all(waiting.map(({ epic }) => listEpicRounds(db, epic.id)))
-  const items = waiting.map(({ epic, project, review, failure, decision, stopped }, i): PreparedItem<EpicReviewItem | EpicConflictItem> => {
-    const type = decision || stopped ? 'epic_conflict' : 'epic_review'
-    const all = entries.get(epic.id) ?? []
+  return waiting.map((item) => {
+    const type: 'epic_review' | 'epic_conflict' = item.decision || item.stopped ? 'epic_conflict' : 'epic_review'
+    const all = entries.get(item.epic.id) ?? []
     const arrivals = all.filter(e => ARRIVAL_EVENTS[type].includes(e.event ?? ''))
-    const at = (arrivals[0]?.createdAt ?? epic.updatedAt).toISOString()
+    const at = (arrivals[0]?.createdAt ?? item.epic.updatedAt).toISOString()
+    return { ...item, type, all, at, arrival: arrivalKey({ id: item.epic.id, type, at }, arrivals) }
+  })
+}
+
+type OpenEpic = Awaited<ReturnType<typeof openEpics>>[number]
+
+async function prepareEpicItems(db: Executor, open: OpenEpic[]): Promise<PreparedItem<EpicReviewItem | EpicConflictItem>[]> {
+  if (open.length === 0) return []
+  const [boards, roundsByEpic] = await Promise.all([
+    boardsWithEvidence(db, open.map(({ project, board }) => ({ project, rows: board }))),
+    listEpicRoundsFor(db, open.filter(o => o.type === 'epic_review').map(o => o.epic.id))
+  ])
+  const changed = open.flatMap(({ all }, i) => all.some(e => e.event === CHANGES_EVENT) ? boards[i]!.map(b => b.task.id) : [])
+  const comments = await listCommentsFor(db, changed)
+  const items = open.map(({ epic, project, review, failure, decision, stopped, type, all, at, arrival }, i): PreparedItem<EpicReviewItem | EpicConflictItem> => {
     const shared = {
       id: epic.id, epicId: epic.id, taskId: null, taskRef: null, subject: epic.title,
       project: projectTag(project),
-      at, prUrl: epic.prNumber ? pullRequestUrl(project.repository, epic.prNumber) : treeUrl(project.repository, epic.branch!), resolution: null, unread: true, headSha: epic.prHeadSha ?? epic.branch ?? epic.id,
+      at, prUrl: epic.prNumber ? pullRequestUrl(project.repository, epic.prNumber) : treeUrl(project.repository, epic.branch ?? project.defaultBranch), resolution: null, unread: true, headSha: epic.prHeadSha ?? epic.branch ?? epic.id,
       ...epicChanges(all, boards[i]!, comments)
     }
     if (type === 'epic_review') {
+      const rounds = roundsByEpic.get(epic.id) ?? []
       const verdict = failure ?? review?.summary ?? 'Integration approved'
-      return { item: { ...shared, type, preview: verdict, body: verdict, sender: failure || !review ? { name: 'Corral', role: 'system' } : { name: review.agent, role: 'reviewer' }, tasks: boards[i]!, reviewRounds: rounds[i]!, findings: rounds[i]!.at(-1)?.findings ?? [] }, arrival: arrivalKey({ id: epic.id, type, at }, arrivals) }
+      return { item: { ...shared, type, preview: verdict, body: verdict, sender: failure || !review ? { name: 'Corral', role: 'system' } : { name: review.agent, role: 'reviewer' }, tasks: boards[i]!, reviewRounds: rounds, findings: rounds.at(-1)?.findings ?? [] }, arrival }
     }
     if (decision) {
-      return { item: { ...shared, type, preview: decision.question, body: decision.question, sender: { name: 'Corral', role: 'system' }, targetBranch: project.defaultBranch, decision }, arrival: arrivalKey({ id: epic.id, type, at }, arrivals) }
+      return { item: { ...shared, type, preview: decision.question, body: decision.question, sender: { name: 'Corral', role: 'system' }, targetBranch: project.defaultBranch, decision }, arrival }
     }
     const body = `Automatic recovery on this task has stopped. ${stopped!.error} Retry starts it again; nothing moves until then.`
-    return { item: { ...shared, type, preview: stopped!.error, body, sender: { name: 'Corral', role: 'system' }, targetBranch: project.defaultBranch, stopped: stopped! }, arrival: arrivalKey({ id: epic.id, type, at }, arrivals) }
+    return { item: { ...shared, type, preview: stopped!.error, body, sender: { name: 'Corral', role: 'system' }, targetBranch: project.defaultBranch, stopped: stopped! }, arrival }
   })
   return items.sort((a, b) => Number(a.item.type === 'epic_conflict') - Number(b.item.type === 'epic_conflict'))
 }
 
 export async function epicInboxItems(db: Executor, epicId?: string): Promise<(EpicReviewItem | EpicConflictItem)[]> {
-  return withMessages(db, await prepareEpicItems(db, epicId))
+  return withMessages(db, await prepareEpicItems(db, await openEpics(db, epicId)))
 }
 
 // The arrivals that have no message yet, for InboxMessages
 export async function unclaimedEpicItems(db: Executor, epicId?: string): Promise<PreparedItem<EpicReviewItem | EpicConflictItem>[]> {
-  const prepared = await prepareEpicItems(db, epicId)
-  const stored = await storedMessages(db, prepared.map(p => p.arrival))
-  return prepared.filter(p => !stored.has(p.arrival))
+  const open = await openEpics(db, epicId)
+  if (open.length === 0) return []
+  const stored = await storedMessages(db, open.map(o => o.arrival))
+  return prepareEpicItems(db, open.filter(o => !stored.has(o.arrival)))
 }

@@ -19,5 +19,6 @@ export function shortSha(sha: string | null): string {
 
 // Text cut to at most `max` characters, ending in an ellipsis when cut
 export function clip(text: string, max: number): string {
+  if (max <= 0) return ''
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text
 }

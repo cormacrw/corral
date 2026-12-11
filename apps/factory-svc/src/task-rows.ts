@@ -1,8 +1,7 @@
 import { normalizeTaskState, parseTaskRef, type TaskState } from '@corral/core'
 import { schema, type Executor, type ProjectRow, type TaskRow } from '@corral/db'
 import { and, eq, isNull } from 'drizzle-orm'
-import { notFound } from './errors.ts'
-import { ToolError } from './tool-error.ts'
+import { notFound, ToolError } from './errors.ts'
 
 const { projects, tasks } = schema
 

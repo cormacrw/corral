@@ -150,6 +150,7 @@ function listItem(item: Tokens.ListItem): RichNode[] {
 
 function paragraph(tokens: Token[]): RichNode {
   const content = inline(tokens)
+  if (content.length === 1 && content[0]!.type === 'image') return content[0]!
   return content.length > 0 ? { type: 'paragraph', content } : { type: 'paragraph' }
 }
 
@@ -172,6 +173,11 @@ function inline(tokens: Token[], marks: Mark[] = []): RichNode[] {
       case 'codespan':
         nodes.push(...textNodes(unescapeHtml((token as Tokens.Codespan).text), [...marks, { type: 'code' }]))
         break
+      case 'image': {
+        const img = token as Tokens.Image
+        nodes.push({ type: 'image', attrs: { src: img.href, alt: img.text || null } })
+        break
+      }
       case 'br':
         nodes.push({ type: 'hardBreak' })
         break
@@ -224,12 +230,16 @@ export function richTextToMarkdown(doc: unknown): string {
   return (content as RichNode[]).map(blockToMarkdown).filter(Boolean).join('\n\n').trim()
 }
 
+function imageToMarkdown(node: RichNode): string {
+  return `![${String(node.attrs?.alt ?? '').replace(/[[\]\\\r\n]/g, ' ').trim()}](${String(node.attrs?.src ?? '')})`
+}
+
 function blockToMarkdown(node: RichNode): string {
   const children = node.content ?? []
   switch (node.type) {
     case 'heading': return `${'#'.repeat(Number(node.attrs?.level ?? 2))} ${inlineToMarkdown(children)}`
     case 'codeBlock': return `\`\`\`${typeof node.attrs?.language === 'string' ? node.attrs.language : ''}\n${children.map(c => c.text ?? '').join('')}\n\`\`\``
-    case 'image': return `![${String(node.attrs?.alt ?? '').replace(/[[\]\\\r\n]/g, ' ').trim()}](${String(node.attrs?.src ?? '')})`
+    case 'image': return imageToMarkdown(node)
     case 'blockquote': return children.map(blockToMarkdown).join('\n\n').split('\n').map(line => `> ${line}`).join('\n')
     case 'bulletList':
     case 'orderedList': {
@@ -247,6 +257,7 @@ function blockToMarkdown(node: RichNode): string {
 function inlineToMarkdown(nodes: RichNode[]): string {
   return nodes.map((node) => {
     if (node.type === 'hardBreak') return '\n'
+    if (node.type === 'image') return imageToMarkdown(node)
     let text = node.text ?? ''
     for (const mark of node.marks ?? []) {
       if (mark.type === 'bold') text = `**${text}**`

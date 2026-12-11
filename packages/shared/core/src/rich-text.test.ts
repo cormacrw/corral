@@ -58,6 +58,16 @@ describe('markdownToRichText', () => {
     const doc = { type: 'doc', content: [{ type: 'image', attrs: { src: 'attachment:0d6f7c2e-5b1a-4c3d-9e8f-1a2b3c4d5e6f', alt: 'the [login] page' } }] }
     expect(richTextToMarkdown(doc)).toBe('![the  login  page](attachment:0d6f7c2e-5b1a-4c3d-9e8f-1a2b3c4d5e6f)')
   })
+
+  it('preserves markdown images through markdownToRichText and back', () => {
+    const src = 'attachment:0d6f7c2e-5b1a-4c3d-9e8f-1a2b3c4d5e6f'
+    const standalone = markdownToRichText(`![login](${src})`)
+    expect(standalone.content).toEqual([{ type: 'image', attrs: { src, alt: 'login' } }])
+    expect(richTextToMarkdown(standalone)).toBe(`![login](${src})`)
+
+    const inlineImg = markdownToRichText(`See ![login](${src}) here`)
+    expect(richTextToMarkdown(inlineImg)).toBe(`See ![login](${src}) here`)
+  })
 })
 
 describe('upgradePlainMarkdown', () => {

@@ -29,6 +29,7 @@ export interface Claim {
 // `place` picks the runner for a candidate task, or null when none can take
 // it now: that task is skipped without a lease and the next one is tried.
 export type Place = (tx: Executor, task: TaskRow) => Promise<string | null>
+export type BatchPlace = (tx: Executor, candidates: TaskRow[]) => Promise<{ task: TaskRow, runnerId: string } | null>
 
 export async function hasCapacity(tx: Executor, agent: AgentRow, now: Date): Promise<boolean> {
   if (isAgentPaused(agent, now)) return false
@@ -63,7 +64,7 @@ export const claimable = () => and(
   eq(projects.paused, false)
 )
 
-export async function claimNextTask(db: Executor, agentId: string, now = new Date(), only?: readonly string[], skip: readonly string[] = [], place?: Place): Promise<Claim | null> {
+export async function claimNextTask(db: Executor, agentId: string, now = new Date(), only?: readonly string[], skip: readonly string[] = [], place?: Place | { batch: BatchPlace }): Promise<Claim | null> {
   if (only?.length === 0) return null
   return db.transaction(async (tx) => {
     const [agent] = await tx.select().from(agents).where(eq(agents.id, agentId)).for('update')
@@ -125,11 +126,20 @@ export async function claimNextTask(db: Executor, agentId: string, now = new Dat
     // walks the same ordering.
     for (let offset = 0; !task; offset += PLACE_BATCH) {
       const candidates = await batch(offset)
-      for (const candidate of candidates) {
-        runnerId = place ? await place(tx, candidate.task) : null
-        if (place && !runnerId) continue
-        task = candidate.task
-        break
+      if (candidates.length === 0) break
+      if (place && typeof place === 'object') {
+        const picked = await place.batch(tx, candidates.map(c => c.task))
+        if (picked) {
+          task = picked.task
+          runnerId = picked.runnerId
+        }
+      } else {
+        for (const candidate of candidates) {
+          runnerId = place ? await place(tx, candidate.task) : null
+          if (place && !runnerId) continue
+          task = candidate.task
+          break
+        }
       }
       if (!place || candidates.length < PLACE_BATCH) break
     }

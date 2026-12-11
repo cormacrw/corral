@@ -110,6 +110,7 @@ export class TaskIntegrator {
         await this.#settle(task.id, { event: { type: 'block', reason: `The task's branch ${epic.branch ?? '(none)'} doesn't exist, so this task can't be integrated` }, detail: { event: 'merge_failed' } })
         continue
       }
+      let headMoved = false
       const operation = await db.transaction(async (tx) => {
         const locked = await lockTask(tx, task.id)
         if (locked.task.status !== 'ready_to_merge' || locked.task.leaseRunId) return null
@@ -117,12 +118,17 @@ export class TaskIntegrator {
         // Approval binds to one commit: anything else goes back for review
         if (!submission || submission.agentApprovedHeadSha !== locked.task.headSha) {
           await applyTransition(tx, locked.task, locked.project, { type: 'head_moved' }, SERVER_ACTOR, { event: 'head_moved', headSha: locked.task.headSha ?? '' })
+          headMoved = true
           return null
         }
         const created = await beginOperation(tx, { submissionId: submission.id, epicId, kind: 'integrate', expectedTargetSha: expected })
         if (created) await this.#audit(tx, created, locked.task.id, project.id, 'started')
         return created
       })
+      if (headMoved) {
+        await this.#d.settled(task.id)
+        this.#d.wake([task.id])
+      }
       if (operation) return operation
     }
     return null

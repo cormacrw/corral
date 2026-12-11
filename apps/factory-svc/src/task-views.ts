@@ -6,7 +6,7 @@ import { alias } from 'drizzle-orm/pg-core'
 import { holdsAcrossEpics, holdsEpicOpen, parentHolds } from './delivery-sql.ts'
 import { designPins } from './designs.ts'
 import { notFound } from './errors.ts'
-import { commitUrl } from './github-urls.ts'
+import { commitUrl } from './github.ts'
 import { parentFacts } from './parents.ts'
 import { draftSessions } from './plan-items.ts'
 import { toReview } from './runs.ts'
@@ -29,8 +29,8 @@ export async function toTasks(db: Executor, project: ProjectRow, rows: TaskRow[]
   // A Merged dependency still holds its dependents until its epic is done (the
   // claim's rule). One that isn't Merged is its own, more exact, reason to wait.
   const dependency = alias(tasks, 'dependency')
-  const parents = await parentFacts(db, project, rows)
-  const [leasedRuns, criteriaRows, dependencies, waitingEpics, dependencyEpics, waitingParents, latestReviews, latestSubmissions, pinned, owners, runAgents] = await Promise.all([
+  const [parents, leasedRuns, criteriaRows, dependencies, waitingEpics, dependencyEpics, waitingParents, latestReviews, latestSubmissions, pinned, owners, runAgents] = await Promise.all([
+    parentFacts(db, project, rows),
     leaseRunIds.length > 0
       ? db.select({ id: runs.id, agentId: runs.agentId }).from(runs).where(inArray(runs.id, leaseRunIds))
       : [],
@@ -64,7 +64,7 @@ export async function toTasks(db: Executor, project: ProjectRow, rows: TaskRow[]
       .innerJoin(epics, eq(epics.taskId, dependency.id))
       .where(and(inArray(taskDependencies.taskId, ids), parentHolds(db, dependency)))
       .orderBy(asc(epics.title), asc(epics.id)),
-    db.selectDistinctOn([reviews.taskId]).from(reviews).where(inArray(reviews.taskId, ids)).orderBy(reviews.taskId, desc(reviews.createdAt)),
+    db.selectDistinctOn([reviews.taskId]).from(reviews).where(inArray(reviews.taskId, ids)).orderBy(reviews.taskId, desc(reviews.createdAt), desc(reviews.id)),
     db.selectDistinctOn([taskSubmissions.taskId]).from(taskSubmissions).where(inArray(taskSubmissions.taskId, ids)).orderBy(taskSubmissions.taskId, desc(taskSubmissions.sequence)),
     designPins(db, ids),
     draftSessions(db, drafts),

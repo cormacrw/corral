@@ -5,8 +5,9 @@ import { and, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { attachEvidence, getAttachment, getDesign, parseEvidence, parseMediaUpload } from './agent-files.ts'
 import { createMediaAttachment, listTaskAttachments } from './attachments.ts'
-import { ApiFailure } from './errors.ts'
-import { listEvidence } from './runs.ts'
+import { ApiFailure, ToolError } from './errors.ts'
+import type { EventBus } from './events.ts'
+import { listEvidence, listEvidenceFor } from './runs.ts'
 import { listTaskSubmissions } from './task-submissions.ts'
 import { epicResolutionBranch } from './task-base.ts'
 import type { BlobStore } from './blob-store.ts'
@@ -17,9 +18,8 @@ import type { RunEnding } from './run-ending.ts'
 import type { RunJobs } from './run-jobs.ts'
 import type { RunOutcomes } from './run-outcomes.ts'
 import type { RunAppTools } from './run-app-tools.ts'
-import { ToolError } from './tool-error.ts'
 import { epicReviewContext } from './epic-review.ts'
-import { addCommentWithTransition } from './comments.ts'
+import { addComment } from './comments.ts'
 import { taskCriteria } from './criteria.ts'
 
 const { acceptanceCriteria, evidence, tasks } = schema
@@ -37,6 +37,7 @@ const MAX_INLINE_TEXT = 64 * 1024
 
 interface AgentToolsDeps {
   db: Database
+  events?: EventBus
   blobs: BlobStore
   // Where people open Corral, for links to evidence
   publicUrl: string
@@ -95,7 +96,10 @@ export class AgentTools {
         return ctx.kind === 'epic_fix' ? { ...context, fix: ctx.run.fixKind, branch: epicResolutionBranch(ctx.run.operationId!) } : context
       }
       if (tool === 'get_evidence') return this.#getEvidence(ctx, z.object(toolDefinitions.get_evidence.input).parse(input))
-      if (tool === 'report_outcome' && ctx.kind === 'epic_fix') return this.#d.fixes.report(ctx, parseReport(outcomeReportSchema, { criteria: [], ...(input as object) }))
+      if (tool === 'report_outcome' && ctx.kind === 'epic_fix') {
+        const obj = input && typeof input === 'object' && !Array.isArray(input) ? input : {}
+        return this.#d.fixes.report(ctx, parseReport(outcomeReportSchema, { criteria: [], ...obj }))
+      }
       if (tool === 'report_outcome') {
         await this.#d.epicReviews.report(ctx.run, parseReport(epicReviewReportSchema, input))
         this.#d.ending.finished(ctx, 'Task integration review recorded')
@@ -110,17 +114,22 @@ export class AgentTools {
         const { body } = z.object({ body: z.string().trim().min(1) }).parse(input)
         const issues = richBlockIssues(body)
         if (issues.length > 0) throw new ToolError(`Not posted. ${issues.join('. ')}.`)
-        await addCommentWithTransition(this.#d.db, ctx.task!.id, { body }, runActor(ctx))
+        const comment = await addComment(this.#d.db, ctx.task!.id, { body, pinned: false }, runActor(ctx))
+        this.#d.events?.publish({ type: 'comment.created', comment })
         return { ok: true }
       }
       case 'get_evidence':
         return this.#getEvidence(ctx, z.object(toolDefinitions.get_evidence.input).parse(input))
       case 'submit_design':
         return this.#d.outcomes.submitDesign(ctx, input)
-      case 'report_outcome':
+      case 'report_outcome': {
         // Human checks take no verdict, so a task with only those has none to give
-        if (ctx.task && !ctx.task.rebaseOnly && await this.#onlyHumanChecks(ctx.task.id)) return this.#d.outcomes.reportOutcome(ctx, parseReport(outcomeReportSchema, { criteria: [], ...(input as object) }))
+        if (ctx.task && !ctx.task.rebaseOnly && await this.#onlyHumanChecks(ctx.task.id)) {
+          const obj = input && typeof input === 'object' && !Array.isArray(input) ? input : {}
+          return this.#d.outcomes.reportOutcome(ctx, parseReport(outcomeReportSchema, { criteria: [], ...obj }))
+        }
         return this.#d.outcomes.reportOutcome(ctx, ctx.task?.rebaseOnly ? parseReport(rebaseReviewReportSchema, input) : parseReport(outcomeReportSchema, input))
+      }
     }
     throw new ToolError(`Unknown tool ${tool}`)
   }
@@ -151,8 +160,10 @@ export class AgentTools {
   // Images come back as MCP image content so the reviewer can look at them.
   async #getEvidence(ctx: RunContext, input: { evidenceId?: string | undefined }) {
     const task = ctx.task
-    const board = ctx.run.epicId ? await this.#d.db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.epicId, ctx.run.epicId), isNull(tasks.deletedAt))) : []
-    const items = task ? await listEvidence(this.#d.db, task.id) : (await Promise.all(board.map(t => listEvidence(this.#d.db, t.id)))).flat()
+    const board = !task && ctx.run.epicId ? await this.#d.db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.epicId, ctx.run.epicId), isNull(tasks.deletedAt))) : []
+    const items = task
+      ? await listEvidence(this.#d.db, task.id)
+      : [...(await listEvidenceFor(this.#d.db, board.map(t => t.id))).values()].flat()
     if (!input.evidenceId) {
       return {
         round: task?.reviewRounds ?? 0,

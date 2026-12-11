@@ -2,9 +2,8 @@ import { defineTool, type AppTool, type AppToolContext, type ToolCallInfo, type 
 import { FACTORY_ACT_TOOLSET, FACTORY_APP, FACTORY_READ_TOOLSET, isGatedTool, toolDefinition, type PmTool } from '@corral/contracts'
 import { AGENT_ROLES, clip, type Actor } from '@corral/core'
 import { z } from 'zod'
-import { failureReason } from './errors.ts'
+import { failureReason, ToolError } from './errors.ts'
 import { confirmPolicy, CONVERSATION_TOOLS, FACTORY_TOOL_NAMES, oneLine, type PmCallSite, type PmToolRunner, type PreparedPmAction } from './pm-tools.ts'
-import { ToolError } from './tool-error.ts'
 
 // Factory's PM tools as app tools (D36): what any app's agent, Reins' Juno
 // to begin with, can do with Factory's board, tasks, plans, runs and
@@ -71,18 +70,21 @@ export function factoryTools(runner: PmToolRunner): AppTool[] {
   // The card's action, done once the human confirmed it, if it still
   // proposes the same thing. Audited as the PM's call, in the words of the card.
   const confirmed = async (site: PmCallSite, tool: PmTool, call: ToolCallInfo, actor: Actor): Promise<unknown> => {
+    if (actor.kind !== 'human') throw new ToolError('Only a human can confirm this action')
     const fresh = await runner.prepare(site, tool, call.raw, actor)
     const binding = bindingInput.safeParse(call.prepared)
     if (!binding.success || binding.data.targetId !== fresh.targetId || binding.data.summary !== oneLine(fresh.summary)) throw new ToolError('The target of this action has changed')
+    const target = { projectId: fresh.projectId, taskId: fresh.taskId }
+    let result: unknown
     try {
-      const result = await runner.execute(site, tool, fresh, actor)
-      await runner.audit(site, tool, call.raw, actor, { ok: true, summary: binding.data.summary }, { projectId: fresh.projectId })
-      return result
+      result = await runner.execute(site, tool, fresh, actor)
     } catch (error) {
       const reason = failureReason(error)
-      await runner.audit(site, tool, call.raw, actor, { ok: false, error: reason, summary: `Could not ${clip(binding.data.summary, ERROR_SUMMARY_MAX)}` }, { projectId: fresh.projectId })
+      await runner.audit(site, tool, call.raw, actor, { ok: false, error: reason, summary: `Could not ${clip(binding.data.summary, ERROR_SUMMARY_MAX)}` }, target)
       throw new ToolError(reason)
     }
+    await runner.audit(site, tool, call.raw, actor, { ok: true, summary: binding.data.summary }, target)
+    return result
   }
 
   return FACTORY_TOOL_NAMES.map((tool) => {

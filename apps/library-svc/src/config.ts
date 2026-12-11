@@ -1,3 +1,6 @@
+import { AGENT_RUNTIMES } from '@corral/core'
+import { parseNonNegativeIntEnv, parsePortEnv, requiredEnv } from '@corral/stable/service-runtime'
+
 // Everything environment-specific comes from env vars (D12). The defaults are
 // for local development only; the image sets every value explicitly.
 export interface LibraryConfig {
@@ -21,26 +24,21 @@ export interface LibraryConfig {
 export const DEFAULT_LIBRARY_PORT = 4600
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): LibraryConfig {
-  const required = (name: string, why: string) => {
-    const value = env[name]
-    if (!value) throw new Error(`${name} is required: ${why}`)
-    return value
+  const syncMinutes = parseNonNegativeIntEnv(env, 'CORRAL_LIBRARY_SYNC_MINUTES', 15)
+  if (syncMinutes > 24 * 60) throw new Error(`CORRAL_LIBRARY_SYNC_MINUTES must be at most ${24 * 60}`)
+  const runtime = env.CORRAL_LIBRARY_RUNTIME?.trim() || undefined
+  const runtimes = Object.keys(AGENT_RUNTIMES)
+  if (runtime && !runtimes.includes(runtime)) {
+    throw new Error(`CORRAL_LIBRARY_RUNTIME must be one of ${runtimes.join(', ')}, got "${runtime}"`)
   }
   return {
     host: env.CORRAL_LIBRARY_HOST || '127.0.0.1',
-    port: parseNumber('CORRAL_LIBRARY_PORT', env.CORRAL_LIBRARY_PORT, DEFAULT_LIBRARY_PORT, 1, 65535),
-    databaseUrl: required('CORRAL_DATABASE_URL', 'Library keeps its pages in the Corral database'),
-    stableUrl: required('CORRAL_STABLE_URL', 'the librarian runs on Stable\'s runners, which also read GitHub'),
-    appToken: required('CORRAL_STABLE_APP_TOKEN', 'Library attaches to Stable and serves its tools with it'),
-    url: required('CORRAL_LIBRARY_URL', 'other apps reach Library\'s tools there').replace(/\/+$/, ''),
-    syncMinutes: parseNumber('CORRAL_LIBRARY_SYNC_MINUTES', env.CORRAL_LIBRARY_SYNC_MINUTES, 15, 0, 24 * 60),
-    runtime: env.CORRAL_LIBRARY_RUNTIME || undefined
+    port: parsePortEnv(env, 'CORRAL_LIBRARY_PORT', DEFAULT_LIBRARY_PORT),
+    databaseUrl: requiredEnv(env, 'CORRAL_DATABASE_URL', 'Library keeps its pages in the Corral database'),
+    stableUrl: requiredEnv(env, 'CORRAL_STABLE_URL', 'the librarian runs on Stable\'s runners, which also read GitHub'),
+    appToken: requiredEnv(env, 'CORRAL_STABLE_APP_TOKEN', 'Library attaches to Stable and serves its tools with it'),
+    url: requiredEnv(env, 'CORRAL_LIBRARY_URL', 'other apps reach Library\'s tools there').replace(/\/+$/, ''),
+    syncMinutes,
+    runtime
   }
-}
-
-function parseNumber(name: string, value: string | undefined, fallback: number, min: number, max: number): number {
-  if (value === undefined || value === '') return fallback
-  const number = Number(value)
-  if (!Number.isInteger(number) || number < min || number > max) throw new Error(`${name} must be a whole number from ${min} to ${max}, got "${value}"`)
-  return number
 }

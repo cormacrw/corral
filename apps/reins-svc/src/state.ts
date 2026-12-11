@@ -1,7 +1,7 @@
 import { notFound, planMessageFields, type NewPlanMessageFields, type PlanMessage, type PlanSession } from '@corral/contracts'
 import type { AgentRuntime, PmAction } from '@corral/core'
 import { schema, type ConversationRow, type Executor, type MessageRow } from '@corral/db'
-import { and, desc, eq, inArray, ne, notInArray, or } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, ne, notInArray, or } from 'drizzle-orm'
 
 // Reins' conversations as the API shows them, and the one way messages are
 // written (D9, D11, D36). Read by Reins itself, and by Factory, which shares
@@ -78,18 +78,18 @@ export async function conversationStates(db: Executor, rows: ConversationRow[], 
   if (rows.length === 0) return []
   const ids = rows.map(r => r.id)
   const [lastMessages, lastConversations, lastTurns, proposedPlans, liveTurns] = await Promise.all([
-    db.selectDistinctOn([messages.sessionId]).from(messages).where(inArray(messages.sessionId, ids)).orderBy(messages.sessionId, desc(messages.createdAt)),
+    db.selectDistinctOn([messages.sessionId]).from(messages).where(inArray(messages.sessionId, ids)).orderBy(messages.sessionId, desc(messages.createdAt), desc(messages.id)),
     // Completion notices and confirm results add context; they don't change a
     // turn's outcome. A failure is only the last message otherwise: a reply
     // restored after it means the turn didn't fail.
     db.selectDistinctOn([messages.sessionId]).from(messages)
-      .where(and(inArray(messages.sessionId, ids), notInArray(messages.kind, ['notification', 'action_result']))).orderBy(messages.sessionId, desc(messages.createdAt)),
+      .where(and(inArray(messages.sessionId, ids), notInArray(messages.kind, ['notification', 'action_result']))).orderBy(messages.sessionId, desc(messages.createdAt), desc(messages.id)),
     // A question stands until the human writes: the agent's closing words
     // after ask_question are a plain message and don't answer it (D11).
     db.selectDistinctOn([messages.sessionId]).from(messages)
       .where(and(inArray(messages.sessionId, ids), or(eq(messages.role, 'human'), eq(messages.kind, 'question'))))
-      .orderBy(messages.sessionId, desc(messages.createdAt)),
-    db.select().from(plans).where(and(inArray(plans.sessionId, ids), eq(plans.status, 'proposed'))),
+      .orderBy(messages.sessionId, desc(messages.createdAt), desc(messages.id)),
+    db.select().from(plans).where(and(inArray(plans.sessionId, ids), eq(plans.status, 'proposed'))).orderBy(asc(plans.version)),
     activeTurnId === undefined
       ? db.select({ id: turns.id, conversationId: turns.conversationId }).from(turns).where(and(inArray(turns.conversationId, ids), ne(turns.state, 'ended')))
       : []
@@ -139,10 +139,14 @@ export async function findConversation(db: Executor, conversationId: string): Pr
 // app started (recovery triage) is that app's; later ones answer messages.
 export async function liveTurns(db: Executor, conversationIds: string[]): Promise<{ id: string, conversationId: string, placed: boolean, first: boolean }[]> {
   if (conversationIds.length === 0) return []
-  const rows = await db.select({ id: turns.id, conversationId: turns.conversationId, runnerId: turns.runnerId, createdAt: turns.createdAt }).from(turns)
-    .where(inArray(turns.conversationId, conversationIds)).orderBy(turns.createdAt)
-  const firsts = new Set(conversationIds.map(id => rows.find(r => r.conversationId === id)?.id))
-  const live = await db.select({ id: turns.id }).from(turns).where(and(inArray(turns.conversationId, conversationIds), ne(turns.state, 'ended')))
-  const liveIds = new Set(live.map(r => r.id))
-  return rows.filter(r => liveIds.has(r.id)).map(r => ({ id: r.id, conversationId: r.conversationId, placed: r.runnerId !== null, first: firsts.has(r.id) }))
+  const [firstRows, live] = await Promise.all([
+    db.selectDistinctOn([turns.conversationId], { id: turns.id }).from(turns)
+      .where(inArray(turns.conversationId, conversationIds))
+      .orderBy(turns.conversationId, asc(turns.createdAt), asc(turns.id)),
+    db.select({ id: turns.id, conversationId: turns.conversationId, runnerId: turns.runnerId }).from(turns)
+      .where(and(inArray(turns.conversationId, conversationIds), ne(turns.state, 'ended')))
+      .orderBy(asc(turns.createdAt), asc(turns.id))
+  ])
+  const firsts = new Set(firstRows.map(r => r.id))
+  return live.map(r => ({ id: r.id, conversationId: r.conversationId, placed: r.runnerId !== null, first: firsts.has(r.id) }))
 }

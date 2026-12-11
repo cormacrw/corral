@@ -51,14 +51,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   if (env.CORRAL_RUNNER_LISTEN && !runnerToken) {
     throw new Error('CORRAL_RUNNER_TOKEN is required for CORRAL_RUNNER_LISTEN')
   }
-  const stableUrl = env.CORRAL_STABLE_URL || undefined
+  const stableUrl = env.CORRAL_STABLE_URL ? parseUrl('CORRAL_STABLE_URL', env.CORRAL_STABLE_URL) : undefined
   if (stableUrl && !env.CORRAL_STABLE_APP_TOKEN) {
     throw new Error('CORRAL_STABLE_APP_TOKEN is required for CORRAL_STABLE_URL')
   }
   if (stableUrl && env.CORRAL_RUNNER_LISTEN) {
     throw new Error('CORRAL_RUNNER_LISTEN is for an embedded Stable; with CORRAL_STABLE_URL runners dial the Stable service')
   }
-  const reinsUrl = env.CORRAL_REINS_URL || undefined
+  const reinsUrl = env.CORRAL_REINS_URL ? parseUrl('CORRAL_REINS_URL', env.CORRAL_REINS_URL) : undefined
   if (reinsUrl && !env.CORRAL_STABLE_APP_TOKEN) {
     throw new Error('CORRAL_STABLE_APP_TOKEN is required for CORRAL_REINS_URL: Factory and Reins call each other with it')
   }
@@ -75,7 +75,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     host: env.CORRAL_SERVER_HOST || '127.0.0.1',
     port: parsePort(env.CORRAL_SERVER_PORT, DEFAULT_SERVER_PORT),
     databaseUrl: env.CORRAL_DATABASE_URL || undefined,
-    publicUrl: (env.CORRAL_PUBLIC_URL || 'http://localhost:3000').replace(/\/+$/, ''),
+    publicUrl: parseUrl('CORRAL_PUBLIC_URL', env.CORRAL_PUBLIC_URL || 'http://localhost:3000'),
     demo: env.CORRAL_DEMO === '1',
     buildSha: env.CORRAL_BUILD_SHA || 'development',
     slowRequestMs: parseThreshold(env.CORRAL_SLOW_REQUEST_MS, 500),
@@ -103,7 +103,8 @@ function parseUrl(name: string, value: string): string {
 
 // A bad value falls back to the default rather than stopping the server
 function parseThreshold(value: string | undefined, fallback: number): number {
-  const threshold = value === undefined ? fallback : Number(value)
+  if (value === undefined || value.trim() === '') return fallback
+  const threshold = Number(value)
   return Number.isFinite(threshold) && threshold >= 0 ? threshold : fallback
 }
 

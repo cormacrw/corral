@@ -42,9 +42,13 @@ export function checkEpicDependencies(
   const unfinished = tasks.filter(t => !t.deleted && !isTaskDone(t))
   const ids = new Set(unfinished.map(t => t.id))
   for (const task of unfinished) {
-    // A parent waits on every sub-task, started or not, and its delivery
+    // A parent waits on every sub-task, started or not, its delivery, and its own prerequisites
     if (task.parentOf) {
-      graph.set(`task:${task.id}`, [`epic:${task.parentOf}`, ...unfinished.filter(t => t.epicId === task.parentOf).map(t => `task:${t.id}`)])
+      graph.set(`task:${task.id}`, [
+        `epic:${task.parentOf}`,
+        ...unfinished.filter(t => t.epicId === task.parentOf).map(t => `task:${t.id}`),
+        ...task.dependsOn.filter(id => ids.has(id)).map(id => `task:${id}`)
+      ])
       continue
     }
     graph.set(`task:${task.id}`, [

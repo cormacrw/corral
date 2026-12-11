@@ -3,14 +3,16 @@ import type { Actor } from '@corral/core'
 import { schema, type Database, type Executor } from '@corral/db'
 import type { FactoryLink } from '@corral/contracts/app-links'
 import { and, eq, inArray, isNull } from 'drizzle-orm'
+import { appendAudit, auditEvent } from './audit.ts'
 import type { EventBus } from './events.ts'
+import { deleteEpicWithParent } from './parents.ts'
 import { draftSessions } from './plan-items.ts'
 import type { PlanProposals } from './plan-proposals.ts'
 import { answerRecovery, askRecoveryQuestion } from './retry-recovery.ts'
 import { loadTasks } from './task-views.ts'
 import { deleteTaskRows } from './tasks.ts'
 
-const { conversations, planTasks, plans, tasks } = schema
+const { conversations, planEpics, planTasks, plans, tasks } = schema
 
 const CLOSE_REFUSED = 'This thread has a proposed plan or owned Drafts. Ask the human to close it using Close thread and confirm the discard; agents cannot discard this work.'
 
@@ -47,7 +49,7 @@ export class FactoryForReins implements FactoryLink {
     const { db, events } = this.#d
     const deleted = await db.transaction(async (tx) => {
       const [locked] = await tx.select().from(conversations).where(eq(conversations.id, conversationId)).for('update')
-      if (!locked || locked.closedAt) return { owned: [], detached: [] }
+      if (!locked || locked.closedAt) return { owned: [], detached: [], discarded: [] as (typeof plans.$inferSelect)[] }
       if (!await this.#mayClose(tx, conversationId, actor)) return null
       const drafts = await tx.select({ id: tasks.id, projectId: tasks.projectId }).from(tasks)
         .where(and(eq(tasks.status, 'draft'), isNull(tasks.deletedAt), inArray(tasks.id, tx.select({ id: planTasks.taskId }).from(planTasks)
@@ -58,15 +60,30 @@ export class FactoryForReins implements FactoryLink {
       for (const task of owned) {
         for (const id of await deleteTaskRows(tx, task.id, actor, 'Discarded with the Plan thread', { discardDraft: true })) detached.add(id)
       }
-      await tx.update(plans).set({ status: 'discarded' })
+      const discarded = await tx.update(plans).set({ status: 'discarded' })
         .where(and(eq(plans.sessionId, conversationId), eq(plans.status, 'proposed'), isNull(plans.approvedAt)))
-      return { owned, detached: [...detached].filter(id => !owned.some(t => t.id === id)) }
+        .returning()
+      if (discarded.length > 0) {
+        const planEpicRows = await tx.select({ epicId: planEpics.epicId }).from(planEpics)
+          .where(inArray(planEpics.planId, discarded.map(p => p.id)))
+        const epicIds = new Set<string>([
+          ...discarded.flatMap(p => p.epicId ? [p.epicId] : []),
+          ...planEpicRows.flatMap(e => e.epicId ? [e.epicId] : [])
+        ])
+        for (const epicId of epicIds) {
+          const [left] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.epicId, epicId), isNull(tasks.deletedAt))).limit(1)
+          if (!left) await deleteEpicWithParent(tx, epicId)
+        }
+        for (const plan of discarded) {
+          await appendAudit(tx, { projectId: plan.projectId, actor }, auditEvent('plan.discarded', { planId: plan.id, version: plan.version, deleted: owned.filter(t => t.projectId === plan.projectId).length }))
+        }
+      }
+      return { owned, detached: [...detached].filter(id => !owned.some(t => t.id === id)), discarded }
     })
     if (!deleted) return { ok: false, error: CLOSE_REFUSED }
     for (const task of deleted.owned) events.publish({ type: 'task.deleted', taskId: task.id, projectId: task.projectId })
     for (const task of await loadTasks(db, deleted.detached)) events.publish({ type: 'task.updated', task })
-    const discarded = await db.select().from(plans).where(and(eq(plans.sessionId, conversationId), eq(plans.status, 'discarded')))
-    for (const plan of await this.#d.proposals.toPlans(discarded)) events.publish({ type: 'plan.updated', plan })
+    for (const plan of await this.#d.proposals.toPlans(deleted.discarded)) events.publish({ type: 'plan.updated', plan })
     for (const projectId of new Set(deleted.owned.map(t => t.projectId))) await this.#d.proposals.publishDrafts(projectId)
     return { ok: true }
   }

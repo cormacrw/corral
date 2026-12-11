@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { runExitError } from './run-exit.ts'
+import { runExitError } from './run-exits.ts'
 import { withLastActivity } from './run-stops.ts'
 
 const at = '2026-10-30T11:02:55.000Z'

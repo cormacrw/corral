@@ -127,9 +127,10 @@ export class RunnerGitHub implements GitHubClient {
   }
 
   async getPullRequestDiff(repository: string, number: number, fileLimit: number) {
+    const perPage = Math.max(1, Math.min(fileLimit, PAGE_SIZE))
     const [pull, files] = await Promise.all([
       this.#call('GET', `/repos/${repository}/pulls/${number}`),
-      this.#call('GET', `/repos/${repository}/pulls/${number}/files?per_page=${fileLimit}`)
+      this.#call('GET', `/repos/${repository}/pulls/${number}/files?per_page=${perPage}`)
     ])
     const raw = pull.body as RawPullDetail
     return {
@@ -162,14 +163,16 @@ export class RunnerGitHub implements GitHubClient {
   }
 
   async checks(repository: string, sha: string) {
-    const runs = await this.#allPages(`/repos/${repository}/commits/${sha}/check-runs`, (body) => {
-      const { total_count: total, check_runs: items } = body as { total_count: number, check_runs: { name: string, status: string, conclusion: string | null, html_url: string | null }[] }
-      return { total, items }
-    })
-    const statuses = await this.#allPages(`/repos/${repository}/commits/${sha}/status`, (body) => {
-      const { total_count: total, statuses: items } = body as { total_count: number, statuses: { context: string, state: string, target_url: string | null }[] }
-      return { total, items }
-    })
+    const [runs, statuses] = await Promise.all([
+      this.#allPages(`/repos/${repository}/commits/${sha}/check-runs`, (body) => {
+        const { total_count: total, check_runs: items } = body as { total_count: number, check_runs: { name: string, status: string, conclusion: string | null, html_url: string | null }[] }
+        return { total, items }
+      }),
+      this.#allPages(`/repos/${repository}/commits/${sha}/status`, (body) => {
+        const { total_count: total, statuses: items } = body as { total_count: number, statuses: { context: string, state: string, target_url: string | null }[] }
+        return { total, items }
+      })
+    ])
     return [
       ...runs.map((run): CheckResult => ({
         name: run.name,
@@ -234,7 +237,8 @@ export class RunnerGitHub implements GitHubClient {
     // A conflict, a moved head or anything else GitHub couldn't update is the
     // developer's to fix; access and lookup failures are ours, so they throw
     if (errors.every(e => e.type === 'UNPROCESSABLE' || /conflict|could not (update|rebase)|failed to (update|rebase)/i.test(e.message))) return false
-    throw new GitHubError(result.status, errors.map(e => e.message).join('; '))
+    const status = errors.some(e => e.type === 'RATE_LIMITED' || /rate limit/i.test(e.message)) ? 429 : result.status
+    throw new GitHubError(status, errors.map(e => e.message).join('; '))
   }
 
   async merge(repository: string, number: number, method: MergeMethod, expectedHeadSha: string) {

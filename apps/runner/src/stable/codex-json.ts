@@ -84,13 +84,14 @@ export class CodexJsonParser {
 
       case 'turn.completed':
         if (data.usage) {
-          const cached = data.usage.cached_input_tokens ?? 0
-          this.#inputTokens += (data.usage.input_tokens ?? 0) - cached
+          const cached = Math.max(0, data.usage.cached_input_tokens ?? 0)
+          this.#inputTokens += Math.max(0, (data.usage.input_tokens ?? 0) - cached)
           this.#cacheReadTokens += cached
-          this.#outputTokens += data.usage.output_tokens ?? 0
+          this.#outputTokens += Math.max(0, data.usage.output_tokens ?? 0)
           out.events.push({ type: 'usage', inputTokens: this.#inputTokens, cacheReadTokens: this.#cacheReadTokens, outputTokens: this.#outputTokens })
         }
         out.result = { isError: false, text: this.#lastMessage }
+        this.#lastMessage = ''
         return out
 
       // A stream error. Codex retries some ("Reconnecting... 1/5"); the fatal
@@ -118,13 +119,14 @@ export class CodexJsonParser {
   }
 
   // The tool call an item stands for, once per item
-  #call(item: CodexItem, events: RunEvent[]): void {
+  #call(item: CodexItem, events: RunEvent[]): boolean {
     const id = item.id ?? ''
-    if (this.#started.has(id)) return
+    if (id && this.#started.has(id)) return true
     const call = toolCall(item)
-    if (!call) return
-    this.#started.add(id)
+    if (!call) return false
+    if (id) this.#started.add(id)
     events.push({ type: 'tool_call', id, ...call })
+    return true
   }
 
   #completed(item: CodexItem, events: RunEvent[]): void {
@@ -143,9 +145,9 @@ export class CodexJsonParser {
         if (item.message) events.push({ type: 'system', text: item.message })
         return
       default: {
-        this.#call(item, events)
+        const hadCall = this.#call(item, events)
         const result = toolResult(item)
-        if (result && this.#started.has(item.id ?? '')) events.push({ type: 'tool_result', id: item.id ?? '', ...result })
+        if (result && hadCall) events.push({ type: 'tool_result', id: item.id ?? '', ...result })
       }
     }
   }

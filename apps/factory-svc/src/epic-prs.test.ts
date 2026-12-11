@@ -8,7 +8,7 @@ import { afterAll, afterEach, expect, it, vi } from 'vitest'
 import { createTestApp, type TestApp } from './test-app.ts'
 import { FakeRunner } from './fake-runner.ts'
 import { boardComplete } from '@corral/core'
-import { epicEventText } from './epic-history.ts'
+import { epicEventText } from './epics.ts'
 
 let t: TestApp
 let runner: FakeRunner

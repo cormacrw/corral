@@ -96,7 +96,6 @@ export const runJobSchema = z.union([
   epicReviewerRunJobSchema, epicDeveloperRunJobSchema
 ])
 export type RunJob = z.infer<typeof runJobSchema>
-export type PmRunJob = z.infer<typeof pmRunJobSchema>
 
 // A PM thread outside any project: no repository checkout (COR-242)
 export function isGlobalPmJob(job: Pick<RunJob, 'role' | 'projectId'>): boolean {

@@ -18,7 +18,7 @@ import { applyTransition } from './tasks.ts'
 import type { Transcripts } from './transcripts.ts'
 import { addComment } from './comments.ts'
 import { loadTasks } from './task-views.ts'
-import { lockTask } from './task-rows.ts'
+import { lockLiveTask } from './task-rows.ts'
 
 const { runs, tasks } = schema
 
@@ -29,7 +29,7 @@ export async function failAttempt(tx: Executor, locked: { task: TaskRow, project
   if (!TRANSITION_RULES.run_failed.from.includes(locked.task.status)) return
   await applyTransition(tx, locked.task, locked.project, { type: 'run_failed' }, SERVER_ACTOR, { event: 'run_failed', runId: ctx.run.id, error })
   const [failed] = await tx.select().from(tasks).where(eq(tasks.id, locked.task.id))
-  await stopRepeated(tx, ctx.run, ctx.task!.status, failed!, head)
+  await stopRepeated(tx, ctx.run, locked.task.status, failed!, head)
 }
 
 interface RunEndingDeps {
@@ -64,24 +64,31 @@ export class RunEnding {
 
   // A failed run counts towards the failed-run cap (D10); at the cap the task fails
   async failRun(ctx: RunContext, error: string, fields: Partial<typeof runs.$inferInsert> = {}, note?: string): Promise<void> {
+    const patch = { ...fields }
     // New input while the agent was running breaks the repetition streak.
     if (ctx.task && ctx.run.retryContext) {
       const current = await retryContext(this.#d, ctx)
       if (!current || current.target !== ctx.run.retryContext.target || current.human !== ctx.run.retryContext.human) {
         ctx.run.retryContext = null
-        fields.retryContext = null
+        patch.retryContext = null
       }
     }
     let reviewHandedOver = false
     const comment = await this.#d.db.transaction(async (tx) => {
-      const comment = note && ctx.task ? await this.postNote(tx, ctx, note) : null
-      if (ctx.task) {
-        const locked = await lockTask(tx, ctx.task.id)
-        if (locked.task.leaseRunId === ctx.run.id) await failAttempt(tx, locked, ctx, error, fields.headSha ?? null)
+      // Lock task/epic before ending the run so lock ordering matches report() and stop(),
+      // and check endRunIn result before counting failures or posting notes.
+      const locked = ctx.task ? await lockLiveTask(tx, ctx.task.id) : null
+      const hadLease = locked?.task.leaseRunId === ctx.run.id
+      if (ctx.kind === 'epic_review') {
+        reviewHandedOver = await this.#d.epicReviews.reviewFailed(tx, ctx.run, error)
       }
-      if (ctx.kind === 'epic_review') reviewHandedOver = await this.#d.epicReviews.reviewFailed(tx, ctx.run, error)
-      await this.endRunIn(tx, ctx, { ...fields, state: 'failed', outcome: 'failed', error })
-      return comment
+      const ended = await this.endRunIn(tx, ctx, { ...patch, state: 'failed', outcome: 'failed', error })
+      if (!ended) {
+        reviewHandedOver = false
+        return null
+      }
+      if (locked && hadLease) await failAttempt(tx, locked, ctx, error, patch.headSha ?? null)
+      return note && locked ? await this.postNote(tx, ctx, note) : null
     })
     if (comment) this.#d.events.publish({ type: 'comment.created', comment })
     if (reviewHandedOver) await this.#d.epicPrs.publish(ctx.run.epicId!)

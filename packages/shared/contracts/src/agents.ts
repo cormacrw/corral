@@ -38,7 +38,7 @@ export const createAgentInput = z.object({
 export type CreateAgentInput = z.infer<typeof createAgentInput>
 
 export const patchAgentInput = z.object({
-  name: z.string().trim().min(1).optional(),
+  name: z.string().trim().min(1).max(80).optional(),
   concurrency: z.number().int().positive().optional(),
   paused: z.boolean().optional(),
   // How often the periodic tick may start work for the agent; null for every tick

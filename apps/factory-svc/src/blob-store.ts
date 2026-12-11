@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, open, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
 // What a file read gives, or `missing` when there is no such file. Any other
@@ -37,6 +37,7 @@ export interface BlobHandle {
 const CHUNK_BYTES = 64 * 1024
 
 async function* fileChunks(path: string, start: number, end: number): AsyncGenerator<Uint8Array> {
+  if (start > end) return
   const file = await open(path)
   try {
     for (let position = start; position <= end;) {
@@ -71,8 +72,13 @@ export class LocalBlobStore implements BlobStore {
     await mkdir(dirname(path), { recursive: true })
     // Write then rename, so a crash never leaves a half-written blob under its hash
     const temp = `${path}.${randomUUID()}.tmp`
-    await writeFile(temp, data)
-    await rename(temp, path)
+    try {
+      await writeFile(temp, data)
+      await rename(temp, path)
+    } catch (error) {
+      await rm(temp, { force: true }).catch(() => {})
+      throw error
+    }
     return hash
   }
 

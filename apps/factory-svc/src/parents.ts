@@ -18,7 +18,7 @@ import { schema, type EpicRow, type Executor, type ProjectRow, type TaskRow } fr
 import { and, asc, eq, inArray, isNull, max, ne, sql } from 'drizzle-orm'
 import { appendAudit, auditEvent } from './audit.ts'
 import { ApiFailure } from './errors.ts'
-import { pullRequestUrl } from './github-urls.ts'
+import { pullRequestUrl } from './github.ts'
 import { allocateTaskNumber } from './projects.ts'
 
 const { acceptanceCriteria, auditLog, comments, epicDependencies, epics, runs, taskDependencies, taskDesignPins, taskSubmissions, tasks } = schema
@@ -132,23 +132,25 @@ export async function syncParentContent(tx: Executor, epicId: string, content: {
   const [row] = await tx.select({ task: tasks }).from(epics).innerJoin(tasks, eq(tasks.id, epics.taskId)).where(eq(epics.id, epicId))
   if (!row || !isParent(row.task)) return
   const text = content.description
-  await tx.update(tasks).set({
-    ...(content.title !== undefined && { title: content.title }),
+  const patch = {
+    ...(content.title !== undefined && content.title !== row.task.title && { title: content.title }),
     ...(text !== undefined && text !== richTextToMarkdown(row.task.description) && { description: text.trim() ? markdownToRichText(text) : null }),
-    ...(content.priority !== undefined && { priority: content.priority }),
-    updatedAt: new Date()
-  }).where(eq(tasks.id, row.task.id))
+    ...(content.priority !== undefined && content.priority !== row.task.priority && { priority: content.priority })
+  }
+  if (Object.keys(patch).length === 0) return
+  await tx.update(tasks).set({ ...patch, updatedAt: new Date() }).where(eq(tasks.id, row.task.id))
 }
 
 // A parent's edits reach its delivery record too
 export async function syncDeliveryContent(tx: Executor, parent: Pick<TaskRow, 'id' | 'status'>, content: { title?: string | undefined, description?: unknown, priority?: TaskRow['priority'] | undefined }): Promise<void> {
   if (!isParent(parent)) return
-  await tx.update(epics).set({
+  const patch = {
     ...(content.title !== undefined && { title: content.title }),
     ...(content.description !== undefined && { description: richTextToMarkdown(content.description) }),
-    ...(content.priority !== undefined && { priority: content.priority }),
-    updatedAt: new Date()
-  }).where(eq(epics.taskId, parent.id))
+    ...(content.priority !== undefined && { priority: content.priority })
+  }
+  if (Object.keys(patch).length === 0) return
+  await tx.update(epics).set({ ...patch, updatedAt: new Date() }).where(eq(epics.taskId, parent.id))
 }
 
 // A cycle can run through a parent, which waits on its sub-tasks and its
@@ -157,12 +159,14 @@ export async function syncDeliveryContent(tx: Executor, parent: Pick<TaskRow, 'i
 // parent's, and `promoting` tasks about to become parents.
 export async function checkParentCycles(tx: Executor, project: Pick<ProjectRow, 'id'>, options: { changed?: ReadonlyMap<string, readonly string[]>, changedEpic?: { id: string, dependsOn: readonly string[] }, promoting?: ReadonlySet<string> } = {}): Promise<void> {
   const { changed = new Map(), changedEpic, promoting = new Set() } = options
-  const rows = await tx.select({ id: tasks.id, epicId: tasks.epicId, status: tasks.status, type: tasks.type, deliveryOf: epics.id }).from(tasks)
-    .leftJoin(epics, eq(epics.taskId, tasks.id))
-    .where(and(eq(tasks.projectId, project.id), isNull(tasks.deletedAt)))
-  const edges = await tx.select({ taskId: taskDependencies.taskId, dependsOnId: taskDependencies.dependsOnId }).from(taskDependencies).where(eq(taskDependencies.projectId, project.id))
-  const parentEdges = await tx.select().from(epicDependencies).where(eq(epicDependencies.projectId, project.id))
-  const projectEpics = await tx.select({ id: epics.id, title: epics.title }).from(epics).where(eq(epics.projectId, project.id))
+  const [rows, edges, parentEdges, projectEpics] = await Promise.all([
+    tx.select({ id: tasks.id, epicId: tasks.epicId, status: tasks.status, type: tasks.type, deliveryOf: epics.id }).from(tasks)
+      .leftJoin(epics, eq(epics.taskId, tasks.id))
+      .where(and(eq(tasks.projectId, project.id), isNull(tasks.deletedAt))),
+    tx.select({ taskId: taskDependencies.taskId, dependsOnId: taskDependencies.dependsOnId }).from(taskDependencies).where(eq(taskDependencies.projectId, project.id)),
+    tx.select().from(epicDependencies).where(eq(epicDependencies.projectId, project.id)),
+    tx.select({ id: epics.id, title: epics.title }).from(epics).where(eq(epics.projectId, project.id))
+  ])
   const dependsOn = Map.groupBy(edges, e => e.taskId)
   const epicGraph = new Map(projectEpics.map(e => [e.id, parentEdges.filter(d => d.epicId === e.id).map(d => d.dependsOnEpicId)]))
   if (changedEpic) epicGraph.set(changedEpic.id, [...new Set(changedEpic.dependsOn)])
@@ -221,10 +225,12 @@ export const deliveredAt = (delivery: Pick<EpicRow, 'mergedAt' | 'reviewState' |
 
 // A parent with no PR to merge is delivered by its last sub-task landing
 export async function markDelivered(db: Executor, epicId: string): Promise<void> {
-  const [epic] = await db.select().from(epics).where(eq(epics.id, epicId))
-  if (!epic || deliveredAt(epic) || hasPrToLand(epic)) return
-  const live = await db.select({ status: tasks.status, type: tasks.type }).from(tasks).where(and(eq(tasks.epicId, epicId), isNull(tasks.deletedAt)))
-  if (live.length > 0 && !parentHolds(epic, live)) await db.update(epics).set({ mergedAt: new Date(), updatedAt: new Date() }).where(eq(epics.id, epicId))
+  await db.transaction(async (tx) => {
+    const [epic] = await tx.select().from(epics).where(eq(epics.id, epicId)).for('update')
+    if (!epic || deliveredAt(epic) || hasPrToLand(epic)) return
+    const live = await tx.select({ status: tasks.status, type: tasks.type }).from(tasks).where(and(eq(tasks.epicId, epicId), isNull(tasks.deletedAt)))
+    if (live.length > 0 && !parentHolds(epic, live)) await tx.update(epics).set({ mergedAt: new Date(), updatedAt: new Date() }).where(eq(epics.id, epicId))
+  })
 }
 
 // Tasks that wait on a parent, once its delivery record is done
@@ -249,18 +255,21 @@ export async function parentFacts(db: Executor, project: { prefix: string, repos
   const parentIds = rows.filter(isParent).map(r => r.id)
   const epicIds = [...new Set(rows.flatMap(r => r.epicId ? [r.epicId] : []))]
   const facts: ParentFacts = { rollups: new Map(), delivery: new Map(), parents: new Map() }
-  if (epicIds.length > 0) {
-    const found = await db.select({ epicId: epics.id, id: tasks.id, number: tasks.number, title: tasks.title }).from(epics)
-      .innerJoin(tasks, eq(tasks.id, epics.taskId))
-      .where(and(inArray(epics.id, epicIds), isNull(tasks.deletedAt)))
-    for (const { epicId, id, number, title } of found) facts.parents.set(epicId, { id, ref: taskRef(project.prefix, number), title })
-  }
-  if (parentIds.length === 0) return facts
-  const deliveries = await db.select().from(epics).where(inArray(epics.taskId, parentIds))
-  const subs: SubRow[] = deliveries.length === 0
-    ? []
-    : await db.select({ epicId: tasks.epicId, status: tasks.status, type: tasks.type, deletedAt: tasks.deletedAt }).from(tasks).where(inArray(tasks.epicId, deliveries.map(d => d.id)))
-  const subsOf = Map.groupBy(subs.filter(s => !s.deletedAt), s => s.epicId!)
+  const [found, deliveries] = await Promise.all([
+    epicIds.length > 0
+      ? db.select({ epicId: epics.id, id: tasks.id, number: tasks.number, title: tasks.title }).from(epics)
+          .innerJoin(tasks, eq(tasks.id, epics.taskId))
+          .where(and(inArray(epics.id, epicIds), isNull(tasks.deletedAt)))
+      : [],
+    parentIds.length > 0
+      ? db.select().from(epics).where(inArray(epics.taskId, parentIds))
+      : []
+  ])
+  for (const { epicId, id, number, title } of found) facts.parents.set(epicId, { id, ref: taskRef(project.prefix, number), title })
+  if (deliveries.length === 0) return facts
+  const subs: SubRow[] = await db.select({ epicId: tasks.epicId, status: tasks.status, type: tasks.type, deletedAt: tasks.deletedAt })
+    .from(tasks).where(and(inArray(tasks.epicId, deliveries.map(d => d.id)), isNull(tasks.deletedAt)))
+  const subsOf = Map.groupBy(subs, s => s.epicId!)
   for (const delivery of deliveries) {
     const live = subsOf.get(delivery.id) ?? []
     const counted = live.filter(t => isOnBoard(t.status))

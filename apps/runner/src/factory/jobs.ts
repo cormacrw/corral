@@ -36,11 +36,14 @@ export async function runSetupJob({ config, runtimes, runs }: SetupContext, job:
       if (!(await ghSignedIn())) {
         return { kind: 'check_repo', signedIn: false, found: false, canPush: false, defaultBranch: null, cloned: false, error: null }
       }
-      const result = await gh(['api', `/repos/${job.repository}`], { timeoutMs: SETUP_STEP_TIMEOUTS.ghRepo })
-      if (result.code !== 0) {
+      const response = await githubRequest('GET', `/repos/${job.repository}`)
+      if (response.status === 404) {
         return { kind: 'check_repo', signedIn: true, found: false, canPush: false, defaultBranch: null, cloned: false, error: null }
       }
-      const repo = toRepoSummary(JSON.parse(result.stdout) as GitHubRepo)
+      if (response.status < 200 || response.status >= 300 || typeof response.body !== 'object' || response.body === null) {
+        throw new Error(`GitHub returned ${response.status} checking ${job.repository}`)
+      }
+      const repo = toRepoSummary(response.body as GitHubRepo)
       const error = await openRepo(config.dataDir, job.repository).sync()
       return { kind: 'check_repo', signedIn: true, found: true, canPush: repo.canPush, defaultBranch: repo.defaultBranch, cloned: error === null, error }
     }
@@ -112,11 +115,19 @@ async function ghSignedIn(): Promise<boolean> {
 
 type GitHubResult = Extract<SetupJobResult, { kind: 'github' }>
 
+const MAX_LOG_HEADER_CHARS = 64 * 1024
+
+function assertGitHubPath(path: string): void {
+  if (!path.startsWith('/')) throw new Error(`Invalid GitHub API path: ${path}`)
+}
+
 // One GitHub REST call through `gh api`, returning the status and JSON body.
 // gh exits non-zero on 4xx/5xx but still prints the response.
 export async function githubRequest(method: string, path: string, body?: unknown): Promise<GitHubResult> {
-  const args = ['api', '--include', '-X', method, path, '-H', 'Accept: application/vnd.github+json']
+  assertGitHubPath(path)
+  const args = ['api', '--include', '-X', method, '-H', 'Accept: application/vnd.github+json']
   if (body !== undefined) args.push('--input', '-')
+  args.push('--', path)
   const result = await gh(args, { input: body === undefined ? '' : JSON.stringify(body), timeoutMs: SETUP_STEP_TIMEOUTS.ghApi })
   const parsed = parseIncludedResponse(result.stdout)
   if (!parsed) throw new Error(result.stderr.trim() || `gh api ${method} ${path} failed`)
@@ -128,17 +139,21 @@ export async function githubRequest(method: string, path: string, body?: unknown
 // and any failure lines from the whole of it. The colours go no further than
 // the server, which strips them before a prompt sees the log.
 export async function githubLog(path: string, tailChars: number): Promise<GitHubResult> {
-  const args = ['api', '--include', '-X', 'GET', path, '-H', 'Accept: application/vnd.github+json']
+  assertGitHubPath(path)
+  const baseArgs = ['api', '--include', '-X', 'GET', '-H', 'Accept: application/vnd.github+json']
   const read = async (flags: string[]) => {
     let head = ''
     let scanner: CiLogScanner | null = null
-    const result = await gh([...args, ...flags], {
+    const result = await gh([...baseArgs, ...flags, '--', path], {
       timeoutMs: SETUP_STEP_TIMEOUTS.ghApi,
       onStdout: (chunk) => {
         if (scanner) return scanner.write(chunk)
         head += chunk
         const separator = /\r?\n\r?\n/.exec(head)
-        if (!separator) return
+        if (!separator) {
+          if (head.length > MAX_LOG_HEADER_CHARS) throw new Error('GitHub response headers exceeded 64 KiB')
+          return
+        }
         scanner = new CiLogScanner(tailChars)
         scanner.write(head.slice(separator.index + separator[0].length))
         head = head.slice(0, separator.index)
@@ -152,7 +167,9 @@ export async function githubLog(path: string, tailChars: number): Promise<GitHub
   const { result, head, log } = attempt
   const parsed = result.code === null ? null : parseIncludedResponse(`${head}\n\n${log?.tail ?? ''}`)
   if (!parsed) throw new Error(result.stderr.trim() || `gh api GET ${path} failed`)
-  return { kind: 'github', ...parsed, failureLines: log?.failureLines ?? [] }
+  // 2xx CI log bodies are plain text even if the tail happens to be valid JSON (e.g. a number)
+  const body = parsed.status >= 200 && parsed.status < 300 ? (log?.tail.trim() ?? '') : parsed.body
+  return { kind: 'github', status: parsed.status, body, failureLines: log?.failureLines ?? [] }
 }
 
 export function parseIncludedResponse(output: string): { status: number, body: unknown } | null {

@@ -40,19 +40,71 @@ interface ImageResult {
   images?: { mimeType: string, dataBase64: string }[]
 }
 
+// Cap MCP POST bodies so a runaway client cannot exhaust runner memory
+const MAX_MCP_BODY_BYTES = 16 * 1024 * 1024
+
+// Tracks forwarded tool calls awaiting a server/app tool.result. Timers are
+// unref'd so an idle test or exiting process isn't held open, and calls can be
+// cancelled by owner (run/turn) or all at once when the socket drops.
+export class PendingToolCalls {
+  #pending = new Map<string, { owner: string, resolve: (outcome: ToolOutcome) => void, timer: NodeJS.Timeout }>()
+
+  register(callId: string, owner: string, timeoutMs: number, timeoutError: string): Promise<ToolOutcome> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.#pending.delete(callId)
+        resolve({ ok: false, error: timeoutError })
+      }, timeoutMs)
+      timer.unref()
+      this.#pending.set(callId, { owner, resolve, timer })
+    })
+  }
+
+  answer(callId: string, outcome: ToolOutcome): void {
+    const pending = this.#pending.get(callId)
+    if (!pending) return
+    clearTimeout(pending.timer)
+    this.#pending.delete(callId)
+    pending.resolve(outcome)
+  }
+
+  cancelOwner(owner: string, error: string): void {
+    for (const [callId, pending] of this.#pending) {
+      if (pending.owner !== owner) continue
+      clearTimeout(pending.timer)
+      this.#pending.delete(callId)
+      pending.resolve({ ok: false, error })
+    }
+  }
+
+  clear(error: string): void {
+    for (const [callId, pending] of this.#pending) {
+      clearTimeout(pending.timer)
+      this.#pending.delete(callId)
+      pending.resolve({ ok: false, error })
+    }
+  }
+}
+
 export class ToolServer {
   #http: Server | null = null
   #routes = new Map<string, ToolRoute>()
   #port = 0
 
   async start(): Promise<void> {
-    this.#http = createServer((req, res) => void this.#handle(req, res))
+    const http = createServer((req, res) => void this.#handle(req, res))
+    this.#http = http
     await new Promise<void>((resolve, reject) => {
-      this.#http!.once('error', reject)
+      const onError = (error: Error) => reject(error)
+      http.once('error', onError)
       // Loopback only: the agent runs on this machine (D12)
-      this.#http!.listen(0, '127.0.0.1', () => resolve())
+      http.listen(0, '127.0.0.1', () => {
+        http.off('error', onError)
+        http.on('error', error => console.warn(`ToolServer HTTP error: ${errorText(error)}`))
+        resolve()
+      })
     })
-    this.#port = (this.#http.address() as AddressInfo).port
+    this.#port = (http.address() as AddressInfo).port
   }
 
   // An agent's MCP client can hold a connection open (its notification
@@ -92,13 +144,14 @@ export class ToolServer {
   }
 
   async #serve(route: ToolRoute, req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const body = req.method === 'POST' ? await readJson(req) : undefined
-    if (body === null) {
-      res.writeHead(400).end()
+    const parsedBody = req.method === 'POST' ? await readJson(req) : { ok: true as const, value: undefined }
+    if (!parsedBody.ok) {
+      res.writeHead(parsedBody.status).end()
       return
     }
-    const call = body as { id?: unknown, method?: unknown, params?: { name?: unknown } } | undefined
-    const name = call?.method === 'tools/call' ? String(call.params?.name) : null
+    const body = parsedBody.value
+    const call = body && typeof body === 'object' ? body as { id?: unknown, method?: unknown, params?: { name?: unknown } } : undefined
+    const name = call?.method === 'tools/call' && typeof call.params?.name === 'string' ? call.params.name : null
     const refusal = name && !route.tools.some(tool => tool.name === name) ? route.refuse?.(name) ?? null : null
     if (refusal) {
       res.writeHead(200, { 'content-type': 'application/json' })
@@ -115,12 +168,20 @@ export class ToolServer {
       })
     }
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true })
-    res.on('close', () => {
-      void transport.close()
-      void server.close()
-    })
-    await server.connect(transport)
-    await transport.handleRequest(req, res, body)
+    let cleaned = false
+    const cleanup = () => {
+      if (cleaned) return
+      cleaned = true
+      void transport.close().catch(() => {})
+      void server.close().catch(() => {})
+    }
+    res.once('close', cleanup)
+    try {
+      await server.connect(transport)
+      await transport.handleRequest(req, res, body)
+    } finally {
+      if (res.writableEnded || res.closed) cleanup()
+    }
   }
 }
 
@@ -140,22 +201,28 @@ function inputShape(schema: Record<string, unknown>): z.ZodRawShape {
   return {}
 }
 
-// Null when the body isn't JSON
-async function readJson(req: IncomingMessage): Promise<unknown> {
+async function readJson(req: IncomingMessage): Promise<{ ok: true, value: unknown } | { ok: false, status: 400 | 413 }> {
   const chunks: Buffer[] = []
-  for await (const chunk of req) chunks.push(chunk as Buffer)
+  let bytes = 0
+  for await (const chunk of req) {
+    const buf = chunk as Buffer
+    bytes += buf.length
+    if (bytes > MAX_MCP_BODY_BYTES) return { ok: false, status: 413 }
+    chunks.push(buf)
+  }
   try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    return { ok: true, value: JSON.parse(Buffer.concat(chunks).toString('utf8')) }
   } catch {
-    return null
+    return { ok: false, status: 400 }
   }
 }
 
 export function toolContent(outcome: ToolOutcome, indent: number | undefined) {
   if (!outcome.ok) return { content: [{ type: 'text' as const, text: outcome.error }], isError: true }
-  const images = (outcome.result as ImageResult | null)?.images ?? []
+  const rawImages = (outcome.result as ImageResult | null)?.images
+  const images = Array.isArray(rawImages) ? rawImages : []
   const rest = images.length > 0 ? { ...(outcome.result as object), images: undefined } : outcome.result
-  const text = typeof rest === 'string' ? rest : JSON.stringify(rest, null, indent)
+  const text = typeof rest === 'string' ? rest : (JSON.stringify(rest, null, indent) ?? '')
   return {
     content: [
       { type: 'text' as const, text },

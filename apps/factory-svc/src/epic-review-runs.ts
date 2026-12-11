@@ -15,7 +15,7 @@ import { activeOperation, activeRebase } from './operations.ts'
 import { epicBoard } from './parents.ts'
 import { epicReviewCiSection, epicReviewPrompt, findingsText, type EpicReviewCi } from './prompts.ts'
 import { endRunIn } from './run-lifecycle.ts'
-import { workerJob } from './run-job.ts'
+import { workerJob } from './run-context.ts'
 
 const { agents, epicReviewRounds, epics, projects, runs, taskIntegrationOperations: operations } = schema
 
@@ -110,8 +110,12 @@ export class EpicReviewRuns {
     if (!found || found.epic.reviewState !== 'in_review' || found.epic.prHeadSha !== run.headSha) throw new Error('The task changed during review; this verdict is stale')
     const pr = await this.#d.github.getPullRequest(found.project.repository, found.epic.prNumber!)
     if (pr.state !== 'open' || pr.merged || pr.headSha !== run.headSha) throw new Error('The task\'s PR head changed; this verdict is stale')
+    // Read merge base from GitHub outside the transaction so no DB row lock is held across RPCs
+    const snapshot = report.outcome === 'approved'
+      ? await approvalSnapshot(this.#d.github, found.project, run.headSha!)
+      : { approvedHeadSha: null, approvedBaseSha: null }
     await this.#d.db.transaction(async (tx) => {
-      const [project] = await tx.select().from(projects).where(eq(projects.id, run.projectId!)).for('update')
+      const [project] = await tx.select().from(projects).where(eq(projects.id, run.projectId!))
       const [epic] = await tx.select().from(epics).where(eq(epics.id, run.epicId!)).for('update')
       const [current] = await tx.select().from(runs).where(eq(runs.id, run.id)).for('update')
       if (!project || !epic || !current || !isActiveRun(current.state) || epic.reviewState !== 'in_review' || epic.prHeadSha !== run.headSha || !boardComplete(await epicBoard(tx, epic.id))) throw new Error('The task changed during review; this verdict is stale')
@@ -126,7 +130,7 @@ export class EpicReviewRuns {
         verdict: outcome, summary: report.summary, findings: report.findings, createdAt: this.#now()
       })
       await endRunIn(tx, run, { state: 'completed', outcome, summary: report.summary }, this.#now())
-      await tx.update(epics).set({ reviewState: report.outcome === 'approved' ? 'human_review' : 'changes_requested', ...report.outcome === 'approved' ? await approvalSnapshot(this.#d.github, project, run.headSha!) : { approvedHeadSha: null, approvedBaseSha: null }, updatedAt: this.#now() }).where(eq(epics.id, epic.id))
+      await tx.update(epics).set({ reviewState: report.outcome === 'approved' ? 'human_review' : 'changes_requested', ...snapshot, updatedAt: this.#now() }).where(eq(epics.id, epic.id))
       await appendAudit(tx, { projectId: project.id, actor }, auditEvent('epic.pr', { epicId: epic.id, event: outcome, headSha: run.headSha, summary: report.summary }))
       if (report.outcome === 'changes_requested') await openEpicFix(tx, project, epic, { fix: 'review', brief: report.findings.length ? `${report.summary}\n\n${findingsText(report.findings)}` : report.summary, headSha: run.headSha! }, actor, this.#now())
     })

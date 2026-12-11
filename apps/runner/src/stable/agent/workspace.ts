@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { git } from '../exec.ts'
-import { openRepo, remoteRef, type RepoTimeouts } from '../repos.ts'
+import { assertSafeRepository, openRepo, remoteRef, type RepoTimeouts } from '../repos.ts'
 import { checkoutOrAdd, removeWorktree } from '../worktrees.ts'
 import { errorText } from '../util.ts'
 
@@ -45,7 +45,7 @@ export function turnPaths(dataDir: string, app: string, start: AgentStart): Turn
   const { workspace } = start
   return {
     kept: start.warm !== null,
-    cwd: workspace.kind === 'checkout' ? join(root, 'checkouts', workspace.repository.replace('/', '__'), key) : join(root, 'work', key),
+    cwd: workspace.kind === 'checkout' ? join(root, 'checkouts', assertSafeRepository(workspace.repository).replace('/', '__'), key) : join(root, 'work', key),
     scratchDir: join(root, 'scratch', key),
     spool: join(root, 'spool', `${folderName(start.turnId)}.jsonl`)
   }
@@ -69,6 +69,7 @@ export async function prepareWorkspace(dataDir: string, start: AgentStart, paths
   const syncError = await repo.sync()
   if (syncError) return `Could not fetch ${workspace.repository}: ${syncError}`
   return repo.withLock(async () => {
+    if (workspace.ref.startsWith('-')) return `Invalid git ref: ${workspace.ref}`
     await repo.git(['worktree', 'prune'])
     const ref = await repo.revParse(remoteRef(workspace.ref)) ? `origin/${workspace.ref}` : workspace.ref
     if (!(await repo.revParse(`${ref}^{commit}`))) return `${workspace.repository} has no branch, tag or commit ${workspace.ref}`

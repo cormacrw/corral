@@ -51,7 +51,7 @@ export function loadStableRunnerConfig(env: NodeJS.ProcessEnv = process.env, res
     stableUrl: parseUrl(env.CORRAL_STABLE_URL || env.CORRAL_SERVER_URL || 'http://127.0.0.1:4100'),
     runnerToken: env.CORRAL_RUNNER_TOKEN || undefined,
     joinToken: env.CORRAL_JOIN_TOKEN || undefined,
-    dataDir: resolve(env.CORRAL_RUNNER_DATA_DIR || join(homedir(), '.corral', 'runner')),
+    dataDir: resolve(env.CORRAL_RUNNER_DATA_DIR || join(home, '.corral', 'runner')),
     name: env.CORRAL_RUNNER_NAME || hostname(),
     ...slotCapacity(env, resources),
     roles: parseList(env.CORRAL_RUNNER_ROLES),

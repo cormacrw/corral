@@ -1,5 +1,5 @@
 import { schema, type Executor } from '@corral/db'
-import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
 
 const { conversations, planEpics, planTasks, plans } = schema
 
@@ -40,7 +40,7 @@ const proposedPlans = (tx: Executor) => tx.select({ id: plans.id }).from(plans).
 // `subId` joins the plan holding `draftId` as a new item, under the parent.
 // False when no proposed plan holds the Draft.
 export async function joinDraftPlan(tx: Executor, epicId: string, subId: string, draftId: string): Promise<boolean> {
-  const [plan] = await tx.select({ planId: planTasks.planId }).from(planTasks).where(and(eq(planTasks.taskId, draftId), inArray(planTasks.planId, proposedPlans(tx))))
+  const [plan] = await tx.select({ planId: planTasks.planId }).from(planTasks).where(and(eq(planTasks.taskId, draftId), ne(planTasks.change, 'removed'), isNull(planTasks.revision), inArray(planTasks.planId, proposedPlans(tx))))
   if (!plan) return false
   if (draftId === subId) return true
   const [{ next } = { next: 0 }] = await tx.select({ next: sql<number>`coalesce(max(${planTasks.position}) + 1, 0)` }).from(planTasks).where(eq(planTasks.planId, plan.planId))
@@ -52,8 +52,9 @@ export async function joinDraftPlan(tx: Executor, epicId: string, subId: string,
 // A Draft that gains subtasks hands its plan item to its first one, which the
 // plan then shows under the new parent. False when no proposed plan holds it.
 export async function handDraftToSubtask(tx: Executor, epicId: string, draftId: string, subId: string): Promise<boolean> {
-  await tx.update(planTasks).set({ taskId: subId, key: `${HUMAN_PLAN_KEY}${subId}` }).where(and(eq(planTasks.taskId, draftId), inArray(planTasks.planId, proposedPlans(tx))))
-  const [plan] = await tx.select({ planId: planTasks.planId }).from(planTasks).where(eq(planTasks.taskId, subId)).limit(1)
+  const [plan] = await tx.update(planTasks).set({ taskId: subId, key: `${HUMAN_PLAN_KEY}${subId}` })
+    .where(and(eq(planTasks.taskId, draftId), ne(planTasks.change, 'removed'), isNull(planTasks.revision), inArray(planTasks.planId, proposedPlans(tx))))
+    .returning({ planId: planTasks.planId })
   if (!plan) return false
   await addParentItem(tx, plan.planId, epicId)
   return true

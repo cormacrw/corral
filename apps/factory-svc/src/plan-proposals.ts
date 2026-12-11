@@ -6,7 +6,7 @@ import { appendAudit, auditEvent } from './audit.ts'
 import { setDesignPin } from './designs.ts'
 import { listEpics, replaceEpicDependencies, reviewModeLocked, withInvalidatedEpics } from './epics.ts'
 import type { InvalidatedEpics } from './epic-review-state.ts'
-import { ApiFailure, notFound, requireHuman } from './errors.ts'
+import { ApiFailure, notFound, requireHuman, ToolError } from './errors.ts'
 import type { EventBus } from './events.ts'
 import { checkParentCycles, collapseUnstartedParent, createDelivery, deleteEpicWithParent, isParent, promoteToParent, promotionRefusal, syncParentContent } from './parents.ts'
 import { HUMAN_PLAN_KEY, draftSessions } from './plan-items.ts'
@@ -15,7 +15,6 @@ import { lowersMode, matchCriteria, newTaskLowersReview, reviewModeName, taskGat
 import { createTask, deleteTaskRows, patchTask, transitionTask } from './tasks.ts'
 import { taskByRef } from './task-rows.ts'
 import { loadTasks } from './task-views.ts'
-import { ToolError } from './tool-error.ts'
 import { taskCriteria } from './criteria.ts'
 
 // A Plan session's proposals (D9, D10): the PM's plan versions, their Drafts
@@ -131,11 +130,17 @@ export class PlanProposals {
       throw new ToolError(`The plan was not saved: ${project.name} has human review on by default, so a new task can't set humanReview to false (${lowered.join(', ')}). Leave humanReview out so it takes the project default. If the human wants a task without human review, once the plan is approved call ${toolName('update_task')} with humanReview false, which asks them to confirm.`)
     }
     // A revision that leaves the flag out keeps the task's
-    for (const task of proposed.tasks) {
+    const keepReviewTargets = proposed.tasks.flatMap((task) => {
       const target = task.ref ? targets.get(task.ref) : undefined
-      if (!target || !keepsReview.has(task.key)) continue
-      const [row] = await db.select({ humanReview: tasks.humanReview }).from(tasks).where(eq(tasks.id, target.id))
-      task.humanReview = requiresHumanReview(task.type, row?.humanReview ?? false)
+      return target && keepsReview.has(task.key) ? [{ task, target }] : []
+    })
+    if (keepReviewTargets.length > 0) {
+      const rows = await db.select({ id: tasks.id, humanReview: tasks.humanReview }).from(tasks)
+        .where(inArray(tasks.id, keepReviewTargets.map(({ target }) => target.id)))
+      const reviewById = new Map(rows.map(r => [r.id, r.humanReview]))
+      for (const { task, target } of keepReviewTargets) {
+        task.humanReview = requiresHumanReview(task.type, reviewById.get(target.id) ?? false)
+      }
     }
     const { found: designs, versionIds } = await this.#lookupDesigns(project, proposed)
 
@@ -167,6 +172,10 @@ export class PlanProposals {
       if (!current) throw new ToolError('This conversation no longer exists; the plan was not saved.')
       const [active] = turnId ? await tx.select({ id: turns.id }).from(turns).where(and(eq(turns.id, turnId), ne(turns.state, 'ended'))) : []
       if (turnId ? current.closedAt || !active : current.closedAt) throw new ToolError(turnId ? 'This turn has stopped; the plan was not saved.' : 'This conversation is closed; the plan was not saved.')
+      const [lockedLatest] = await tx.select({ id: plans.id, status: plans.status }).from(plans).where(eq(plans.sessionId, session.id)).orderBy(desc(plans.version)).limit(1)
+      if (lockedLatest?.id !== latest?.id || lockedLatest?.status !== latest?.status) {
+        throw new ToolError('The conversation\'s plan changed while this one was being saved; try proposing it again.')
+      }
       // Each epic the revision still names keeps its row; a lone epic is
       // kept even if its key changed
       const epicIds = new Map<string, string>()
@@ -257,11 +266,12 @@ export class PlanProposals {
         await setDesignPin(tx, created, pinOf(task))
         ids.set(task.key, created)
       }
+      const allIds = [...ids.values()]
+      const taskMeta = allIds.length > 0
+        ? new Map((await tx.select({ id: tasks.id, number: tasks.number, status: tasks.status }).from(tasks).where(inArray(tasks.id, allIds))).map(r => [r.id, r]))
+        : new Map<string, { id: string, number: number, status: string }>()
       const numbers = new Map<string, number>()
-      for (const [key, id] of ids) {
-        const [row] = await tx.select({ number: tasks.number, status: tasks.status }).from(tasks).where(eq(tasks.id, id))
-        numbers.set(key, row!.number)
-      }
+      for (const [key, id] of ids) numbers.set(key, taskMeta.get(id)!.number)
       // A dependency is a key in the plan, the ref of a task it revises, or
       // any other task in the project
       const keyOfRef = new Map(proposed.tasks.filter(t => t.ref).map(t => [t.ref!, t.key]))
@@ -273,7 +283,7 @@ export class PlanProposals {
           revisions.set(task.key, {
             title: task.title,
             description: task.description,
-            ...(task.implementationPlan && { implementationPlan: task.implementationPlan }),
+            ...(task.implementationPlan !== undefined && { implementationPlan: task.implementationPlan }),
             type: task.type,
             priority: task.priority,
             humanReview: task.humanReview,
@@ -286,9 +296,9 @@ export class PlanProposals {
           if (lowered) throw new ToolError(`The plan was not saved: for ${task.ref}, ${lowered}`)
           continue
         }
-        const [row] = await tx.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, ids.get(task.key)!))
-        if (row?.status !== 'draft') continue
-        await patchTask(tx, project, ids.get(task.key)!, { dependsOn, epicId: epicOf(task) }, actor)
+        const taskId = ids.get(task.key)!
+        if (taskMeta.get(taskId)?.status !== 'draft') continue
+        await patchTask(tx, project, taskId, { dependsOn, epicId: epicOf(task) }, actor)
       }
       // Removed Drafts are deleted outright (D10). A revised task the plan
       // drops is only un-staged: it was never changed.
@@ -351,12 +361,12 @@ export class PlanProposals {
     if (plan.status !== 'proposed') throw new ApiFailure(409, { code: 'conflict', constraint: `plan_${plan.status}` })
     const [project] = await db.select().from(projects).where(eq(projects.id, plan.projectId))
     if (!project) throw notFound()
-    const items = await db.select().from(planTasks).where(and(eq(planTasks.planId, planId), ne(planTasks.change, 'removed')))
-    const proposed = await this.#planProposal(plan, project)
     await withInvalidatedEpics(db, this.#d.events, invalidatedEpics => db.transaction(async (tx) => {
       await tx.select().from(conversations).where(eq(conversations.id, plan.sessionId)).for('update')
       const [current] = await tx.select().from(plans).where(eq(plans.id, planId)).for('update')
       if (current?.status !== 'proposed') throw new ApiFailure(409, { code: 'conflict', constraint: `plan_${current?.status}` })
+      const items = await tx.select().from(planTasks).where(and(eq(planTasks.planId, planId), ne(planTasks.change, 'removed')))
+      const proposed = await this.#planProposal(current, project, tx)
       // A revised task someone has since claimed, moved on or deleted can't
       // take the plan's edits; nothing is written then. The lock holds off a
       // claim until these edits are in.
@@ -372,26 +382,26 @@ export class PlanProposals {
         if (lowered) refused.push({ code: 'lowers_gate', key: item.key, ref, message: `For ${ref}, ${lowered}` })
       }
       if (refused.length) throw new ApiFailure(409, { code: 'plan_not_approvable', problems: refused })
-      const problems = checkPlanEpicDependencies(proposed, await this.#dependencyContext(project, proposed, plan, tx))
+      const problems = checkPlanEpicDependencies(proposed, await this.#dependencyContext(project, proposed, current, tx))
       if (problems.length) throw new ApiFailure(409, { code: 'invalid_dependencies', problems })
 
       for (const item of items) {
         if (!item.taskId) continue
-        if (item.revision) await reviseTask(tx, project, item.taskId, item.revision, { planId, version: plan.version }, actor, invalidatedEpics)
+        if (item.revision) await reviseTask(tx, project, item.taskId, item.revision, { planId, version: current.version }, actor, invalidatedEpics)
         const [row] = await tx.select({ status: tasks.status }).from(tasks).where(and(eq(tasks.id, item.taskId), isNull(tasks.deletedAt)))
         if (row?.status === 'draft') await transitionTask(tx, item.taskId, { type: to === 'ready' ? 'approve' : 'accept' }, actor, { invalidatedEpics })
         // Revised Backlog tasks, and plans proposed before Drafts existed
         else if (row?.status === 'backlog' && to === 'ready') await transitionTask(tx, item.taskId, { type: 'approve' }, actor, { invalidatedEpics })
       }
-      const epicIds = await this.#epicsOf(plan, tx)
+      const epicIds = await this.#epicsOf(current, tx)
       for (const epicId of epicIds.values()) await this.#promote(tx, project, epicId, actor)
       for (const epic of proposed.epics) {
         const epicId = epicIds.get(epic.key)!
         await replaceEpicDependencies(tx, project.id, epicId, (epic.dependsOn ?? []).map(dep => epicIds.get(dep) ?? dep))
       }
       await recordApproval(tx, planId, { approvedBy: actor, approvedAt: new Date() })
+      await appendAudit(tx, { projectId: current.projectId, actor }, auditEvent('plan.approved', { planId, version: current.version, to, ...(via && { viaPmRun: via.runId }) }))
     }))
-    await appendAudit(db, { projectId: plan.projectId, actor }, auditEvent('plan.approved', { planId, version: plan.version, to, ...(via && { viaPmRun: via.runId }) }))
     const full = await this.toPlan((await db.select().from(plans).where(eq(plans.id, planId)))[0]!)
     this.#d.events.publish({ type: 'plan.updated', plan: full })
     await this.#publishTasks(full)
@@ -411,22 +421,28 @@ export class PlanProposals {
     const [plan] = await db.select().from(plans).where(eq(plans.id, planId))
     if (!plan) throw notFound()
     if (plan.status !== 'proposed') throw new ApiFailure(409, { code: 'conflict', constraint: `plan_${plan.status}` })
-    const items = await db.select().from(planTasks).where(and(eq(planTasks.planId, planId), ne(planTasks.change, 'removed')))
-    const deleted: string[] = []
-    for (const item of items) {
-      if (!item.taskId || item.revision) continue
-      const [row] = await db.select({ status: tasks.status }).from(tasks).where(and(eq(tasks.id, item.taskId), isNull(tasks.deletedAt)))
-      if (row?.status !== 'draft') continue
-      await deleteTaskRows(db, item.taskId, actor, 'Plan discarded')
-      deleted.push(item.taskId)
-    }
-    // So are its epics, once nothing is left in them
-    for (const epicId of (await this.#epicsOf(plan)).values()) {
-      const [left] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.epicId, epicId), isNull(tasks.deletedAt))).limit(1)
-      if (!left) await db.transaction(tx => deleteEpicWithParent(tx, epicId))
-    }
-    await db.update(plans).set({ status: 'discarded' }).where(eq(plans.id, planId))
-    await appendAudit(db, { projectId: plan.projectId, actor }, auditEvent('plan.discarded', { planId, version: plan.version, deleted: deleted.length }))
+    const deleted = await db.transaction(async (tx) => {
+      await tx.select().from(conversations).where(eq(conversations.id, plan.sessionId)).for('update')
+      const [current] = await tx.select().from(plans).where(eq(plans.id, planId)).for('update')
+      if (current?.status !== 'proposed') throw new ApiFailure(409, { code: 'conflict', constraint: `plan_${current?.status}` })
+      const items = await tx.select().from(planTasks).where(and(eq(planTasks.planId, planId), ne(planTasks.change, 'removed')))
+      const removed: string[] = []
+      for (const item of items) {
+        if (!item.taskId || item.revision) continue
+        const [row] = await tx.select({ status: tasks.status }).from(tasks).where(and(eq(tasks.id, item.taskId), isNull(tasks.deletedAt))).for('update')
+        if (row?.status !== 'draft') continue
+        await deleteTaskRows(tx, item.taskId, actor, 'Plan discarded')
+        removed.push(item.taskId)
+      }
+      // So are its epics, once nothing is left in them
+      for (const epicId of (await this.#epicsOf(current, tx)).values()) {
+        const [left] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.epicId, epicId), isNull(tasks.deletedAt))).limit(1)
+        if (!left) await deleteEpicWithParent(tx, epicId)
+      }
+      await tx.update(plans).set({ status: 'discarded' }).where(eq(plans.id, planId))
+      await appendAudit(tx, { projectId: current.projectId, actor }, auditEvent('plan.discarded', { planId, version: current.version, deleted: removed.length }))
+      return removed
+    })
     for (const taskId of deleted) events.publish({ type: 'task.deleted', taskId, projectId: plan.projectId })
     const full = await this.toPlan((await db.select().from(plans).where(eq(plans.id, planId)))[0]!)
     events.publish({ type: 'plan.updated', plan: full })
@@ -445,36 +461,37 @@ export class PlanProposals {
     for (const task of [...loaded, ...await loadTasks(this.#d.db, parents)]) this.#d.events.publish({ type: 'task.updated', task })
   }
 
-  async toPlan(row: PlanRow): Promise<Plan> {
-    return (await this.toPlans([row]))[0]!
+  async toPlan(row: PlanRow, db: Executor = this.#d.db): Promise<Plan> {
+    return (await this.toPlans([row], db))[0]!
   }
 
-  // Plans of one project, such as a session's versions
-  async toPlans(rows: PlanRow[]): Promise<Plan[]> {
+  // Plans across one or more projects, such as a global session's versions
+  async toPlans(rows: PlanRow[], db: Executor = this.#d.db): Promise<Plan[]> {
     if (rows.length === 0) return []
-    const { db } = this.#d
     const planIds = rows.map(r => r.id)
-    const projectId = rows[0]!.projectId
-    const [[project], itemRows, snapshotRows, allEpics] = await Promise.all([
-      db.select({ prefix: projects.prefix }).from(projects).where(eq(projects.id, projectId)),
+    const projectIds = [...new Set(rows.map(r => r.projectId))]
+    const [projectRows, itemRows, snapshotRows, allEpics] = await Promise.all([
+      db.select({ id: projects.id, prefix: projects.prefix }).from(projects).where(inArray(projects.id, projectIds)),
       db.select({
         item: planTasks,
         task: { id: tasks.id, number: tasks.number, epicId: tasks.epicId, title: tasks.title, description: tasks.description, implementationPlan: tasks.implementationPlan, status: tasks.status, priority: tasks.priority, humanReview: tasks.humanReview }
       }).from(planTasks).leftJoin(tasks, eq(tasks.id, planTasks.taskId))
         .where(inArray(planTasks.planId, planIds)).orderBy(asc(planTasks.position)),
       db.select().from(planEpics).where(inArray(planEpics.planId, planIds)).orderBy(asc(planEpics.position)),
-      db.select({ id: epics.id, title: epics.title, reviewMode: epics.reviewMode }).from(epics).where(eq(epics.projectId, projectId))
+      db.select({ id: epics.id, title: epics.title, reviewMode: epics.reviewMode }).from(epics).where(inArray(epics.projectId, projectIds))
     ])
     const ids = [...new Set(itemRows.flatMap(i => i.task ? [i.task.id] : []))]
     const depRows = ids.length > 0
       ? await db.select({ taskId: taskDependencies.taskId, number: tasks.number }).from(taskDependencies)
           .innerJoin(tasks, eq(tasks.id, taskDependencies.dependsOnId)).where(inArray(taskDependencies.taskId, ids))
       : []
+    const projectById = new Map(projectRows.map(p => [p.id, p]))
     const itemsOf = Map.groupBy(itemRows, i => i.item.planId)
     const snapshotsOf = Map.groupBy(snapshotRows, e => e.planId)
     const deps = Map.groupBy(depRows, d => d.taskId)
     const epicOf = new Map(allEpics.map(e => [e.id, e]))
     return rows.map((row) => {
+      const project = projectById.get(row.projectId)
       const snapshots = snapshotsOf.get(row.id) ?? []
       const keyed = epicKeys(row, snapshots)
       const items = itemsOf.get(row.id) ?? []
@@ -510,27 +527,39 @@ export class PlanProposals {
           status: task?.status ?? null,
           priority: item.revision?.priority ?? task?.priority ?? 'medium',
           humanReview: item.revision?.humanReview ?? task?.humanReview ?? false,
-          dependsOn: item.revision
-            ? item.revision.dependsOn.map(n => taskRef(project!.prefix, n))
-            : (task ? deps.get(task.id) ?? [] : []).map(d => taskRef(project!.prefix, d.number))
+          dependsOn: !project
+            ? []
+            : item.revision
+              ? item.revision.dependsOn.map(n => taskRef(project.prefix, n))
+              : (task ? deps.get(task.id) ?? [] : []).map(d => taskRef(project.prefix, d.number))
         })),
         createdAt: row.createdAt.toISOString()
       }
     })
   }
 
-  async #proposedTasksOf(plan: PlanRow, project: ProjectRow): Promise<ProposedTask[]> {
-    const full = await this.toPlan(plan)
-    const keyOf = new Map([...await this.#epicsOf(plan)].map(([key, id]) => [id, key]))
+  async #proposedTasksOf(plan: PlanRow, project: ProjectRow, db: Executor = this.#d.db, fullPlan?: Plan): Promise<ProposedTask[]> {
+    const [full, epicKeyMap, planTaskRows] = await Promise.all([
+      fullPlan ? Promise.resolve(fullPlan) : this.toPlan(plan, db),
+      this.#epicsOf(plan, db),
+      db.select().from(planTasks).where(eq(planTasks.planId, plan.id))
+    ])
+    const keyOf = new Map([...epicKeyMap].map(([key, id]) => [id, key]))
     const keys = new Map(full.tasks.filter(t => t.ref).map(t => [t.ref!, t.key]))
-    const revisions = new Map((await this.#d.db.select().from(planTasks).where(eq(planTasks.planId, plan.id))).map(r => [r.key, r.revision]))
+    const revisions = new Map(planTaskRows.map(r => [r.key, r.revision]))
     const pinIds = [...revisions.values()].flatMap(r => r?.design ? [r.design.designVersionId] : [])
-    const pinned = pinIds.length > 0
-      ? await this.#d.db.select({ id: designVersions.id, version: designVersions.version, number: tasks.number }).from(designVersions)
-          .innerJoin(tasks, eq(tasks.id, designVersions.taskId)).where(inArray(designVersions.id, pinIds))
-      : []
+    const draftTaskIds = full.tasks.flatMap(item => item.change !== 'removed' && item.taskId && !revisions.get(item.key) ? [item.taskId] : [])
+    const [pinned, loadedTasks] = await Promise.all([
+      pinIds.length > 0
+        ? db.select({ id: designVersions.id, version: designVersions.version, number: tasks.number }).from(designVersions)
+            .innerJoin(tasks, eq(tasks.id, designVersions.taskId)).where(inArray(designVersions.id, pinIds))
+        : [],
+      draftTaskIds.length > 0 ? loadTasks(db, draftTaskIds) : []
+    ])
+    const pinnedById = new Map(pinned.map(p => [p.id, p]))
+    const taskById = new Map(loadedTasks.map(t => [t.id, t]))
     const pinOf = (pin: { designVersionId: string, screens: string[] } | null | undefined): DesignPin | undefined => {
-      const row = pin && pinned.find(p => p.id === pin.designVersionId)
+      const row = pin && pinnedById.get(pin.designVersionId)
       return row ? { taskRef: taskRef(project.prefix, row.number), version: row.version, screens: pin.screens } : undefined
     }
     const result: ProposedTask[] = []
@@ -548,7 +577,7 @@ export class PlanProposals {
         })
         continue
       }
-      const [task] = await loadTasks(this.#d.db, [item.taskId])
+      const task = taskById.get(item.taskId)
       if (!task) continue
       result.push({
         key: item.key,
@@ -572,33 +601,48 @@ export class PlanProposals {
   async #lookupRefs(project: ProjectRow, plan: ProposedPlan): Promise<{ found: Map<string, PlanRef>, targets: Map<string, RefTarget> }> {
     const { db } = this.#d
     const keys = new Set(plan.tasks.map(t => t.key))
-    const names = new Set([
+    const names = [...new Set([
       ...plan.tasks.flatMap(t => t.ref ? [t.ref] : []),
       ...plan.tasks.flatMap(t => t.dependsOn.filter(dep => !keys.has(dep) && TASK_REF_PATTERN.test(dep)))
-    ])
+    ])]
     const found = new Map<string, PlanRef>()
     const targets = new Map<string, RefTarget>()
-    const [current] = await db.select({ nextTaskNumber: projects.nextTaskNumber }).from(projects).where(eq(projects.id, project.id))
-    for (const name of names) {
-      const ref = parseTaskRef(name)
+    if (names.length === 0) return { found, targets }
+    const parsed = names.map(name => ({ name, ref: parseTaskRef(name) }))
+    const otherPrefixes = [...new Set(parsed.flatMap(p => p.ref && p.ref.prefix !== project.prefix ? [p.ref.prefix] : []))]
+    const sameNumbers = [...new Set(parsed.flatMap(p => p.ref && p.ref.prefix === project.prefix ? [p.ref.number] : []))]
+    const [[current], otherProjects, sameRows] = await Promise.all([
+      db.select({ nextTaskNumber: projects.nextTaskNumber }).from(projects).where(eq(projects.id, project.id)),
+      otherPrefixes.length > 0 ? db.select({ prefix: projects.prefix, name: projects.name }).from(projects).where(inArray(projects.prefix, otherPrefixes)) : [],
+      sameNumbers.length > 0
+        ? db.select({ id: tasks.id, number: tasks.number, status: tasks.status, leaseRunId: tasks.leaseRunId, deletedAt: tasks.deletedAt }).from(tasks)
+            .where(and(eq(tasks.projectId, project.id), inArray(tasks.number, sameNumbers)))
+        : []
+    ])
+    const unleasedIds = sameRows.filter(r => !r.deletedAt && !r.leaseRunId).map(r => r.id)
+    const ranRows = unleasedIds.length > 0
+      ? await db.selectDistinct({ taskId: runs.taskId }).from(runs).where(inArray(runs.taskId, unleasedIds))
+      : []
+    const hasRun = new Set(ranRows.map(r => r.taskId!))
+    const otherByPrefix = new Map(otherProjects.map(p => [p.prefix, p.name]))
+    const rowByNumber = new Map(sameRows.map(r => [r.number, r]))
+    for (const { name, ref } of parsed) {
       if (!ref) {
         found.set(name, { kind: 'unknown' })
         continue
       }
-      const { prefix, number } = ref
-      if (prefix !== project.prefix) {
-        const [other] = await db.select({ name: projects.name }).from(projects).where(eq(projects.prefix, prefix))
-        found.set(name, other ? { kind: 'other_project', project: other.name } : { kind: 'unknown' })
+      if (ref.prefix !== project.prefix) {
+        const other = otherByPrefix.get(ref.prefix)
+        found.set(name, other ? { kind: 'other_project', project: other } : { kind: 'unknown' })
         continue
       }
-      const [row] = await db.select({ id: tasks.id, number: tasks.number, status: tasks.status, leaseRunId: tasks.leaseRunId, deletedAt: tasks.deletedAt }).from(tasks)
-        .where(and(eq(tasks.projectId, project.id), eq(tasks.number, number)))
+      const row = rowByNumber.get(ref.number)
       if (row && !row.deletedAt) {
-        found.set(name, { kind: 'task', status: row.status, pickedUp: await pickedUp(db, row.id, row.leaseRunId) })
+        found.set(name, { kind: 'task', status: row.status, pickedUp: Boolean(row.leaseRunId) || hasRun.has(row.id) })
         targets.set(name, { id: row.id, number: row.number, status: row.status })
       } else {
         // Backlog tasks are deleted outright, but their number stays used
-        found.set(name, row || (number > 0 && number < (current?.nextTaskNumber ?? 0)) ? { kind: 'deleted' } : { kind: 'unknown' })
+        found.set(name, row || (ref.number > 0 && ref.number < (current?.nextTaskNumber ?? 0)) ? { kind: 'deleted' } : { kind: 'unknown' })
       }
     }
     return { found, targets }
@@ -610,11 +654,31 @@ export class PlanProposals {
     const { db } = this.#d
     const found = new Map<string, DesignPinTarget>()
     const versionIds = new Map<string, string>()
+    const pins = new Map<string, NonNullable<ProposedTask['design']>>()
     for (const task of plan.tasks) {
       if (!task.design) continue
       const key = designPinKey(task.design)
-      if (found.has(key)) continue
-      const row = await taskByRef(db, project, task.design.taskRef)
+      if (!pins.has(key)) pins.set(key, task.design)
+    }
+    if (pins.size === 0) return { found, versionIds }
+    const numbers = [...new Set([...pins.values()].flatMap((pin) => {
+      const ref = parseTaskRef(pin.taskRef)
+      return ref && ref.prefix === project.prefix ? [ref.number] : []
+    }))]
+    const taskRows = numbers.length > 0
+      ? await db.select({ id: tasks.id, number: tasks.number, type: tasks.type, status: tasks.status }).from(tasks)
+          .where(and(eq(tasks.projectId, project.id), inArray(tasks.number, numbers), isNull(tasks.deletedAt)))
+      : []
+    const taskByNumber = new Map(taskRows.map(r => [r.number, r]))
+    const designTaskIds = taskRows.filter(r => r.type === 'design').map(r => r.id)
+    const versionRows = designTaskIds.length > 0
+      ? await db.select({ id: designVersions.id, taskId: designVersions.taskId, version: designVersions.version, status: designVersions.status })
+          .from(designVersions).where(inArray(designVersions.taskId, designTaskIds))
+      : []
+    const versionByKey = new Map(versionRows.map(v => [`${v.taskId}:${v.version}`, v]))
+    for (const [key, pin] of pins) {
+      const ref = parseTaskRef(pin.taskRef)
+      const row = ref && ref.prefix === project.prefix ? taskByNumber.get(ref.number) : undefined
       if (!row) {
         found.set(key, { kind: 'unknown' })
         continue
@@ -623,8 +687,7 @@ export class PlanProposals {
         found.set(key, { kind: 'not_design', status: row.status })
         continue
       }
-      const [version] = await db.select({ id: designVersions.id, status: designVersions.status }).from(designVersions)
-        .where(and(eq(designVersions.taskId, row.id), eq(designVersions.version, task.design.version)))
+      const version = versionByKey.get(`${row.id}:${pin.version}`)
       found.set(key, version ? { kind: 'version', status: version.status } : { kind: 'unknown' })
       if (version) versionIds.set(key, version.id)
     }
@@ -710,25 +773,36 @@ export class PlanProposals {
     await promoteToParent(tx, project, row.task, subs[0].id, actor)
   }
 
-  async #planProposal(plan: PlanRow, project: ProjectRow): Promise<ProposedPlan> {
-    const full = await this.toPlan(plan)
-    const snapshots = await this.#d.db.select().from(planEpics).where(eq(planEpics.planId, plan.id))
-    return { title: plan.title, summary: plan.summary, tasks: await this.#proposedTasksOf(plan, project),
-      epics: full.epics.map(e => ({ key: e.key, title: e.title, summary: '', dependsOn: snapshots.find(s => s.key === e.key)?.dependsOn ?? [] })) }
+  async #planProposal(plan: PlanRow, project: ProjectRow, db: Executor = this.#d.db): Promise<ProposedPlan> {
+    const [full, snapshots] = await Promise.all([
+      this.toPlan(plan, db),
+      db.select().from(planEpics).where(eq(planEpics.planId, plan.id))
+    ])
+    const snapshotByKey = new Map(snapshots.map(s => [s.key, s]))
+    return { title: plan.title, summary: plan.summary, tasks: await this.#proposedTasksOf(plan, project, db, full),
+      epics: full.epics.map(e => ({ key: e.key, title: e.title, summary: '', dependsOn: snapshotByKey.get(e.key)?.dependsOn ?? [] })) }
   }
 
   async #dependencyContext(project: ProjectRow, proposed: ProposedPlan, previous?: PlanRow, db: Executor = this.#d.db): Promise<PlanDependencyContext> {
-    const epicRows = await db.select().from(epics).where(eq(epics.projectId, project.id))
-    const edges = await db.select().from(epicDependencies).innerJoin(epics, eq(epics.id, epicDependencies.epicId)).where(eq(epics.projectId, project.id))
-    const rows = await db.select().from(tasks).where(and(eq(tasks.projectId, project.id), isNull(tasks.deletedAt)))
-    const deps = await db.select().from(taskDependencies).innerJoin(tasks, eq(tasks.id, taskDependencies.taskId)).where(eq(tasks.projectId, project.id))
-    const previousItems = previous ? await db.select().from(planTasks).where(and(eq(planTasks.planId, previous.id), ne(planTasks.change, 'removed'))) : []
-    const previousEpics = previous ? await this.#epicsOf(previous, db) : new Map<string, string>()
+    const [epicRows, edges, rows, deps, previousItems, previousEpics] = await Promise.all([
+      db.select().from(epics).where(eq(epics.projectId, project.id)),
+      db.select().from(epicDependencies).innerJoin(epics, eq(epics.id, epicDependencies.epicId)).where(eq(epics.projectId, project.id)),
+      db.select().from(tasks).where(and(eq(tasks.projectId, project.id), isNull(tasks.deletedAt))),
+      db.select().from(taskDependencies).innerJoin(tasks, eq(tasks.id, taskDependencies.taskId)).where(eq(tasks.projectId, project.id)),
+      previous ? db.select().from(planTasks).where(and(eq(planTasks.planId, previous.id), ne(planTasks.change, 'removed'))) : Promise.resolve([]),
+      previous ? this.#epicsOf(previous, db) : Promise.resolve(new Map<string, string>())
+    ])
     const renamed = proposed.epics.length === 1 && previousEpics.size === 1
     const taskIds = new Map(previousItems.flatMap(t => t.taskId ? [[t.key, t.taskId] as const] : []))
-    const removedDrafts = new Set(previousItems.filter(t => !t.key.startsWith(HUMAN_PLAN_KEY) && !proposed.tasks.some(p => p.key === t.key || p.ref === taskRef(project.prefix, rows.find(r => r.id === t.taskId)?.number ?? 0)) && !t.revision).map(t => t.taskId))
+    const rowNumberById = new Map(rows.map(r => [r.id, r.number]))
+    const proposedKeys = new Set(proposed.tasks.map(p => p.key))
+    const proposedRefs = new Set(proposed.tasks.flatMap(p => p.ref ? [p.ref] : []))
+    const removedDrafts = new Set(previousItems.filter(t => !t.key.startsWith(HUMAN_PLAN_KEY) && !proposedKeys.has(t.key) && !proposedRefs.has(taskRef(project.prefix, (t.taskId ? rowNumberById.get(t.taskId) : undefined) ?? 0)) && !t.revision).map(t => t.taskId))
+    const edgesByEpic = Map.groupBy(edges, d => d.epic_dependencies.epicId)
+    const depsByTask = Map.groupBy(deps, d => d.task_dependencies.taskId)
+    const parentEpicByTask = new Map(epicRows.flatMap(e => e.taskId ? [[e.taskId, e.id] as const] : []))
     return {
-      epics: new Map(epicRows.map(e => [e.id, edges.filter(d => d.epic_dependencies.epicId === e.id).map(d => d.epic_dependencies.dependsOnEpicId)])),
+      epics: new Map(epicRows.map(e => [e.id, (edgesByEpic.get(e.id) ?? []).map(d => d.epic_dependencies.dependsOnEpicId)])),
       titles: new Map(epicRows.map(e => [e.id, e.title])),
       epicIds: new Map(proposed.epics.flatMap((e) => {
         const id = renamed ? [...previousEpics.values()][0] : previousEpics.get(e.key)
@@ -737,8 +811,8 @@ export class PlanProposals {
       taskIds,
       refIds: new Map(rows.map(t => [taskRef(project.prefix, t.number), t.id])),
       tasks: rows.filter(t => t.status !== 'draft' || !removedDrafts.has(t.id)).map(t => ({
-        id: t.id, type: t.type, epicId: t.epicId, status: t.status, parentOf: epicRows.find(e => e.taskId === t.id && isParent(t))?.id ?? null,
-        dependsOn: deps.filter(d => d.task_dependencies.taskId === t.id).map(d => d.task_dependencies.dependsOnId)
+        id: t.id, type: t.type, epicId: t.epicId, status: t.status, parentOf: isParent(t) ? parentEpicByTask.get(t.id) ?? null : null,
+        dependsOn: (depsByTask.get(t.id) ?? []).map(d => d.task_dependencies.dependsOnId)
       }))
     }
   }

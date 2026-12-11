@@ -143,9 +143,12 @@ export class ReinsTools {
         confirm: 'never',
         toolset: REINS_TOOLSET,
         run: async () => {
-          const sessions = await service.list()
-          const all = await db.select({ id: projects.id, slug: projects.slug }).from(projects)
-          return sessions.map(s => ({ ...s, project: all.find(p => p.id === s.projectId)?.slug ?? null, running: s.activeRunId !== null }))
+          const [sessions, all] = await Promise.all([
+            service.list(),
+            db.select({ id: projects.id, slug: projects.slug }).from(projects)
+          ])
+          const slugs = new Map(all.map(p => [p.id, p.slug]))
+          return sessions.map(s => ({ ...s, project: s.projectId ? slugs.get(s.projectId) ?? null : null, running: s.activeRunId !== null }))
         }
       }),
       defineTool({
@@ -164,7 +167,6 @@ export class ReinsTools {
         toolset: REINS_TOOLSET,
         run: async (input, context) => refusals(async () => {
           const { threadId, message } = input as { threadId: string, message: string }
-          await service.get(threadId)
           return service.message(threadId, { text: message, senderSessionId: conversationOf(context) }, actor(context))
         })
       }),

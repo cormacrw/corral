@@ -56,6 +56,9 @@ export class RunnerHub {
   #events: EventBus
   // Runners whose hello this server has reconciled, and so may take work
   #reconciled = new Set<string>()
+  // Monotonic sequence per runner so a disconnect/reconnect during async
+  // reconciliation never marks a disconnected runner as reconciled
+  #connectSeq = new Map<string, number>()
   #availability = ''
   // Run messages are handled in order per run, so the last events batch is
   // on disk before run.ended reads the transcript. Tool calls and job
@@ -74,6 +77,7 @@ export class RunnerHub {
 
   // Attaches to a hub in this process
   embed(hub: StableHub, enrollment: Enrollment | null = null): this {
+    this.#rejectAllJobs()
     this.#session?.detach()
     this.#embedded = { hub, enrollment }
     this.#session = hub.attach(FACTORY_APP, AGENT_TOOL_CONTRACT, this.peer)
@@ -83,6 +87,7 @@ export class RunnerHub {
 
   // Attaches through a link to the standalone service (StableAppClient)
   link(session: AppSession): this {
+    this.#rejectAllJobs()
     this.#session?.detach()
     this.#embedded = null
     this.#session = session
@@ -138,6 +143,8 @@ export class RunnerHub {
   }
 
   async #runnerConnected(runnerId: string, activeRuns: ActiveRuns): Promise<void> {
+    const seq = (this.#connectSeq.get(runnerId) ?? 0) + 1
+    this.#connectSeq.set(runnerId, seq)
     this.#reconciled.delete(runnerId)
     this.#cliCache.delete(runnerId)
     try {
@@ -145,12 +152,14 @@ export class RunnerHub {
     } catch (error) {
       console.error('Runner reconciliation failed', error)
     }
+    if (this.#connectSeq.get(runnerId) !== seq) return
     this.#reconciled.add(runnerId)
     // Stable may have marked it online already (an app attaching late)
     this.#availabilityChanged()
   }
 
   #runnerDisconnected(runnerId: string): void {
+    this.#connectSeq.set(runnerId, (this.#connectSeq.get(runnerId) ?? 0) + 1)
     this.#reconciled.delete(runnerId)
     this.#cliCache.delete(runnerId)
     this.#rejectJobs(runnerId)
@@ -215,7 +224,8 @@ export class RunnerHub {
         resolve()
       } }
       const timer = setTimeout(() => {
-        this.#handledWaiters.splice(this.#handledWaiters.indexOf(waiter), 1)
+        const index = this.#handledWaiters.indexOf(waiter)
+        if (index >= 0) this.#handledWaiters.splice(index, 1)
         reject(new Error(`${type} for ${runId} was not handled within ${timeoutMs / 1000} s`))
       }, timeoutMs)
       this.#handledWaiters.push(waiter)
@@ -289,6 +299,14 @@ export class RunnerHub {
     }
   }
 
+  #rejectAllJobs(): void {
+    for (const [jobId, pending] of this.#pending) {
+      clearTimeout(pending.timer)
+      pending.reject(new RunnerDisconnected())
+      this.#pending.delete(jobId)
+    }
+  }
+
   // Sends a setup job to one runner (with a signed-in CLI for `runtime`, when
   // given) and waits for its result. Throws an API failure when no runner is
   // online, so routes report it plainly.
@@ -325,8 +343,13 @@ export class RunnerHub {
         this.#pending.delete(jobId)
         reject(new Error(`Runner job ${job.kind} timed out`))
       }, timeoutMs)
+      timer.unref()
       this.#pending.set(jobId, { resolve: resolve as (r: SetupJobResult) => void, reject, timer, runnerId })
-      this.send({ type: 'job.request', jobId, job }, runnerId)
+      if (!this.send({ type: 'job.request', jobId, job }, runnerId)) {
+        clearTimeout(timer)
+        this.#pending.delete(jobId)
+        reject(runnerOffline())
+      }
     })
   }
 

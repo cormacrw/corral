@@ -4,17 +4,13 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./status": "./src/status.ts",
-    "./protocol": "./src/protocol.ts",
     "./hub": "./src/hub.ts",
     "./http": "./src/http.ts",
     "./client": "./src/client.ts",
-    "./runtimes": "./src/runtimes.ts",
-    "./events": "./src/events.ts",
     "./tools": "./src/tools.ts",
-    "./agent": "./src/agent.ts",
     "./agent-contract": "./src/agent-contract.ts",
-    "./embed": "./src/embed.ts"
+    "./embed": "./src/embed.ts",
+    "./service-runtime": "./src/service-runtime.ts"
   },
   "scripts": {
     "lint": "eslint .",

@@ -1,14 +1,15 @@
-import type { Epic, EpicDetail, EpicFixDeveloper, EpicSync, PatchEpicInput } from '@corral/contracts'
-import { ACTIVE_OPERATION_STATES, ACTIVE_RUN_STATES, deliveryCounts, isPrFree, isUuid, taskRef, type Actor, type CompletionState } from '@corral/core'
+import { epicPrEventLabel, type Epic, type EpicDetail, type EpicFixDeveloper, type EpicHistoryEntry, type EpicSync, type PatchEpicInput } from '@corral/contracts'
+import { ACTIVE_OPERATION_STATES, ACTIVE_RUN_STATES, actorLabel, deliveryCounts, isPrFree, isUuid, taskRef, type Actor, type CompletionState } from '@corral/core'
 import { schema, type Executor, type EpicRow, type ProjectRow } from '@corral/db'
 import { and, asc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm'
-import { appendAudit, auditEvent, toAuditEntries } from './audit.ts'
+import { actorNames } from './actor-names.ts'
+import { appendAudit, auditEvent, auditText, readAudit, toAuditEntries, type AuditView } from './audit.ts'
 import { epicFixRuns } from './epic-fixes.ts'
 import { ApiFailure, notFound } from './errors.ts'
 import type { InvalidatedEpics } from './epic-review-state.ts'
 import type { EventBus } from './events.ts'
+import { pullRequestUrl } from './github.ts'
 import { getRun } from './runs.ts'
-import { pullRequestUrl } from './github-urls.ts'
 import { deferredConflicts, openDecision } from './operations.ts'
 import { checkParentCycles, deliveredAt, syncParentContent } from './parents.ts'
 import { toTasks } from './task-views.ts'
@@ -197,4 +198,17 @@ export async function listEpicHistory(db: Executor, epicId: string) {
     .where(sql`${auditLog.detail}->>'epicId' = ${epicId}`)
     .orderBy(asc(auditLog.createdAt), asc(auditLog.id))
   return toAuditEntries(db, rows)
+}
+
+// An epic PR event as one line, for the Inbox and the epic's history
+export const epicEventText = (detail: AuditView) => [epicPrEventLabel(detail.event, detail.fix), detail.summary].filter(Boolean).join(': ')
+
+export async function epicHistory(db: Executor, epicId: string): Promise<EpicHistoryEntry[]> {
+  const rows = await db.select().from(auditLog).where(and(eq(auditLog.action, 'epic.pr'), sql`${auditText('epic.pr', 'epicId')} = ${epicId}`)).orderBy(asc(auditLog.createdAt), asc(auditLog.id))
+  const nameOf = await actorNames(db, rows.map(r => r.actor))
+  return rows.map((row) => {
+    const detail = readAudit(row.detail)
+    const actor = (row.actor.kind === 'agent' && nameOf(row.actor)) || actorLabel(row.actor)
+    return { id: String(row.id), at: row.createdAt.toISOString(), actor, event: detail.event ?? '', text: epicEventText(detail), detail: row.detail as Record<string, unknown> }
+  })
 }

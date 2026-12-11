@@ -65,8 +65,8 @@ function scrub(error: Error, secrets: string[], seen: Set<Error>): void {
 
   const fields = error as unknown as Record<string, unknown>
   for (const key of Object.getOwnPropertyNames(error)) {
-    const value = fields[key]
-    if (typeof value === 'string') fields[key] = redact(value, secrets)
+    const desc = Object.getOwnPropertyDescriptor(error, key)
+    if (desc?.writable && typeof desc.value === 'string') fields[key] = redact(desc.value, secrets)
   }
 
   const nested = [error.cause, ...(error instanceof AggregateError ? error.errors : [])]

@@ -1,4 +1,5 @@
 import { addLibrarySourceInput, LIBRARY_DASHBOARD_WINDOWS } from '@corral/contracts'
+import { isUuid } from '@corral/core'
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import type { Library } from './library.ts'
@@ -21,6 +22,7 @@ export function libraryRoutes(library: () => Library): Hono {
   api.onError((error, c) => {
     if (error instanceof LibraryError) return invalid(c, error.message)
     if (error instanceof z.ZodError) return invalid(c, z.prettifyError(error))
+    if (error instanceof URIError || error instanceof SyntaxError) return invalid(c, error.message)
     throw error
   })
   api.get('/status', async c => c.json(await library().status()))
@@ -32,7 +34,8 @@ export function libraryRoutes(library: () => Library): Hono {
   })
   // A page by its path, in a project when ?project=<key> is given, else at the top level
   api.get('/pages/*', async (c) => {
-    const path = decodeURIComponent(c.req.path.slice(`${LIBRARY_API}/pages/`.length))
+    const raw = c.req.path.slice(`${LIBRARY_API}/pages/`.length)
+    const path = decodeURIComponent(raw)
     const page = await library().pages.get(c.req.query('project') || null, path)
     return page ? c.json(page) : c.json({ error: { code: 'not_found' } }, 404)
   })
@@ -45,7 +48,9 @@ export function libraryRoutes(library: () => Library): Hono {
     return c.json(await library().addSource(body.repository), 201)
   })
   api.delete('/sources/:id', async (c) => {
-    await library().sources.remove(c.req.param('id'))
+    const id = c.req.param('id')
+    if (!isUuid(id)) return c.json({ error: { code: 'not_found' } }, 404)
+    await library().sources.remove(id)
     return c.body(null, 204)
   })
   api.post('/sync', (c) => {
@@ -57,7 +62,9 @@ export function libraryRoutes(library: () => Library): Hono {
     return c.json(await library().sources.items(query.status, query.limit))
   })
   api.get('/turns/:id/transcript', async (c) => {
-    const events = await library().librarian.transcript(c.req.param('id'))
+    const id = c.req.param('id')
+    if (!isUuid(id)) return c.json({ error: { code: 'not_found' } }, 404)
+    const events = await library().librarian.transcript(id)
     return events ? c.json(events) : c.json({ error: { code: 'not_found' } }, 404)
   })
   api.post('/turns/stop', c => c.json({ stopped: library().librarian.stop('Stopped from the Library module') }))

@@ -1,7 +1,7 @@
 import type { EpicReviewActionInput } from '@corral/contracts'
 import { APPROVED_STATES, boardComplete, isPrFree, isUuid, SERVER_ACTOR, shortSha, taskRef, type Actor } from '@corral/core'
 import { schema, type Database, type EpicRow, type Executor, type ProjectRow, type TaskRow } from '@corral/db'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, inArray, isNull, or } from 'drizzle-orm'
 import { appendAudit, auditEvent } from './audit.ts'
 import { prToLand } from './delivery-sql.ts'
 import { answerEpicDecision } from './epic-fixes.ts'
@@ -9,8 +9,7 @@ import { approvalSnapshot, awaitsReview, humanCriteria, humanObligations } from 
 import { publishEpic } from './epics.ts'
 import { ApiFailure, notFound, requireHuman } from './errors.ts'
 import type { EventBus } from './events.ts'
-import type { GitHubClient, PullRequest } from './github.ts'
-import { commitUrl } from './github-urls.ts'
+import { commitUrl, type GitHubClient, type PullRequest } from './github.ts'
 import { activeRebase, deferredConflicts, retrySync } from './operations.ts'
 import { epicBoard } from './parents.ts'
 import { Backoff, LONGEST_POLL_MS } from './retries.ts'
@@ -64,9 +63,12 @@ export class EpicPullRequests {
     const { db } = this.#d
     const candidates = await db.select({ epic: epics, project: projects }).from(epics)
       .innerJoin(projects, eq(projects.id, epics.projectId))
-      .where(and(prToLand(epics), eq(projects.paused, false)))
+      .where(and(
+        prToLand(epics),
+        eq(projects.paused, false),
+        or(isNull(epics.prNumber), inArray(epics.reviewState, ['open', 'changes_requested']))
+      ))
     for (const { epic, project } of candidates) {
-      if (!awaitsReview(epic)) continue
       if (!this.#closedPoll.due(epic.id)) continue
       // One epic's GitHub trouble mustn't stop the others
       await this.#startReview(epic, project).catch(error => console.error(`Epic PR ${epic.id}:`, error))
@@ -84,13 +86,22 @@ export class EpicPullRequests {
     const board = await epicBoard(db, candidate.id)
     if (!boardComplete(board) || await activeRebase(db, candidate.id)) return
     // Safe to repeat if what follows fails: the next pass finds the open PR
-    const pr = candidate.prNumber
-      ? await github.getPullRequest(project.repository, candidate.prNumber)
-      : await github.findOpenPullRequest(project.repository, candidate.branch!)
-        ?? await github.openPullRequest(project.repository, {
+    let openedFresh = false
+    let pr: PullRequest
+    if (candidate.prNumber) {
+      pr = await github.getPullRequest(project.repository, candidate.prNumber)
+    } else {
+      const existing = await github.findOpenPullRequest(project.repository, candidate.branch!)
+      if (existing) {
+        pr = existing
+      } else {
+        pr = await github.openPullRequest(project.repository, {
           head: candidate.branch!, base: project.defaultBranch, title: candidate.title,
           body: await this.#body(db, candidate, board, project)
         })
+        openedFresh = true
+      }
+    }
     if (pr.state !== 'open' || pr.merged) return this.#closedPoll.later(candidate.id)
     this.#closedPoll.clear(candidate.id)
     if (!reviewDue(candidate, pr)) return
@@ -105,7 +116,7 @@ export class EpicPullRequests {
       const deferred = (await deferredConflicts(db, [candidate.id])).get(candidate.id)
       if (deferred?.expectedTargetSha !== pr.headSha || deferred.ontoSha !== await github.branchHead(project.repository, project.defaultBranch)) return
     }
-    await github.updatePullRequest(project.repository, pr.number, { body: await this.#body(db, candidate, board, project) })
+    if (!openedFresh) await github.updatePullRequest(project.repository, pr.number, { body: await this.#body(db, candidate, board, project) })
     const changed = await db.transaction(async (tx) => {
       const [epic] = await tx.select().from(epics).where(eq(epics.id, candidate.id)).for('update')
       if (!epic || epic.reviewState === 'merged' || (epic.prNumber && epic.prNumber !== pr.number)) return false
@@ -157,8 +168,12 @@ export class EpicPullRequests {
     if (found.epic.reviewState !== 'human_review' || found.epic.prHeadSha !== input.headSha) throw new ApiFailure(409, { code: 'conflict', constraint: 'epic_review_changed' })
     const pr = await this.#d.github.getPullRequest(found.project.repository, found.epic.prNumber!)
     if (pr.headSha !== input.headSha || pr.state !== 'open' || pr.merged) throw new ApiFailure(409, { code: 'conflict', constraint: 'epic_pr_changed' })
+    // Read merge base from GitHub outside the transaction so no DB row lock is held across RPCs
+    const snapshot = input.action === 'approve'
+      ? await approvalSnapshot(this.#d.github, found.project, input.headSha)
+      : { approvedHeadSha: null, approvedBaseSha: null }
     await this.#d.db.transaction(async (tx) => {
-      const [project] = await tx.select().from(projects).where(eq(projects.id, found.project.id)).for('update')
+      const [project] = await tx.select().from(projects).where(eq(projects.id, found.project.id))
       const [epic] = await tx.select().from(epics).where(eq(epics.id, epicId)).for('update')
       if (!project || !epic || epic.reviewState !== 'human_review' || epic.prHeadSha !== input.headSha || await activeRebase(tx, epic.id) || !boardComplete(await epicBoard(tx, epic.id))) throw new ApiFailure(409, { code: 'conflict', constraint: 'epic_review_changed' })
       if (input.action === 'request_changes' && !input.text?.trim()) throw new ApiFailure(400, { code: 'invalid_input', issues: [{ message: 'Describe the changes needed' }] })
@@ -170,7 +185,7 @@ export class EpicPullRequests {
       if (input.action === 'approve' && required.some(r => (r.humanReview && !confirmedTasks.includes(r.taskId)) || r.humanChecks.some(id => !confirmedCriteria.includes(id)))) {
         throw new ApiFailure(409, { code: 'conflict', constraint: 'human_checks_unconfirmed' })
       }
-      await tx.update(epics).set({ reviewState: input.action === 'approve' ? 'ready_to_merge' : 'changes_requested', ...input.action === 'approve' ? await approvalSnapshot(this.#d.github, project, input.headSha) : { approvedHeadSha: null, approvedBaseSha: null }, updatedAt: this.#now() }).where(eq(epics.id, epic.id))
+      await tx.update(epics).set({ reviewState: input.action === 'approve' ? 'ready_to_merge' : 'changes_requested', ...snapshot, updatedAt: this.#now() }).where(eq(epics.id, epic.id))
       if (input.action === 'request_changes') fixId = await createFixTask(tx, project, epic.id, input.text!.trim(), actor)
       const [fix] = fixId ? await tx.select().from(tasks).where(eq(tasks.id, fixId)) : []
       await appendAudit(tx, { projectId: project.id, actor }, auditEvent('epic.pr', { epicId, ...(fix && { fixTasks: [{ id: fix.id, ref: taskRef(project.prefix, fix.number), title: fix.title }] }), event: input.action === 'approve' ? 'human_approved' : 'human_changes_requested', headSha: input.headSha, summary: input.text ?? '', ...(input.action === 'approve' && { confirmedCriteria: required.flatMap(r => r.humanChecks), confirmedTasks: required.filter(r => r.humanReview).map(r => r.taskId) }) }))

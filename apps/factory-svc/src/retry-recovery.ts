@@ -51,12 +51,24 @@ export async function askRecoveryQuestion(db: Database, sessionId: string, quest
 }
 
 // Only human input resets repetition. Agent notes and triage must not do so.
+export async function humanInputs(db: Executor, taskIds: readonly string[]): Promise<Map<string, string>> {
+  if (taskIds.length === 0) return new Map()
+  const ids = [...new Set(taskIds)]
+  const [commentRows, editRows] = await Promise.all([
+    db.selectDistinctOn([comments.taskId], { taskId: comments.taskId, id: comments.id }).from(comments)
+      .where(and(inArray(comments.taskId, ids), sql`${comments.author}->>'kind' = 'human'`))
+      .orderBy(comments.taskId, desc(comments.createdAt), desc(comments.id)),
+    db.selectDistinctOn([auditLog.taskId], { taskId: auditLog.taskId, id: auditLog.id }).from(auditLog)
+      .where(and(inArray(auditLog.taskId, ids), inArray(auditLog.action, ['task.created', 'task.updated', 'task.transition']), sql`${auditLog.actor}->>'kind' = 'human'`))
+      .orderBy(auditLog.taskId, desc(auditLog.createdAt), desc(auditLog.id))
+  ])
+  const commentOf = new Map(commentRows.map(r => [r.taskId, r.id]))
+  const editOf = new Map(editRows.map(r => [r.taskId!, r.id]))
+  return new Map(ids.map(id => [id, `${commentOf.get(id) ?? ''}:${editOf.get(id) ?? ''}`]))
+}
+
 export async function humanInput(db: Executor, taskId: string): Promise<string> {
-  const [comment] = await db.select({ id: comments.id }).from(comments)
-    .where(and(eq(comments.taskId, taskId), sql`${comments.author}->>'kind' = 'human'`)).orderBy(desc(comments.createdAt), desc(comments.id)).limit(1)
-  const [edit] = await db.select({ id: auditLog.id }).from(auditLog)
-    .where(and(eq(auditLog.taskId, taskId), inArray(auditLog.action, ['task.created', 'task.updated', 'task.transition']), sql`${auditLog.actor}->>'kind' = 'human'`)).orderBy(desc(auditLog.createdAt), desc(auditLog.id)).limit(1)
-  return `${comment?.id ?? ''}:${edit?.id ?? ''}`
+  return (await humanInputs(db, [taskId])).get(taskId) ?? ':'
 }
 
 // What a failed run is judged against for repetition: the task's head, its

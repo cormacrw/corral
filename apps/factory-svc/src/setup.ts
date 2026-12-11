@@ -1,6 +1,7 @@
 import { AGENT_RUNTIMES, type AgentRuntime, type CliId } from '@corral/core'
 import { GH_LOGIN_COMMAND, type CliStatus, type RepoCheck, type RepoChoice, type RepoList } from '@corral/contracts'
 import { schema, type Executor } from '@corral/db'
+import { sql } from 'drizzle-orm'
 import { ApiFailure } from './errors.ts'
 import type { RunnerHub } from './runner-hub.ts'
 
@@ -17,6 +18,7 @@ async function projectsByRepository(db: Executor) {
 // which ones are already projects is always read fresh.
 export class RepoCatalog {
   #cache: { at: number, result: Extract<RepoList, { signedIn: true }> } | null = null
+  #loading: Promise<Extract<RepoList, { signedIn: true }> | null> | null = null
   #db: Executor
   #runner: RunnerHub
 
@@ -27,36 +29,53 @@ export class RepoCatalog {
 
   async list(refresh = false): Promise<RepoList> {
     if (refresh || !this.#cache || Date.now() - this.#cache.at > CACHE_MS) {
-      const result = await this.#runner.request({ kind: 'list_repos' })
-      if (!result.signedIn) {
-        this.#cache = null
-        return { signedIn: false }
+      if (refresh || !this.#loading) {
+        const load = this.#fetch().finally(() => {
+          if (this.#loading === load) this.#loading = null
+        })
+        this.#loading = load
       }
-      this.#cache = {
-        at: Date.now(),
-        result: {
-          signedIn: true,
-          fetchedAt: new Date().toISOString(),
-          repos: result.repos.map(r => ({ ...r, selectable: r.canPush, reason: r.canPush ? null : 'read_only', usedBy: null }))
-        }
-      }
+      const loaded = await this.#loading
+      if (!loaded) return { signedIn: false }
     }
+    const cached = this.#cache?.result
+    if (!cached) return { signedIn: false }
     const used = await projectsByRepository(this.#db)
     return {
-      ...this.#cache.result,
-      repos: this.#cache.result.repos.map((repo): RepoChoice => {
+      ...cached,
+      repos: cached.repos.map((repo): RepoChoice => {
         const usedBy = used.get(repo.nameWithOwner.toLowerCase()) ?? null
         if (usedBy) return { ...repo, usedBy, selectable: false, reason: 'used_by_project' }
         return repo
       })
     }
   }
+
+  async #fetch(): Promise<Extract<RepoList, { signedIn: true }> | null> {
+    const result = await this.#runner.request({ kind: 'list_repos' })
+    if (!result.signedIn) {
+      this.#cache = null
+      return null
+    }
+    const entry: Extract<RepoList, { signedIn: true }> = {
+      signedIn: true,
+      fetchedAt: new Date().toISOString(),
+      repos: result.repos.map(r => ({ ...r, selectable: r.canPush, reason: r.canPush ? null : 'read_only', usedBy: null }))
+    }
+    this.#cache = { at: Date.now(), result: entry }
+    return entry
+  }
 }
 
 // The onboarding checks for one repository (design/onboarding.md step 2)
 export async function checkRepository(db: Executor, runner: RunnerHub, repository: string, timeoutMs?: number): Promise<RepoCheck> {
-  const usedBy = (await projectsByRepository(db)).get(repository.toLowerCase()) ?? null
-  const result = await runner.request({ kind: 'check_repo', repository }, timeoutMs)
+  const [[usedBy], result] = await Promise.all([
+    db.select({ slug: schema.projects.slug, name: schema.projects.name })
+      .from(schema.projects)
+      .where(sql`lower(${schema.projects.repository}) = ${repository.toLowerCase()}`)
+      .limit(1),
+    runner.request({ kind: 'check_repo', repository }, timeoutMs)
+  ])
 
   const checks: RepoCheck['checks'] = [
     {
@@ -73,7 +92,7 @@ export async function checkRepository(db: Executor, runner: RunnerHub, repositor
     },
     {
       id: 'not_used',
-      ok: usedBy === null,
+      ok: usedBy === undefined,
       title: 'Not used by another project',
       detail: usedBy ? `Used by ${usedBy.name}.` : 'No other project points at this repository.'
     },

@@ -13,6 +13,11 @@ export const READ_TOOLS = new Set(['library_search', 'library_read', 'library_li
 
 export const LIBRARIAN_APP = 'library'
 
+// Reads by agents other than the librarian, which reads to write
+export const byReaders = sql`coalesce(${reads.caller}->>'app', '') <> ${LIBRARIAN_APP}`
+// A search full text found nothing for: no hits, or only loose matches (rank 0)
+export const foundNothing = sql`coalesce((select max((r->>'rank')::float) from jsonb_array_elements(${reads.results}) r), 0) = 0`
+
 // Ties a search to the reads after it: one run, or one MCP session
 function sessionOf(caller: ToolCaller): string {
   return caller.kind === 'run' ? `run:${caller.app}:${caller.runId}` : `mcp:${caller.sessionId}`
@@ -66,20 +71,21 @@ export class Reads {
   // what readers said
   async insights(days: number, since: Date): Promise<unknown> {
     const after = gte(reads.createdAt, since)
-    const notLibrarian = sql`coalesce(${reads.caller}->>'app', '') <> ${LIBRARIAN_APP}`
-    const empty = await this.#db.select({ query: reads.query, n: count() }).from(reads)
-      // Only loose matches (rank 0) count as finding nothing: full text missed
-      .where(and(after, notLibrarian, eq(reads.tool, 'library_search'), sql`coalesce((select max((r->>'rank')::float) from jsonb_array_elements(${reads.results}) r), 0) = 0`))
-      .groupBy(reads.query).orderBy(desc(count())).limit(20)
-    const searches = await this.#db.select({ query: reads.query, n: count() }).from(reads)
-      .where(and(after, notLibrarian, eq(reads.tool, 'library_search'))).groupBy(reads.query).orderBy(desc(count())).limit(20)
-    const read = await this.#db.select({ project: reads.project, path: reads.path, n: count() }).from(reads)
-      .where(and(after, notLibrarian, eq(reads.tool, 'library_read'))).groupBy(reads.project, reads.path).orderBy(desc(count())).limit(20)
-    const unread = await this.#db.select({ project: pages.project, path: pages.path }).from(pages)
-      .where(notExists(this.#db.select({ one: sql`1` }).from(reads).where(and(after, notLibrarian, eq(reads.path, pages.path), sql`${reads.project} is not distinct from ${pages.project}`)))).limit(50)
-    const feedback = await this.#db.select({ path: reads.path, query: reads.query, helpful: reads.helpful, note: reads.note, at: reads.createdAt }).from(reads)
-      .where(and(after, notLibrarian, eq(reads.tool, 'library_feedback'))).orderBy(desc(reads.createdAt)).limit(30)
-    const [total] = await this.#db.select({ n: count() }).from(reads).where(and(after, notLibrarian, isNull(reads.helpful)))
+    const [empty, searches, read, unread, feedback, totalRows] = await Promise.all([
+      this.#db.select({ query: reads.query, n: count() }).from(reads)
+        .where(and(after, byReaders, eq(reads.tool, 'library_search'), foundNothing))
+        .groupBy(reads.query).orderBy(desc(count())).limit(20),
+      this.#db.select({ query: reads.query, n: count() }).from(reads)
+        .where(and(after, byReaders, eq(reads.tool, 'library_search'))).groupBy(reads.query).orderBy(desc(count())).limit(20),
+      this.#db.select({ project: reads.project, path: reads.path, n: count() }).from(reads)
+        .where(and(after, byReaders, eq(reads.tool, 'library_read'))).groupBy(reads.project, reads.path).orderBy(desc(count())).limit(20),
+      this.#db.select({ project: pages.project, path: pages.path }).from(pages)
+        .where(notExists(this.#db.select({ one: sql`1` }).from(reads).where(and(after, byReaders, eq(reads.tool, 'library_read'), eq(reads.ok, true), eq(reads.path, pages.path), sql`${reads.project} is not distinct from ${pages.project}`)))).limit(50),
+      this.#db.select({ path: reads.path, query: reads.query, helpful: reads.helpful, note: reads.note, at: reads.createdAt }).from(reads)
+        .where(and(after, byReaders, eq(reads.tool, 'library_feedback'))).orderBy(desc(reads.createdAt)).limit(30),
+      this.#db.select({ n: count() }).from(reads).where(and(after, byReaders, isNull(reads.helpful)))
+    ])
+    const [total] = totalRows
     return {
       days,
       reads: total?.n ?? 0,

@@ -60,12 +60,13 @@ export async function findProjectBySlug(db: Executor, slug: string): Promise<Pro
 export async function patchProject(db: Executor, project: ProjectRow, input: PatchProjectInput, actor: Actor): Promise<Project> {
   return db.transaction(async (tx) => {
     const [row] = await tx.update(schema.projects).set({ ...input, updatedAt: new Date() }).where(eq(schema.projects.id, project.id)).returning()
+    if (!row) throw notFound()
     const changed = Object.keys(input)
     const event = input.paused === undefined || changed.length > 1
       ? auditEvent('project.updated', { changed })
       : input.paused ? auditEvent('project.paused', { changed }) : auditEvent('project.resumed', { changed })
     await appendAudit(tx, { projectId: project.id, actor }, event)
-    return toProject(row!)
+    return toProject(row)
   })
 }
 
@@ -95,8 +96,9 @@ function thumbnailUrl(project: Pick<ProjectRow, 'slug' | 'thumbnailBlob'>): stri
 export async function setProjectThumbnail(db: Executor, project: ProjectRow, blob: string | null, actor: Actor): Promise<Project> {
   return db.transaction(async (tx) => {
     const [row] = await tx.update(schema.projects).set({ thumbnailBlob: blob, updatedAt: new Date() }).where(eq(schema.projects.id, project.id)).returning()
+    if (!row) throw notFound()
     await appendAudit(tx, { projectId: project.id, actor }, auditEvent('project.updated', { changed: ['thumbnailBlob'] }))
-    return toProject(row!)
+    return toProject(row)
   })
 }
 

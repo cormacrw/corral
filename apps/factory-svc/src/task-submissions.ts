@@ -1,7 +1,7 @@
 import { deliversCode } from '@corral/core'
 import { TASK_INTEGRATION_PROTOCOL } from '@corral/contracts'
 import { schema, type Executor } from '@corral/db'
-import { and, asc, eq, gt, max, notExists, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, isNull, max, notExists, sql } from 'drizzle-orm'
 import { auditText } from './audit.ts'
 
 const { auditLog, epics, reviews, tasks, taskSubmissions } = schema
@@ -21,7 +21,7 @@ function prFreeEligible(task: TaskFacts, epic: EpicFacts | undefined): epic is E
 // is permanent, so every later run needs a supporting runner too.
 export async function selectPrFreeProtocol(db: Executor, taskId: string) {
   return db.transaction(async (tx) => {
-    const [task] = await tx.select().from(tasks).where(eq(tasks.id, taskId)).for('update')
+    const [task] = await tx.select().from(tasks).where(and(eq(tasks.id, taskId), isNull(tasks.deletedAt))).for('update')
     if (!task) throw new Error('Task not found')
     const [epic] = task.epicId ? await tx.select().from(epics).where(eq(epics.id, task.epicId)).for('update') : []
     if (!prFreeEligible(task, epic)) return task
@@ -43,7 +43,7 @@ export async function recordTaskSubmission(db: Executor, input: {
   baseSha: string
 }) {
   return db.transaction(async (tx) => {
-    const [task] = await tx.select().from(tasks).where(eq(tasks.id, input.taskId)).for('update')
+    const [task] = await tx.select().from(tasks).where(and(eq(tasks.id, input.taskId), isNull(tasks.deletedAt))).for('update')
     if (!task) throw new Error('Task not found')
     const [epic] = task.epicId ? await tx.select().from(epics).where(eq(epics.id, task.epicId)).for('update') : []
     if (!prFreeEligible(task, epic)) {

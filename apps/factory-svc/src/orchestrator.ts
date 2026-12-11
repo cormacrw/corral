@@ -153,8 +153,8 @@ export class Orchestrator implements RunnerHandlers {
     })
     this.appTools = factoryTools(pmRunner)
     const leases = this.leases = new LeaseReconcile({ db, runner, transcripts, now, runs, ending })
-    this.exits = new RunExits({ db, events, transcripts, now, runs, ending, leases, wake })
-    this.tools = new AgentTools({ db, blobs, publicUrl, runs, ending, jobs, outcomes, fixes, epicReviews, appTools })
+    this.exits = new RunExits({ db, events, transcripts, now, runs, ending, leases, epicPrs, epicReviews, wake })
+    this.tools = new AgentTools({ db, events, blobs, publicUrl, runs, ending, jobs, outcomes, fixes, epicReviews, appTools })
   }
 
   // Called once at startup
@@ -163,6 +163,7 @@ export class Orchestrator implements RunnerHandlers {
   }
 
   start(intervalMs = 15_000): void {
+    if (this.#timer) clearInterval(this.#timer)
     // A runner reconnects within its backoff and next heartbeat, so within the time a silent one is dropped
     this.leases.sweepFrom = this.#now().getTime() + RUNNER_STALE_MS
     this.#timer = setInterval(() => void this.tick(), intervalMs)

@@ -1,7 +1,7 @@
-import type { AppToolbox } from '@corral/app-tools'
+import { parseBearerHeader, type AppToolbox } from '@corral/app-tools'
 import { ApiFailure, FACTORY_ACT_TOOLSET, type CreatedMcpToken, type CreateMcpTokenInput, type McpSettings, type McpToken, type McpToolset } from '@corral/contracts'
 import { schema, type Database } from '@corral/db'
-import { asc, eq } from 'drizzle-orm'
+import { and, asc, eq, isNull, lte, or, sql } from 'drizzle-orm'
 import { createHash, randomBytes } from 'node:crypto'
 
 // A token as the gateway sees it once it's checked
@@ -28,7 +28,7 @@ const { mcpTokens } = schema
 // secret's hash is kept, so a lost secret means a new token.
 
 // Toolsets a token can't be given, because their tools refuse outside callers
-const NOT_OUTSIDE = new Set([FACTORY_ACT_TOOLSET])
+const NOT_OUTSIDE = new Set([FACTORY_ACT_TOOLSET, 'library.curate'])
 const SECRET_PREFIX = 'corral_'
 // A session opening at most this often updates a token's last use
 const TOUCH_MS = 60_000
@@ -92,8 +92,7 @@ export class McpTokens implements GatewayAuth {
   // ── GatewayAuth ─────────────────────────────────────────────────────
 
   async authenticate(request: Request): Promise<GatewayToken | null> {
-    const header = request.headers.get('authorization')
-    const secret = header?.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : null
+    const secret = parseBearerHeader(request.headers.get('authorization'))
     if (!secret?.startsWith(SECRET_PREFIX)) return null
     const [row] = await this.#db.select().from(mcpTokens).where(eq(mcpTokens.secretHash, hash(secret)))
     return row ? { id: row.id, name: row.name, toolsets: row.toolsets } : null
@@ -101,8 +100,14 @@ export class McpTokens implements GatewayAuth {
 
   async opened(token: GatewayToken, client: string | null): Promise<void> {
     const now = this.#now()
-    const [row] = await this.#db.select({ lastUsedAt: mcpTokens.lastUsedAt, lastClient: mcpTokens.lastClient }).from(mcpTokens).where(eq(mcpTokens.id, token.id))
-    if (!row || (row.lastClient === client && row.lastUsedAt && now.getTime() - row.lastUsedAt.getTime() < TOUCH_MS)) return
-    await this.#db.update(mcpTokens).set({ lastUsedAt: now, lastClient: client }).where(eq(mcpTokens.id, token.id))
+    const cutoff = new Date(now.getTime() - TOUCH_MS)
+    await this.#db.update(mcpTokens).set({ lastUsedAt: now, lastClient: client }).where(and(
+      eq(mcpTokens.id, token.id),
+      or(
+        sql`${mcpTokens.lastClient} is distinct from ${client}`,
+        isNull(mcpTokens.lastUsedAt),
+        lte(mcpTokens.lastUsedAt, cutoff)
+      )
+    ))
   }
 }

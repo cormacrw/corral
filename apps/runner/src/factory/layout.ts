@@ -49,7 +49,7 @@ const TASK_FOLDER = new RegExp(`^(${UUID_SOURCE})(-review)?$`)
 const EPIC_FOLDER = new RegExp(`^epic-(${UUID_SOURCE})(-review)?$`)
 const PM_FOLDER = new RegExp(`^pm-${UUID_SOURCE}-(${UUID_SOURCE})$`)
 
-type WorktreeFolder =
+export type WorktreeFolder =
   | { kind: 'task', taskId: string, review: boolean }
   | { kind: 'epic', epicId: string, review: boolean }
   | { kind: 'pm', planSessionId: string }

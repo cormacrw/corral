@@ -1,6 +1,6 @@
 import { errorText, readIfExists } from './util.ts'
 import { randomUUID } from 'node:crypto'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 // The runner's stable ID, kept in <dataDir>/config.json (architecture.md,
@@ -20,10 +20,12 @@ export async function loadRunnerId(dataDir: string): Promise<string> {
     }
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error(`${path} must hold a JSON object`)
     saved = parsed as Record<string, unknown>
-    if (typeof saved.runnerId === 'string') return saved.runnerId
+    if (typeof saved.runnerId === 'string' && saved.runnerId.trim().length > 0) return saved.runnerId
   }
   const runnerId = randomUUID()
   await mkdir(dataDir, { recursive: true })
-  await writeFile(path, JSON.stringify({ ...saved, runnerId }, null, 2) + '\n')
+  const tmp = `${path}.tmp-${randomUUID()}`
+  await writeFile(tmp, JSON.stringify({ ...saved, runnerId }, null, 2) + '\n')
+  await rename(tmp, path)
   return runnerId
 }

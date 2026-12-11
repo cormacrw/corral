@@ -15,5 +15,5 @@ export function printReady(title: string, rows: Record<string, string>): void {
 
 export function shortenHome(path: string): string {
   const home = homedir()
-  return path.startsWith(home) ? `~${path.slice(home.length)}` : path
+  return path === home || path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path
 }

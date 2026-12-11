@@ -35,8 +35,9 @@ export interface MediaFile {
 const mb = (bytes: number) => `${bytes / 1024 / 1024} MB`
 
 // The file at `given`, which must resolve (symlinks included) inside one of
-// `roots`: the agent's working and scratch folders
-export async function readMediaFile(roots: readonly string[], given: string, note: (text: string) => void = () => {}): Promise<ToolOutcome> {
+// `roots`: the agent's working and scratch folders. `scratchDir` is where
+// video transcoding places its temporary directory (never inside a git worktree).
+export async function readMediaFile(roots: readonly string[], given: string, note: (text: string) => void = () => {}, scratchDir?: string): Promise<ToolOutcome> {
   if (!given) return { ok: false, error: 'Pass the absolute path of the image or video' }
   const path = isAbsolute(given) ? given : resolve(roots[0]!, given)
   const actual = await realpath(path).catch(() => null)
@@ -49,10 +50,12 @@ export async function readMediaFile(roots: readonly string[], given: string, not
   if (!contentType) return { ok: false, error: `${basename(path)} isn't an image or video Corral shows. Use PNG, JPEG, WebP, GIF, MP4 or WebM (other videos are converted).` }
   if (contentType.startsWith('image/')) {
     if (info.size > IMAGE_MAX_BYTES) return { ok: false, error: `Images are limited to ${mb(IMAGE_MAX_BYTES)}` }
-    return media(basename(path), contentType, await readFile(actual))
+    const data = await readFile(actual)
+    if (data.length > IMAGE_MAX_BYTES) return { ok: false, error: `Images are limited to ${mb(IMAGE_MAX_BYTES)}` }
+    return media(basename(path), contentType, data)
   }
   if (contentType !== 'video/mp4') {
-    const scratch = realRoots.find(root => root && inside(root, actual)) ?? roots[0]!
+    const scratch = scratchDir ?? realRoots.find(root => root && inside(root, actual)) ?? roots[0]!
     const converted = await convertToMp4(actual, scratch, VIDEO_MAX_BYTES)
     if (converted.ok) return media(converted.fileName, 'video/mp4', converted.data)
     // Only WebM plays without converting, in most browsers
@@ -60,10 +63,12 @@ export async function readMediaFile(roots: readonly string[], given: string, not
     note(`Uploading ${basename(path)} as WebM, because it could not be converted to MP4: ${converted.error}`)
   }
   if (info.size > VIDEO_MAX_BYTES) return { ok: false, error: `Videos are limited to ${mb(VIDEO_MAX_BYTES)}` }
-  return media(basename(path), contentType, await readFile(actual))
+  const data = await readFile(actual)
+  if (data.length > VIDEO_MAX_BYTES) return { ok: false, error: `Videos are limited to ${mb(VIDEO_MAX_BYTES)}` }
+  return media(basename(path), contentType, data)
 }
 
-function inside(root: string, path: string): boolean {
+export function inside(root: string, path: string): boolean {
   const from = relative(root, path)
   return from !== '..' && !from.startsWith(`..${sep}`) && !isAbsolute(from)
 }
@@ -86,11 +91,11 @@ export function fileInputs(inputSchema: Record<string, unknown>): string[] {
 
 // A call's input with its file read and sent as `file`, or why it can't be.
 // One file input per tool: `file` carries the first one given.
-export async function withFile(input: unknown, names: readonly string[], roots: readonly string[], note?: (text: string) => void): Promise<ToolOutcome> {
+export async function withFile(input: unknown, names: readonly string[], roots: readonly string[], note?: (text: string) => void, scratchDir?: string): Promise<ToolOutcome> {
   const fields = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
   const name = names.find(n => typeof fields[n] === 'string')
   if (!name) return { ok: true, result: fields }
-  const file = await readMediaFile(roots, fields[name] as string, note)
+  const file = await readMediaFile(roots, fields[name] as string, note, scratchDir)
   if (!file.ok) return file
   return { ok: true, result: { ...fields, file: file.result } }
 }

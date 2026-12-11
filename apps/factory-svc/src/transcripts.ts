@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { unlessMissing, type BlobStore } from './blob-store.ts'
 
 const SPOOL_SUFFIX = '.jsonl'
+const SAFE_RUN_ID = /^[A-Za-z0-9_-]+$/
 
 // Run transcripts: appended to a spool file while the run is live, then
 // stored as one immutable blob when it ends. Transcripts never go in the
@@ -21,6 +22,7 @@ export class Transcripts {
   }
 
   #path(runId: string): string {
+    if (!SAFE_RUN_ID.test(runId)) throw new Error(`Invalid runId for transcript spool: ${runId}`)
     return join(this.#dir, `${runId}${SPOOL_SUFFIX}`)
   }
 
@@ -39,14 +41,17 @@ export class Transcripts {
       await appendFile(this.#path(runId), events.map(e => JSON.stringify(e)).join('\n') + '\n')
       return offset
     })
-    this.#lengths.set(runId, written.then(offset => offset + events.length, () => length))
+    // Never leave a permanently rejected promise in #lengths
+    this.#lengths.set(runId, written.then(offset => offset + events.length, () => this.#spooledLines(runId).catch(() => 0)))
     return written
   }
 
   // Moves the spool into the blob store; returns the blob hash, or null if
   // the run produced no events
   async finish(runId: string): Promise<string | null> {
+    const pending = this.#lengths.get(runId)
     this.#lengths.delete(runId)
+    if (pending) await pending.catch(() => {})
     const data = await unlessMissing(readFile(this.#path(runId)), null)
     if (!data) return null
     const hash = await this.#blobs.put(data)
@@ -61,7 +66,9 @@ export class Transcripts {
 
   // For a spool whose run no longer exists
   async discard(runId: string): Promise<void> {
+    const pending = this.#lengths.get(runId)
     this.#lengths.delete(runId)
+    if (pending) await pending.catch(() => {})
     await rm(this.#path(runId), { force: true })
   }
 
@@ -69,6 +76,15 @@ export class Transcripts {
   async read(runId: string, blob: string | null): Promise<RunEvent[]> {
     const data = blob ? await this.#blobs.get(blob) : await unlessMissing(readFile(this.#path(runId)), null)
     if (!data) return []
-    return new TextDecoder().decode(data).split('\n').filter(Boolean).map(line => JSON.parse(line) as RunEvent)
+    const events: RunEvent[] = []
+    for (const line of new TextDecoder().decode(data).split('\n')) {
+      if (!line) continue
+      try {
+        events.push(JSON.parse(line) as RunEvent)
+      } catch {
+        // Ignore a partial/corrupt line from a crash mid-append
+      }
+    }
+    return events
   }
 }

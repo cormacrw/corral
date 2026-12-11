@@ -51,7 +51,7 @@ export class CiLogScanner {
   }
 
   write(chunk: string): void {
-    this.#tail = (this.#tail + chunk).slice(-this.#tailChars)
+    if (this.#tailChars > 0) this.#tail = (this.#tail + chunk).slice(-this.#tailChars)
     const lines = (this.#partial + chunk).split('\n')
     // Only a line's start is ever kept, however long it runs without ending
     this.#partial = lines.pop()!.slice(0, MAX_PARTIAL_CHARS)

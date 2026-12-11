@@ -80,7 +80,7 @@ export function removeWorktree(repo: Repo, path: string, force = false): Promise
       return true
     }
     if (!force && await hasUncommittedChanges(path)) return false
-    const result = await repo.git(['worktree', 'remove', '--force', path])
+    const result = await repo.git(['worktree', 'remove', '--force', '--force', path])
     if (result.code !== 0) await rm(path, { recursive: true, force: true })
     await repo.git(['worktree', 'prune'])
     return true

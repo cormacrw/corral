@@ -32,6 +32,7 @@ interface Session {
 type ToolOutcome = Exclude<AppToolOutcome, { ok: 'confirm' }>
 
 const DEFAULT_IDLE_MS = 60 * 60 * 1000
+const MAX_SESSIONS = 256
 const SESSION_HEADER = 'mcp-session-id'
 
 export class McpGateway {
@@ -41,7 +42,10 @@ export class McpGateway {
 
   constructor(options: McpGatewayOptions) {
     this.#d = { idleMs: DEFAULT_IDLE_MS, now: () => Date.now(), ...options }
-    this.#sweep = setInterval(() => void this.closeIdle(), Math.min(this.#d.idleMs, 60_000))
+    const interval = Math.max(1000, Math.min(this.#d.idleMs, 60_000))
+    this.#sweep = setInterval(() => {
+      void this.closeIdle().catch(error => console.error('Closing idle MCP sessions failed', error))
+    }, interval)
     this.#sweep.unref()
   }
 
@@ -57,7 +61,13 @@ export class McpGateway {
   }
 
   async handle(request: Request): Promise<Response> {
-    const token = await this.#d.auth.authenticate(request)
+    let token: GatewayToken | null
+    try {
+      token = await this.#d.auth.authenticate(request)
+    } catch (error) {
+      console.error('MCP token check failed', error)
+      return rpcError(500, 'Could not verify Corral token')
+    }
     if (!token) return rpcError(401, 'A valid Corral token is required', { 'www-authenticate': 'Bearer' })
     const sessionId = request.headers.get(SESSION_HEADER)
     if (sessionId) {
@@ -79,6 +89,10 @@ export class McpGateway {
 
   // A new session: only an initialize request makes one, which the transport checks
   async #open(token: GatewayToken, request: Request): Promise<Response> {
+    if (this.#sessions.size >= MAX_SESSIONS) {
+      await this.closeIdle()
+      if (this.#sessions.size >= MAX_SESSIONS) return rpcError(503, 'Too many active MCP sessions')
+    }
     const session: Session = { token, lastSeen: this.#d.now(), server: new Server({ name: 'corral', version: '1' }, { capabilities: { tools: {} } }), transport: null! }
     session.transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
@@ -88,13 +102,24 @@ export class McpGateway {
       },
       onsessionclosed: (id) => {
         this.#sessions.delete(id)
+        void session.server.close().catch(() => {})
       }
     })
     this.#offer(session)
-    await session.server.connect(session.transport)
-    const response = await session.transport.handleRequest(request)
+    let response: Response
+    try {
+      await session.server.connect(session.transport)
+      response = await session.transport.handleRequest(request)
+    } catch (error) {
+      const id = session.transport.sessionId
+      if (id) this.#sessions.delete(id)
+      await session.transport.close().catch(() => {})
+      await session.server.close().catch(() => {})
+      throw error
+    }
     if (!session.transport.sessionId || !this.#sessions.has(session.transport.sessionId)) {
-      await session.server.close()
+      await session.transport.close().catch(() => {})
+      await session.server.close().catch(() => {})
       return response
     }
     await this.#d.auth.opened?.(token, session.server.getClientVersion()?.name ?? null).catch((error: unknown) => {
@@ -159,11 +184,18 @@ export class McpGateway {
 // images it carries (evidence screenshots, task attachments)
 function content(outcome: ToolOutcome) {
   if (!outcome.ok) return { content: [{ type: 'text' as const, text: outcome.error }], isError: true }
-  const images = (outcome.result as { images?: { mimeType: string, dataBase64: string }[] } | null)?.images ?? []
+  const rawImages = (outcome.result as { images?: unknown } | null)?.images
+  const images = Array.isArray(rawImages)
+    ? rawImages.filter((image): image is { mimeType: string, dataBase64: string } =>
+        typeof image === 'object' && image !== null
+        && typeof (image as { mimeType?: unknown }).mimeType === 'string'
+        && typeof (image as { dataBase64?: unknown }).dataBase64 === 'string')
+    : []
   const rest = images.length ? { ...(outcome.result as object), images: undefined } : outcome.result
+  const text = typeof rest === 'string' ? rest : JSON.stringify(rest ?? null, null, 2)
   return {
     content: [
-      { type: 'text' as const, text: typeof rest === 'string' ? rest : JSON.stringify(rest, null, 2) },
+      { type: 'text' as const, text },
       ...images.map(image => ({ type: 'image' as const, data: image.dataBase64, mimeType: image.mimeType }))
     ]
   }

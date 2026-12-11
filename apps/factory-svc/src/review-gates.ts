@@ -92,7 +92,7 @@ export function projectGatesLowered(project: ProjectGates, change: { [K in keyof
 }
 
 // The project settings the gates above cover
-export const PROJECT_GATES = ['humanReviewDefault', 'epicReviewModeDefault', 'reviewRoundCap', 'failedRunCap', 'paused'] as const
+export const PROJECT_GATES = ['requiredChecks', 'humanReviewDefault', 'epicReviewModeDefault', 'reviewRoundCap', 'failedRunCap', 'paused'] as const
 
 // A task's new criteria, each with the ID of an existing one that has the same
 // text, so evidence and verdicts stay attached to it. A human check whose text

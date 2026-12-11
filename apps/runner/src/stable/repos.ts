@@ -10,12 +10,19 @@ import { exists } from './util.ts'
 // clone goes through its Repo, which carries the clone's lock; the lock is
 // per process, so Factory's runs and agent turns on the same clone queue.
 
+const SAFE_REPOSITORY = /^(?!\.\.?$)[A-Za-z0-9_.-]+\/(?!\.\.?$)[A-Za-z0-9_.-]+$/
+
+export function assertSafeRepository(repository: string): string {
+  if (!SAFE_REPOSITORY.test(repository)) throw new Error(`Invalid repository name: ${repository}`)
+  return repository
+}
+
 export function reposDir(dataDir: string): string {
   return join(dataDir, 'repos')
 }
 
 export function barePath(dataDir: string, repository: string): string {
-  return join(reposDir(dataDir), `${repository.replace('/', '__')}.git`)
+  return join(reposDir(dataDir), `${assertSafeRepository(repository).replace('/', '__')}.git`)
 }
 
 // The repository whose barePath a clone folder is, or null for anything else

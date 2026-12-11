@@ -2,9 +2,13 @@
 
 // Shows where Postgres is without ever printing the password
 export function redactUrl(url: string): string {
-  const parsed = new URL(url)
-  if (parsed.password) parsed.password = '***'
-  return parsed.href
+  try {
+    const parsed = new URL(url)
+    if (parsed.password) parsed.password = '***'
+    return parsed.href
+  } catch {
+    return url.replace(/:\/\/([^:@/]+):[^@/]*@/, '://$1:***@')
+  }
 }
 
 export function formatDuration(ms: number): string {

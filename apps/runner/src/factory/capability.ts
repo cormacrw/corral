@@ -10,9 +10,9 @@ import { RunManager } from './run-manager.ts'
 
 // Factory's code on a Stable runner (D34): its agent runs, their per-run MCP
 // tools and its setup jobs, reached through Stable's `factory` envelopes
-export async function startFactory(connection: StableConnection, config: RunnerConfig, runtimes: Runtimes): Promise<{ shutdown(): Promise<void> }> {
-  const tools = new ToolServer()
-  await tools.start()
+export async function startFactory(connection: StableConnection, config: RunnerConfig, runtimes: Runtimes, sharedTools?: ToolServer): Promise<{ shutdown(): Promise<void> }> {
+  const tools = sharedTools ?? new ToolServer()
+  if (!sharedTools) await tools.start()
   // Set before the connection starts, so every callback below has it
   // eslint-disable-next-line prefer-const
   let runs!: RunManager
@@ -43,7 +43,7 @@ export async function startFactory(connection: StableConnection, config: RunnerC
   return {
     async shutdown() {
       await runs.shutdown()
-      await tools.close()
+      if (!sharedTools) await tools.close()
     }
   }
 }

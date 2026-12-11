@@ -6,10 +6,6 @@ export type TaskRow = typeof schema.tasks.$inferSelect
 export type EpicRow = typeof schema.epics.$inferSelect
 export type RunRow = typeof schema.runs.$inferSelect
 export type AgentRow = typeof schema.agents.$inferSelect
-export type PlanSessionRow = typeof schema.conversations.$inferSelect
-export type ConversationRow = typeof schema.conversations.$inferSelect
-export type MessageRow = typeof schema.messages.$inferSelect
-export type TurnRow = typeof schema.turns.$inferSelect
-export type ReinsAgentRow = typeof schema.reinsAgent.$inferSelect
+export type { ConversationRow, MessageRow, TurnRow, ReinsAgentRow } from './schema/reins.ts'
 export type OperationRow = typeof schema.taskIntegrationOperations.$inferSelect
 export type SubmissionRow = typeof schema.taskSubmissions.$inferSelect

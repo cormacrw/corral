@@ -1,8 +1,58 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { DESIGN_TOO_LARGE, DESIGN_VERSION_MAX_BYTES, megabytes, RUNNER_MAX_MESSAGE_BYTES, type DesignForAgent } from '@corral/contracts'
 import { exec } from '../stable/exec.ts'
+import { inside } from '../stable/media-file.ts'
+
+// Safety caps on untrusted design bundle archives before invoking tar
+const MAX_ARCHIVE_FILES = 10_000
+const MAX_EXTRACTED_BYTES = DESIGN_VERSION_MAX_BYTES * 2
+
+// Inspects a POSIX/ustar tar buffer before extraction so symlinks, hardlinks,
+// device nodes, absolute paths, path traversal, and zip-bomb payloads are
+// rejected across both GNU and BSD tar implementations.
+function validateTarArchive(data: Buffer): string | null {
+  if (data.length < 512) return 'Archive is truncated or not a tar file'
+  let offset = 0
+  let files = 0
+  let totalBytes = 0
+  let zeroBlocks = 0
+  while (offset + 512 <= data.length) {
+    const header = data.subarray(offset, offset + 512)
+    if (header.every(byte => byte === 0)) {
+      zeroBlocks += 1
+      offset += 512
+      if (zeroBlocks >= 2) break
+      continue
+    }
+    zeroBlocks = 0
+    const nameField = header.subarray(0, 100).toString('utf8').replace(/\0.*$/, '')
+    const prefixField = header.subarray(345, 500).toString('utf8').replace(/\0.*$/, '')
+    const entryName = prefixField ? `${prefixField}/${nameField}` : nameField
+    const typeFlag = header[156]!
+    const type = typeFlag === 0 ? '0' : String.fromCharCode(typeFlag)
+    const sizeRaw = header.subarray(124, 136).toString('ascii').replace(/\0.*$/, '').trim()
+    const size = sizeRaw ? parseInt(sizeRaw, 8) : 0
+    if (!Number.isFinite(size) || size < 0) return 'Invalid tar entry size'
+    // Allow regular files ('0'), directories ('5'), and PAX/GNU long-name headers ('x','g','L')
+    if (type !== '0' && type !== '5' && type !== 'x' && type !== 'g' && type !== 'L') {
+      return `Archive contains unsupported entry type "${type}" (${entryName})`
+    }
+    if (type === '0' || type === '5') {
+      if (entryName.startsWith('/') || entryName.split('/').includes('..')) {
+        return `Archive entry escapes bundle directory: ${entryName}`
+      }
+      files += 1
+      totalBytes += size
+      if (files > MAX_ARCHIVE_FILES) return `Archive has too many entries (limit ${MAX_ARCHIVE_FILES})`
+      if (totalBytes > MAX_EXTRACTED_BYTES) return `Archive extracts past the size limit (${megabytes(MAX_EXTRACTED_BYTES)})`
+    }
+    offset += 512 + Math.ceil(size / 512) * 512
+  }
+  if (files === 0) return 'Archive contains no files'
+  return null
+}
 
 // What get_design returns once saved: the file contents swapped for their paths
 export interface SavedDesign extends Omit<DesignForAgent, 'screenshots' | 'bundle'> {
@@ -35,20 +85,40 @@ export async function saveDesign(scratchDir: string, design: DesignForAgent): Pr
     screenshots.push({ fileName: shot.fileName, contentType: shot.contentType, path })
   }
   const archive = join(dir, 'bundle.tar')
-  await writeFile(archive, Buffer.from(design.bundle.dataBase64, 'base64'))
-  // GNU tar drops leading slashes and `..` members, so nothing lands outside
+  const archiveBytes = Buffer.from(design.bundle.dataBase64, 'base64')
+  const invalid = validateTarArchive(archiveBytes)
+  if (invalid) {
+    await removeScratch(dir)
+    return { ok: false, error: `Corral could not extract the design bundle: ${invalid}` }
+  }
+  await writeFile(archive, archiveBytes)
+  // Validated above, and tar still drops ownership/permissions
   const untar = await exec('tar', ['-xf', archive, '-C', bundleDir, '--no-same-owner', '--no-same-permissions'])
-  if (untar.code !== 0) return { ok: false, error: `Corral could not extract the design bundle: ${untar.stderr.trim() || 'tar is missing'}` }
-  await exec('chmod', ['-R', 'a-w', dir])
+  if (untar.code !== 0) {
+    await removeScratch(dir)
+    return { ok: false, error: `Corral could not extract the design bundle: ${untar.stderr.trim() || 'tar is missing'}` }
+  }
+  const locked = await exec('chmod', ['-R', 'a-w', dir])
+  if (locked.code !== 0) {
+    await removeScratch(dir)
+    return { ok: false, error: `Corral could not lock the design folder read-only: ${locked.stderr.trim() || 'chmod failed'}` }
+  }
 
   return { ok: true, result: { ...design, dir, specPath, screenshots, bundle: { archive, dir: bundleDir, index: join(bundleDir, 'index.html') } } }
 }
 
 // Removes a folder that may hold a read-only design copy, which plain rm
-// can't empty: a run's or session's scratch folder, or an earlier copy
+// can't empty: a run's or session's scratch folder, or an earlier copy.
+// Tries plain rm first so normal writable scratch folders skip spawning chmod.
 export async function removeScratch(path: string): Promise<void> {
-  await exec('chmod', ['-R', 'u+w', path])
-  await rm(path, { recursive: true, force: true })
+  try {
+    await rm(path, { recursive: true, force: true })
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code !== 'EACCES' && code !== 'EPERM') throw error
+    await exec('chmod', ['-R', 'u+w', path])
+    await rm(path, { recursive: true, force: true })
+  }
 }
 
 // What submit_design sends the server (D20): the bundle as a tar,
@@ -69,16 +139,24 @@ const SCREENSHOT_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 
 // Reads what the designer passed to submit_design and packs the bundle.
 // The bundle must have index.html at its root and no symlinks, so it works
 // as static files on their own and can't point outside itself when unpacked.
-export async function packDesign(baseDir: string, input: Record<string, unknown>): Promise<{ ok: true, result: DesignSubmission } | { ok: false, error: string }> {
+// Every path (bundleDir, specPath, screenshots) must resolve inside allowedRoots.
+export async function packDesign(baseDir: string, input: Record<string, unknown>, allowedRoots: readonly string[] = [baseDir]): Promise<{ ok: true, result: DesignSubmission } | { ok: false, error: string }> {
   const at = (given: unknown) => isAbsolute(String(given)) ? String(given) : resolve(baseDir, String(given))
+  const realRoots = (await Promise.all(allowedRoots.map(root => realpath(root).catch(() => null)))).filter((r): r is string => r !== null)
+  const contained = async (path: string): Promise<string | null> => {
+    const actual = await realpath(path).catch(() => null)
+    if (!actual) return null
+    return realRoots.some(root => inside(root, actual)) ? actual : null
+  }
   const bundleDir = at(input.bundleDir ?? '')
-  if (!input.bundleDir || !(await stat(bundleDir).catch(() => null))?.isDirectory()) return { ok: false, error: `Not submitted. No bundle folder at ${bundleDir}. Build the static bundle the way the project documents and pass its folder.` }
-  if (!(await stat(join(bundleDir, 'index.html')).catch(() => null))?.isFile()) {
+  const realBundleDir = input.bundleDir ? await contained(bundleDir) : null
+  if (!realBundleDir || !(await stat(realBundleDir).catch(() => null))?.isDirectory()) return { ok: false, error: `Not submitted. No bundle folder at ${bundleDir}. Build the static bundle the way the project documents and pass its folder.` }
+  if (!(await stat(join(realBundleDir, 'index.html')).catch(() => null))?.isFile()) {
     return { ok: false, error: `Not submitted. The bundle has no index.html at its root (${join(bundleDir, 'index.html')}). Pass the folder that holds index.html and its assets, with relative paths.` }
   }
-  const entries = await readdir(bundleDir, { recursive: true, withFileTypes: true })
+  const entries = await readdir(realBundleDir, { recursive: true, withFileTypes: true })
   const links = entries.filter(e => e.isSymbolicLink())
-  if (links.length > 0) return { ok: false, error: `Not submitted. The bundle can't contain symlinks: ${links.map(e => relative(bundleDir, join(e.parentPath, e.name))).join(', ')}. Copy the files in instead.` }
+  if (links.length > 0) return { ok: false, error: `Not submitted. The bundle can't contain symlinks: ${links.map(e => relative(realBundleDir, join(e.parentPath, e.name))).join(', ')}. Copy the files in instead.` }
 
   // Sizes first: a folder holding node_modules must not reach tar or memory
   let bundleBytes = 0
@@ -88,9 +166,10 @@ export async function packDesign(baseDir: string, input: Record<string, unknown>
   }
 
   const specPath = at(input.specPath ?? '')
-  const specSize = input.specPath ? (await stat(specPath).catch(() => null))?.size ?? 0 : 0
+  const realSpecPath = input.specPath ? await contained(specPath) : null
+  const specSize = realSpecPath ? (await stat(realSpecPath).catch(() => null))?.size ?? 0 : 0
   if (specSize > MAX_SPEC_BYTES) return { ok: false, error: `Not submitted. ${specPath} is over ${megabytes(MAX_SPEC_BYTES)}; design.md is a spec, not a place for assets.` }
-  const spec = input.specPath ? await readFile(specPath, 'utf8').catch(() => null) : null
+  const spec = realSpecPath ? await readFile(realSpecPath, 'utf8').catch(() => null) : null
   if (!spec?.trim()) return { ok: false, error: `Not submitted. No design.md at ${specPath}. Write the spec and pass its path.` }
 
   const paths = Array.isArray(input.screenshots) ? input.screenshots.map(at) : []
@@ -100,12 +179,14 @@ export async function packDesign(baseDir: string, input: Record<string, unknown>
   for (const path of paths) {
     const contentType = SCREENSHOT_TYPES[extname(path).toLowerCase()]
     if (!contentType) return { ok: false, error: `Not submitted. ${path} isn't a PNG, JPEG or WebP screenshot.` }
-    const size = (await stat(path).catch(() => null))?.size ?? 0
+    const realShot = await contained(path)
+    if (!realShot) return { ok: false, error: `Not submitted. No screenshot at ${path}.` }
+    const size = (await stat(realShot).catch(() => null))?.size ?? 0
     screenshotBytes += size
     if (size > MAX_SCREENSHOT_BYTES) return { ok: false, error: `Not submitted. ${path} is over ${megabytes(MAX_SCREENSHOT_BYTES)}; capture a smaller screenshot.` }
     // The server takes a version only up to this, bundle and screenshots together
     if (bundleBytes + screenshotBytes > DESIGN_VERSION_MAX_BYTES) return { ok: false, error: DESIGN_TOO_LARGE }
-    const data = await readFile(path).catch(() => null)
+    const data = await readFile(realShot).catch(() => null)
     if (!data) return { ok: false, error: `Not submitted. No screenshot at ${path}.` }
     screenshots.push({ fileName: basename(path), contentType, dataBase64: data.toString('base64') })
   }
@@ -113,7 +194,7 @@ export async function packDesign(baseDir: string, input: Record<string, unknown>
   const scratch = await mkdtemp(join(tmpdir(), 'corral-bundle-'))
   try {
     const archive = join(scratch, 'bundle.tar')
-    const tar = await exec('tar', ['-cf', archive, '-C', bundleDir, '.'])
+    const tar = await exec('tar', ['-cf', archive, '-C', realBundleDir, '.'])
     if (tar.code !== 0) return { ok: false, error: `Corral could not pack the bundle: ${tar.stderr.trim() || 'tar is missing'}` }
     const packed = (await stat(archive)).size
     if (packed > DESIGN_VERSION_MAX_BYTES) return { ok: false, error: BUNDLE_TOO_BIG }

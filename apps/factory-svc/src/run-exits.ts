@@ -2,11 +2,12 @@ import type { RunEvent, RunExit, RunnerMessage } from '@corral/contracts'
 import { isActiveRun, isUuid } from '@corral/core'
 import { schema, type Database, type RunRow } from '@corral/db'
 import { and, eq, isNull, lt, or } from 'drizzle-orm'
+import type { EpicPullRequests } from './epic-prs.ts'
+import type { EpicReviewRuns } from './epic-review-runs.ts'
 import type { EventBus } from './events.ts'
 import type { LeaseReconcile } from './lease-reconcile.ts'
 import type { RunContext, RunContexts } from './run-context.ts'
 import { failAttempt, type RunEnding } from './run-ending.ts'
-import { runExitError } from './run-exit.ts'
 import { restoreRunEnd } from './run-lifecycle.ts'
 import { hasLastActivity, STOP, stoppedBy, withLastActivity } from './run-stops.ts'
 import { listAgents } from './runs.ts'
@@ -14,6 +15,29 @@ import type { Transcripts } from './transcripts.ts'
 import { lockLiveTask } from './task-rows.ts'
 
 const { agents, runs } = schema
+
+// What a run's error says about how its agent process ended, so the run shows
+// who stopped it. A runner that hasn't been updated sends no details.
+export function runExitError(exit: Exclude<RunExit, { kind: 'rate_limited' }>, lastActivityAt: string | null | undefined): string {
+  return withLastActivity(exitMessage(exit), lastActivityAt)
+}
+
+function exitMessage(exit: Exclude<RunExit, { kind: 'rate_limited' }>): string {
+  switch (exit.kind) {
+    case 'exited': return `The agent exited (code ${exit.code}) without reporting an outcome`
+    case 'stopped': return exit.reason ? `Stopped by the server: ${exit.reason}` : 'Stopped'
+    case 'timed_out': return exit.limitSeconds ? `The run hit its time limit of ${formatLimit(exit.limitSeconds)}` : 'The run hit its time limit'
+    case 'runner_shutdown': return 'The runner shut down (container stop or redeploy) and stopped the agent'
+    case 'signalled': return `The agent was killed by ${exit.signal}, which came from outside Corral`
+    case 'error': return exit.message
+  }
+}
+
+function formatLimit(seconds: number): string {
+  if (seconds % 60 !== 0) return `${seconds} seconds`
+  const minutes = seconds / 60
+  return `${minutes} minute${minutes === 1 ? '' : 's'}`
+}
 
 interface RunExitsDeps {
   db: Database
@@ -23,6 +47,8 @@ interface RunExitsDeps {
   runs: Pick<RunContexts, 'load' | 'fenced'>
   ending: Pick<RunEnding, 'endRun' | 'failRun' | 'publish'>
   leases: Pick<LeaseReconcile, 'confirmLease'>
+  epicPrs?: Pick<EpicPullRequests, 'publish'>
+  epicReviews?: Pick<EpicReviewRuns, 'reviewFailed'>
   wake(): void
 }
 
@@ -82,9 +108,8 @@ export class RunExits {
       return
     }
 
-    // run.ended
-    const ctx = await this.#d.runs.load(message.runId)
-    if (!ctx) return
+    // run.ended — reuse `owner` loaded above instead of a second round-trip
+    const ctx = owner
     const live = isActiveRun(ctx.run.state) && ctx.run.leaseEpoch === message.leaseEpoch
     // PM turns are Reins' since D36: a PM run here is history, never live
     if (live && ctx.kind !== 'pm') await this.#runExited(ctx, message.exit, message.lastActivityAt, message.wipSha ?? null, message.headSha ?? null)
@@ -94,7 +119,7 @@ export class RunExits {
       await db.update(runs).set({ error: withLastActivity(ctx.run.error, message.lastActivityAt) }).where(eq(runs.id, ctx.run.id))
     }
     // The commit that saved a stopped run's work, for the retry's prompt
-    if (!live && message.wipSha && ctx.run.leaseEpoch === message.leaseEpoch) {
+    if (!live && message.wipSha && ctx.run.state === 'interrupted' && ctx.run.leaseEpoch === message.leaseEpoch) {
       await db.update(runs).set({ headSha: message.wipSha }).where(eq(runs.id, ctx.run.id))
     }
     const blob = await transcripts.finish(ctx.run.id)
@@ -124,20 +149,26 @@ export class RunExits {
     }
     // An epic fix spent its attempt when the reconnect interrupted it.
     // Restore the exit facts without charging the replay a second time.
+    let reviewHandedOver = false
     await db.transaction(async (tx) => {
       // A soft-deleted task has nothing to count against
       const locked = ctx.task ? await lockLiveTask(tx, ctx.task.id) : null
       if (locked && !locked.task.leaseRunId && locked.task.leaseEpoch === ctx.run.leaseEpoch) {
         await failAttempt(tx, locked, { ...ctx, run: { ...ctx.run, retryContext: null } }, error, null)
       }
+      if (ctx.kind === 'epic_review' && this.#d.epicReviews) {
+        reviewHandedOver = await this.#d.epicReviews.reviewFailed(tx, ctx.run, error)
+      }
       await restoreRunEnd(tx, ctx.run.id, { state: 'failed', outcome: 'failed', error }, ended, { retryContext: null })
     })
+    if (reviewHandedOver && ctx.run.epicId) await this.#d.epicPrs?.publish(ctx.run.epicId)
   }
 
   // D3: a usage limit is a pause, not a failure. The run completes and its
   // agent waits until the limit resets. `end` writes the run's end.
   async #rateLimited(ctx: RunContext, exit: Extract<RunExit, { kind: 'rate_limited' }>, end: (end: { state: 'completed', outcome: 'rate_limited', summary: string, rateLimitResetAt: Date }) => Promise<unknown>): Promise<Date> {
-    const resetsAt = exit.resetsAt ? new Date(exit.resetsAt) : new Date(this.#d.now().getTime() + RATE_LIMIT_BACKOFF_MS)
+    const parsedReset = exit.resetsAt ? Date.parse(exit.resetsAt) : Number.NaN
+    const resetsAt = Number.isFinite(parsedReset) ? new Date(parsedReset) : new Date(this.#d.now().getTime() + RATE_LIMIT_BACKOFF_MS)
     await end({ state: 'completed', outcome: 'rate_limited', rateLimitResetAt: resetsAt, summary: 'Hit a usage limit' })
     const { db, events } = this.#d
     await db.update(agents).set({ pausedUntil: resetsAt }).where(and(eq(agents.id, ctx.agent.id), or(isNull(agents.pausedUntil), lt(agents.pausedUntil, resetsAt))))

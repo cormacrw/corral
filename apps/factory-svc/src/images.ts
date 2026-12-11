@@ -3,7 +3,7 @@ import { ApiFailure } from './errors.ts'
 
 // The image types Corral stores (avatars and attachments). Never SVG: it can
 // carry script, and nothing here serves it.
-const ascii = (b: Uint8Array, start: number, end: number) => String.fromCharCode(...b.slice(start, end))
+export const ascii = (b: Uint8Array, start: number, end: number) => String.fromCharCode(...b.slice(start, end))
 const SIGNATURES: Record<ImageContentType, (b: Uint8Array) => boolean> = {
   'image/png': b => b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47,
   'image/jpeg': b => b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF,

@@ -5,7 +5,6 @@ export const STOP = {
   human: 'Stopped by a human',
   killSwitch: 'Stopped: Corral was stopped',
   runnerOffline: 'The runner went offline before the run started',
-  turnOffline: 'The runner went offline before the turn started',
   fixNotStarted: 'The fix could not start yet',
   runnerRestarted: 'The runner restarted during the run: it shut down before it could report',
   taskDeleted: 'The task was deleted',

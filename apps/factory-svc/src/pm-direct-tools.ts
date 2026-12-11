@@ -213,7 +213,8 @@ function toolItem(item: ActionableInboxItem) {
   const common = { id: item.id, type: item.type, project: item.project?.slug ?? null, taskRef: item.taskRef, subject: item.subject, from: item.sender.name, at: item.at, prUrl: item.prUrl }
   switch (item.type) {
     case 'plan_thread': return { ...common, sessionId: item.sessionId, status: item.status, asking: item.question?.text ?? item.plan?.title ?? item.failure ?? item.preview }
-    case 'epic_review': return { ...common, epicId: item.epicId, asking: item.body }
+    case 'epic_review':
+    case 'epic_conflict': return { ...common, epicId: item.epicId, asking: item.body }
     default: return { ...common, asking: item.body || item.preview }
   }
 }

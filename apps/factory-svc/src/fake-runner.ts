@@ -247,12 +247,21 @@ export class FakeRunner {
       return Promise.resolve(already as Extract<FakeReceived, { type: T }>)
     }
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`No ${type} message within 5 s`)), 5000)
-      this.#waiters.push({ match: matcher, resolve: (m) => {
-        clearTimeout(timer)
-        this.received.splice(this.received.indexOf(m), 1)
-        resolve(m as Extract<FakeReceived, { type: T }>)
-      } })
+      const waiter = {
+        match: matcher,
+        resolve: (m: FakeReceived) => {
+          clearTimeout(timer)
+          const index = this.received.indexOf(m)
+          if (index >= 0) this.received.splice(index, 1)
+          resolve(m as Extract<FakeReceived, { type: T }>)
+        }
+      }
+      const timer = setTimeout(() => {
+        const index = this.#waiters.indexOf(waiter)
+        if (index >= 0) this.#waiters.splice(index, 1)
+        reject(new Error(`No ${type} message within 5 s`))
+      }, 5000)
+      this.#waiters.push(waiter)
     })
   }
 

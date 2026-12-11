@@ -183,10 +183,6 @@ export const PM_TOOL_NAMES: PmTool[] = [
   ...Object.keys(pmDirectTools) as (keyof typeof pmDirectTools)[]
 ]
 
-export function isPmTool(tool: string): tool is PmTool {
-  return (PM_TOOL_NAMES as string[]).includes(tool)
-}
-
 export const ROLE_TOOLS: Record<AgentRole, DefinedTool[]> = {
   designer: ['get_task', 'add_comment', 'upload_media', 'attach_evidence', 'get_attachment', 'get_design', 'submit_design', 'report_outcome'],
   developer: ['get_task', 'add_comment', 'upload_media', 'attach_evidence', 'get_attachment', 'get_design', 'report_outcome'],

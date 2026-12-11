@@ -31,6 +31,6 @@ export function ciExcerpt(log: string, failureLines: readonly string[] = []): st
   if (earlier.length === 0) return endOf(failing, MAX_EXCERPT_CHARS)
   const heading = 'Failure lines from the whole log:'
   const footing = '\n\nThe end of the log:\n'
-  const room = MAX_EXCERPT_CHARS - tail.length - heading.length - footing.length - 1
+  const room = Math.max(0, MAX_EXCERPT_CHARS - tail.length - heading.length - footing.length - 1)
   return `${heading}\n${earlier.join('\n').slice(0, room)}${footing}${tail}`
 }

@@ -147,23 +147,29 @@ export class StableConnection {
   }
 
   #sendApp(app: string, message: unknown): boolean {
-    void this.refreshUpdateStatus()
     if (!this.connected) return false
     return this.#send({ type: 'app', app, message })
   }
 
   #send(message: RunnerToStable): boolean {
     if (!this.#helloSent || this.#socket?.readyState !== WebSocket.OPEN) return false
-    this.#socket.send(JSON.stringify(message))
-    return true
+    try {
+      this.#socket.send(JSON.stringify(message))
+      return true
+    } catch {
+      return false
+    }
   }
 
   close(): void {
     this.#closed = true
     if (this.#updatePoll) clearInterval(this.#updatePoll)
+    this.#updatePoll = null
     if (this.#retry) clearTimeout(this.#retry)
+    this.#retry = null
     this.#stopHeartbeat()
-    this.#socket?.close()
+    if (this.#socket?.readyState === WebSocket.CONNECTING) this.#socket.terminate()
+    else this.#socket?.close()
   }
 
   #open(): void {
@@ -209,10 +215,12 @@ export class StableConnection {
             capability.onWelcome?.(reason)
           }
           this.#handlers.onStatus('connected')
+          void this.refreshUpdateStatus()
           break
         }
         case 'runner.drain':
           this.updateStatus.drain(message.updateRequested)
+          void this.refreshUpdateStatus()
           break
         case 'app': {
           const capability = this.#capabilities.get(message.app)
@@ -220,14 +228,14 @@ export class StableConnection {
           else console.warn(`A message for ${message.app}, whose code this runner doesn't have`)
         }
       }
-      void this.refreshUpdateStatus()
     })
     socket.on('close', (code, reason) => {
+      if (this.#socket !== socket) return
       this.#stopHeartbeat()
       const refusal = code === STABLE_CLOSE_CODES.protocol ? parseRefusal(reason.toString()) : null
       if (refusal) this.updateStatus.refused(refusal.commit)
       void this.refreshUpdateStatus()
-      if (this.#socket === socket) this.#socket = null
+      this.#socket = null
       const wasWelcomed = this.#welcomed
       this.#welcomed = false
       if (wasWelcomed) for (const capability of this.#capabilities.values()) capability.onDisconnected?.()
@@ -286,10 +294,14 @@ export class StableConnection {
 
   #scheduleReconnect(code: number): void {
     if (this.#closed) return
+    if (this.#retry) clearTimeout(this.#retry)
     const floor = REFUSED_CODES.has(code) ? REFUSED_DELAY_MS : MIN_BACKOFF_MS / 2
     // Jittered, so runners that lost the same Stable don't all return at once
     const delay = floor + Math.random() * (Math.max(this.#backoff, floor * 2) - floor)
-    this.#retry = setTimeout(() => this.#open(), delay)
+    this.#retry = setTimeout(() => {
+      this.#retry = null
+      this.#open()
+    }, delay)
     this.#backoff = Math.min(this.#backoff * 2, MAX_BACKOFF_MS)
   }
 

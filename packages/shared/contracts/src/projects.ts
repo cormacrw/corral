@@ -2,7 +2,7 @@ import { MERGE_METHODS, REVIEW_MODE_CHOICES, PROJECT_PREFIX_HINT, PROJECT_PREFIX
 import { z } from 'zod'
 
 // A GitHub repository, owner/name
-export const repositoryName = z.string().regex(/^[\w.-]+\/[\w.-]+$/)
+export const repositoryName = z.string().regex(/^(?!\.\.?$)[\w.-]+\/(?!\.\.?$)[\w.-]+$/)
 
 export const createProjectInput = z.object({
   name: z.string().trim().min(1),

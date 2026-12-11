@@ -32,7 +32,16 @@ function validate<Target extends keyof ValidationTargets>(target: Target, schema
 // A JSON body that may be left out, which then reads as {}
 function optionalJson(schema: ZodType): MiddlewareHandler {
   return async (c, next) => {
-    const parsed = schema.safeParse(await c.req.json().catch(() => ({})))
+    const raw = await c.req.text()
+    let data: unknown = {}
+    if (raw.trim() !== '') {
+      try {
+        data = JSON.parse(raw)
+      } catch {
+        return c.json<ApiErrorBody>({ error: { code: 'invalid_input', issues: [{ path: [], message: 'Invalid JSON body' }] } }, 400)
+      }
+    }
+    const parsed = schema.safeParse(data)
     if (!parsed.success) return c.json<ApiErrorBody>({ error: { code: 'invalid_input', issues: parsed.error.issues } }, 400)
     c.set('body' as never, parsed.data as never)
     await next()

@@ -1,7 +1,7 @@
 import { isActiveRun, isUuid, type Actor } from '@corral/core'
 import { schema, type Database, type Executor, type RunRow, type AgentRow, type ProjectRow, type TaskRow } from '@corral/db'
 import { eq } from 'drizzle-orm'
-import { ToolError } from './tool-error.ts'
+import { ToolError } from './errors.ts'
 import { lockTask } from './task-rows.ts'
 
 const { agents, projects, runs, tasks } = schema
@@ -68,4 +68,18 @@ export class RunContexts {
 
 export function runActor(ctx: RunContext): Actor {
   return { kind: 'agent', role: ctx.run.role, runId: ctx.run.id, ...(ctx.run.planSessionId ? { sessionId: ctx.run.planSessionId } : {}) }
+}
+
+const RUN_TIMEOUT_SECONDS = 60 * 60
+
+interface JobProject { id: string, repository: string, defaultBranch: string }
+
+// What every developer, designer and reviewer job carries: the run it is
+// fenced by, where it works, and a fresh session with the run time limit
+export function workerJob(run: { id: string, number: number, leaseEpoch: number | null }, runtime: string, project: JobProject) {
+  return {
+    runId: run.id, runNumber: run.number, leaseEpoch: run.leaseEpoch!, runtime,
+    projectId: project.id, repository: project.repository, defaultBranch: project.defaultBranch,
+    planSessionId: null, agentSessionId: null, fallbackPrompt: null, model: null, timeoutSeconds: RUN_TIMEOUT_SECONDS
+  }
 }

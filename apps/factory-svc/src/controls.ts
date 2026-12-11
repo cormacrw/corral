@@ -1,7 +1,7 @@
 import type { GlobalStatus } from '@corral/contracts'
 import { ACTIVE_RUN_STATES, type Actor } from '@corral/core'
 import { schema, type Database } from '@corral/db'
-import { eq, inArray } from 'drizzle-orm'
+import { eq, inArray, sql } from 'drizzle-orm'
 import { appendAudit, auditEvent } from './audit.ts'
 import type { EventBus } from './events.ts'
 import type { RunContexts } from './run-context.ts'
@@ -55,8 +55,8 @@ export class Controls {
     }
     // A pass that began before the hold may still be claiming
     await this.#d.scheduler.idle
-    const live = await this.#d.db.select({ id: runs.id }).from(runs).where(inArray(runs.state, [...ACTIVE_RUN_STATES]))
-    return live.length + this.#d.merges.inFlight
+    const [{ count } = { count: 0 }] = await this.#d.db.select({ count: sql<number>`count(*)::int` }).from(runs).where(inArray(runs.state, [...ACTIVE_RUN_STATES]))
+    return count + this.#d.merges.inFlight
   }
 
   releaseUpdate(): void {
@@ -74,7 +74,8 @@ export class Controls {
     await this.#stopLive()
     // A pass already claiming can commit a run after that read
     await this.#d.scheduler.idle
-    await this.#stopLive()
+    // A human may have resumed while we were draining
+    if (this.#d.gate.stopped) await this.#stopLive()
   }
 
   async resumeAll(actor: Actor): Promise<void> {
@@ -84,18 +85,20 @@ export class Controls {
 
   async #stopLive(): Promise<void> {
     const live = await this.#d.db.select({ id: runs.id }).from(runs).where(inArray(runs.state, [...ACTIVE_RUN_STATES]))
-    for (const { id } of live) {
+    await Promise.allSettled(live.map(async ({ id }) => {
       const ctx = await this.#d.runs.load(id)
-      if (!ctx) continue
+      if (!ctx) return
       await this.#d.ending.stop(ctx, STOP.killSwitch, { reason: 'Corral was stopped', keepWork: true })
-    }
+    }))
   }
 
   async #setStopped(stopped: boolean, actor: Actor): Promise<void> {
     const { db, events } = this.#d
+    await db.transaction(async (tx) => {
+      await tx.insert(settings).values({ key: 'stopped', value: stopped }).onConflictDoUpdate({ target: settings.key, set: { value: stopped, updatedAt: this.#d.now() } })
+      await appendAudit(tx, { actor }, stopped ? auditEvent('corral.stopped', {}) : auditEvent('corral.resumed', {}))
+    })
     this.#d.gate.stopped = stopped
-    await db.insert(settings).values({ key: 'stopped', value: stopped }).onConflictDoUpdate({ target: settings.key, set: { value: stopped, updatedAt: this.#d.now() } })
-    await appendAudit(db, { actor }, stopped ? auditEvent('corral.stopped', {}) : auditEvent('corral.resumed', {}))
     events.publish({ type: 'global.status', status: this.status })
   }
 }

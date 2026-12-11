@@ -35,5 +35,6 @@ When a PR merges, move what it described from in_progress to established (checki
 
 export function librarianPrompt(repository: string, branch: string, pending: number, project: string | null, projects: string[]): string {
   const others = projects.filter(key => key !== project)
-  return `${pending} staged item${pending === 1 ? '' : 's'} from ${repository} ${pending === 1 ? 'is' : 'are'} waiting. Your working directory is a read-only checkout of ${repository} at ${branch}. Its pages are the project "${project ?? 'unknown'}"${others.length ? `; the Library's other projects are ${others.join(', ')}` : ''}. Work through them as your instructions say: call library_staged with repository "${repository}", update the pages, and mark each item.`
+  const target = project ? `Its pages are the project "${project}"` : 'Its pages go at the top level (project: null)'
+  return `${pending} staged item${pending === 1 ? '' : 's'} from ${repository} ${pending === 1 ? 'is' : 'are'} waiting. Your working directory is a read-only checkout of ${repository} at ${branch}. ${target}${others.length ? `; the Library's other projects are ${others.join(', ')}` : ''}. Work through them as your instructions say: call library_staged with repository "${repository}", update the pages, and mark each item.`
 }

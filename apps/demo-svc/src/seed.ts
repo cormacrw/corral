@@ -41,7 +41,7 @@ function devInstance(): DevInstance | null {
   try {
     return JSON.parse(readFileSync(join(root, DEV_INSTANCE_FILE), 'utf8')) as DevInstance
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT' || error instanceof SyntaxError) return null
     throw error
   }
 }
@@ -50,24 +50,39 @@ function isRunning(pid: number): boolean {
   try {
     process.kill(pid, 0)
     return true
-  } catch {
-    return false
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
   }
 }
 
 const started = performance.now()
 await rm(building, { recursive: true, force: true })
 await mkdir(building, { recursive: true })
-const seeder = await Seeder.open(building, process.env.CORRAL_PUBLIC_URL || 'http://localhost:3000', demoEmbeds)
+let built = false
 try {
-  await seedDemo(seeder)
-  seeder.github.save(building)
-} finally {
-  await seeder.close()
+  const seeder = await Seeder.open(building, process.env.CORRAL_PUBLIC_URL || 'http://localhost:3000', demoEmbeds)
+  try {
+    await seedDemo(seeder)
+    seeder.github.save(building)
+    built = true
+  } finally {
+    await seeder.close()
+  }
+  await mkdir(dirname(dataDir), { recursive: true })
+  const backup = `${dataDir}.old`
+  await rm(backup, { recursive: true, force: true })
+  const hadExisting = existsSync(dataDir)
+  if (hadExisting) await rename(dataDir, backup)
+  try {
+    await rename(building, dataDir)
+  } catch (error) {
+    if (hadExisting) await rename(backup, dataDir).catch(() => {})
+    throw error
+  }
+  if (hadExisting) await rm(backup, { recursive: true, force: true })
+} catch (error) {
+  if (!built) await rm(building, { recursive: true, force: true }).catch(() => {})
+  throw error
 }
-await mkdir(dirname(dataDir), { recursive: true })
-await rm(dataDir, { recursive: true, force: true })
-await rename(building, dataDir)
 console.log(`Seeded the demo in ${((performance.now() - started) / 1000).toFixed(1)} s: ${dataDir}`)
-// Timers in the services (leases, polling) would keep the process alive
 process.exit(0)

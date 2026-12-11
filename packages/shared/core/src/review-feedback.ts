@@ -83,8 +83,8 @@ const FIX_TITLE_PREFIX = 'Fix integration: '
 // A fix task's title: the first sentence of the feedback's first point
 export function feedbackFixTitle(feedback: string): string {
   const [sentence = ''] = feedbackPoints(feedback)[0]!.split(/(?<=[.!?])\s/)
-  const title = sentence.replace(/[.!;:,]+$/, '')
-  return `${FIX_TITLE_PREFIX}${clip(title, FIX_TITLE_LENGTH)}`
+  const title = sentence.replace(/[.!;:,]+$/, '').trim()
+  return title ? `${FIX_TITLE_PREFIX}${clip(title, FIX_TITLE_LENGTH)}` : FIX_TITLE_PREFIX.trimEnd()
 }
 
 // "1 criterion met; 2 criteria need a human check", for a verdict with human checks

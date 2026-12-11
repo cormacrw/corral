@@ -1,6 +1,6 @@
 import { COMMIT_OUTCOMES, deliversCode, errorText } from '@corral/core'
 import { schema, type Executor, type ProjectRow, type TaskRow } from '@corral/db'
-import { and, desc, eq, inArray } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm'
 import { MAX_CI_FIXES } from './retries.ts'
 import type { GitHubClient } from './github.ts'
 import { branchSlug } from './projects.ts'
@@ -51,7 +51,14 @@ export async function taskBase(db: Executor, task: TaskRow, project: ProjectRow,
     } catch (error) {
       throw new EpicBranchError(`Could not prepare epic branch ${branch}: ${errorText(error)}`, { cause: error })
     }
-    if (!epic.branch) await db.update(schema.epics).set({ branch }).where(eq(schema.epics.id, epic.id))
+    if (!epic.branch) {
+      // Guard with isNull(epics.branch) so concurrent runs never overwrite a branch chosen first
+      const [claimed] = await db.update(schema.epics).set({ branch }).where(and(eq(schema.epics.id, epic.id), isNull(schema.epics.branch))).returning({ branch: schema.epics.branch })
+      if (!claimed) {
+        const [latest] = await db.select({ branch: schema.epics.branch }).from(schema.epics).where(eq(schema.epics.id, epic.id))
+        if (latest?.branch) return latest.branch
+      }
+    }
   }
   return branch
 }
