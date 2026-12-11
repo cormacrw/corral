@@ -39,6 +39,7 @@ export class Reins {
   readonly tools: ReinsTools
   #factory: FactoryLink
   #timer: NodeJS.Timeout | null = null
+  #ticking: Promise<void> | null = null
 
   constructor(options: ReinsOptions) {
     const { db, events, toolbox } = options
@@ -77,16 +78,25 @@ export class Reins {
 
   // The lease sweep, and turns that waited while nothing could take them
   start(intervalMs = SWEEP_INTERVAL_MS): void {
+    if (this.#timer) clearInterval(this.#timer)
     this.#timer = setInterval(() => void this.tick(), intervalMs)
+    this.#timer.unref()
   }
 
   async tick(): Promise<void> {
-    await this.turns.sweep().catch(error => console.error('Reins turn sweep failed', error))
-    await this.turns.dispatch().catch(error => console.error('Starting turns failed', error))
+    if (this.#ticking) return this.#ticking
+    this.#ticking = (async () => {
+      await this.turns.sweep().catch(error => console.error('Reins turn sweep failed', error))
+      await this.turns.dispatch().catch(error => console.error('Starting turns failed', error))
+    })().finally(() => {
+      this.#ticking = null
+    })
+    return this.#ticking
   }
 
   stop(): void {
     if (this.#timer) clearInterval(this.#timer)
     this.#timer = null
+    this.turns.detach()
   }
 }

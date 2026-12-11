@@ -38,6 +38,7 @@ export class UpdateStatus {
     if (commit !== this.serverCommit) {
       this.updateState = ''
       this.updateError = ''
+      this.#feedback = ''
     }
     this.serverCommit = commit
     if (this.behind && this.autoUpdate && this.updateState !== 'failed') this.draining = true
@@ -63,10 +64,10 @@ export class UpdateStatus {
       const raw = await readFile(join(this.dataDir, 'updater-result.json'), 'utf8')
       if (raw !== this.#feedback && this.serverCommit !== null) {
         this.#feedback = raw
-        const result = JSON.parse(raw) as { target: string, state: string, error: string }
-        if (result.target === this.serverCommit && this.behind) {
+        const result = JSON.parse(raw) as { target?: unknown, state?: unknown, error?: unknown }
+        if (result.target === this.serverCommit && this.behind && typeof result.state === 'string') {
           this.updateState = result.state
-          this.updateError = result.error
+          this.updateError = typeof result.error === 'string' ? result.error : ''
           if (result.state === 'failed') {
             this.draining = false
             this.updateRequested = false

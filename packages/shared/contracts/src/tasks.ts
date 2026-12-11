@@ -248,5 +248,3 @@ export interface Review {
   author: Actor
   createdAt: string
 }
-
-export const evidenceKind = z.enum(EVIDENCE_KINDS)

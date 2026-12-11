@@ -9,8 +9,8 @@ import { attachmentIdFromSrc } from './attachments.ts'
 // The web app draws them; everything that wants plain text (previews,
 // notifications, prompts) shows a short stand-in instead.
 
-export const CHART_TYPES = ['bar', 'line', 'area', 'pie'] as const
-export type ChartType = typeof CHART_TYPES[number]
+const CHART_TYPES = ['bar', 'line', 'area', 'pie'] as const
+type ChartType = typeof CHART_TYPES[number]
 
 export interface ChartSeries {
   name: string
@@ -33,9 +33,9 @@ export interface ChartSpec {
 // What the title of a video reference is
 export const VIDEO_TITLE = 'video'
 
-export const MEDIA_LIMITS = { labels: 200, series: 12, title: 200 } as const
+const MEDIA_LIMITS = { labels: 200, series: 12, title: 200 } as const
 
-export type ChartParse = { ok: true, chart: ChartSpec } | { ok: false, error: string }
+type ChartParse = { ok: true, chart: ChartSpec } | { ok: false, error: string }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -55,6 +55,7 @@ export function parseChart(text: string): ChartParse {
   if (unit !== undefined && typeof unit !== 'string') return { ok: false, error: 'A chart\'s unit is a string' }
   if (stacked !== undefined && typeof stacked !== 'boolean') return { ok: false, error: 'A chart\'s stacked is true or false' }
   if (!Array.isArray(labels) || labels.length === 0 || labels.length > MEDIA_LIMITS.labels) return { ok: false, error: `A chart has 1 to ${MEDIA_LIMITS.labels} labels` }
+  if (!labels.every(l => typeof l === 'string' || (typeof l === 'number' && Number.isFinite(l)))) return { ok: false, error: 'A chart\'s labels are strings or numbers' }
   if (!Array.isArray(series) || series.length === 0 || series.length > MEDIA_LIMITS.series) return { ok: false, error: `A chart has 1 to ${MEDIA_LIMITS.series} series` }
   if (type === 'pie' && series.length !== 1) return { ok: false, error: 'A pie chart has exactly one series' }
   const parsed: ChartSeries[] = []
@@ -84,7 +85,7 @@ export function mediaMarkdown(id: string, name: string, mimeType: string): strin
   return mimeType.startsWith('video/') ? `![${alt}](attachment:${id} "${VIDEO_TITLE}")` : `![${alt}](attachment:${id})`
 }
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*(chart|mermaid)\b[^\n]*\n([\s\S]*?)\n {0,3}\1[ \t]*$/gim
+const FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*(chart|mermaid)\b[^\r\n]*\r?\n([\s\S]*?)(?:\r?\n)? {0,3}\1[ \t]*\r?$/gim
 const MEDIA = /!\[([^\]]*)\]\(\s*<?([^\s)>]+)>?(?:\s+(?:"([^"]*)"|'([^']*)'))?\s*\)/g
 
 function chartStandIn(body: string): string {
@@ -105,7 +106,7 @@ export function richBlocksToText(markdown: string): string {
     })
 }
 
-const CHART_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*chart\b[^\n]*\n([\s\S]*?)\n {0,3}\1[ \t]*$/gim
+const CHART_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*chart\b[^\r\n]*\r?\n([\s\S]*?)(?:\r?\n)? {0,3}\1[ \t]*\r?$/gim
 
 // What's wrong with the charts in something an agent wrote, so the tool that
 // takes it can refuse it with the fix rather than show a broken block

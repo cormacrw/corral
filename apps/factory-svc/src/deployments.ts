@@ -78,46 +78,61 @@ interface ReleaseNotesDeps {
 // again when one connects, which also covers a server restart.
 export class ReleaseNotes {
   #d: ReleaseNotesDeps
-  #sweeping = false
+  #sweeping: Promise<void> | null = null
   #again = false
+  #stopped = false
 
   constructor(deps: ReleaseNotesDeps) {
     this.#d = deps
   }
 
   // Never rejects. A call during a sweep makes that sweep look again.
-  async sweep(): Promise<void> {
+  sweep(): Promise<void> {
+    if (this.#stopped) return Promise.resolve()
     this.#again = true
-    if (this.#sweeping) return
-    this.#sweeping = true
-    try {
-      while (this.#again) {
-        this.#again = false
-        await this.#drain()
+    if (this.#sweeping) return this.#sweeping
+    this.#sweeping = (async () => {
+      try {
+        while (this.#again && !this.#stopped) {
+          this.#again = false
+          await this.#drain()
+        }
+      } catch (error) {
+        console.error('Writing release notes failed', error)
+      } finally {
+        this.#sweeping = null
       }
-    } catch (error) {
-      console.error('Writing release notes failed', error)
-    } finally {
-      this.#sweeping = false
-    }
+    })()
+    return this.#sweeping
+  }
+
+  async stop(): Promise<void> {
+    this.#stopped = true
+    this.#again = false
+    await this.#sweeping
   }
 
   async #drain(): Promise<void> {
     const { db, runner } = this.#d
     // The PM's runtime was Factory's to know; Juno is Reins' now (D36)
     const runtime = DEFAULT_AGENT_RUNTIME
-    while (runner.pick(runtime)) {
+    while (!this.#stopped && runner.pick(runtime)) {
       const [row] = await db.select().from(deployments).where(eq(deployments.notesStatus, 'pending')).orderBy(asc(deployments.createdAt)).limit(1)
       if (!row) return
-      await this.#write(row, runtime)
+      // If a pending row couldn't be written right now (e.g. runner dropped),
+      // stop draining rather than spinning on the same row
+      if (!(await this.#write(row, runtime))) return
     }
   }
 
-  async #write(row: DeploymentRow, runtime: string): Promise<void> {
+  async #write(row: DeploymentRow, runtime: string): Promise<boolean> {
     const changes = await this.#changes(row)
-    if (changes.tasks.length === 0 && changes.commits.length === 0) return this.#save(row.id, 'No changes were listed for this deployment.', 'ready')
+    if (changes.tasks.length === 0 && changes.commits.length === 0) {
+      await this.#save(row.id, 'No changes were listed for this deployment.', 'ready')
+      return true
+    }
     const [project] = await this.#d.db.select({ name: projects.name }).from(projects).where(eq(projects.id, row.projectId))
-    if (!project) return
+    if (!project) return false
     let answer: string
     try {
       const result = await this.#d.runner.request({ kind: 'release_notes', runtime, prompt: releaseNotesPrompt({ projectName: project.name, ...changes }) }, undefined, runtime)
@@ -125,11 +140,13 @@ export class ReleaseNotes {
       if (!answer) throw new Error('Empty release notes')
     } catch (error) {
       // No answer is coming from a runner that went away: stays pending
-      if (error instanceof RunnerDisconnected || error instanceof ApiFailure) return
+      if (error instanceof RunnerDisconnected || error instanceof ApiFailure) return false
       console.error(`Release notes for deployment ${row.id} failed; using the plain list`, error instanceof Error ? error.message : error)
-      return this.#save(row.id, fallbackNotes(changes), 'failed')
+      await this.#save(row.id, fallbackNotes(changes), 'failed')
+      return true
     }
-    return this.#save(row.id, withEveryChange(answer, changes), 'ready')
+    await this.#save(row.id, withEveryChange(answer, changes), 'ready')
+    return true
   }
 
   // Each commit is a task's merge commit in this project, or stays a subject

@@ -40,14 +40,16 @@ export async function getProfile(db: Executor, userId: string): Promise<Profile>
 }
 
 export async function patchProfile(db: Executor, userId: string, input: PatchProfileInput): Promise<Profile> {
-  await db.update(users).set({ name: input.name }).where(eq(users.id, userId))
-  return getProfile(db, userId)
+  const [user] = await db.update(users).set({ name: input.name }).where(eq(users.id, userId)).returning()
+  if (!user) throw notFound()
+  return { id: user.id, name: user.name, avatarUrl: avatarUrl('me', user.avatarBlob) }
 }
 
 export async function setUserAvatar(db: Executor, blobs: BlobStore, userId: string, image: AvatarImage): Promise<Profile> {
   const avatar = await storeAvatar(blobs, image)
-  await db.update(users).set(avatar).where(eq(users.id, userId))
-  return getProfile(db, userId)
+  const [user] = await db.update(users).set(avatar).where(eq(users.id, userId)).returning()
+  if (!user) throw notFound()
+  return { id: user.id, name: user.name, avatarUrl: avatarUrl('me', user.avatarBlob) }
 }
 
 export async function setAgentAvatar(db: Executor, blobs: BlobStore, agentId: string, image: AvatarImage): Promise<void> {
@@ -58,12 +60,12 @@ export async function setAgentAvatar(db: Executor, blobs: BlobStore, agentId: st
   await db.update(agents).set({ ...avatar, updatedAt: new Date() }).where(eq(agents.id, agentId))
 }
 
-export async function readAvatar(db: Executor, blobs: BlobStore, owner: { userId: string } | { agentId: string }): Promise<{ data: Uint8Array, type: string } | null> {
+export async function readAvatar(db: Executor, blobs: BlobStore, owner: { userId: string } | { agentId: string }): Promise<{ data: Uint8Array, type: string, blob: string } | null> {
   if ('agentId' in owner && !isUuid(owner.agentId)) return null
   const [row] = 'userId' in owner
     ? await db.select({ blob: users.avatarBlob, type: users.avatarContentType }).from(users).where(eq(users.id, owner.userId))
     : await db.select({ blob: agents.avatarBlob, type: agents.avatarContentType }).from(agents).where(eq(agents.id, owner.agentId))
   if (!row?.blob || !row.type) return null
   const data = await blobs.get(row.blob)
-  return data ? { data, type: row.type } : null
+  return data ? { data, type: row.type, blob: row.blob } : null
 }

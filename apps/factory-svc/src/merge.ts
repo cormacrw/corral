@@ -125,8 +125,16 @@ export class MergeOrchestrator {
   async #promoteApproved(): Promise<void> {
     const { db } = this.#d
     const approved = await db.select({ id: tasks.id, headSha: tasks.headSha, rebaseOnly: tasks.rebaseOnly }).from(tasks)
-      .where(and(eq(tasks.status, 'agent_review'), isNull(tasks.leaseRunId), isNull(tasks.deletedAt), eq(tasks.paused, false),
-        exists(db.select({ one: sql`1` }).from(reviews).where(and(verdictForSubmission(db), eq(reviews.verdict, 'approved'))))))
+      .innerJoin(schema.projects, eq(schema.projects.id, tasks.projectId))
+      .where(and(
+        eq(tasks.status, 'agent_review'),
+        eq(tasks.integrationProtocol, 0),
+        isNull(tasks.leaseRunId),
+        isNull(tasks.deletedAt),
+        eq(tasks.paused, false),
+        eq(schema.projects.paused, false),
+        exists(db.select({ one: sql`1` }).from(reviews).where(and(verdictForSubmission(db), eq(reviews.verdict, 'approved'))))
+      ))
     for (const task of approved) {
       const approval = await this.#approvalFor(task)
       if (!approval) continue
@@ -278,6 +286,7 @@ export class MergeOrchestrator {
   // Decided on the locked row: the pass's copy may be from before the request.
   async #headMoved(task: TaskRow, pr: PullRequest): Promise<void> {
     const { db } = this.#d
+    let needsReview = false
     await db.transaction(async (tx) => {
       const locked = await lockTask(tx, task.id)
       if (locked.task.status !== 'ready_to_merge' || locked.task.headSha === pr.headSha) return
@@ -289,9 +298,13 @@ export class MergeOrchestrator {
       }
       await tx.update(tasks).set({ headSha: pr.headSha, branchUpdateRequested: false, updatedAt: this.#now() }).where(eq(tasks.id, task.id))
       await appendAudit(tx, { projectId: task.projectId, taskId: task.id, actor: SERVER_ACTOR }, auditEvent('branch.head_moved', { from, to: pr.headSha, approvalKept: kept }))
-      if (!kept) await applyTransition(tx, locked.task, locked.project, { type: 'head_moved' }, SERVER_ACTOR, { event: 'head_moved', headSha: pr.headSha })
+      if (!kept) {
+        await applyTransition(tx, locked.task, locked.project, { type: 'head_moved' }, SERVER_ACTOR, { event: 'head_moved', headSha: pr.headSha })
+        needsReview = true
+      }
     })
     await this.#publish(task.id)
+    if (needsReview) this.#d.wake([task.id])
   }
 
   // flows.md step 9. Re-reads the PR when GitHub's answer is ambiguous, and
@@ -302,6 +315,8 @@ export class MergeOrchestrator {
   async merge(taskId: string, project: ProjectRow, report: GateReport): Promise<void> {
     const { db, github } = this.#d
     const { pr } = report
+    let retryLater = false
+    let clearAttempts = false
     const merged = await db.transaction(async (tx) => {
       const locked = await lockLiveTask(tx, taskId)
       if (!locked || !this.#mayMerge(locked.task, locked.project, pr)) return false
@@ -323,14 +338,14 @@ export class MergeOrchestrator {
         // real answer from GitHub counts against the task.
         if (isTransient(error)) {
           console.warn(`Merging task ${taskId} failed; trying again later`, error)
-          this.#retry.later(taskId)
+          retryLater = true
           return false
         }
         const attempt = this.#attempts.next(taskId, pr.headSha)
         if (attempt >= MAX_MERGE_ATTEMPTS) {
           await applyTransition(tx, locked.task, locked.project, { type: 'fail', reason: `GitHub merge failed ${attempt} times and retrying isn't safe: ${errorText(error)}` }, SERVER_ACTOR, { event: 'merge_failed' })
           await triageCap(tx, taskId, true)
-          this.#attempts.clear(taskId)
+          clearAttempts = true
         }
         return false
       }
@@ -346,10 +361,15 @@ export class MergeOrchestrator {
       if (attempt >= MAX_MERGE_ATTEMPTS) {
         await applyTransition(tx, locked.task, locked.project, { type: 'fail', reason: `GitHub refused the merge ${attempt} times: ${result.message}` }, SERVER_ACTOR, { event: 'merge_failed' })
         await triageCap(tx, taskId, true)
-        this.#attempts.clear(taskId)
+        clearAttempts = true
       }
       return false
     })
+    if (merged) this.#forget(taskId)
+    else {
+      if (retryLater) this.#retry.later(taskId)
+      if (clearAttempts) this.#attempts.clear(taskId)
+    }
     await this.#publish(taskId)
     if (merged) await this.cleanup(taskId)
   }
@@ -393,7 +413,6 @@ export class MergeOrchestrator {
     // the facts describe the merged commit
     if (gates) await recordTaskMerged(tx, locked, { type: 'merged', gates: { ...gates, mergeable: true } }, { event: 'merged', ...detail }, merge)
     else await recordTaskMerged(tx, locked, { type: 'merged_outside' }, { event: 'merged', ...detail, outside: true }, merge)
-    this.#forget(locked.task.id)
     return true
   }
 
@@ -435,8 +454,9 @@ export class MergeOrchestrator {
   }
 
   async #settle(taskId: string, change: ServerChange, from?: TaskStatus): Promise<void> {
-    await settleTask(this.#d.db, taskId, change, from)
-    await this.#publish(taskId)
+    if (!await settleTask(this.#d.db, taskId, change, from)) return
+    const task = await this.#publish(taskId)
+    if (task && (task.status === 'in_progress' || task.status === 'agent_review')) this.#d.wake([taskId])
   }
 
   async #publish(taskId: string) {

@@ -1,6 +1,7 @@
 import { EVIDENCE_MAX_BYTES, EVIDENCE_TOO_LARGE, megabytes } from '@corral/contracts'
 import { readFile, realpath, stat } from 'node:fs/promises'
-import { basename, extname, isAbsolute, relative, resolve, sep } from 'node:path'
+import { basename, extname, isAbsolute, resolve } from 'node:path'
+import { inside } from '../stable/media-file.ts'
 import { convertToMp4 } from '../stable/video.ts'
 import type { ToolOutcome } from './mcp.ts'
 
@@ -33,12 +34,10 @@ const CONTENT_TYPES: Record<string, string> = {
 export async function readEvidence(scratchDir: string, given: string, note: (text: string) => void): Promise<ToolOutcome> {
   if (!given) return { ok: false, error: 'Pass the path of the file to attach, or leave out path and use kind "note" for a written explanation' }
   const path = isAbsolute(given) ? given : resolve(scratchDir, given)
-  const root = await realpath(scratchDir)
+  const root = await realpath(scratchDir).catch(() => null)
+  if (!root) return { ok: false, error: `Scratch directory is not available: ${scratchDir}` }
   const actual = await realpath(path).catch(() => null)
-  if (actual) {
-    const fromScratch = relative(root, actual)
-    if (fromScratch === '..' || fromScratch.startsWith(`..${sep}`) || isAbsolute(fromScratch)) return { ok: false, error: 'Evidence files must be inside your scratch directory' }
-  }
+  if (actual && !inside(root, actual)) return { ok: false, error: 'Evidence files must be inside your scratch directory' }
   const info = actual ? await stat(actual).catch(() => null) : null
   if (!info?.isFile()) return { ok: false, error: `No file at ${path}` }
   const contentType = CONTENT_TYPES[extname(path).toLowerCase()] ?? 'application/octet-stream'

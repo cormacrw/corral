@@ -283,7 +283,7 @@ export function diffPlans(previous: readonly ProposedTask[], next: readonly Prop
 // rule here. Keys are compared too, though diffPlans uses them for identity.
 const taskComparisons: { [K in keyof ProposedTask]-?: (a: ProposedTask, b: ProposedTask) => boolean } = {
   key: (a, b) => a.key === b.key,
-  ref: (a, b) => a.ref === b.ref,
+  ref: (a, b) => a.ref?.toUpperCase() === b.ref?.toUpperCase(),
   epic: (a, b) => (a.epic || undefined) === (b.epic || undefined),
   title: (a, b) => a.title === b.title,
   description: (a, b) => a.description === b.description,
@@ -291,7 +291,12 @@ const taskComparisons: { [K in keyof ProposedTask]-?: (a: ProposedTask, b: Propo
   type: (a, b) => a.type === b.type,
   priority: (a, b) => a.priority === b.priority,
   humanReview: (a, b) => a.humanReview === b.humanReview,
-  acceptanceCriteria: (a, b) => a.acceptanceCriteria.length === b.acceptanceCriteria.length && a.acceptanceCriteria.every((c, i) => JSON.stringify(c) === JSON.stringify(b.acceptanceCriteria[i])),
+  acceptanceCriteria: (a, b) => a.acceptanceCriteria.length === b.acceptanceCriteria.length && a.acceptanceCriteria.every((c, i) => {
+    const left = typeof c === 'string' ? { text: c, checkedByHuman: false } : { text: c.text, checkedByHuman: Boolean(c.checkedByHuman) }
+    const other = b.acceptanceCriteria[i]!
+    const right = typeof other === 'string' ? { text: other, checkedByHuman: false } : { text: other.text, checkedByHuman: Boolean(other.checkedByHuman) }
+    return left.text === right.text && left.checkedByHuman === right.checkedByHuman
+  }),
   dependsOn: (a, b) => sameMembers(a.dependsOn, b.dependsOn),
   design: (a, b) => samePin(a.design, b.design)
 }

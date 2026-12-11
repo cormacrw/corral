@@ -224,7 +224,13 @@ function submissionHistory(task: ReviewTask): string {
 }
 
 function targetFileDiffs(files: TargetFileChange[], base: string): string {
-  const fence = '`'.repeat(1 + Math.max(2, ...files.flatMap(f => (f.diff.match(/`+/g) ?? []).map(run => run.length))))
+  let maxTicks = 2
+  for (const file of files) {
+    for (const match of file.diff.matchAll(/`+/g)) {
+      if (match[0].length > maxTicks) maxTicks = match[0].length
+    }
+  }
+  const fence = '`'.repeat(1 + maxTicks)
   return files.map(f => `### \`${f.path}\`\n\n${fence}diff\n${f.diff}\n${fence}${f.truncated ? `\n\nThis diff is cut short. Read the rest with \`git diff ${base} HEAD -- ${f.path}\`.` : ''}`).join('\n\n')
 }
 
@@ -383,6 +389,8 @@ export function epicFixPrompt(input: EpicFixInput): string {
   const { fix, branch, target, ontoSha, files } = input
   const scope = epicFixCheckScope(fix, input.requiredChecks)
   const gates = `${checksInstruction(scope, fix === 'ci')}${scope ? '' : BUILD_TOO}`
+  const refusedAt = input.brief.indexOf(REFUSED)
+  const cleanBrief = refusedAt >= 0 ? input.brief.slice(0, refusedAt).trimEnd() : input.brief
   const job = fix === 'conflict'
     ? section('The conflict', `Corral could not rebase this task onto \`${target}\` cleanly. Run \`git fetch origin && git rebase ${ontoSha}\`. Never merge \`${target}\` in. Resolve the conflicts in ${files.length ? files.join(', ') : 'the files git reports'}.
 
@@ -390,8 +398,8 @@ ${keepBothSides(target)} Keep every \`Corral-Submission:\` trailer in the commit
 
 If the two sides can't both be kept, or the target changed a binding decision this work relies on, report \`${outcome('stuck')}\` with \`decision\`: one focused question, its alternatives, each marked with whether it changes approved behaviour, and the changes affected. The human's answer brings this same fix back to a developer.`)
     : fix === 'ci'
-      ? section('The CI failure', `A required check failed on the task's PR. ${input.brief}\n\n${ciFailuresBody(input.failures)}`)
-      : section('The integration review', `The reviewer requested these changes to the task. Address every point:\n\n${input.brief}`)
+      ? section('The CI failure', `A required check failed on the task's PR. ${cleanBrief}\n\n${ciFailuresBody(input.failures)}`)
+      : section('The integration review', `The reviewer requested these changes to the task. Address every point:\n\n${cleanBrief}`)
   const report = fix === 'conflict'
     ? `Report \`${outcome('pr_updated')}\` with \`conflictedFiles\`, every file in which you resolved a conflict, and \`behaviourChanged\`: \`false\` only if the resolution leaves approved behaviour unchanged. With \`false\`, and differences only in those files, approval carries with no review. With \`true\`, the task goes back to integration review and the human.`
     : fix === 'ci'

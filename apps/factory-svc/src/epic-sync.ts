@@ -1,12 +1,12 @@
 import type { ApprovalChange } from '@corral/contracts'
-import { ACTIVE_OPERATION_STATES, ACTIVE_RUN_STATES, approvalFate, APPROVED_STATES, boardComplete, errorText, hasPrToLand, SERVER_ACTOR, shortSha, type ApprovalFate, type EpicFixReport } from '@corral/core'
+import { ACTIVE_OPERATION_STATES, ACTIVE_RUN_STATES, approvalFate, APPROVED_STATES, boardComplete, errorText, hasPrToLand, isOnBoard, SERVER_ACTOR, shortSha, type ApprovalFate, type EpicFixReport } from '@corral/core'
 import { schema, type EpicRow, type Executor, type OperationRow, type ProjectRow } from '@corral/db'
 import { and, desc, eq, gte, inArray, isNull } from 'drizzle-orm'
 import { appendAudit, auditEvent } from './audit.ts'
 import { prToLand } from './delivery-sql.ts'
 import { publishEpic } from './epics.ts'
-import { beginOperation, countsAsFailure, deferredConflicts, endedBy, endingText, moveOperation, recordSyncFailure, type BranchWriterDeps, type OperationEnding } from './operations.ts'
-import { epicBoard } from './parents.ts'
+import { ApiFailure } from './errors.ts'
+import { beginOperation, countsAsFailure, deferredConflicts, endedBy, endingText, moveOperation, recordSyncFailure, runnerUnavailable, type BranchWriterDeps, type OperationEnding } from './operations.ts'
 import { refusedBrief } from './prompts.ts'
 import type { RunnerHub } from './runner-hub.ts'
 import { Backoff, LONGEST_POLL_MS } from './retries.ts'
@@ -14,7 +14,7 @@ import { EpicBranchError, epicResolutionBranch } from './task-base.ts'
 import { endActiveRuns } from './run-lifecycle.ts'
 import { checkTrivialRebase } from './github-diff.ts'
 
-const { epics, projects, runs, taskIntegrationOperations: operations } = schema
+const { epics, projects, runs, taskIntegrationOperations: operations, tasks } = schema
 type Context = { epic: EpicRow, project: ProjectRow }
 
 // Endings that say nothing against these commits: they retry at once
@@ -32,7 +32,7 @@ const CHECKPOINT_IDLE_MS = LONGEST_POLL_MS
 // What a fix's candidate changes in files only the target changed, for the
 // integration review. Only the runner's git can say so exactly as the push guard
 // will, so a runner that can't answer holds the publish back rather than failing a run.
-export async function targetFileChanges(runner: RunnerHub, input: { repository: string, targetBranch: string, expectedHeadSha: string, candidateSha: string }) {
+async function targetFileChanges(runner: RunnerHub, input: { repository: string, targetBranch: string, expectedHeadSha: string, candidateSha: string }) {
   const runnerId = runner.jobRunner()
   if (!runnerId) throw new EpicBranchError('No runner can read the rebase candidate yet')
   try {
@@ -94,8 +94,12 @@ export class EpicSynchronizer {
     const { db } = this.#d
     const rows = await db.select({ id: epics.id }).from(epics).innerJoin(projects, eq(projects.id, epics.projectId))
       .where(and(prToLand(epics), isNull(epics.syncError), eq(projects.paused, false)))
-    const due = await Promise.all(rows.filter(({ id }) => this.#poll.due(id)).map(async ({ id }) => boardComplete(await epicBoard(db, id)) ? id : null))
-    return due.filter(id => id !== null)
+    const dueIds = rows.map(r => r.id).filter(id => this.#poll.due(id))
+    if (dueIds.length === 0) return []
+    const boardTasks = await db.select({ epicId: tasks.epicId, status: tasks.status, type: tasks.type })
+      .from(tasks).where(and(inArray(tasks.epicId, dueIds), isNull(tasks.deletedAt)))
+    const byEpic = Map.groupBy(boardTasks.filter(t => isOnBoard(t.status)), t => t.epicId!)
+    return dueIds.filter(id => boardComplete(byEpic.get(id) ?? []))
   }
 
   // The checkpoint: writes the intent when the target has moved. Deduplicated
@@ -128,6 +132,8 @@ export class EpicSynchronizer {
     const created = await db.transaction(async (tx) => {
       const [locked] = await tx.select().from(epics).where(eq(epics.id, epicId)).for('update')
       if (!locked || !this.#eligible(locked, project)) return null
+      const [liveRun] = await tx.select({ id: runs.id }).from(runs).where(and(eq(runs.epicId, epicId), inArray(runs.state, [...ACTIVE_RUN_STATES]))).limit(1)
+      if (liveRun) return null
       const created = await beginOperation(tx, { epicId, kind: 'rebase', expectedTargetSha: head, ontoSha: onto })
       if (created) await appendAudit(tx, { projectId: project.id, actor: SERVER_ACTOR }, auditEvent('epic.pr', { epicId, event: 'rebase_requested', headSha: head }))
       return created
@@ -185,7 +191,7 @@ export class EpicSynchronizer {
         kind: 'epic_rebase_prepare', repository: ctx.project.repository, epicBranch: ctx.epic.branch!, expectedHeadSha: operation.expectedTargetSha, ontoSha: operation.ontoSha!
       })
     } catch (error) {
-      return this.#fail(operation, ctx, `The runner could not finish the rebase: ${errorText(error)}`)
+      return this.#fail(operation, ctx, runnerError(error))
     }
     switch (prepared.status) {
       case 'up_to_date':
@@ -279,6 +285,7 @@ export class EpicSynchronizer {
 
   // Before the push: afterwards the old head is unreachable. Only a conflict
   // reported as unchanged on an approved head has anything riding on this.
+  // Fails closed if GitHub comparison fails so approval is never preserved blindly.
   async #checkFix(operation: OperationRow, { epic, project }: Context, report: EpicFixReport): Promise<void> {
     if (operation.fix !== 'conflict' || report.behaviourChanged || !APPROVED_STATES.includes(epic.reviewState)) return
     const compared = await this.#compareApproved(operation, project, report.headSha)
@@ -333,7 +340,7 @@ export class EpicSynchronizer {
       }
       error = result.error
     } catch (failure) {
-      error = `The runner could not finish the push: ${errorText(failure)}`
+      error = runnerError(failure)
     }
     if (error) await db.update(operations).set({ error }).where(eq(operations.id, operation.id))
     return true
@@ -347,8 +354,8 @@ export class EpicSynchronizer {
   // The push checks found the candidate wrong, and nothing left the runner. A
   // fix goes back to its developer, still holding the lock.
   async #reject(operation: OperationRow, ctx: Context, reason: string): Promise<void> {
-    await this.#d.db.update(operations).set({ state: 'running', resultHeadSha: null, pushAttempts: 0, updatedAt: this.#now() }).where(eq(operations.id, operation.id))
     if (operation.fix) return this.#refuseFix(operation, ctx, reason)
+    await this.#d.db.update(operations).set({ state: 'running', resultHeadSha: null, pushAttempts: 0, updatedAt: this.#now() }).where(eq(operations.id, operation.id))
     await this.#fail({ ...operation, state: 'running' }, ctx, `Corral's own rebase was rejected: ${reason}`)
   }
 
@@ -357,7 +364,7 @@ export class EpicSynchronizer {
     const { db } = this.#d
     const attempts = operation.fixAttempts + 1
     await db.transaction(async (tx) => {
-      await tx.update(operations).set({ fixReport: null, fixAttempts: attempts, fixBrief: refusedBrief(operation.fixBrief ?? '', reason), updatedAt: this.#now() }).where(eq(operations.id, operation.id))
+      await tx.update(operations).set({ state: 'running', resultHeadSha: null, pushAttempts: 0, fixReport: null, fixAttempts: attempts, fixBrief: refusedBrief(operation.fixBrief ?? '', reason), updatedAt: this.#now() }).where(eq(operations.id, operation.id))
       await appendAudit(tx, { projectId: project.id, actor: SERVER_ACTOR }, auditEvent('epic.pr', { epicId: epic.id, event: 'fix_refused', fix: operation.fix!, operationId: operation.id, summary: reason }))
       if (attempts >= MAX_FAILED_ATTEMPTS) await recordSyncFailure(tx, project, epic.id, `Corral refused the candidate ${attempts} times: ${reason}`, this.#now())
     })
@@ -383,9 +390,12 @@ export class EpicSynchronizer {
     if (head !== operation.expectedTargetSha) return this.#fail(operation, ctx, endingText('targetMoved'))
     const error = operation.error ?? 'The push did not reach the task\'s branch'
     if (!operation.fix) return this.#fail(operation, ctx, error)
-    // A reported fix is worth keeping: push it again, within a bound
+    // A reported fix is worth keeping: push it again after a backoff, within a bound
     await db.update(operations).set({ state: 'running', updatedAt: this.#now() }).where(eq(operations.id, operation.id))
-    if (operation.pushAttempts < MAX_FAILED_ATTEMPTS) return false
+    if (operation.pushAttempts < MAX_FAILED_ATTEMPTS) {
+      this.#poll.later(epic.id)
+      return false
+    }
     await recordSyncFailure(db, project, epic.id, error, this.#now())
     await this.#publishEpic(epic.id)
     return false
@@ -448,3 +458,13 @@ export class EpicSynchronizer {
 // needs, so a conflict is worth a developer's run now. Any other head is about
 // to lose approval.
 const finalCheckpoint = (epic: EpicRow, head: string) => epic.reviewState === 'ready_to_merge' && epic.prHeadSha === head
+
+// Only genuine disconnects/offline errors avoid spending a retry attempt; job
+// execution failures count toward MAX_FAILED_ATTEMPTS.
+function runnerError(error: unknown): string {
+  const text = errorText(error)
+  if ((error instanceof ApiFailure && error.body.code === 'runner_offline') || text === 'Runner disconnected') {
+    return runnerUnavailable(text)
+  }
+  return text
+}

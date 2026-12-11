@@ -8,7 +8,13 @@ export class EventBus {
   #listeners = new Set<Listener>()
 
   publish(event: ServerEvent): void {
-    for (const listener of this.#listeners) listener(event)
+    for (const listener of [...this.#listeners]) {
+      try {
+        listener(event)
+      } catch (error) {
+        console.error(`EventBus listener failed for ${event.type}`, error)
+      }
+    }
   }
 
   subscribe(listener: Listener): () => void {

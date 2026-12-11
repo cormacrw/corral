@@ -52,13 +52,25 @@ export class StableAppClient implements AppSession, ToolRegistry {
 
   start(): void {
     this.#closed = false
+    if (this.#socket && (this.#socket.readyState === WebSocket.OPEN || this.#socket.readyState === WebSocket.CONNECTING)) return
+    if (this.#retry) {
+      clearTimeout(this.#retry)
+      this.#retry = null
+    }
     this.#open()
   }
 
   close(): void {
     this.#closed = true
-    if (this.#retry) clearTimeout(this.#retry)
-    this.#socket?.close()
+    if (this.#retry) {
+      clearTimeout(this.#retry)
+      this.#retry = null
+    }
+    const socket = this.#socket
+    this.#socket = null
+    this.#welcomed = false
+    if (socket?.readyState === WebSocket.CONNECTING) socket.terminate()
+    else socket?.close()
   }
 
   send(runnerId: string, message: unknown): boolean {
@@ -106,8 +118,12 @@ export class StableAppClient implements AppSession, ToolRegistry {
 
   #write(message: AppToStable): boolean {
     if (this.#socket?.readyState !== WebSocket.OPEN) return false
-    this.#socket.send(JSON.stringify(message))
-    return true
+    try {
+      this.#socket.send(JSON.stringify(message))
+      return true
+    } catch {
+      return false
+    }
   }
 
   #open(): void {
@@ -134,7 +150,7 @@ export class StableAppClient implements AppSession, ToolRegistry {
         case 'app.welcome':
           this.#welcomed = true
           this.#backoff = MIN_BACKOFF_MS
-          if (Object.keys(this.#inUse).length) this.#write({ type: 'in-use', counts: this.#inUse })
+          this.#write({ type: 'in-use', counts: this.#inUse })
           if (this.#ownTools) this.#write({ type: 'app.tools', tools: this.#ownTools })
           this.#markReady()
           return
@@ -145,7 +161,9 @@ export class StableAppClient implements AppSession, ToolRegistry {
         case 'runner.connected':
           void this.#peer.runnerConnected(message.runnerId, message.activeRuns)
             .catch(error => console.error('Runner reconciliation failed', error))
-            .finally(() => this.#write({ type: 'runner.reconciled', runnerId: message.runnerId, connection: message.connection }))
+            .finally(() => {
+              if (this.#socket === socket) this.#write({ type: 'runner.reconciled', runnerId: message.runnerId, connection: message.connection })
+            })
           return
         case 'runner.heartbeat':
           void Promise.resolve(this.#peer.runnerHeartbeat(message.runnerId, message.activeRuns, message.sentAt)).catch(error => console.error('Runner heartbeat failed', error))
@@ -162,7 +180,8 @@ export class StableAppClient implements AppSession, ToolRegistry {
       }
     })
     socket.on('close', () => {
-      if (this.#socket === socket) this.#socket = null
+      if (this.#socket !== socket) return
+      this.#socket = null
       const wasWelcomed = this.#welcomed
       this.#welcomed = false
       if (wasWelcomed) {
@@ -174,7 +193,12 @@ export class StableAppClient implements AppSession, ToolRegistry {
         this.#peer.status(this.#status)
       }
       if (this.#closed) return
-      this.#retry = setTimeout(() => this.#open(), this.#backoff * (0.5 + Math.random() / 2))
+      if (this.#retry) clearTimeout(this.#retry)
+      this.#retry = setTimeout(() => {
+        this.#retry = null
+        this.#open()
+      }, this.#backoff * (0.5 + Math.random() / 2))
+      this.#retry.unref()
       this.#backoff = Math.min(this.#backoff * 2, MAX_BACKOFF_MS)
     })
     socket.on('error', () => {})

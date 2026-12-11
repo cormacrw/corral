@@ -1,4 +1,4 @@
-import { DEFAULT_AGENT_RUNTIME, PLAN_APPROVAL_TARGETS, PLAN_CHANGES, PLAN_STATUSES, type EpicReviewMode, type PlanChange, type PlanStatus, type TaskPriority, type TaskStatus, type TaskType } from '@corral/core'
+import { PLAN_APPROVAL_TARGETS, type EpicReviewMode, type PlanChange, type PlanStatus, type TaskPriority, type TaskStatus, type TaskType } from '@corral/core'
 import { z } from 'zod'
 import type { AgentRuntime } from '@corral/core'
 import { agentRuntime } from './agent-runtimes.ts'
@@ -63,10 +63,6 @@ export type PlanMessage = PlanMessageFields & {
 }
 export type PlanQuestion = Extract<PlanMessageFields, { kind: 'question' }>
 
-export const planStatus = z.enum(PLAN_STATUSES)
-
-export const planChange = z.enum(PLAN_CHANGES)
-
 export interface Plan {
   id: string
   sessionId: string
@@ -130,8 +126,8 @@ export interface PlanSessionDetail extends PlanSession {
 export const startPlanSessionInput = z.strictObject({
   id: z.uuid().optional(),
   projectId: z.uuid().nullable().default(null),
-  // The PM's runtime for this session (D18); only a CLI the runner has
-  runtime: agentRuntime.default(DEFAULT_AGENT_RUNTIME),
+  // The PM's runtime for this session (D18); defaults to Juno's configured runtime when omitted
+  runtime: agentRuntime.optional(),
   text: z.string().trim().default(''),
   // "Refine a task": a Backlog task ref attached to the message
   taskRef: z.string().trim().optional()

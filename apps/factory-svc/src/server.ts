@@ -27,7 +27,7 @@ export interface RunningServer {
 
 // Both listeners share the runner hub; the external listener never mounts the API (D25).
 export function startServer(deps: AppDeps, options: ListenerOptions & { host: string, port: number }): Promise<RunningServer> {
-  const { app: root, injectWebSocket } = createServerApp(deps, options)
+  const { app: root, injectWebSocket, wss } = createServerApp(deps, options)
 
   return new Promise((resolve, reject) => {
     const server: ServerType = serve({ fetch: root.fetch, hostname: options.host, port: options.port }, (info: AddressInfo) => {
@@ -38,6 +38,7 @@ export function startServer(deps: AppDeps, options: ListenerOptions & { host: st
         // are dropped (Docker stop, dev restarts)
         close: () => new Promise((done) => {
           deps.runner.disconnect()
+          wss.close()
           server.close(() => done())
           if ('closeAllConnections' in server) (server as { closeAllConnections(): void }).closeAllConnections()
         })
@@ -87,5 +88,5 @@ export function createServerApp(deps: AppDeps, options: ListenerOptions = {}) {
     root.route('/', createApp(deps))
   }
 
-  return { app: root, injectWebSocket }
+  return { app: root, injectWebSocket, wss }
 }

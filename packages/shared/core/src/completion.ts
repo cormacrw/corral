@@ -21,7 +21,7 @@ export function isUnfinished(task: CompletionState): boolean {
 }
 
 export function isUnfinishedBoardTask(task: CompletionState & { deleted?: boolean }): boolean {
-  return !task.deleted && isOnBoard(task.status) && !isTaskDone(task)
+  return !task.deleted && isOnBoard(task.status) && isUnfinished(task)
 }
 
 // What a task with subtasks counts: its live subtasks on the board, and how

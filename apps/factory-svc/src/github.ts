@@ -1,5 +1,6 @@
 import type { CheckConclusion, PullRequestFile } from '@corral/contracts'
 import type { GateCheck, MergeMethod } from '@corral/core'
+import { ApiFailure } from './errors.ts'
 
 export interface PullRequest {
   number: number
@@ -122,13 +123,15 @@ export class GitHubError extends Error {
 }
 
 // Whether a failed call says nothing about what was asked: a 5xx, a rate limit,
-// a runner that dropped off, a job timeout. Only a real answer from GitHub
-// counts against a task; anything else is worth trying again later. A wrapped
-// error is judged by its cause.
-export function isTransient(error: unknown): boolean {
-  if (error instanceof Error && error.cause !== undefined) return isTransient(error.cause)
-  if (!(error instanceof GitHubError)) return true
-  return error.status >= 500 || error.status === 429 || (error.status === 403 && /rate limit/i.test(error.message))
+// a runner that dropped off, a job timeout. Only a real answer from GitHub or
+// a programming error counts against a task; anything else is worth trying again
+// later. A wrapped error is judged by its cause.
+export function isTransient(error: unknown, depth = 0): boolean {
+  if (depth < 8 && error instanceof Error && error.cause !== undefined) return isTransient(error.cause, depth + 1)
+  if (error instanceof GitHubError) return error.status >= 500 || error.status === 429 || (error.status === 403 && /rate limit/i.test(error.message))
+  if (error instanceof ApiFailure) return error.status >= 500
+  if (error instanceof TypeError || error instanceof SyntaxError || error instanceof RangeError || error instanceof ReferenceError) return false
+  return true
 }
 
 // GitHub also says `copied`, `changed` and `unchanged`
@@ -136,3 +139,10 @@ export function toFileStatus(status: string): PullRequestFile['status'] {
   if (status === 'added' || status === 'removed' || status === 'renamed') return status
   return status === 'copied' ? 'added' : 'modified'
 }
+
+const repoUrl = (repository: string) => `https://github.com/${repository}`
+
+export const commitUrl = (repository: string, sha: string) => `${repoUrl(repository)}/commit/${sha}`
+export const pullRequestUrl = (repository: string, number: number) => `${repoUrl(repository)}/pull/${number}`
+export const treeUrl = (repository: string, branch: string) => `${repoUrl(repository)}/tree/${branch}`
+export const compareUrl = (repository: string, from: string, to: string) => `${repoUrl(repository)}/compare/${from}...${to}`

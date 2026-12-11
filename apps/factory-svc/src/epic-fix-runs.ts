@@ -12,9 +12,9 @@ import { noteProblem } from './outcome-text.ts'
 import { epicFixCheckScope, epicFixPrompt } from './prompts.ts'
 import { runActor, type RunContext } from './run-context.ts'
 import type { RunEnding } from './run-ending.ts'
-import { workerJob } from './run-job.ts'
+import { workerJob } from './run-context.ts'
 import { epicResolutionBranch } from './task-base.ts'
-import { ToolError } from './tool-error.ts'
+import { ToolError } from './errors.ts'
 
 const { agents, epics, projects, runs, taskIntegrationOperations: operations } = schema
 
@@ -40,7 +40,14 @@ export class EpicFixes {
   // A claim, like an integration review's: nothing is sent yet
   async claim(agentId: string, place: (tx: Executor) => Promise<string | null>, skip: readonly string[] = []): Promise<string | null> {
     const now = this.#d.now()
-    const closed = await this.#closedPrs()
+    // Quick check before calling GitHub: skip closedPrs when nothing is waiting or agent has no capacity
+    const [agentCheck] = await this.#d.db.select().from(agents).where(eq(agents.id, agentId))
+    if (agentCheck?.role !== 'developer' || !await hasCapacity(this.#d.db, agentCheck, now)) return null
+    const waiting = await this.#d.db.select({ epicId: epics.id, prNumber: epics.prNumber, repository: projects.repository }).from(operations)
+      .innerJoin(epics, eq(epics.id, operations.epicId)).innerJoin(projects, eq(projects.id, epics.projectId))
+      .where(and(isNotNull(operations.fix), eq(operations.state, 'running'), isNull(operations.fixReport), isNull(epics.syncError), eq(projects.paused, false)))
+    if (waiting.length === 0) return null
+    const closed = await this.#closedPrs(waiting)
     return this.#d.db.transaction(async (tx) => {
       const [agent] = await tx.select().from(agents).where(eq(agents.id, agentId)).for('update')
       if (agent?.role !== 'developer' || !await hasCapacity(tx, agent, now)) return null
@@ -63,13 +70,11 @@ export class EpicFixes {
 
   // Epics waiting on a fix whose PR isn't open: a run there could never publish.
   // Read before the claim's transaction, and an unread PR counts until a later pass.
-  async #closedPrs(): Promise<Set<string>> {
-    const { db, github } = this.#d
-    const waiting = await db.select({ epicId: epics.id, prNumber: epics.prNumber, repository: projects.repository }).from(operations)
-      .innerJoin(epics, eq(epics.id, operations.epicId)).innerJoin(projects, eq(projects.id, epics.projectId))
-      .where(and(isNotNull(operations.fix), eq(operations.state, 'running'), isNull(operations.fixReport), isNull(epics.syncError), isNotNull(epics.prNumber)))
+  async #closedPrs(waiting: { epicId: string, prNumber: number | null, repository: string }[]): Promise<Set<string>> {
+    const { github } = this.#d
+    const withPr = waiting.filter(w => w.prNumber !== null)
     const closed = new Set<string>()
-    await Promise.all(waiting.map(async ({ epicId, prNumber, repository }) => {
+    await Promise.all(withPr.map(async ({ epicId, prNumber, repository }) => {
       const pr = await github.getPullRequest(repository, prNumber!).catch(() => null)
       if (!pr || pr.state !== 'open' || pr.merged) closed.add(epicId)
     }))
@@ -154,7 +159,8 @@ export class EpicFixes {
     if (!report.decision && run.fixKind === 'conflict') throw new ToolError('Not reported. A task rebase asks the human through `decision`: one focused question, at least two alternatives and the changes affected. Add it and report again.')
     await db.transaction(async (tx) => {
       const operation = await activeFixOperation(tx, run)
-      if (!operation) throw new ToolError('This fix is over. Stop working.')
+      const [live] = await tx.select({ state: runs.state }).from(runs).where(eq(runs.id, run.id)).for('update')
+      if (!operation || !live || !isActiveRun(live.state)) throw new ToolError('This fix is over. Stop working.')
       if (report.decision) await raiseDecision(tx, operation, report.decision, run.id, { projectId: project.id, actor: runActor(ctx) }, this.#d.now())
       else await recordSyncFailure(tx, project, run.epicId!, `The developer needs a human: ${report.summary}`, this.#d.now())
       await this.#d.ending.endRunIn(tx, ctx, { state: 'completed', outcome: 'stuck', summary: report.summary })

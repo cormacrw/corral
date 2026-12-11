@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { splitPatchHunks, type PullRequestFile, type PullRequestGuide } from '@corral/contracts'
 import { errorText, richTextToMarkdown, taskRef, type PullRequestGuideStep } from '@corral/core'
 import { schema, type Database, type ProjectRow } from '@corral/db'
-import { and, eq, lt, ne, or } from 'drizzle-orm'
+import { and, eq, isNull, lt, ne, or } from 'drizzle-orm'
 import { ApiFailure } from './errors.ts'
 import type { GitHubClient } from './github.ts'
 import { pullRequestUnavailable } from './pull-requests.ts'
@@ -79,7 +79,7 @@ export class PullRequestGuides {
   async #task(project: ProjectRow, number: number): Promise<GuideInput['task']> {
     const { db } = this.#d
     const [task] = await db.select({ id: tasks.id, number: tasks.number, title: tasks.title, description: tasks.description }).from(tasks)
-      .where(and(eq(tasks.projectId, project.id), eq(tasks.prNumber, number)))
+      .where(and(eq(tasks.projectId, project.id), eq(tasks.prNumber, number), isNull(tasks.deletedAt)))
     if (!task) return null
     const criteria = (await taskCriteria(db, task.id)).map(({ id, text }) => ({ id, text }))
     return { ref: taskRef(project.prefix, task.number), title: task.title, goal: richTextToMarkdown(task.description), criteria }
@@ -98,8 +98,12 @@ export class PullRequestGuides {
       update = { status: 'failed', steps: [], error: message.slice(0, 500) }
     }
     // Only the generation that claimed the row may finish it
-    await this.#d.db.update(pullRequestGuides).set({ ...update, updatedAt: new Date() })
-      .where(and(eq(pullRequestGuides.projectId, projectId), eq(pullRequestGuides.prNumber, number), eq(pullRequestGuides.status, 'generating'), eq(pullRequestGuides.updatedAt, startedAt)))
+    try {
+      await this.#d.db.update(pullRequestGuides).set({ ...update, updatedAt: new Date() })
+        .where(and(eq(pullRequestGuides.projectId, projectId), eq(pullRequestGuides.prNumber, number), eq(pullRequestGuides.status, 'generating'), eq(pullRequestGuides.updatedAt, startedAt)))
+    } catch (error) {
+      console.error(`Saving PR guide for #${number} failed`, error)
+    }
   }
 }
 

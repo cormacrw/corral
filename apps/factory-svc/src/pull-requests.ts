@@ -31,11 +31,18 @@ export async function listPullRequests(db: Database, merges: Pick<MergeOrchestra
     .orderBy(asc(tasks.number))
   const latestReviews = rows.length > 0
     ? await db.selectDistinctOn([reviews.taskId], { taskId: reviews.taskId, verdict: reviews.verdict, headSha: reviews.headSha, createdAt: reviews.createdAt }).from(reviews)
-        .where(inArray(reviews.taskId, rows.map(t => t.id))).orderBy(reviews.taskId, desc(reviews.createdAt))
+        .where(inArray(reviews.taskId, rows.map(t => t.id))).orderBy(reviews.taskId, desc(reviews.createdAt), desc(reviews.id))
     : []
   const reviewOf = new Map(latestReviews.map(r => [r.taskId, r]))
   const statuses = await mapLimit(rows, CONCURRENT_PULL_REQUESTS, async (task): Promise<PullRequestStatus | null> => {
-    const report = await merges.gates(task, project, undefined, merges.displayReads)
+    let report: Awaited<ReturnType<MergeOrchestrator['gates']>>
+    try {
+      report = await merges.gates(task, project, undefined, merges.displayReads)
+    } catch (error) {
+      // A single deleted/404 PR shouldn't fail the whole project's PR list
+      if (error instanceof GitHubError && error.status === 404) return null
+      throw error
+    }
     const { pr } = report
     if (pr.state !== 'open' || pr.merged) return null
     const review = reviewOf.get(task.id)
@@ -92,7 +99,8 @@ function capFiles(files: PullRequestFile[]): { files: PullRequestFile[], cut: bo
   const kept: PullRequestFile[] = []
   let remaining = PULL_REQUEST_LINE_LIMIT
   for (const file of files) {
-    const lines = file.additions + file.deletions
+    // Only count lines when a patch is present; binary/omitted files cost nothing
+    const lines = file.patch.length > 0 ? file.additions + file.deletions : 0
     if (lines > 0 && remaining === 0) return { files: kept, cut: true }
     if (lines > remaining) return { files: [...kept, { ...file, patch: cutPatch(file.patch, remaining) }], cut: true }
     kept.push(file)

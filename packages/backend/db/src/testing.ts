@@ -37,7 +37,7 @@ export async function createTestDatabase(driver: 'pglite' | 'postgres', options:
   const drop = () => withAdmin(
     adminUrl,
     `Dropping test database ${name}`,
-    admin => admin.query(`drop database if exists ${name}`)
+    admin => whileInUse(() => admin.query(`drop database if exists ${name}`))
   )
 
   // Only this run's generated database is ever dropped, and only once it exists
@@ -144,7 +144,12 @@ async function whileInUse<T>(work: () => Promise<T>): Promise<T> {
 let pgliteDump: Promise<Blob> | undefined
 
 function migratedPglite(): Promise<Blob> {
-  pgliteDump ??= loadPgliteDump()
+  if (!pgliteDump) {
+    pgliteDump = loadPgliteDump().catch((error) => {
+      pgliteDump = undefined
+      throw error
+    })
+  }
   return pgliteDump
 }
 

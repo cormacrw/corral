@@ -168,9 +168,12 @@ it('returns a rebase that landed on the approved head to Ready to merge, not Hum
   const [run] = await t.db.insert(schema.runs).values({ projectId: project.id, taskId: task.id, agentId: agent!.id, role: 'reviewer', state: 'completed', outcome: 'approved', endedAt: new Date() }).returning()
   await t.db.insert(schema.reviews).values({ taskId: task.id, runId: run!.id, round: 0, headSha: 'same-head', verdict: 'approved', summary: 'Checked', criteria: [], author: t.actor })
   await t.db.update(schema.tasks).set({ status: 'agent_review', headSha: 'same-head', approvedHeadSha: 'same-head', rebaseOnly: true }).where(eq(schema.tasks.id, task.id))
+  // A paused project's approvals wait, like its merges
+  await t.db.update(schema.projects).set({ paused: false }).where(eq(schema.projects.id, project.id))
   await t.orchestrator.mergePass()
   const [row] = await t.db.select().from(schema.tasks).where(eq(schema.tasks.id, task.id))
   expect(row).toMatchObject({ status: 'ready_to_merge', rebaseOnly: false })
+  await t.request('PATCH', `/api/projects/${project.slug}`, { paused: true })
 })
 it('counts changes requested as a normal revision and keeps its comment short', async () => {
   const { task, review, criteria, project } = await submitted()

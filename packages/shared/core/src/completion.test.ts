@@ -18,7 +18,7 @@ describe('type-aware completion (D19/D20)', () => {
         const task = { type, status }
         expect(isTaskDone(task)).toBe(status === (type === 'design' ? 'approved' : 'merged'))
         expect(isTaskImmutable(task)).toBe(type !== 'design' && status === 'merged')
-        expect(isUnfinishedBoardTask(task)).toBe(!['draft', 'backlog'].includes(status) && !isTaskDone(task))
+        expect(isUnfinishedBoardTask(task)).toBe(!['draft', 'backlog', 'parent'].includes(status) && !isTaskDone(task))
       }
     }
     expect(deletionFor({ type: 'design', status: 'approved' })).toBe('soft')

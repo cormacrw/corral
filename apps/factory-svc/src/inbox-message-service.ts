@@ -13,6 +13,9 @@ import { unclaimedEpicItems } from './inbox-epics.ts'
 // duplicate events and server restarts cannot dispatch a second job.
 export class InboxMessages {
   #pending = Promise.resolve()
+  #running = new Set<Promise<void>>()
+  #unsubscribe: () => void
+  #stopped = false
 
   #db: Database
   #events: EventBus
@@ -24,7 +27,8 @@ export class InboxMessages {
     this.#reins = reins
     this.#events = events
     this.#runner = runner
-    events.subscribe((event) => {
+    this.#unsubscribe = events.subscribe((event) => {
+      if (this.#stopped) return
       if (event.type === 'task.updated' && INBOX_CANDIDATE_STATUSES.includes(event.task.status)) this.refresh(event.task.id, 'task')
       // What puts an epic in the Inbox (a sync error, a fix's question) isn't
       // all on the event, so the Inbox's own query decides
@@ -34,24 +38,43 @@ export class InboxMessages {
   }
 
   refresh(id?: string, kind?: 'task' | 'epic'): void {
+    if (this.#stopped) return
     this.#pending = this.#pending.then(async () => {
-      const items = [...(kind === 'epic' ? [] : await unclaimedTaskItems(this.#db, this.#reins, id)), ...(kind === 'task' ? [] : await unclaimedEpicItems(this.#db, id))]
-      for (const item of items) await this.#claim(item)
+      if (this.#stopped) return
+      const [taskItems, epicItems] = await Promise.all([
+        kind === 'epic' ? [] : unclaimedTaskItems(this.#db, this.#reins, id),
+        kind === 'task' ? [] : unclaimedEpicItems(this.#db, id)
+      ])
+      const items = [...taskItems, ...epicItems]
+      if (items.length === 0 || this.#stopped) return
+      const factsList = await messageFacts(this.#db, items.map(i => i.item))
+      for (const [index, prepared] of items.entries()) {
+        if (this.#stopped) return
+        await this.#claim(prepared, factsList[index]!)
+      }
     }).catch(error => console.error('Preparing Inbox messages failed', error))
   }
 
-  async #claim({ item, arrival }: PreparedItem): Promise<void> {
-    const [facts] = await messageFacts(this.#db, [item])
-    const [claimed] = await this.#db.insert(schema.inboxMessages).values({ arrival, message: fallbackMessage(item, facts!) })
+  async stop(): Promise<void> {
+    this.#stopped = true
+    this.#unsubscribe()
+    await this.#pending
+    while (this.#running.size > 0) await Promise.allSettled([...this.#running])
+  }
+
+  async #claim({ item, arrival }: PreparedItem, facts: Awaited<ReturnType<typeof messageFacts>>[number]): Promise<void> {
+    const [claimed] = await this.#db.insert(schema.inboxMessages).values({ arrival, message: fallbackMessage(item, facts) })
       .onConflictDoNothing().returning()
-    if (!claimed) return
+    if (!claimed || this.#stopped) return
     // Do not await the model: neither arrivals nor subsequent items wait on it.
-    void this.#generate(item, arrival, messagePrompt(item, facts!))
+    const work = this.#generate(item, arrival, messagePrompt(item, facts)).finally(() => this.#running.delete(work))
+    this.#running.add(work)
   }
 
   async #generate(item: MessageItem, arrival: string, prompt: string): Promise<void> {
     try {
       const result = await this.#runner.request({ kind: 'inbox_message', prompt })
+      if (this.#stopped) return
       const message = cleanMessage(result.message)
       if (!message) throw new Error('Unusable Inbox message')
       await this.#db.update(schema.inboxMessages).set({ message }).where(eq(schema.inboxMessages.arrival, arrival))
@@ -63,7 +86,7 @@ export class InboxMessages {
         await publishEpic(this.#db, this.#events, item.epicId)
       }
     } catch (error) {
-      console.error(`Generating Inbox message ${arrival} failed; keeping fallback`, error instanceof Error ? error.message : error)
+      if (!this.#stopped) console.error(`Generating Inbox message ${arrival} failed; keeping fallback`, error instanceof Error ? error.message : error)
     }
   }
 }

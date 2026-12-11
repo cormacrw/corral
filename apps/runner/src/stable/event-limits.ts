@@ -11,17 +11,28 @@ function cut(text: string, limit: number): string {
   return text.length <= limit ? text : `${text.slice(0, limit)}\n[Cut by Corral: ${(text.length - limit).toLocaleString('en')} more characters]`
 }
 
+const MAX_INPUT_FIELDS = 64
+const MAX_KEY_CHARS = 128
+const EVENT_OVERHEAD_CHARS = 80
+
 // Keeps the fields web reads from a tool call, such as file_path
 function capInput(input: unknown, size: number): unknown {
   if (typeof input === 'string') return cut(input, MAX_EVENT_CHARS)
   if (typeof input !== 'object' || input === null || Array.isArray(input)) return `[Cut by Corral: ${size.toLocaleString('en')} characters]`
-  const fields = Object.entries(input)
-  const share = Math.floor(MAX_EVENT_CHARS / fields.length)
-  return Object.fromEntries(fields.map(([key, value]) => {
-    if (typeof value === 'string') return [key, cut(value, share)]
+  const allFields = Object.entries(input)
+  if (allFields.length === 0) return {}
+  const kept = allFields.slice(0, MAX_INPUT_FIELDS)
+  const share = Math.max(64, Math.floor(MAX_EVENT_CHARS / kept.length))
+  const out = Object.fromEntries(kept.map(([key, value]) => {
+    const safeKey = key.length <= MAX_KEY_CHARS ? key : `${key.slice(0, MAX_KEY_CHARS)}…`
+    if (typeof value === 'string') return [safeKey, cut(value, share)]
     const length = JSON.stringify(value)?.length ?? 0
-    return [key, length <= share ? value : `[Cut by Corral: ${length.toLocaleString('en')} characters]`]
+    return [safeKey, length <= share ? value : `[Cut by Corral: ${length.toLocaleString('en')} characters]`]
   }))
+  if (allFields.length > MAX_INPUT_FIELDS) {
+    out._corralTruncatedFields = allFields.length - MAX_INPUT_FIELDS
+  }
+  return out
 }
 
 export function capEvent(event: RunEvent): RunEvent {
@@ -43,10 +54,10 @@ export function capEvent(event: RunEvent): RunEvent {
 
 function eventChars(event: RunEvent): number {
   switch (event.type) {
-    case 'tool_result': return event.output.length
-    case 'tool_call': return JSON.stringify(event.input)?.length ?? 0
-    case 'usage': return 0
-    default: return event.text.length
+    case 'tool_result': return EVENT_OVERHEAD_CHARS + event.output.length
+    case 'tool_call': return EVENT_OVERHEAD_CHARS + (JSON.stringify(event.input)?.length ?? 0)
+    case 'usage': return EVENT_OVERHEAD_CHARS
+    default: return EVENT_OVERHEAD_CHARS + event.text.length
   }
 }
 

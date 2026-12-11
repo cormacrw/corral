@@ -36,6 +36,14 @@ process.on('exit', () => {
   for (const pid of groups) signalGroup(pid, 'SIGTERM')
 })
 
+export function trackGroup(pid: number | undefined): void {
+  if (pid) groups.add(pid)
+}
+
+export function untrackGroup(pid: number | undefined): void {
+  if (pid) groups.delete(pid)
+}
+
 export function signalGroup(pid: number | undefined, signal: NodeJS.Signals): void {
   if (!pid) return
   try {
@@ -103,7 +111,11 @@ export function exec(command: string, args: string[], options: ExecOptions = {})
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
       if (failure) return
       if (options.onStdout) {
-        options.onStdout(chunk)
+        try {
+          options.onStdout(chunk)
+        } catch (error) {
+          abort(error instanceof Error ? error.message : String(error))
+        }
         return
       }
       stdout += chunk

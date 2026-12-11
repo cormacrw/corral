@@ -141,13 +141,14 @@ export class Seeder {
 
   async #loadShiftSql() {
     const rows = await this.db.execute(sql`
-      select table_name, string_agg(format('%I = %I - interval ''$INTERVAL''', column_name, column_name), ', ') as sets
+      select table_schema, table_name, string_agg(format('%I = %I - interval ''$INTERVAL''', column_name, column_name), ', ') as sets
       from information_schema.columns
-      where table_schema = 'public' and data_type = 'timestamp with time zone'
+      where table_schema in ('public', 'corral', 'factory', 'reins', 'stable', 'library')
+        and data_type = 'timestamp with time zone'
         and column_name not like 'lease%' and column_name not in ('paused_until', 'rate_limit_reset_at')
-      group by table_name`)
-    const list = (Array.isArray(rows) ? rows : (rows as { rows: unknown[] }).rows) as { table_name: string, sets: string }[]
-    this.#shiftSql = list.map(r => `update "${r.table_name}" set ${r.sets}`)
+      group by table_schema, table_name`)
+    const list = (Array.isArray(rows) ? rows : (rows as { rows: unknown[] }).rows) as { table_schema: string, table_name: string, sets: string }[]
+    this.#shiftSql = list.map(r => `update "${r.table_schema}"."${r.table_name}" set ${r.sets}`)
   }
 
   // Lets merge and CI polling see that time has passed for them too

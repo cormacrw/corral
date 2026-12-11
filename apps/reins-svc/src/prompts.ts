@@ -96,9 +96,14 @@ function speaker(m: PmHistoryMessage): string {
   return m.kind === 'question' ? 'PM (question)' : 'PM'
 }
 
-// The session was lost: the database is the record, so the turn carries it
+// The session was lost: the database is the record, so the turn carries it.
+// Callers may pass `history` already excluding the current message (preferred)
+// or including it as the last entry (trimmed here when it matches `turn.text`).
 export function pmFallbackPrompt(turn: Omit<PmTurn, 'fresh'> & { history: readonly PmHistoryMessage[] }): string {
-  const earlier = turn.history.slice(0, -1)
+  const last = turn.history.at(-1)
+  const earlier = last && (last.role === 'human' || last.role === 'thread') && last.text === turn.text
+    ? turn.history.slice(0, -1)
+    : turn.history
   const history = earlier.length > 0
     ? section('Conversation so far (your previous session was lost; this is the record)', earlier.map(m => `**${speaker(m)}:** ${m.kind === 'question' ? questionText(m) : m.text}`).join('\n\n'))
     : ''

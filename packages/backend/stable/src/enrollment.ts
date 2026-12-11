@@ -1,3 +1,4 @@
+import { bearerTokenMatches } from '@corral/app-tools'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { Enroller } from './hub.ts'
 import { JOIN_TOKEN_TTL_MS } from '@corral/stable-protocol/status'
@@ -72,11 +73,13 @@ export class Enrollment implements Enroller {
   // credential, or neither
   check(bearer: string): { kind: 'join', token: string } | { kind: 'machine', runnerId: string } | null {
     if (bearer.startsWith(JOIN_PREFIX)) {
-      const known = this.#data.joinTokens.some(t => same(t.hash, hash(bearer)) && Date.parse(t.expiresAt) > this.#now())
+      const hashed = hash(bearer)
+      const known = this.#data.joinTokens.some(t => same(t.hash, hashed) && Date.parse(t.expiresAt) > this.#now())
       return known ? { kind: 'join', token: bearer } : null
     }
     if (bearer.startsWith(MACHINE_PREFIX)) {
-      const machine = this.#data.machines.find(m => same(m.credentialHash, hash(bearer)))
+      const hashed = hash(bearer)
+      const machine = this.#data.machines.find(m => same(m.credentialHash, hashed))
       return machine ? { kind: 'machine', runnerId: machine.runnerId } : null
     }
     return null
@@ -86,7 +89,8 @@ export class Enrollment implements Enroller {
   // new credential and the old one stops working
   enroll(token: string, runnerId: string, name: string): string | null {
     this.#prune()
-    const index = this.#data.joinTokens.findIndex(t => same(t.hash, hash(token)))
+    const hashed = hash(token)
+    const index = this.#data.joinTokens.findIndex(t => same(t.hash, hashed))
     if (index < 0) return null
     const joined = this.#data.joinTokens.splice(index, 1)[0]!
     const credential = MACHINE_PREFIX + randomBytes(32).toString('base64url')
@@ -140,6 +144,5 @@ function same(a: string, b: string): boolean {
 
 // Compares a bearer header with the shared runner token in constant time
 export function sharedTokenMatches(header: string | undefined, token: string): boolean {
-  const digest = (value: string) => createHash('sha256').update(value).digest()
-  return timingSafeEqual(digest(header ?? ''), digest(`Bearer ${token}`))
+  return bearerTokenMatches(header, token)
 }

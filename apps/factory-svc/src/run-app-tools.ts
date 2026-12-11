@@ -2,7 +2,7 @@ import type { AppToolbox, AppToolSpec } from '@corral/app-tools'
 import { FACTORY_APP, LIBRARY_READ_TOOLSET } from '@corral/contracts'
 import type { AgentRole } from '@corral/core'
 import { runActor, type RunContext } from './run-context.ts'
-import { ToolError } from './tool-error.ts'
+import { ToolError } from './errors.ts'
 
 // Other apps' tools for Factory's own runs (D37, docs/mcp.md): each role is
 // given toolsets, and a run is offered every tool in them that acts without a

@@ -24,6 +24,8 @@ export const TURN_TIMEOUT_SECONDS = 20 * 60
 const ASK_TIMEOUT_MS = 60_000
 // How long a usage limit with no known reset holds the agent (D3)
 const RATE_LIMIT_BACKOFF_MS = 60 * 60_000
+// Cap stored events per turn so JSONB TOAST rewrites stay bounded
+const MAX_EVENTS = 4000
 
 const { conversations, projects, turns } = schema
 
@@ -80,11 +82,11 @@ export class Turns {
   #status: RunnerStatus = emptyStatus(STABLE_PROTOCOL_VERSION)
   // Runners whose hello Reins has reconciled, and so may take its turns
   #reconciled = new Set<string>()
+  #connectSeq = new Map<string, number>()
   #queues = new Map<string, Promise<void>>()
   #jobs = new Map<string, { resolve: (text: string) => void, reject: (error: Error) => void, timer: NodeJS.Timeout, runnerId: string }>()
   #dispatching: Promise<void> = Promise.resolve()
   #handledWaiters: { turnId: string, type: TurnTraffic['type'], done: () => void }[] = []
-  #listeners = new Set<() => void>()
 
   constructor(deps: TurnsDeps) {
     this.#d = deps
@@ -111,16 +113,12 @@ export class Turns {
   detach(): void {
     this.#session?.detach()
     this.#session = null
-  }
-
-  status(): RunnerStatus {
-    return this.#status
-  }
-
-  // Runners changed: a turn may start, or a waiting start may now fail
-  onAvailability(listener: () => void): () => void {
-    this.#listeners.add(listener)
-    return () => this.#listeners.delete(listener)
+    this.#reconciled.clear()
+    for (const [jobId, pending] of this.#jobs) {
+      clearTimeout(pending.timer)
+      pending.reject(new RunnerOffline())
+      this.#jobs.delete(jobId)
+    }
   }
 
   // ── what Stable tells Reins ────────────────────────────────────────────
@@ -129,6 +127,7 @@ export class Turns {
     runnerConnected: (runnerId, activeRuns) => this.#runnerConnected(runnerId, activeRuns),
     runnerHeartbeat: (runnerId, activeRuns) => this.#heartbeat(runnerId, activeRuns),
     runnerDisconnected: (runnerId) => {
+      this.#connectSeq.set(runnerId, (this.#connectSeq.get(runnerId) ?? 0) + 1)
       this.#reconciled.delete(runnerId)
       this.#rejectJobs(runnerId)
     },
@@ -148,7 +147,6 @@ export class Turns {
 
   #availabilityChanged(): void {
     void this.dispatch().catch(error => console.error('Starting turns failed', error))
-    for (const listener of this.#listeners) listener()
   }
 
   // ── runners ────────────────────────────────────────────────────────────
@@ -170,8 +168,8 @@ export class Turns {
     return this.available(runtime).length > 0
   }
 
-  // Whether any runner is connected, with the runtime when one is given,
-  // whatever it takes now: a turn then waits as `queued` until one can (D9)
+  // Whether any runner is connected (with the runtime when given), whatever its
+  // role or slot/drain state: a turn then waits as `queued` until a pm runner can take it (D9)
   reachable(runtime?: string): boolean {
     return this.#status.runners.some(r => this.isOnline(r.id) && (!runtime || r.runtimes.includes(runtime)))
   }
@@ -245,11 +243,6 @@ export class Turns {
     return next
   }
 
-  // Resolves once the turns being sent have gone
-  get idle(): Promise<void> {
-    return this.#dispatching
-  }
-
   async #dispatch(): Promise<void> {
     const { db } = this.#d
     if (!this.#session) return
@@ -257,6 +250,9 @@ export class Turns {
     if (agentHeld(await ensureAgent(db), now)) return
     const fit = this.available()
     if (!fit.length) return
+    // Fast-path: avoid fetching remote tool catalogues when no turn is waiting
+    const [anyQueued] = await db.select({ id: turns.id }).from(turns).where(eq(turns.state, 'queued')).limit(1)
+    if (!anyQueued) return
     const tools = await this.#handlers?.toolSpecs() ?? []
     const leaseExpiresAt = leaseExpiry(now)
     const due = await db.transaction(async (tx) => {
@@ -264,18 +260,28 @@ export class Turns {
         .innerJoin(conversations, eq(conversations.id, turns.conversationId))
         .where(eq(turns.state, 'queued')).orderBy(asc(turns.createdAt)).for('update', { of: turns })
       if (!waiting.length) return []
-      const busy = new Map((await tx.select({ runnerId: turns.runnerId, n: count() }).from(turns)
-        .where(and(eq(turns.state, 'running'), isNotNull(turns.runnerId))).groupBy(turns.runnerId)).map(r => [r.runnerId!, r.n]))
+      const conversationIds = [...new Set(waiting.map(w => w.conversation.id))]
+      const projectIds = [...new Set(waiting.map(w => w.conversation.projectId).filter((id): id is string => id !== null))]
+      const [busyRows, previousRows, projectRows] = await Promise.all([
+        tx.select({ runnerId: turns.runnerId, n: count() }).from(turns)
+          .where(and(eq(turns.state, 'running'), isNotNull(turns.runnerId))).groupBy(turns.runnerId),
+        tx.selectDistinctOn([turns.conversationId], { conversationId: turns.conversationId, runnerId: turns.runnerId })
+          .from(turns)
+          .where(and(inArray(turns.conversationId, conversationIds), isNotNull(turns.runnerId)))
+          .orderBy(turns.conversationId, desc(turns.createdAt), desc(turns.id)),
+        projectIds.length ? tx.select().from(projects).where(inArray(projects.id, projectIds)) : Promise.resolve([])
+      ])
+      const busy = new Map(busyRows.map(r => [r.runnerId!, r.n]))
+      const previousByConversation = new Map(previousRows.map(r => [r.conversationId, r.runnerId]))
+      const projectById = new Map(projectRows.map(p => [p.id, p]))
       const free = (runner: RunnerInfo) => runner.slots - (runner.slotsInUseElsewhere ?? 0) - (busy.get(runner.id) ?? 0)
       const picked: { turn: TurnRow, start: AgentStart, runnerId: string, note: string | null }[] = []
       for (const { turn, conversation } of waiting) {
         const runners = fit.filter(r => r.runtimes.includes(turn.runtime))
         // A conversation stays on the runner of its earlier turns while it's
         // online: its warm process and session files are there
-        const [previous] = await tx.select({ runnerId: turns.runnerId }).from(turns)
-          .where(and(eq(turns.conversationId, conversation.id), ne(turns.id, turn.id), isNotNull(turns.runnerId)))
-          .orderBy(desc(turns.createdAt)).limit(1)
-        const sticky = previous ? runners.find(r => r.id === previous.runnerId) : undefined
+        const previousRunnerId = previousByConversation.get(conversation.id) ?? null
+        const sticky = previousRunnerId ? runners.find(r => r.id === previousRunnerId) : undefined
         const runner = sticky
           ? (free(sticky) > 0 ? sticky : undefined)
           : runners.filter(r => free(r) > 0).sort((a, b) => free(b) - free(a))[0]
@@ -285,13 +291,13 @@ export class Turns {
         let prompt = turn.prompt ?? ''
         let resume = conversation.agentSessionId
         let note: string | null = null
-        if (previous?.runnerId && previous.runnerId !== runner.id && resume) {
+        if (previousRunnerId && previousRunnerId !== runner.id && resume) {
           // Its runner is gone: cold-start a fresh session from the saved conversation
           prompt = turn.fallbackPrompt ?? prompt
           resume = null
-          note = `This conversation's earlier turns ran on ${this.#name(previous.runnerId) ? `runner ${this.#name(previous.runnerId)}` : 'a runner Reins no longer knows'}, which is offline: starting a fresh session on runner ${runner.name} from the saved conversation`
+          note = `This conversation's earlier turns ran on ${this.#name(previousRunnerId) ? `runner ${this.#name(previousRunnerId)}` : 'a runner Reins no longer knows'}, which is offline: starting a fresh session on runner ${runner.name} from the saved conversation`
         }
-        const [project] = conversation.projectId ? await tx.select().from(projects).where(eq(projects.id, conversation.projectId)) : []
+        const project = conversation.projectId ? projectById.get(conversation.projectId) ?? null : null
         const [placed] = await tx.update(turns).set({ state: 'running', runnerId: runner.id, runnerName: runner.name, leaseExpiresAt, prompt: null, fallbackPrompt: null })
           .where(eq(turns.id, turn.id)).returning()
         picked.push({
@@ -321,9 +327,13 @@ export class Turns {
       return picked
     })
     for (const { turn, start, runnerId, note } of due) {
-      if (note) await this.#appendEvents(turn.id, [{ type: 'system', text: note }])
-      // Its prompts are gone from the row, so a turn that can't be sent ends here
-      if (!this.#send(runnerId, start)) await this.#end(turn, { kind: 'error', message: 'The runner could not be reached' }, { error: 'The turn couldn\'t start: its runner could not be reached', stopped: true })
+      try {
+        if (note) await this.#appendEvents(turn.id, [{ type: 'system', text: note }])
+        // Its prompts are gone from the row, so a turn that can't be sent ends here
+        if (!this.#send(runnerId, start)) await this.#end(turn, { kind: 'error', message: 'The runner could not be reached' }, { error: 'The turn couldn\'t start: its runner could not be reached', stopped: true })
+      } catch (error) {
+        console.error(`Starting turn ${turn.id} failed`, error)
+      }
     }
     if (due.length) await this.#reportInUse()
   }
@@ -346,7 +356,7 @@ export class Turns {
     const [ended] = await this.#d.db.update(turns).set({ state: 'ended', exit, error: outcome.error, endedAt: now, leaseExpiresAt: null, prompt: null, fallbackPrompt: null, ...extra })
       .where(and(eq(turns.id, turn.id), ne(turns.state, 'ended'))).returning()
     if (!ended) return false
-    await this.#reportInUse()
+    await this.#reportInUse().catch(error => console.error('Reporting Reins slot usage failed', error))
     await this.#handlers?.ended(ended, { reply: lastReply(ended.events as RunEvent[]), error: outcome.error, stopped: outcome.stopped, human: outcome.human ?? false })
     // Its slot is free for the next one
     void this.dispatch().catch(error => console.error('Starting turns failed', error))
@@ -355,17 +365,21 @@ export class Turns {
 
   async #appendEvents(turnId: string, events: RunEvent[]): Promise<void> {
     if (!events.length) return
-    const offset = await this.#d.db.transaction(async (tx) => {
+    const appended = await this.#d.db.transaction(async (tx) => {
       const [row] = await tx.select({ length: sql<number>`jsonb_array_length(${turns.events})` }).from(turns).where(eq(turns.id, turnId)).for('update')
       if (!row) return null
+      const length = Number(row.length)
       const usage = events.filter((e): e is Extract<RunEvent, { type: 'usage' }> => e.type === 'usage').at(-1)
+      const room = Math.max(0, MAX_EVENTS - length)
+      const stored = room >= events.length ? events : events.slice(0, room)
       await tx.update(turns).set({
-        events: sql`${turns.events} || ${JSON.stringify(events)}::jsonb`,
+        ...(stored.length > 0 && { events: sql`${turns.events} || ${JSON.stringify(stored)}::jsonb` }),
         ...(usage && { usage: { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, cacheReadTokens: usage.cacheReadTokens, cacheWriteTokens: usage.cacheWriteTokens ?? null } })
       }).where(eq(turns.id, turnId))
-      return Number(row.length)
+      return stored.length > 0 ? { offset: length, stored } : null
     })
-    if (offset !== null) this.#d.events.publish({ type: 'run.events', runId: turnId, offset, events })
+    // Only what was stored, so the live view matches a reload
+    if (appended) this.#d.events.publish({ type: 'run.events', runId: turnId, offset: appended.offset, events: appended.stored })
   }
 
   // ── what runners say ───────────────────────────────────────────────────
@@ -449,12 +463,14 @@ export class Turns {
     }
     if (message.agentSessionId && message.agentSessionId !== turn.agentSessionId) {
       await db.update(turns).set({ agentSessionId: message.agentSessionId }).where(eq(turns.id, turn.id))
+      await db.update(conversations).set({ agentSessionId: message.agentSessionId }).where(eq(conversations.id, turn.conversationId))
     }
     const exit = message.exit
     let error = exitError(exit)
     if (exit.kind === 'rate_limited') {
-      const resetsAt = exit.resetsAt ? new Date(exit.resetsAt) : new Date(this.#d.now().getTime() + RATE_LIMIT_BACKOFF_MS)
-      await holdUntil(db, resetsAt)
+      const parsedReset = exit.resetsAt ? Date.parse(exit.resetsAt) : Number.NaN
+      const resetsAt = Number.isFinite(parsedReset) ? new Date(parsedReset) : new Date(this.#d.now().getTime() + RATE_LIMIT_BACKOFF_MS)
+      await holdUntil(db, resetsAt, this.#d.now())
       error = `${(await ensureAgent(db)).name} hit a usage limit; try again after ${resetsAt.toISOString()}`
     } else if (reply && (exit.kind === 'exited' || exit.kind === 'signalled')) {
       error = null
@@ -471,12 +487,16 @@ export class Turns {
   // ── reconciliation (as Factory's lease-reconcile does for runs) ─────────
 
   async #runnerConnected(runnerId: string, activeRuns: ActiveRun[]): Promise<void> {
+    const seq = (this.#connectSeq.get(runnerId) ?? 0) + 1
+    this.#connectSeq.set(runnerId, seq)
     this.#reconciled.delete(runnerId)
     try {
       await this.#reconcile(runnerId, activeRuns)
     } catch (error) {
       console.error('Reins could not reconcile a runner', error)
+      return
     }
+    if (this.#connectSeq.get(runnerId) !== seq) return
     this.#reconciled.add(runnerId)
     this.#availabilityChanged()
   }
@@ -486,14 +506,18 @@ export class Turns {
     const now = this.#d.now()
     const listed = (turn: TurnRow) => activeRuns.some(a => a.runId === turn.id && a.leaseEpoch === turn.epoch)
     const live = await db.select().from(turns).where(and(eq(turns.runnerId, runnerId), eq(turns.state, 'running')))
+    const renewIds: string[] = []
     for (const turn of live) {
       if (listed(turn)) {
-        await db.update(turns).set({ leaseExpiresAt: leaseExpiry(now) }).where(eq(turns.id, turn.id))
+        renewIds.push(turn.id)
         continue
       }
       // The runner restarted without it. A replayed agent.ended may still
       // bring what the agent said.
       await this.#end(turn, { kind: 'lost', reason: 'The runner restarted and lost this turn' }, { error: 'The runner restarted and lost this turn', stopped: true })
+    }
+    if (renewIds.length) {
+      await db.update(turns).set({ leaseExpiresAt: leaseExpiry(now) }).where(and(inArray(turns.id, renewIds), eq(turns.state, 'running')))
     }
     // Turns the runner has that Reins doesn't recognise must stop
     for (const active of activeRuns) {
@@ -506,15 +530,20 @@ export class Turns {
     const { db } = this.#d
     if (!activeRuns.length) return
     const rows = await db.select().from(turns).where(inArray(turns.id, activeRuns.map(a => a.runId)))
+    const byId = new Map(rows.map(t => [t.id, t]))
+    const renewIds: string[] = []
     for (const active of activeRuns) {
-      const turn = rows.find(t => t.id === active.runId)
+      const turn = byId.get(active.runId)
       if (turn && turn.state === 'running' && turn.epoch === active.leaseEpoch && turn.runnerId === runnerId) {
-        await db.update(turns).set({ leaseExpiresAt: leaseExpiry(this.#d.now()) }).where(eq(turns.id, turn.id))
+        renewIds.push(turn.id)
         continue
       }
       // A stopped turn is listed until its agent has exited
       if (turn?.state === 'ended' && turn.runnerId === runnerId && turn.epoch === active.leaseEpoch && (turn.exit as { kind?: string } | null)?.kind === 'stopped') continue
       this.#send(runnerId, { type: 'agent.stop', turnId: active.runId, reason: 'Reins no longer recognises this turn' })
+    }
+    if (renewIds.length) {
+      await db.update(turns).set({ leaseExpiresAt: leaseExpiry(this.#d.now()) }).where(and(inArray(turns.id, renewIds), eq(turns.state, 'running')))
     }
   }
 
@@ -541,6 +570,7 @@ export class Turns {
         this.#jobs.delete(jobId)
         reject(new Error('The runner did not answer in time'))
       }, ASK_TIMEOUT_MS)
+      timer.unref()
       this.#jobs.set(jobId, { resolve, reject, timer, runnerId: runner.id })
       if (!this.#send(runner.id, { type: 'job.request', jobId, job: { kind: 'ask', runtime, prompt, model, timeoutMs: ASK_TIMEOUT_MS } })) {
         clearTimeout(timer)
@@ -568,9 +598,11 @@ export class Turns {
         resolve()
       } }
       const timer = setTimeout(() => {
-        this.#handledWaiters.splice(this.#handledWaiters.indexOf(waiter), 1)
+        const index = this.#handledWaiters.indexOf(waiter)
+        if (index >= 0) this.#handledWaiters.splice(index, 1)
         reject(new Error(`${type} for ${turnId} was not handled within ${timeoutMs / 1000} s`))
       }, timeoutMs)
+      timer.unref()
       this.#handledWaiters.push(waiter)
     })
   }

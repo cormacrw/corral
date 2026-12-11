@@ -1,13 +1,13 @@
 import { inboxActionInput, toolName, type InboxActionInput } from '@corral/contracts'
-import { clip, inboxActionApplies, statusWords, taskRef } from '@corral/core'
+import { clip, inboxActionApplies, isDesignApprovable, statusWords, taskRef } from '@corral/core'
 import { schema, type Database, type TaskRow } from '@corral/db'
 import { and, desc, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import type { HumanActions } from './human-actions.ts'
-import { humanApprovalSummary } from './pm-approval-summary.ts'
+import { humanApprovalSummary, lostByDeleting } from './pm-approval-summary.ts'
 import { LIST_TEXT_MAX, taskByAnyRef, type PmToolHandlers, type PreparedPmAction } from './pm-tools.ts'
 import { idleStop } from './retry-recovery.ts'
-import { ToolError } from './tool-error.ts'
+import { ToolError } from './errors.ts'
 
 // The PM's Inbox and design tools (D30). Each takes a task by ref from any
 // project, as the Inbox it reads spans them. Only a developer's question is
@@ -36,7 +36,7 @@ export function resetNote(task: Pick<TaskRow, 'status' | 'failedRuns' | 'reviewR
 
 function inboxSummary(input: Exclude<InboxActionInput, { action: 'clarify' }>, ref: string, task: TaskRow): string {
   switch (input.action) {
-    case 'approve': return `Approve and merge ${ref}: ${task.title}${task.prNumber ? ` (PR #${task.prNumber} at ${task.headSha ?? 'its head'})` : ''}${input.text ? `. Note: ${input.text}` : ''}`
+    case 'approve': return `${task.type === 'spike' ? 'Approve' : 'Approve and merge'} ${ref}: ${task.title}${task.prNumber ? ` (PR #${task.prNumber} at ${task.headSha ?? 'its head'})` : ''}${input.text ? `. Note: ${input.text}` : ''}`
     case 'request_changes': return `Request changes on ${ref} (${task.title}): ${input.text}`
     case 'resolve': return `${idleStop(task) && input.to !== 'backlog' ? `Release the stop on ${ref}, which carries on in ${statusWords(task.status)}` : `Move ${ref} to ${statusWords(input.to)}`}: ${task.title}${input.text ? `. Note: ${input.text}` : ''}${resetNote(task)}`
     case 'send_back': return `Send ${ref} back to the Backlog: ${task.title}`
@@ -58,7 +58,8 @@ export function pmDecisions(deps: PmDecisionsDeps): Pick<PmToolHandlers, 'act_on
     const { task, project, ref } = await target(input.taskRef)
     const { version } = input
     if (task.type !== 'design') throw new ToolError(`${ref} is not a design task`)
-    if (task.status !== 'human_review') throw new ToolError(`${ref} is ${task.status}, not waiting on a design decision`)
+    const waiting = tool === 'approve_design' ? isDesignApprovable(task.status) : task.status === 'human_review'
+    if (!waiting) throw new ToolError(`${ref} is ${task.status}, not waiting on a design decision`)
     const [row] = await db.select({ status: designVersions.status }).from(designVersions).where(and(eq(designVersions.taskId, task.id), eq(designVersions.version, version)))
     if (!row) throw new ToolError(`${ref} has no version ${version}`)
     // Approved already is a retry: its build's message may never have gone out
@@ -83,7 +84,8 @@ export function pmDecisions(deps: PmDecisionsDeps): Pick<PmToolHandlers, 'act_on
         if (action.action === 'clarify') throw new ToolError('clarify acts directly and has no confirmation')
         if (!inboxActionApplies(action.action, { status: task.status, stopped: idleStop(task) })) throw new ToolError(`${ref} is ${task.status}, so ${action.action} doesn't apply. ${toolName('list_inbox')} shows what's waiting.`)
         if (action.action === 'approve' && task.type === 'design') throw new ToolError(`Use ${toolName('approve_design')} to approve a design`)
-        return { input: { ...input, taskRef: ref }, ...bound(task, project.id), summary: inboxSummary(action, ref, task) + (action.action === 'approve' ? await humanApprovalSummary(db, task.id) : '') }
+        const suffix = action.action === 'approve' ? await humanApprovalSummary(db, task.id) : action.action === 'delete' ? await lostByDeleting(db, task) : ''
+        return { input: { ...input, taskRef: ref }, ...bound(task, project.id), summary: inboxSummary(action, ref, task) + suffix }
       },
       async execute({ input, actor }, prepared: PreparedPmAction) {
         const task = await human.inboxAction(prepared.taskId!, parseInboxAction(input), actor)
@@ -110,7 +112,8 @@ export function pmDecisions(deps: PmDecisionsDeps): Pick<PmToolHandlers, 'act_on
         // both when proposing and when Confirm re-prepares the saved action.
         const [latest] = await db.select({ version: designVersions.version }).from(designVersions)
           .where(and(eq(designVersions.taskId, task.id), eq(designVersions.status, 'submitted'))).orderBy(desc(designVersions.version)).limit(1)
-        if (latest?.version !== version) throw new ToolError(`Version ${version} of ${ref} is no longer the latest submitted version; request changes on v${latest?.version} instead`)
+        if (!latest) throw new ToolError(`${ref} has no submitted version`)
+        if (latest.version !== version) throw new ToolError(`Version ${version} of ${ref} is no longer the latest submitted version; request changes on v${latest.version} instead`)
         return { input: { ...input, taskRef: ref }, ...bound(task, project.id), summary: `Request changes on v${version} of ${ref} (${task.title}): ${feedback}` }
       },
       async execute({ input, actor }, prepared) {

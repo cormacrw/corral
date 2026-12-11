@@ -102,8 +102,10 @@ ${JSON.stringify(facts)}`
 }
 
 export function cleanMessage(text: string): string | null {
-  const value = text.trim().replace(/^"|"$/g, '').replace(/\s+/g, ' ')
-  return value && value.split(/\s+/).length <= 80 && !/[#*`]/.test(value) ? value : null
+  const trimmed = text.trim().replace(/^"|"$/g, '')
+  if (/(?:^|\n)#{1,6}\s/.test(trimmed)) return null
+  const value = trimmed.replace(/\s+/g, ' ')
+  return value && value.split(/\s+/).length <= 80 && !/[*`]/.test(value) ? value : null
 }
 
 export async function storedMessages(db: Executor, arrivals: string[]): Promise<Map<string, string>> {

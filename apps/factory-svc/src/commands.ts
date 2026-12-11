@@ -102,9 +102,10 @@ export class Commands {
   // Makes a parent of the task if it isn't one yet
   async addSubtask(project: ProjectRow, taskId: string, input: CreateTaskInput, actor: Actor): Promise<Task> {
     const { db, events } = this.#d
-    const created = await loadTask(db, await addSubtask(db, project, taskId, input, actor))
+    const created = await loadTask(db, await withInvalidatedEpics(db, events, invalidatedEpics => addSubtask(db, project, taskId, input, actor, { invalidatedEpics })))
     events.publish({ type: 'task.created', task: created })
     if (created.parentTask) events.publish({ type: 'task.updated', task: await loadTask(db, created.parentTask.id) })
+    this.#d.wake([created.id])
     return created
   }
 
@@ -134,6 +135,7 @@ export class Commands {
   async addComment(taskId: string, input: { body: string, pinned: boolean }, actor: Actor): Promise<Comment> {
     const comment = await addComment(this.#d.db, taskId, input, actor)
     this.#d.events.publish({ type: 'comment.created', comment })
+    this.#d.wake([taskId])
     return comment
   }
 
@@ -153,14 +155,14 @@ export class Commands {
 
   // A task with subtasks: its content and what it waits on, in one write
   async updateParent(epicId: string, change: { fields: PatchEpicInput, dependsOn?: string[] | undefined }, actor: Actor): Promise<EpicDetail> {
-    await this.#d.db.transaction(async (tx) => {
-      await patchEpic(tx, epicId, change.fields, actor)
-      if (change.dependsOn !== undefined) await setEpicDependencies(tx, epicId, change.dependsOn, actor)
+    const updatedEpics = await this.#d.db.transaction(async (tx) => {
+      const patched = await patchEpic(tx, epicId, change.fields, actor)
+      return change.dependsOn !== undefined ? setEpicDependencies(tx, epicId, change.dependsOn, actor) : [patched]
     })
-    const epic = await getEpic(this.#d.db, epicId)
-    this.#d.events.publish({ type: 'epic.updated', epic })
-    await this.#tasksOf(epicId, epic)
-    return epic
+    for (const epic of updatedEpics) this.#d.events.publish({ type: 'epic.updated', epic })
+    const detail = await getEpic(this.#d.db, epicId)
+    await this.#tasksOf(epicId, detail)
+    return detail
   }
 
   async #tasksOf(epicId: string, detail?: EpicDetail): Promise<void> {

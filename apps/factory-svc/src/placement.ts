@@ -47,23 +47,30 @@ export class Placement {
     return next
   }
 
+  // Reads runner busy counts once for a batch of candidate placements
+  async runnerPicker(tx: Executor, role: RunnerRole, runtime: string): Promise<(previous?: string | null) => string | null> {
+    const fit = this.#d.runner.available().filter(r => r.roles.includes(role) && r.runtimes.includes(runtime))
+    if (!fit.length) return () => null
+    const busyRows = await tx.select({ runnerId: runs.runnerId, n: count() }).from(runs)
+      .where(and(inArray(runs.state, [...ACTIVE_RUN_STATES]), inArray(runs.runnerId, fit.map(r => r.id))))
+      .groupBy(runs.runnerId)
+    const busy = new Map(busyRows.map(b => [b.runnerId!, b.n]))
+    const free = (r: typeof fit[number]) => r.slots - (r.slotsInUseElsewhere ?? 0) - (busy.get(r.id) ?? 0)
+    const fitById = new Map(fit.map(r => [r.id, r]))
+    const best = fit.map(r => ({ id: r.id, free: free(r) })).filter(r => r.free > 0)
+      .sort((a, b) => b.free - a.free)[0]?.id ?? null
+    return (previous = null) => {
+      const sticky = previous ? fitById.get(previous) : undefined
+      if (sticky) return free(sticky) > 0 ? sticky.id : null
+      return best
+    }
+  }
+
   // An online runner that takes the role, has a signed-in CLI for the runtime
   // and a free slot, the emptiest first. A run with a previous runner that's
   // still online waits for that one.
   async pickRunner(tx: Executor, role: RunnerRole, runtime: string, previous: string | null = null): Promise<string | null> {
-    const fit = this.#d.runner.available().filter(r => r.roles.includes(role) && r.runtimes.includes(runtime))
-    if (!fit.length) return null
-    const busy = await tx.select({ runnerId: runs.runnerId, n: count() }).from(runs)
-      .where(and(inArray(runs.state, [...ACTIVE_RUN_STATES]), inArray(runs.runnerId, fit.map(r => r.id))))
-      .groupBy(runs.runnerId)
-    // Other apps on the Stable network may hold some of a runner's slots (D34)
-    const elsewhere = new Map(fit.map(r => [r.id, r.slotsInUseElsewhere ?? 0]))
-    const free = (id: string, slots: number) => slots - (elsewhere.get(id) ?? 0) - (busy.find(b => b.runnerId === id)?.n ?? 0)
-    const sticky = previous ? fit.find(r => r.id === previous) : undefined
-    if (sticky) return free(sticky.id, sticky.slots) > 0 ? sticky.id : null
-    const best = fit.map(r => ({ id: r.id, free: free(r.id, r.slots) })).filter(r => r.free > 0)
-      .sort((a, b) => b.free - a.free)[0]
-    return best?.id ?? null
+    return (await this.runnerPicker(tx, role, runtime))(previous)
   }
 
   // The last step of every assignment. Preparing a job can take a while, and

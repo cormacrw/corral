@@ -2,7 +2,10 @@ import { DEFAULT_ROLE_INSTRUCTIONS } from '@corral/contracts'
 import type { AgentRole } from '@corral/core'
 import { readdir, stat } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
+import { MAX_BRIEF_CHARS, PROJECT_DOC_FILES } from '../stable/util.ts'
 import { readIfExists } from './layout.ts'
+
+export { MAX_BRIEF_CHARS, PROJECT_DOC_FILES }
 
 // What the runner reads from a project's checkout for an agent's system prompt
 
@@ -13,18 +16,20 @@ export async function readRoleInstructions(worktree: string, role: AgentRole): P
   return text?.trim() || DEFAULT_ROLE_INSTRUCTIONS[role]
 }
 
-// A project's top-level docs. The brief carries the first that exists, so a
-// first turn doesn't spend model calls finding them.
-export const PROJECT_DOC_FILES = ['CORRAL.md', join('.corral', 'CORRAL.md'), 'CLAUDE.md']
-export const MAX_BRIEF_CHARS = 20_000
-
-async function wikiPages(worktree: string): Promise<string[]> {
+async function readWiki(worktree: string): Promise<{ exists: boolean, pages: string[] }> {
   const wiki = join(worktree, '.corral', 'wiki')
-  const entries = await readdir(wiki, { recursive: true, withFileTypes: true }).catch(() => [])
-  return entries
-    .filter(entry => entry.isFile())
-    .map(entry => relative(wiki, join(entry.parentPath, entry.name)).split(sep).join('/'))
-    .sort()
+  try {
+    const entries = await readdir(wiki, { recursive: true, withFileTypes: true })
+    return {
+      exists: true,
+      pages: entries
+        .filter(entry => entry.isFile())
+        .map(entry => relative(wiki, join(entry.parentPath, entry.name)).split(sep).join('/'))
+        .sort()
+    }
+  } catch {
+    return { exists: false, pages: [] }
+  }
 }
 
 // Always includes worktree status, even when no project docs exist.
@@ -37,11 +42,11 @@ export async function readProjectBrief(worktree: string): Promise<string> {
       break
     }
   }
-  const pages = await wikiPages(worktree)
-  const [hasWiki, hasDependencies] = await Promise.all([
-    stat(join(worktree, '.corral', 'wiki')).then(s => s.isDirectory(), () => false),
+  const [wiki, hasDependencies] = await Promise.all([
+    readWiki(worktree),
     stat(join(worktree, 'node_modules')).then(s => s.isDirectory(), () => false)
   ])
+  const { exists: hasWiki, pages } = wiki
 
   const parts: string[] = []
   if (doc) parts.push(`### ${doc.name}`, '', doc.text, '')

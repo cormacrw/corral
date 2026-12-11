@@ -1,8 +1,8 @@
 import { runnerRoleFor } from '@corral/contracts'
 import { errorText } from '@corral/core'
 import { schema, type Database, type AgentRow } from '@corral/db'
-import { and, asc, desc, eq, inArray, ne } from 'drizzle-orm'
-import { claimable, claimNextTask, type Claim, type Place } from './claim.ts'
+import { and, asc, desc, eq, inArray, isNotNull, ne } from 'drizzle-orm'
+import { claimable, claimNextTask, type BatchPlace, type Claim } from './claim.ts'
 import type { EpicFixes } from './epic-fix-runs.ts'
 import type { EpicPullRequests } from './epic-prs.ts'
 import type { EpicReviewRuns } from './epic-review-runs.ts'
@@ -138,10 +138,7 @@ export class Scheduler {
     if (agent.role === 'reviewer' && (agent.wakeIntervalSeconds === null || await this.#awake(agent))) {
       const claimEpic = () => placement.exclusive(() => this.#d.epicReviews.claim(agent.id, tx => placement.pickRunner(tx, 'reviewer', agent.runtime)))
       for (let job = await claimEpic(); job; job = await claimEpic()) {
-        const ctx = await this.#d.runs.load(job.runId)
-        if (!ctx) break
-        await placement.recordRunner(db, job.runId, ctx.run.runnerId)
-        if (!await placement.dispatch(ctx, await this.#d.epicReviews.addCiResult(job, ctx.project!.requiredChecks), STOP.runnerOffline)) break
+        if (!await this.#assignEpicReview(job)) break
         if (this.#d.gate.halted) return
         if (agent.wakeIntervalSeconds !== null) break
       }
@@ -156,15 +153,33 @@ export class Scheduler {
     }
     let only = agent.wakeIntervalSeconds === null || (await this.#awake(agent)) ? undefined : urgent
     const role = runnerRoleFor(agent.role)
-    const place: Place = async (tx, task) => {
-      const previous = agent.role !== 'reviewer' ? await this.#d.jobs.previousAuthorRun(tx, task.id, agent.id, agent.role) : null
-      return placement.pickRunner(tx, role, agent.runtime, previous?.runnerId ?? null)
+    const placeBatch: BatchPlace = async (tx, candidates) => {
+      const pick = await placement.runnerPicker(tx, role, agent.runtime)
+      let prevRunner = new Map<string, string>()
+      if (agent.role !== 'reviewer' && candidates.length > 0) {
+        const prev = await tx.selectDistinctOn([runs.taskId], { taskId: runs.taskId, runnerId: runs.runnerId })
+          .from(runs)
+          .where(and(
+            inArray(runs.taskId, candidates.map(t => t.id)),
+            eq(runs.agentId, agent.id),
+            eq(runs.role, agent.role),
+            isNotNull(runs.runnerId)
+          ))
+          .orderBy(runs.taskId, desc(runs.number))
+        prevRunner = new Map(prev.map(r => [r.taskId!, r.runnerId!]))
+      }
+      for (const task of candidates) {
+        const runnerId = pick(prevRunner.get(task.id) ?? null)
+        if (runnerId) return { task, runnerId }
+      }
+      return null
     }
     // With no slot on any runner that fits, a claim would lock and try every
     // ready task on every pass only to place none of them
-    const claimNext = () => placement.exclusive(async () => await placement.pickRunner(db, role, agent.runtime) ? claimNextTask(db, agent.id, this.#d.now(), only, skip, place) : null)
+    const claimNext = () => placement.exclusive(async () => await placement.pickRunner(db, role, agent.runtime) ? claimNextTask(db, agent.id, this.#d.now(), only, skip, { batch: placeBatch }) : null)
     for (let claim = await claimNext(); claim; claim = await claimNext()) {
-      if (!await this.#assign(claim)) skip.push(claim.taskId)
+      if (await this.#assign(claim)) this.#urgent.delete(claim.taskId)
+      else skip.push(claim.taskId)
       if (this.#d.gate.halted) return
       if (agent.wakeIntervalSeconds !== null) only = urgent
     }
@@ -175,6 +190,23 @@ export class Scheduler {
     const [last] = await this.#d.db.select({ queuedAt: runs.queuedAt }).from(runs)
       .where(eq(runs.agentId, agent.id)).orderBy(desc(runs.queuedAt)).limit(1)
     return !last || this.#d.now().getTime() - last.queuedAt.getTime() >= agent.wakeIntervalSeconds! * 1000
+  }
+
+  async #assignEpicReview(job: Awaited<ReturnType<EpicReviewRuns['claim']>> & object): Promise<boolean> {
+    const { db, placement } = this.#d
+    const ctx = await this.#d.runs.load(job.runId)
+    if (!ctx) return false
+    await placement.recordRunner(db, job.runId, ctx.run.runnerId)
+    try {
+      const fullJob = await this.#d.epicReviews.addCiResult(job, ctx.project!.requiredChecks)
+      return await placement.dispatch(ctx, fullJob, STOP.runnerOffline)
+    } catch (error) {
+      console.error(`Assigning epic review run ${job.runId} failed`, error)
+      if (notStartedYet(error)) await this.#d.ending.endRun(ctx, { state: 'interrupted', error: errorText(error) })
+      else await this.#d.ending.failRun(ctx, errorText(error))
+      await this.#d.ending.publish(ctx)
+      return false
+    }
   }
 
   // A developer run on an epic (D29). If it can't start for a reason that says
@@ -217,6 +249,7 @@ export class Scheduler {
       ctx.run.retryContext = context
       const sent = await this.#d.placement.dispatch(ctx, job, STOP.runnerOffline)
       if (sent) this.#assignRetry.clear(claim.taskId)
+      else this.#assignRetry.later(claim.taskId)
       return sent
     } catch (error) {
       console.error(`Assigning run ${claim.runId} failed`, error)

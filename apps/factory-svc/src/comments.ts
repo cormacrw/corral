@@ -23,7 +23,7 @@ function toComment(row: typeof comments.$inferSelect): Comment {
 }
 
 export async function listComments(db: Executor, taskId: string): Promise<Comment[]> {
-  const rows = await db.select().from(comments).where(eq(comments.taskId, taskId)).orderBy(asc(comments.createdAt))
+  const rows = await db.select().from(comments).where(eq(comments.taskId, taskId)).orderBy(asc(comments.createdAt), asc(comments.id))
   return rows.map(toComment)
 }
 

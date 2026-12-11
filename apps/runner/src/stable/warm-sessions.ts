@@ -41,6 +41,7 @@ export interface WarmSession<T extends WarmTurn> {
 
 export class WarmSessions<T extends WarmTurn> {
   #warm = new Map<string, WarmSession<T>>()
+  #reserved = new Set<WarmSession<T>>()
 
   // The key's warm process, if it can take this turn. One that can't (dead,
   // busy, another agent session, runtime, model or fingerprint) is killed,
@@ -48,12 +49,19 @@ export class WarmSessions<T extends WarmTurn> {
   async take(key: string, match: WarmMatch): Promise<WarmSession<T> | null> {
     const warm = this.#warm.get(key)
     if (!warm) return null
-    if (warm.alive && warm.run === null && warm.sessionId !== null && warm.sessionId === match.sessionId && warm.runtime === match.runtime && warm.model === match.model && warm.fingerprint === match.fingerprint) return warm
+    if (warm.alive && warm.run === null && !this.#reserved.has(warm) && warm.sessionId !== null && warm.sessionId === match.sessionId && warm.runtime === match.runtime && warm.model === match.model && warm.fingerprint === match.fingerprint) {
+      this.#reserved.add(warm)
+      if (warm.idleTimer) clearTimeout(warm.idleTimer)
+      warm.idleTimer = null
+      return warm
+    }
     await this.kill(warm)
     return null
   }
 
   add(key: string, match: Omit<WarmMatch, 'sessionId'>, session: AgentSession, idleSeconds: number, unregisterTools: () => void): WarmSession<T> {
+    const existing = this.#warm.get(key)
+    if (existing) void this.kill(existing)
     const warm: WarmSession<T> = {
       key,
       session,
@@ -78,13 +86,17 @@ export class WarmSessions<T extends WarmTurn> {
   // Sends one turn and waits for its result line. Returns null when the
   // process answered and stays warm, or its exit when it ended instead.
   async turn(run: T, warm: WarmSession<T>, prompt: string): Promise<AgentExit | null> {
+    this.#reserved.delete(warm)
     if (warm.idleTimer) clearTimeout(warm.idleTimer)
     warm.idleTimer = null
     warm.run = run
     run.process = warm.session
     // A stop that arrived while the turn was setting up
-    if (run.stop) warm.session.kill('SIGTERM')
-    else warm.session.send(prompt)
+    if (run.stop) {
+      void this.kill(warm)
+    } else {
+      warm.session.send(prompt)
+    }
     const result = await warm.session.nextResult()
     warm.run = null
     if (result === null) {
@@ -95,7 +107,10 @@ export class WarmSessions<T extends WarmTurn> {
     run.agent.exitCode = result.isError ? 1 : 0
     warm.sessionId = run.agent.sessionId
     // A stopped turn already took its process down
-    if (!run.stop) warm.idleTimer = setTimeout(() => void this.kill(warm), warm.idleSeconds * 1000)
+    if (!run.stop && warm.alive && this.#warm.get(warm.key) === warm) {
+      warm.idleTimer = setTimeout(() => void this.kill(warm), warm.idleSeconds * 1000)
+      warm.idleTimer.unref()
+    }
     return null
   }
 
@@ -113,6 +128,7 @@ export class WarmSessions<T extends WarmTurn> {
   }
 
   #drop(warm: WarmSession<T>): void {
+    this.#reserved.delete(warm)
     if (warm.idleTimer) clearTimeout(warm.idleTimer)
     warm.idleTimer = null
     warm.unregisterTools()

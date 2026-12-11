@@ -7,12 +7,18 @@ function checkPassed(check: CheckResult): boolean {
 }
 
 export function requiredChecks(required: readonly string[], checks: readonly CheckResult[]) {
-  const reported = required.map(name => checks.find(c => c.name === name))
-  return {
-    failed: reported.filter((c): c is CheckResult => c?.conclusion === 'failure'),
-    passed: reported.filter((c): c is CheckResult => c !== undefined && checkPassed(c)),
-    pending: required.filter(name => !checks.some(c => c.name === name && checkPassed(c)))
+  const failed: CheckResult[] = []
+  const passed: CheckResult[] = []
+  const pending: string[] = []
+  for (const name of required) {
+    const check = checks.find(c => c.name === name)
+    if (check && checkPassed(check)) passed.push(check)
+    else {
+      if (check?.conclusion === 'failure') failed.push(check)
+      pending.push(name)
+    }
   }
+  return { failed, passed, pending }
 }
 
 // Each required check as `results` has them, for showing on any commit

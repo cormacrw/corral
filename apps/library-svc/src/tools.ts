@@ -31,15 +31,6 @@ function projectFor(given: Project | undefined, context: AppToolContext): Projec
   throw new LibraryError('Say which project: its key, or null for a top-level page')
 }
 
-async function refusals<T>(work: () => Promise<T>): Promise<T> {
-  try {
-    return await work()
-  } catch (error) {
-    if (error instanceof LibraryError) throw new Error(error.message, { cause: error })
-    throw error
-  }
-}
-
 export function libraryTools({ pages, sources, reads, now }: ToolDeps): AppTool[] {
   return [
     defineTool({
@@ -103,12 +94,15 @@ export function libraryTools({ pages, sources, reads, now }: ToolDeps): AppTool[
       confirm: 'never',
       toolset: LIBRARY_CURATE_TOOLSET,
       run: async (input) => {
-        const items = await sources.pending(input.limit, input.repository)
-        const projects = new Map<string, string | null>()
-        for (const item of items) if (!projects.has(item.repository)) projects.set(item.repository, await sources.projectOf(item.repository))
+        const [items, remaining] = await Promise.all([sources.pending(input.limit, input.repository), sources.pendingCount(input.repository)])
+        const projects = await sources.projectsOf([...new Set(items.map(item => item.repository))])
         return {
-          remaining: await sources.pendingCount(input.repository),
-          items: items.map(item => ({ id: item.id, source: item.sourceKind, repository: item.repository, project: projects.get(item.repository), kind: item.kind, title: item.title, url: item.url, state: item.state, stagedAt: item.stagedAt.toISOString(), ...item.payload }))
+          remaining,
+          items: items.map(item => ({
+            ...item.payload,
+            id: item.id, source: item.sourceKind, repository: item.repository, project: projects.get(item.repository) ?? null,
+            kind: item.kind, title: item.title, url: item.url, state: item.state, stagedAt: item.stagedAt.toISOString()
+          }))
         }
       }
     }),
@@ -126,7 +120,7 @@ export function libraryTools({ pages, sources, reads, now }: ToolDeps): AppTool[
       input: writePageInput.extend({ project: project.optional() }),
       confirm: 'never',
       toolset: LIBRARY_CURATE_TOOLSET,
-      run: async (input, context) => refusals(() => pages.write(projectFor(input.project, context), input, turnOf(context)))
+      run: (input, context) => pages.write(projectFor(input.project, context), input, turnOf(context))
     }),
     defineTool({
       name: 'library_move_page',
@@ -134,10 +128,10 @@ export function libraryTools({ pages, sources, reads, now }: ToolDeps): AppTool[
       input: z.object({ project: project.optional(), from: path, toProject: project.optional().describe('Where it goes; omitted: the same project'), to: path, reason: z.string().trim().min(1).max(500) }),
       confirm: 'never',
       toolset: LIBRARY_CURATE_TOOLSET,
-      run: async (input, context) => refusals(() => {
+      run: (input, context) => {
         const from = projectFor(input.project, context)
         return pages.move({ project: from, path: input.from }, { project: input.toProject === undefined ? from : input.toProject, path: input.to }, input.reason, turnOf(context))
-      })
+      }
     }),
     defineTool({
       name: 'library_delete_page',
@@ -145,11 +139,11 @@ export function libraryTools({ pages, sources, reads, now }: ToolDeps): AppTool[
       input: z.object({ project: project.optional(), path, reason: z.string().trim().min(1).max(500) }),
       confirm: 'never',
       toolset: LIBRARY_CURATE_TOOLSET,
-      run: async (input, context) => refusals(async () => {
+      run: async (input, context) => {
         const where = projectFor(input.project, context)
         await pages.remove(where, input.path, input.reason, turnOf(context))
         return { deleted: pageName(where, input.path) }
-      })
+      }
     }),
     defineTool({
       name: 'library_insights',

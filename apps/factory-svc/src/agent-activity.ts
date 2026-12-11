@@ -1,6 +1,6 @@
 import { ACTIVE_RUN_STATES, clip, isAgentPaused, taskRef } from '@corral/core'
 import { schema, type Executor } from '@corral/db'
-import { and, desc, eq, inArray, notInArray, sql, type SQL } from 'drizzle-orm'
+import { and, desc, eq, inArray, lte, notInArray, sql, type SQL } from 'drizzle-orm'
 import { listAgents } from './runs.ts'
 
 const { epics, projects, runs, tasks } = schema
@@ -13,15 +13,47 @@ const TEXT_LIMIT = { team: 200, agent: 500 }
 
 export class UnknownAgent extends Error {}
 
-async function agentRuns(db: Executor, where: SQL | undefined, order: SQL[], limit: number, textLimit: number) {
-  const rows = await db.select({ run: runs, projectName: projects.name, prefix: projects.prefix, taskNumber: tasks.number, taskTitle: tasks.title, epicTitle: epics.title }).from(runs)
+// Loads up to `limit` runs per agent in one windowed query instead of 2N queries
+async function agentRunsByAgent(db: Executor, agentIds: string[], where: SQL | undefined, order: SQL[], limit: number, textLimit: number) {
+  if (agentIds.length === 0) return new Map<string, ReturnType<typeof formatRun>[]>()
+  const ranked = db.select({
+    id: runs.id,
+    rn: sql<number>`row_number() over (partition by ${runs.agentId} order by ${sql.join(order, sql`, `)})`.as('rn')
+  }).from(runs)
+    .where(and(inArray(runs.agentId, agentIds), where))
+    .as('ranked')
+  const rows = await db.select({
+    run: runs,
+    projectName: projects.name,
+    prefix: projects.prefix,
+    taskNumber: tasks.number,
+    taskTitle: tasks.title,
+    epicTitle: epics.title
+  }).from(ranked)
+    .innerJoin(runs, eq(runs.id, ranked.id))
     .leftJoin(projects, eq(projects.id, runs.projectId))
     .leftJoin(tasks, eq(tasks.id, runs.taskId))
     .leftJoin(epics, eq(epics.id, runs.epicId))
-    .where(where)
+    .where(lte(ranked.rn, limit))
     .orderBy(...order)
-    .limit(limit)
-  return rows.map(({ run, projectName, prefix, taskNumber, taskTitle, epicTitle }) => ({
+  const byAgent = new Map<string, ReturnType<typeof formatRun>[]>()
+  for (const row of rows) {
+    const list = byAgent.get(row.run.agentId) ?? []
+    list.push(formatRun(row, textLimit))
+    byAgent.set(row.run.agentId, list)
+  }
+  return byAgent
+}
+
+function formatRun({ run, projectName, prefix, taskNumber, taskTitle, epicTitle }: {
+  run: typeof runs.$inferSelect
+  projectName: string | null
+  prefix: string | null
+  taskNumber: number | null
+  taskTitle: string | null
+  epicTitle: string | null
+}, textLimit: number) {
+  return {
     number: run.number,
     state: run.state,
     outcome: run.outcome,
@@ -36,7 +68,7 @@ async function agentRuns(db: Executor, where: SQL | undefined, order: SQL[], lim
     queuedAt: run.queuedAt.toISOString(),
     startedAt: run.startedAt?.toISOString() ?? null,
     endedAt: run.endedAt?.toISOString() ?? null
-  }))
+  }
 }
 
 // What the agents are doing, across every project: agents aren't tied to one,
@@ -47,15 +79,17 @@ export async function agentActivity(db: Executor, name?: string) {
   const named = name === undefined ? undefined : all.find(a => a.name === name) ?? all.find(a => a.name.toLowerCase() === name.toLowerCase())
   if (name !== undefined && !named) throw new UnknownAgent(`There is no agent "${name}". The agents are: ${all.map(a => a.name).join(', ')}.`)
   const scope = named ? 'agent' : 'team'
+  const selected = named ? [named] : all
+  const agentIds = selected.map(a => a.id)
   const now = new Date()
+  const [activeByAgent, recentByAgent] = await Promise.all([
+    // Runs already working come first, so a long queue can't hide them
+    agentRunsByAgent(db, agentIds, inArray(runs.state, [...ACTIVE_RUN_STATES]), [sql`${runs.startedAt} desc nulls last`, desc(runs.number)], ACTIVE_RUN_LIMIT, TEXT_LIMIT[scope]),
+    agentRunsByAgent(db, agentIds, notInArray(runs.state, [...ACTIVE_RUN_STATES]), [desc(runs.number)], RECENT_RUNS[scope], TEXT_LIMIT[scope])
+  ])
   return {
-    agents: await Promise.all((named ? [named] : all).map(async (agent) => {
+    agents: selected.map((agent) => {
       const paused = isAgentPaused(agent, now)
-      const [activeRuns, recentRuns] = await Promise.all([
-        // Runs already working come first, so a long queue can't hide them
-        agentRuns(db, and(eq(runs.agentId, agent.id), inArray(runs.state, [...ACTIVE_RUN_STATES])), [sql`${runs.startedAt} desc nulls last`, desc(runs.number)], ACTIVE_RUN_LIMIT, TEXT_LIMIT[scope]),
-        agentRuns(db, and(eq(runs.agentId, agent.id), notInArray(runs.state, [...ACTIVE_RUN_STATES])), [desc(runs.number)], RECENT_RUNS[scope], TEXT_LIMIT[scope])
-      ])
       return {
         name: agent.name,
         role: agent.role,
@@ -65,9 +99,9 @@ export async function agentActivity(db: Executor, name?: string) {
         pausedUntil: agent.pausedUntil,
         // Can exceed activeRuns.length, which is capped
         activeRunCount: agent.activeRuns,
-        activeRuns,
-        recentRuns
+        activeRuns: activeByAgent.get(agent.id) ?? [],
+        recentRuns: recentByAgent.get(agent.id) ?? []
       }
-    }))
+    })
   }
 }

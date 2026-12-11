@@ -1,13 +1,12 @@
-import { askQuestionInput, isGatedTool, isProjectScopedTool, listTasksInput, parsePmToolInput, PM_TOOL_NAMES, proposedPlanInput, toolDefinitions, type PmTool, type PmToolInput, type ProjectScopedPmTool, type ToolDefinition } from '@corral/contracts'
+import { isGatedTool, isProjectScopedTool, listTasksInput, parsePmToolInput, PM_TOOL_NAMES, proposedPlanInput, toolDefinitions, type PmTool, type PmToolInput, type ProjectScopedPmTool, type ToolDefinition } from '@corral/contracts'
 import { clip, parseTaskRef, type Actor } from '@corral/core'
 import { schema, type Database, type ProjectRow } from '@corral/db'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
-import { parseMediaUpload, readEvidenceInput } from './agent-files.ts'
+import { parseMediaUpload } from './agent-files.ts'
 import { appendAudit, auditEvent } from './audit.ts'
-import { ApiFailure, failureReason, fromDatabaseError } from './errors.ts'
+import { ApiFailure, failureReason, fromDatabaseError, ToolError } from './errors.ts'
 import { taskAndProjectByRef } from './task-rows.ts'
-import { ToolError } from './tool-error.ts'
 
 // The PM's tools (D30): one handler per tool, with its schema, confirm and
 // gate policy and project scoping from its definition in contracts.
@@ -42,8 +41,6 @@ export interface PreparedPmAction {
   targetId: string | null
   taskId: string | null
   projectId: string | null
-  // Another app's own binding for its card, handed back on Confirm
-  appPrepared?: unknown
 }
 
 // The conversation a call is made in. An agent outside Corral (D37) calls
@@ -70,9 +67,7 @@ export interface PmCallSite {
 // offered: older runners' names, and a file's contents in place of its path
 const READERS = {
   list_tasks: (input: unknown) => refused(listTasksInput.extend({ project: z.string().optional() }), input, error => `The tasks were not listed: ${z.prettifyError(error)}`),
-  ask_question: (input: unknown) => refused(askQuestionInput, input, error => `The question was not asked: ${z.prettifyError(error)}`),
   propose_plan: (input: unknown) => refused(proposedPlanInput.extend({ project: z.string().optional() }), input, error => `The plan was not saved: ${z.prettifyError(error)}`),
-  attach_evidence: readEvidenceInput,
   upload_media: parseMediaUpload
 }
 
@@ -184,7 +179,13 @@ export class PmToolRunner {
   // A gated call that fails here is audited, like one that acts.
   async card(site: PmCallSite, tool: PmTool, raw: unknown, actor: Actor): Promise<PreparedPmAction | null> {
     const handler: PmToolHandler<PmTool> = this.#handlers[tool as FactoryPmTool]
-    if (confirms(tool, raw)) return handler.prepare!(await this.#read(site, tool, raw, actor))
+    if (confirms(tool, raw)) {
+      try {
+        return await handler.prepare!(await this.#read(site, tool, raw, actor))
+      } catch (error) {
+        throw toolFailure(error)
+      }
+    }
     if (!handler.lowers) return null
     try {
       return await this.#lowers(handler, await this.#read(site, tool, raw, actor), raw)
@@ -234,8 +235,8 @@ export class PmToolRunner {
 
   async #failed(site: PmCallSite, tool: PmTool, raw: unknown, actor: Actor, error: unknown): Promise<unknown> {
     const { goal } = this.#handlers[tool as FactoryPmTool] as PmToolHandler<PmTool>
-    if (!goal) return error
     const failure = toolFailure(error)
+    if (!goal) return failure
     await this.audit(site, tool, raw, actor, { ok: false, error: failure.message, summary: `Could not ${goal}: ${clip(failureReason(error), ERROR_SUMMARY_MAX)}` })
     return failure
   }

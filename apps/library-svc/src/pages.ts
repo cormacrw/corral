@@ -47,6 +47,9 @@ function summaryOf(row: typeof pages.$inferSelect): LibraryPageSummary {
 const inProject = (project: Project): SQL => project === null ? isNull(pages.project) : eq(pages.project, project)
 export const pageName = (project: Project, path: string) => project ? `${project}/${path}` : path
 
+// Escapes LIKE/ILIKE metacharacters so user queries can't turn into wildcards
+const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&')
+
 // Everything a page says, for full-text search
 const document = sql`to_tsvector('english', ${pages.title} || ' ' || coalesce(${pages.project}, '') || ' ' || replace(${pages.path}, '/', ' ') || ' ' || ${pages.summary} || ' ' || coalesce((select string_agg((s->>'heading') || ' ' || (s->>'body'), ' ') from jsonb_array_elements(${pages.sections}) s), ''))`
 
@@ -61,12 +64,23 @@ export class Pages {
 
   // Every project, with how much it holds
   async projects(): Promise<LibraryProject[]> {
-    const rows = await this.#db.select().from(projects).orderBy(asc(projects.name))
-    const filed = await this.#db.select({ project: pages.project, sections: pages.sections }).from(pages)
-    return rows.map((row) => {
-      const own = filed.filter(page => page.project === row.key)
-      return { key: row.key, name: row.name, repository: row.repository, pages: own.length, statuses: statuses(own.flatMap(page => page.sections)) }
-    })
+    const [rows, counts, statusRows] = await Promise.all([
+      this.#db.select().from(projects).orderBy(asc(projects.name)),
+      this.#db.select({ project: pages.project, n: sql<number>`count(*)::int` }).from(pages).groupBy(pages.project),
+      this.#db.execute(sql`select ${pages.project} as project, s->>'status' as status, count(*)::int as n from ${pages}, jsonb_array_elements(${pages.sections}) s where ${pages.project} is not null group by ${pages.project}, s->>'status'`)
+    ])
+    const pageCount = new Map(counts.map(c => [c.project, Number(c.n)]))
+    const byProject = new Map<string, Partial<Record<LibrarySectionStatus, number>>>()
+    for (const row of (statusRows as { rows: { project: string, status: LibrarySectionStatus, n: number }[] }).rows) {
+      const entry = byProject.get(row.project) ?? {}
+      entry[row.status] = Number(row.n)
+      byProject.set(row.project, entry)
+    }
+    return rows.map(row => ({
+      key: row.key, name: row.name, repository: row.repository,
+      pages: pageCount.get(row.key) ?? 0,
+      statuses: byProject.get(row.key) ?? {}
+    }))
   }
 
   async projectExists(key: string): Promise<boolean> {
@@ -76,8 +90,10 @@ export class Pages {
 
   // Pages in one project, the top level (null), or everywhere (undefined)
   async list(project?: Project, prefix?: string): Promise<LibraryPageSummary[]> {
+    const clean = prefix?.replace(/\/+$/, '')
+    const prefixFilter = clean ? or(eq(pages.path, clean), like(pages.path, `${escapeLike(clean)}/%`)) : undefined
     const rows = await this.#db.select().from(pages)
-      .where(and(project === undefined ? undefined : inProject(project), prefix ? like(pages.path, `${prefix.replace(/\/$/, '')}%`) : undefined))
+      .where(and(project === undefined ? undefined : inProject(project), prefixFilter))
       .orderBy(sql`${pages.project} nulls first`, asc(pages.path))
     return rows.map(summaryOf)
   }
@@ -86,8 +102,10 @@ export class Pages {
     const [row] = await this.#db.select().from(pages).where(and(inProject(project), eq(pages.path, path)))
     if (!row) return null
     const ids = [...new Set(row.sections.flatMap(section => section.sources))].filter(id => z.uuid().safeParse(id).success)
-    const named = ids.length ? await this.#db.select({ id: items.id, kind: items.kind, title: items.title, url: items.url, state: items.state }).from(items).where(inArray(items.id, ids)) : []
-    const history = await this.#db.select().from(revisions).where(eq(revisions.pageId, row.id)).orderBy(desc(revisions.revision)).limit(50)
+    const [named, history] = await Promise.all([
+      ids.length ? this.#db.select({ id: items.id, kind: items.kind, title: items.title, url: items.url, state: items.state }).from(items).where(inArray(items.id, ids)) : Promise.resolve([]),
+      this.#db.select().from(revisions).where(eq(revisions.pageId, row.id)).orderBy(desc(revisions.revision)).limit(50)
+    ])
     return {
       ...summaryOf(row),
       sections: row.sections as LibrarySectionView[],
@@ -102,10 +120,15 @@ export class Pages {
   async search(query: string, limit = 10, project?: string): Promise<LibrarySearchHit[]> {
     const scope = project ? or(eq(pages.project, project), isNull(pages.project)) : undefined
     const q = sql`websearch_to_tsquery('english', ${query})`
-    const ranked = await this.#db.select({ project: pages.project, path: pages.path, title: pages.title, summary: pages.summary, rank: sql<number>`ts_rank(${document}, ${q})` })
-      .from(pages).where(and(scope, sql`${document} @@ ${q}`)).orderBy(desc(sql`ts_rank(${document}, ${q})`)).limit(limit)
+    const scored = this.#db.$with('scored').as(
+      this.#db.select({ project: pages.project, path: pages.path, title: pages.title, summary: pages.summary, doc: sql`${document}`.as('doc') })
+        .from(pages).where(scope)
+    )
+    const ranked = await this.#db.with(scored)
+      .select({ project: scored.project, path: scored.path, title: scored.title, summary: scored.summary, rank: sql<number>`ts_rank(${scored.doc}, ${q})` })
+      .from(scored).where(sql`${scored.doc} @@ ${q}`).orderBy(desc(sql`ts_rank(${scored.doc}, ${q})`)).limit(limit)
     if (ranked.length) return ranked.map(hit => ({ ...hit, rank: Number(Number(hit.rank).toFixed(4)) }))
-    const words = query.split(/\s+/).filter(word => word.length > 2).slice(0, 5)
+    const words = query.split(/\s+/).filter(word => word.length > 2).slice(0, 5).map(escapeLike)
     if (!words.length) return []
     const loose = await this.#db.select({ project: pages.project, path: pages.path, title: pages.title, summary: pages.summary }).from(pages)
       .where(and(scope, or(...words.flatMap(word => [ilike(pages.title, `%${word}%`), ilike(pages.path, `%${word}%`), ilike(pages.summary, `%${word}%`)]))))

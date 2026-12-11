@@ -11,14 +11,15 @@ export interface AgentCapabilityDeps {
   connection: Pick<StableConnection, 'add'>
   config: Pick<StableRunnerConfig, 'dataDir' | 'gitAuthor'>
   runtimes: { get(id: string): AgentRuntime | undefined }
+  toolServer?: ToolServer
 }
 
 // Agent turns for an app with no runner code of its own (D36, docs/reins.md
 // §1): registered once per app that uses them, in apps/runner. The app sends
 // agent.start and the rest inside its own envelopes (@corral/stable/agent).
-export async function agentCapability(app: string, { connection, config, runtimes }: AgentCapabilityDeps): Promise<{ shutdown(): Promise<void> }> {
-  const toolServer = new ToolServer()
-  await toolServer.start()
+export async function agentCapability(app: string, { connection, config, runtimes, toolServer: shared }: AgentCapabilityDeps): Promise<{ shutdown(): Promise<void> }> {
+  const toolServer = shared ?? new ToolServer()
+  if (!shared) await toolServer.start()
   // Set before the connection starts, so every callback below has it
   // eslint-disable-next-line prefer-const
   let turns!: AgentTurns
@@ -41,7 +42,7 @@ export async function agentCapability(app: string, { connection, config, runtime
   return {
     async shutdown() {
       await turns.shutdown()
-      await toolServer.close()
+      if (!shared) await toolServer.close()
     }
   }
 }

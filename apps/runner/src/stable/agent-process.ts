@@ -5,7 +5,7 @@ import { basename } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import type { AgentExit, AgentProcess, SessionOptions } from './agent-runtime.ts'
 import type { GitAuthor } from './config.ts'
-import { exec, groupAlive, signalGroup, STOP_GRACE_MS } from './exec.ts'
+import { exec, groupAlive, signalGroup, STOP_GRACE_MS, trackGroup, untrackGroup } from './exec.ts'
 import type { ParsedLine } from './parsed-line.ts'
 
 // Starting an agent CLI and reading its output, the same for every adapter.
@@ -119,13 +119,20 @@ export function startProcess(start: StartOptions, options: ProcessOptions): { ch
     detached: true,
     stdio: [start.stdin, 'pipe', 'pipe']
   })
+  trackGroup(child.pid)
   if (start.stdin === 'pipe') {
     // Writing after the process died raises EPIPE; exited already reports that
     child.stdin!.on('error', () => {})
     if (start.input !== undefined) child.stdin!.end(start.input)
   }
 
-  const note = (text: string) => options.onLine('', { events: [{ type: 'system', text }], sessionId: null, rateLimit: null, result: null })
+  const note = (text: string) => {
+    try {
+      options.onLine('', { events: [{ type: 'system', text }], sessionId: null, rateLimit: null, result: null })
+    } catch {
+      // Never let a listener failure take down the runner
+    }
+  }
   // An exception in a stream listener would take down every run on this runner
   const handleLine = (line: string) => {
     try {
@@ -149,6 +156,7 @@ export function startProcess(start: StartOptions, options: ProcessOptions): { ch
     const finish = (code: number | null, signal: NodeJS.Signals | null) => {
       if (finished) return
       finished = true
+      untrackGroup(child.pid)
       lines.end()
       if (code !== 0 && stderr.trim()) note(stderr.trim())
       resolve({ code, signal })
@@ -219,7 +227,13 @@ export function agentProcess(child: ChildProcess, exited: Promise<AgentExit>): A
 // One non-interactive CLI call, the prompt on stdin, from a folder with no
 // project docs. Its trimmed output is the answer; none is a failure.
 export async function askOnce(bin: string, args: string[], prompt: string, timeoutMs: number): Promise<string> {
-  const result = await exec(bin, args, { cwd: tmpdir(), input: prompt, timeoutMs })
+  const result = await exec(bin, args, {
+    cwd: tmpdir(),
+    env: agentEnv(process.env, null, {}, {}, ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT']),
+    group: true,
+    input: prompt,
+    timeoutMs
+  })
   const answer = result.stdout.trim()
   if (result.code !== 0 || !answer) throw new Error(result.stderr.trim() || `${basename(bin)} exited with code ${result.code}`)
   return answer

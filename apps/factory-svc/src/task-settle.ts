@@ -6,7 +6,7 @@ import { failedCheckLine } from './checks.ts'
 import { MAX_CI_FIXES } from './retries.ts'
 import { triageCap } from './retry-recovery.ts'
 import { ciFixesInARow } from './task-base.ts'
-import { lockTask } from './task-rows.ts'
+import { lockLiveTask } from './task-rows.ts'
 import { applyTransition } from './tasks.ts'
 import { addCommentWithTransition } from './comments.ts'
 
@@ -27,7 +27,9 @@ export interface ServerChange {
 // an agent may have moved it since. False when it had moved.
 export async function settleTask(db: Database, taskId: string, change: ServerChange, from: TaskStatus = 'ready_to_merge'): Promise<boolean> {
   return db.transaction(async (tx) => {
-    const { task, project } = await lockTask(tx, taskId)
+    const locked = await lockLiveTask(tx, taskId)
+    if (!locked) return false
+    const { task, project } = locked
     if (task.leaseRunId || task.status !== from) return false
     await applyTransition(tx, task, project, change.event, SERVER_ACTOR, change.detail)
     if (change.cap) await triageCap(tx, taskId, true)

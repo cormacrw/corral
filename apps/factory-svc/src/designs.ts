@@ -97,6 +97,7 @@ function loadBundle(blobs: BlobStore, hash: string): Promise<Map<string, Uint8Ar
     let total = [...unpacked.values()].reduce((sum, e) => sum + e.bytes, 0)
     for (const [key, { bytes }] of unpacked) {
       if (total <= MAX_CACHED_BYTES || unpacked.size === 1) break
+      if (key === hash) continue
       if (bytes > 0) {
         unpacked.delete(key)
         total -= bytes
@@ -170,6 +171,11 @@ export async function readDesign(db: Executor, blobs: BlobStore, project: { id: 
     if (!data) throw new DesignNotFound(`The ${what} of design v${row.version} is missing from the blob store`)
     return Buffer.from(data)
   }
+  const [specBuf, screenshots, bundleBuf] = await Promise.all([
+    read(row.specBlob, 'spec'),
+    Promise.all(row.screenshots.map(async s => ({ fileName: s.fileName, contentType: s.contentType, dataBase64: (await read(s.blob, `screenshot ${s.fileName}`)).toString('base64') }))),
+    read(row.bundleBlob, 'bundle')
+  ])
   return {
     taskRef: taskRef(project.prefix, designTask!.number),
     title: designTask!.title,
@@ -177,10 +183,10 @@ export async function readDesign(db: Executor, blobs: BlobStore, project: { id: 
     status: row.status,
     branch: row.branch,
     commitSha: row.commitSha,
-    spec: (await read(row.specBlob, 'spec')).toString('utf8'),
+    spec: specBuf.toString('utf8'),
     pinnedScreens,
-    screenshots: await Promise.all(row.screenshots.map(async s => ({ fileName: s.fileName, contentType: s.contentType, dataBase64: (await read(s.blob, `screenshot ${s.fileName}`)).toString('base64') }))),
-    bundle: { dataBase64: (await read(row.bundleBlob, 'bundle')).toString('base64') }
+    screenshots,
+    bundle: { dataBase64: bundleBuf.toString('base64') }
   }
 }
 
@@ -223,7 +229,7 @@ export async function readDesignScreenshot(db: Executor, blobs: BlobStore, versi
   const [row] = await db.select({ screenshots: designVersions.screenshots }).from(designVersions).where(eq(designVersions.id, versionId))
   const shot = row?.screenshots[index]
   const data = shot ? await blobs.get(shot.blob) : null
-  return shot && data ? { data, type: bundleContentType(shot.fileName) } : null
+  return shot && data ? { data, type: shot.contentType || bundleContentType(shot.fileName) } : null
 }
 
 // D20: a design version sent back, by the reviewer or the human, is kept
@@ -244,10 +250,14 @@ export async function pinStaleness(db: Executor, designTaskIds: string[], taskId
   const latestApproved = new Map<string, number>()
   const started = new Set<string>()
   if (designTaskIds.length === 0) return { latestApproved, started }
-  const approved = await db.select({ taskId: designVersions.taskId, version: max(designVersions.version) }).from(designVersions)
-    .where(and(inArray(designVersions.taskId, [...new Set(designTaskIds)]), eq(designVersions.status, 'approved'))).groupBy(designVersions.taskId)
+  const [approved, ran] = await Promise.all([
+    db.select({ taskId: designVersions.taskId, version: max(designVersions.version) }).from(designVersions)
+      .where(and(inArray(designVersions.taskId, [...new Set(designTaskIds)]), eq(designVersions.status, 'approved'))).groupBy(designVersions.taskId),
+    taskIds.length > 0
+      ? db.selectDistinct({ taskId: runs.taskId }).from(runs).where(inArray(runs.taskId, taskIds))
+      : []
+  ])
   for (const a of approved) if (a.version !== null) latestApproved.set(a.taskId, a.version)
-  const ran = await db.selectDistinct({ taskId: runs.taskId }).from(runs).where(inArray(runs.taskId, taskIds))
   for (const r of ran) if (r.taskId) started.add(r.taskId)
   return { latestApproved, started }
 }

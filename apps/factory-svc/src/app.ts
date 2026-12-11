@@ -29,13 +29,13 @@ import { flowMetrics, workspaceFlow } from './flow-metrics.ts'
 import { DESIGN_BUNDLE_HEADERS, listDesignVersions, readDesignFile, readDesignScreenshot } from './designs.ts'
 import { checkAvatar, getProfile, readAvatar } from './avatars.ts'
 import { getEpicReview } from './epic-review.ts'
-import { getEpic, listEpicHistory, listEpics } from './epics.ts'
+import { epicHistory, getEpic, listEpicHistory, listEpics } from './epics.ts'
 import type { EventBus } from './events.ts'
 import { loadInbox, markInboxRead } from './inbox.ts'
 import type { GitHubClient } from './github.ts'
 import { listPullRequests, readPullRequest } from './pull-requests.ts'
 import { findProjectBySlug, listProjects, toProject } from './projects.ts'
-import { IMMUTABLE_CACHE, type BlobHandle, type BlobStore } from './blob-store.ts'
+import { blobVersion, IMMUTABLE_CACHE, type BlobHandle, type BlobStore } from './blob-store.ts'
 import { evidenceHeaders } from './evidence-file.ts'
 import type { Orchestrator } from './orchestrator.ts'
 import type { RunnerHub } from './runner-hub.ts'
@@ -47,7 +47,6 @@ import { listComments } from './comments.ts'
 import { findTaskId, taskAndProjectByRef } from './task-rows.ts'
 import { listHistory } from './audit.ts'
 import { listTasks, loadTask } from './task-views.ts'
-import { epicHistory } from './epic-history.ts'
 
 // The request path exactly as the client sent it, without the query. The
 // Node adapter resolves `..` in the URL before routing, so this reads the
@@ -91,6 +90,8 @@ export interface AppDeps {
   blobs: BlobStore
   transcripts: Transcripts
   releaseNotes: ReleaseNotes
+  repos?: RepoCatalog
+  guides?: PullRequestGuides
   // Reins (D36) and Library (D38) in this process, when they're embedded
   reins: EmbeddedReins | null
   library: EmbeddedApp | null
@@ -105,19 +106,32 @@ const taskNumber = (value: string) => {
   return number
 }
 
-export function createApp({ db, events, actor, runner, orchestrator, github, blobs, transcripts, releaseNotes, performance, reins, mcp }: AppDeps) {
-  const repos = new RepoCatalog(db, runner)
-  const guides = new PullRequestGuides({ db, github, runner })
+export function createApp({ db, events, actor, runner, orchestrator, github, blobs, transcripts, releaseNotes, performance, reins, mcp, repos: sharedRepos, guides: sharedGuides }: AppDeps) {
+  const repos = sharedRepos ?? new RepoCatalog(db, runner)
+  const guides = sharedGuides ?? new PullRequestGuides({ db, github, runner })
 
   // The single human (D1 POC); hosting will take this from the session
   const ownerId = () => {
     requireHuman(actor, notFound)
     return actor.userId
   }
-  // The URL changes with the picture, so a served one never changes
-  const serveAvatar = (c: Context, avatar: { data: Uint8Array, type: string } | null) => {
+  // Cache forever only when `?v=` matches the current content hash; otherwise
+  // revalidate via ETag so an unversioned URL never pins a stale avatar.
+  const serveAvatar = (c: Context, avatar: { data: Uint8Array, type: string, blob: string } | null) => {
     if (!avatar) throw new ApiFailure(404, { code: 'not_found' })
-    return c.body(bytes(avatar.data), 200, { 'content-type': avatar.type, 'cache-control': IMMUTABLE_CACHE })
+    const version = blobVersion(avatar.blob)
+    const versioned = c.req.query('v') === version
+    const etag = `"${avatar.blob}"`
+    const cacheControl = versioned ? IMMUTABLE_CACHE : 'private, no-cache'
+    if (!versioned && matchesEtag(c.req.header('if-none-match'), etag)) {
+      return c.body(null, 304, { 'cache-control': cacheControl, etag })
+    }
+    return c.body(bytes(avatar.data), 200, {
+      'content-type': avatar.type,
+      'cache-control': cacheControl,
+      etag,
+      'x-content-type-options': 'nosniff'
+    })
   }
   const avatarBodyLimit = bodyLimit({
     maxSize: AVATAR_MAX_BYTES,
@@ -285,9 +299,9 @@ export function createApp({ db, events, actor, runner, orchestrator, github, blo
     'GET /projects/:slug/tasks/:number/evidence': async ({ params }) => listEvidence(db, await taskIdOf(params)),
     'GET /projects/:slug/tasks/:number/reviews': async ({ params }) => listReviews(db, await taskIdOf(params)),
     'GET /evidence/:id/file': async ({ params }, c) => {
-      c.header('accept-ranges', 'bytes')
       const found = await readEvidenceFile(db, blobs, params.id)
       if (!found) throw notFound()
+      c.header('accept-ranges', 'bytes')
       return serveBlob(c, found.file, evidenceHeaders(found.contentType, found.fileName))
     },
 
@@ -409,18 +423,23 @@ export function createApp({ db, events, actor, runner, orchestrator, github, blo
     'POST /projects/:slug/runs/:runId/messages': async ({ params, body }) => orchestrator.human.messageRun((await findProjectBySlug(db, params.slug)).id, params.runId, body, actor),
 
     'GET /events': (_, c) => streamSSE(c, async (stream) => {
-      const send = (event: ServerEvent) => stream.writeSSE({ event: event.type, data: JSON.stringify(event) })
+      const closed = new Promise<void>(resolve => stream.onAbort(resolve))
+      const send = (event: ServerEvent) => stream.writeSSE({ event: event.type, data: JSON.stringify(event) }).catch(() => {})
       const unsubscribe = events.subscribe((event) => {
         void send(event)
       })
       // Cloudflare drops proxied connections idle for ~100 s (D12)
       const heartbeat = setInterval(() => {
-        void stream.writeSSE({ event: 'ping', data: '' })
+        void stream.writeSSE({ event: 'ping', data: '' }).catch(() => {})
       }, SSE_HEARTBEAT_MS)
-      await stream.writeSSE({ event: 'ready', data: '' })
-      await new Promise<void>(resolve => stream.onAbort(resolve))
-      clearInterval(heartbeat)
-      unsubscribe()
+      heartbeat.unref()
+      try {
+        await stream.writeSSE({ event: 'ready', data: '' })
+        await closed
+      } finally {
+        clearInterval(heartbeat)
+        unsubscribe()
+      }
     })
   })
   return app

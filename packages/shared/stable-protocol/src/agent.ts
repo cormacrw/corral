@@ -57,9 +57,18 @@ const warmSchema = z.object({ key: z.string().min(1), idleSeconds: z.number().no
 // `scratch`: an empty folder. `checkout`: a read-only checkout of a GitHub
 // repository (owner/name) at a branch, tag or commit; anything the agent
 // changes there is discarded before the next turn, and it can't push.
+// eslint-disable-next-line no-control-regex -- reject ASCII control chars in git refs
+const SAFE_GIT_REF = /^[^-\s\x00-\x1f\x7f~^:?*[\]\\]+$/
+// `..` is refused as a path segment only: compare URLs use `base...head`
+const SAFE_API_PATH = /^(?!(?:.*\/)?\.\.(?:[/?]|$))[A-Za-z0-9][\w./?=&%,:+-]*$/
+
 const workspaceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('scratch') }),
-  z.object({ kind: z.literal('checkout'), repository: z.string().regex(/^[A-Za-z0-9-]+\/(?!\.\.?$)[\w.-]+$/), ref: z.string().regex(/^[^-]/) })
+  z.object({
+    kind: z.literal('checkout'),
+    repository: z.string().regex(/^[A-Za-z0-9-]+\/(?!\.\.?$)[\w.-]+$/),
+    ref: z.string().regex(SAFE_GIT_REF).refine(value => !value.includes('..') && !value.includes('@{'), 'Invalid git ref')
+  })
 ])
 export type AgentWorkspace = z.infer<typeof workspaceSchema>
 
@@ -70,7 +79,7 @@ const agentJobSchema = z.discriminatedUnion('kind', [
   // One read of GitHub's REST API with the runner's `gh` login (D8, D38):
   // GET only, so an app reads GitHub without holding a credential. `path`
   // is relative to the API root, e.g. repos/owner/name/pulls?state=all
-  z.object({ kind: z.literal('github'), path: z.string().regex(/^[A-Za-z0-9][\w./?=&%,:+-]*$/) })
+  z.object({ kind: z.literal('github'), path: z.string().regex(SAFE_API_PATH) })
 ])
 export type AgentJob = z.infer<typeof agentJobSchema>
 

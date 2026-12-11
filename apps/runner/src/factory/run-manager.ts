@@ -7,7 +7,7 @@ import { exitSignal, terminate } from '../stable/agent-process.ts'
 import { SAVE_WORK_TIMEOUT_MS } from './budgets.ts'
 import type { RunnerConfig } from './config.ts'
 import { removeScratch } from './designs.ts'
-import { scratchPath, spoolDir, spoolPath, turboCachePath, workspaceKey } from './layout.ts'
+import { scratchPath, spoolDir, spoolPath, turboCachePath, workspaceKey, type WorktreeFolder } from './layout.ts'
 import type { ToolServer } from './mcp.ts'
 import { newAgentState, runUsage, type Run, type StopReason } from './run.ts'
 import { RunOutbox, type RunConnection } from './run-outbox.ts'
@@ -80,6 +80,21 @@ export class RunManager {
   // Set from assign on, so a turn still preparing its checkout counts
   pmTurnRunning(planSessionId: string): boolean {
     return [...this.#runs.values()].some(r => !r.ended && r.job.role === 'pm' && r.job.planSessionId === planSessionId)
+  }
+
+  // Any run (active or still closing/saving work) using this worktree folder
+  workspaceInUse(folder: WorktreeFolder): boolean {
+    for (const run of this.#runs.values()) {
+      const { job } = run
+      if (folder.kind === 'pm') {
+        if (!run.ended && job.role === 'pm' && job.planSessionId === folder.planSessionId) return true
+      } else if (folder.kind === 'task') {
+        if (job.taskId === folder.taskId && (job.role === 'reviewer') === folder.review) return true
+      } else {
+        if (job.taskId === null && job.epicId === folder.epicId && (job.role === 'reviewer') === folder.review) return true
+      }
+    }
+    return false
   }
 
   // Stable took this runner again: what each run's outbox kept goes out now,
@@ -249,8 +264,11 @@ export class RunManager {
       this.#end(run, { kind: 'error', message: `This runner has no agent runtime "${job.runtime}". It knows: ${[...this.#runtimes.keys()].join(', ')}` })
       return
     }
-    // The worktree is shared: a stopped run on this task saves its work first
-    await Promise.all([...this.#runs.values()].filter(other => other !== run && other.stop?.keepWork && isAuthoringRole(other.job.role) && workspaceKey(other.job) === workspaceKey(job)).map(other => other.closed.promise))
+    // The worktree is shared: any earlier authoring run on this task/epic finishes first
+    const key = workspaceKey(job)
+    if (key) {
+      await Promise.all([...this.#runs.values()].filter(other => other !== run && isAuthoringRole(other.job.role) && workspaceKey(other.job) === key).map(other => other.closed.promise))
+    }
     await mkdir(spoolDir(dataDir), { recursive: true })
     await mkdir(run.scratchDir, { recursive: true })
     run.spool = new RunSpool(spoolPath(dataDir, job.runId), (error) => {
@@ -295,6 +313,7 @@ export class RunManager {
 
   #startTimeout(run: Run): void {
     run.timeoutTimer = setTimeout(() => this.stop(run.job.runId, 'timed_out', `${run.job.timeoutSeconds} s`), run.job.timeoutSeconds * 1000)
+    run.timeoutTimer.unref()
   }
 
   async #coldStart(run: Run, worktree: string): Promise<void> {
@@ -316,6 +335,8 @@ export class RunManager {
       run.outbox.note('The previous agent session could not be resumed; starting a fresh one from the saved conversation')
       agent.sessionId = null
       agent.rateLimit = null
+      agent.runtimeError = null
+      agent.killedBy = null
       agent.resumeFailed = true
       await this.#spawn(run, { prompt: job.fallbackPrompt, systemPrompt: prompt, mcpServers, resume: null })
     }
@@ -371,11 +392,15 @@ export class RunManager {
     const { agent } = run
     agent.signalledByCorral = false
     agent.usageBase = agent.usage
-    const exit = await run.timer.during(spawn.resume ? 'agent_resume' : 'agent_cold_start', async () => run.warm
-      ? await this.#warm.turn(run, await this.#spawnWarm(run, spawn), spawn.prompt)
-      : this.#takesMessages(run.job)
-        ? await this.#spawnSession(run, spawn)
-        : await this.#spawnOnce(run, spawn))
+    const exit = await run.timer.during(spawn.resume ? 'agent_resume' : 'agent_cold_start', async () => {
+      if (run.warm) {
+        const warm = await this.#spawnWarm(run, spawn)
+        return warm ? this.#warm.turn(run, warm, spawn.prompt) : { code: null, signal: null }
+      }
+      return this.#takesMessages(run.job)
+        ? this.#spawnSession(run, spawn)
+        : this.#spawnOnce(run, spawn)
+    })
     run.outbox.flush()
     // A failed --resume waits: the fresh session that replaces it is the one
     // the server must record, or the next turn tries the dead one again
@@ -433,13 +458,17 @@ export class RunManager {
 
   // A PM session's process, kept warm for its next turns (D9). Tool calls and
   // output go to whichever turn it is answering.
-  async #spawnWarm(run: Run, spawn: SpawnOptions): Promise<WarmSession<Run>> {
+  async #spawnWarm(run: Run, spawn: SpawnOptions): Promise<WarmSession<Run> | null> {
     let warm: WarmSession<Run> | null = null
     const tools = this.#tools.serve(run.job, () => warm?.run ?? null)
     try {
       const options = await this.#options(run, { ...spawn, mcpServers: tools.mcpServers }, (raw, parsed) => {
         if (warm?.run) this.#onLine(warm.run, raw, parsed)
       })
+      if (run.stop || run.ended) {
+        tools.unregister()
+        return null
+      }
       warm = this.#warm.add(run.job.planSessionId!, { runtime: run.job.runtime, model: run.job.model }, run.runtime!.spawnSession!(options), this.#config.pmWarmSeconds, tools.unregister)
       return warm
     } catch (error) {
@@ -493,6 +522,7 @@ export class RunManager {
     for (const text of run.queuedMessages.splice(0)) this.#reject(run, run.job, text, 'The run has ended')
     run.ended = true
     if (run.timeoutTimer) clearTimeout(run.timeoutTimer)
+    this.#tools.cancelRun(run.job.runId)
     run.outbox.close()
     run.unregisterTools?.()
     run.spool?.close()
@@ -503,7 +533,14 @@ export class RunManager {
     }
     const worktree = run.worktree
     if (worktree && isAuthoringRole(run.job.role)) {
-      run.closing = run.timer.during('finish', () => this.#saveWork(run, worktree, exit).then(wipSha => headSha(worktree, SAVE_WORK_TIMEOUT_MS).then(sha => ({ sha, wipSha })))).then(({ sha, wipSha }) => finish(sha, wipSha), () => finish(null))
+      run.closing = run.timer.during('finish', async () => {
+        const wipSha = await this.#saveWork(run, worktree, exit).catch((error: unknown) => {
+          console.warn(`Run ${run.job.runId}: could not save stopped work: ${errorText(error)}`)
+          return null
+        })
+        const sha = await headSha(worktree, SAVE_WORK_TIMEOUT_MS).catch(() => null)
+        return { sha, wipSha }
+      }).then(({ sha, wipSha }) => finish(sha, wipSha), () => finish(null))
     } else {
       finish(null)
     }

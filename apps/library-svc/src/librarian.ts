@@ -39,6 +39,7 @@ export interface TurnRequest {
 export interface LibrarianHandlers {
   toolCall(turnId: string, tool: string, input: unknown): Promise<unknown>
   ended(turnId: string): void
+  available?(): void
 }
 
 interface Running {
@@ -46,6 +47,7 @@ interface Running {
   epoch: number
   runnerId: string
   startedAt: number
+  lastSeenAt: number
 }
 
 function exitError(exit: AgentExit): string | null {
@@ -99,8 +101,15 @@ export class Librarian implements GitHubReader {
     return this
   }
 
-  get session(): AppSession | null {
-    return this.#session
+  detach(): void {
+    this.#session?.detach()
+    this.#session = null
+    this.#reconciled.clear()
+    for (const [jobId, job] of this.#jobs) {
+      clearTimeout(job.timer)
+      this.#jobs.delete(jobId)
+      job.reject(new Error('Library stopped'))
+    }
   }
 
   get busy(): boolean {
@@ -109,10 +118,12 @@ export class Librarian implements GitHubReader {
 
   // Runners that can take a turn now, emptiest first
   #available(runtime?: string) {
+    const free = (r: RunnerStatus['runners'][number]) =>
+      r.slots - (r.slotsInUseElsewhere ?? 0) - (this.#running?.runnerId === r.id ? 1 : 0)
     return this.#status.runners
       .filter(r => r.online && this.#reconciled.has(r.id) && !r.draining && !r.toolContractReason && (r.apps ?? [LIBRARY_APP]).includes(LIBRARY_APP))
-      .filter(r => !runtime || (r.roles.includes(LIBRARIAN_RUNNER_ROLE) && r.runtimes.includes(runtime) && r.slots - r.slotsInUse > 0))
-      .sort((a, b) => (b.slots - b.slotsInUse) - (a.slots - a.slotsInUse))
+      .filter(r => !runtime || (r.roles.includes(LIBRARIAN_RUNNER_ROLE) && r.runtimes.includes(runtime) && free(r) > 0))
+      .sort((a, b) => free(b) - free(a))
   }
 
   canRead(): boolean {
@@ -130,6 +141,7 @@ export class Librarian implements GitHubReader {
         this.#jobs.delete(jobId)
         reject(new Error(`GitHub didn't answer within ${GITHUB_TIMEOUT_MS / 1000}s: ${path}`))
       }, GITHUB_TIMEOUT_MS)
+      timer.unref()
       this.#jobs.set(jobId, { resolve, reject, timer, runnerId: runner.id })
       if (!this.#send(runner.id, { type: 'job.request', jobId, job: { kind: 'github', path } })) {
         clearTimeout(timer)
@@ -147,8 +159,9 @@ export class Librarian implements GitHubReader {
     const runner = this.#available(request.runtime)[0]
     if (!runner) return null
     const id = randomUUID()
-    this.#running = { id, epoch: 1, runnerId: runner.id, startedAt: this.#now().getTime() }
-    await this.#db.insert(turns).values({ id, state: 'running', runnerId: runner.id, epoch: 1, repository: request.repository, itemCount: request.itemCount, startedAt: this.#now() })
+    const now = this.#now()
+    await this.#db.insert(turns).values({ id, state: 'running', runnerId: runner.id, epoch: 1, repository: request.repository, itemCount: request.itemCount, startedAt: now })
+    this.#running = { id, epoch: 1, runnerId: runner.id, startedAt: now.getTime(), lastSeenAt: now.getTime() }
     this.#inUse()
     const sent = this.#send(runner.id, {
       type: 'agent.start',
@@ -165,15 +178,29 @@ export class Librarian implements GitHubReader {
       tools: request.tools,
       timeoutSeconds: TURN_TIMEOUT_SECONDS
     })
-    if (!sent) await this.#end(id, null, 'The runner went away before the turn started')
+    if (!sent) {
+      await this.#end(id, null, 'The runner went away before the turn started')
+      return null
+    }
     return id
   }
 
   stop(reason: string): boolean {
     const running = this.#running
     if (!running) return false
-    this.#send(running.runnerId, { type: 'agent.stop', turnId: running.id, reason })
+    if (!this.#send(running.runnerId, { type: 'agent.stop', turnId: running.id, reason })) {
+      void this.#end(running.id, { kind: 'stopped', reason }, reason)
+    }
     return true
+  }
+
+  async sweep(): Promise<void> {
+    const running = this.#running
+    if (!running) return
+    const elapsed = this.#now().getTime() - running.lastSeenAt
+    if (elapsed > LOST_AFTER_MS) {
+      await this.#end(running.id, null, 'The runner stopped reporting on this turn')
+    }
   }
 
   async recent(limit = 20): Promise<LibraryTurn[]> {
@@ -211,11 +238,22 @@ export class Librarian implements GitHubReader {
         console.warn(`Agent protocol error (runner → library, ${protocolMessageType(raw)}): ${parsed.error.message}`)
         return
       }
+      const message = parsed.data
+      // Job results and tool calls run independently of the event/end queue so neither blocks the other
+      if (message.type === 'job.result') {
+        this.#finishJob(message, runnerId)
+        return
+      }
+      if (message.type === 'tool.call') {
+        void this.#handleToolCall(message, runnerId).catch(error => console.error('Library: tool.call failed', error))
+        return
+      }
       // In order, so a turn's last events are stored before it ends
-      this.#queue = this.#queue.then(() => this.#handle(parsed.data, runnerId)).catch(error => console.error(`Library: ${parsed.data.type} failed`, error))
+      this.#queue = this.#queue.then(() => this.#handle(message, runnerId)).catch(error => console.error(`Library: ${message.type} failed`, error))
     },
     status: (status) => {
       this.#status = status
+      if (!this.#running && this.#available().length > 0) this.#handlers?.available?.()
     }
   }
 
@@ -225,50 +263,59 @@ export class Librarian implements GitHubReader {
     for (const run of activeRuns) {
       if (run.runId !== running?.id) this.#send(runnerId, { type: 'agent.stop', turnId: run.runId, reason: 'Library no longer knows this turn' })
     }
-    if (!running || running.runnerId !== runnerId || activeRuns.some(run => run.runId === running.id)) return
+    if (!running || running.runnerId !== runnerId) return
+    if (activeRuns.some(run => run.runId === running.id)) {
+      running.lastSeenAt = this.#now().getTime()
+      return
+    }
     if (connected || this.#now().getTime() - running.startedAt > LOST_AFTER_MS) void this.#end(running.id, null, 'The runner lost the turn')
   }
 
-  async #handle(message: AgentRunnerMessage, runnerId: string): Promise<void> {
-    if (message.type === 'job.result') {
-      const job = this.#jobs.get(message.jobId)
-      if (!job || job.runnerId !== runnerId) return
-      clearTimeout(job.timer)
-      this.#jobs.delete(message.jobId)
-      if (!message.ok) job.reject(new Error(message.error))
-      else if (message.result.kind === 'github') job.resolve(message.result.data)
-      else job.reject(new Error(`Expected a GitHub read, got a ${message.result.kind} result`))
-      return
-    }
+  #finishJob(message: Extract<AgentRunnerMessage, { type: 'job.result' }>, runnerId: string): void {
+    const job = this.#jobs.get(message.jobId)
+    if (!job || job.runnerId !== runnerId) return
+    clearTimeout(job.timer)
+    this.#jobs.delete(message.jobId)
+    if (!message.ok) job.reject(new Error(message.error))
+    else if (message.result.kind === 'github') job.resolve(message.result.data)
+    else job.reject(new Error(`Expected a GitHub read, got a ${message.result.kind} result`))
+  }
+
+  async #handleToolCall(message: Extract<AgentRunnerMessage, { type: 'tool.call' }>, runnerId: string): Promise<void> {
     const running = this.#running
     const live = running && running.id === message.turnId && running.epoch === message.epoch && running.runnerId === runnerId
+    let reply: AgentAppMessage
+    if (!live) {
+      reply = { type: 'tool.result', callId: message.callId, ok: false, error: 'This turn is over. Stop working.' }
+    } else {
+      running.lastSeenAt = this.#now().getTime()
+      try {
+        const result = await this.#handlers!.toolCall(message.turnId, message.tool, message.input)
+        reply = { type: 'tool.result', callId: message.callId, ok: true, result }
+      } catch (error) {
+        reply = { type: 'tool.result', callId: message.callId, ok: false, error: error instanceof Error ? error.message : String(error) }
+      }
+    }
+    this.#send(runnerId, reply)
+  }
+
+  async #handle(message: Exclude<AgentRunnerMessage, { type: 'job.result' | 'tool.call' }>, runnerId: string): Promise<void> {
+    const running = this.#running
+    const live = running && running.id === message.turnId && running.epoch === message.epoch && running.runnerId === runnerId
+    if (!live) return
+    running.lastSeenAt = this.#now().getTime()
     switch (message.type) {
       case 'agent.started':
-        if (live) await this.#db.update(turns).set({ agentSessionId: message.agentSessionId }).where(eq(turns.id, message.turnId))
+        await this.#db.update(turns).set({ agentSessionId: message.agentSessionId }).where(eq(turns.id, message.turnId))
         return
       case 'agent.events':
-        if (!live || !message.events.length) return
+        if (!message.events.length) return
         await this.#db.update(turns)
           .set({ events: sql`case when jsonb_array_length(${turns.events}) < ${MAX_EVENTS} then ${turns.events} || ${JSON.stringify(message.events)}::jsonb else ${turns.events} end` })
           .where(eq(turns.id, message.turnId))
         return
       case 'agent.ended':
-        if (live) await this.#end(message.turnId, message.exit, exitError(message.exit))
-        return
-      case 'tool.call': {
-        let reply: AgentAppMessage
-        if (!live) {
-          reply = { type: 'tool.result', callId: message.callId, ok: false, error: 'This turn is over. Stop working.' }
-        } else {
-          try {
-            const result = await this.#handlers!.toolCall(message.turnId, message.tool, message.input)
-            reply = { type: 'tool.result', callId: message.callId, ok: true, result }
-          } catch (error) {
-            reply = { type: 'tool.result', callId: message.callId, ok: false, error: error instanceof Error ? error.message : String(error) }
-          }
-        }
-        this.#send(runnerId, reply)
-      }
+        await this.#end(message.turnId, message.exit, exitError(message.exit))
     }
   }
 
@@ -286,6 +333,10 @@ export class Librarian implements GitHubReader {
   }
 
   #send(runnerId: string, message: AgentAppMessage): boolean {
-    return this.#session?.send(runnerId, message) ?? false
+    try {
+      return this.#session?.send(runnerId, message) ?? false
+    } catch {
+      return false
+    }
   }
 }

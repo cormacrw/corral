@@ -6,8 +6,7 @@ import { auditText, readAudit } from './audit.ts'
 import { checkRows } from './checks.ts'
 import { ApiFailure } from './errors.ts'
 import { findEpic } from './epics.ts'
-import { GitHubError, toFileStatus, type ChangedFile, type GitHubClient } from './github.ts'
-import { compareUrl } from './github-urls.ts'
+import { compareUrl, GitHubError, toFileStatus, type ChangedFile, type GitHubClient } from './github.ts'
 import { deferredConflicts } from './operations.ts'
 import { epicBoard } from './parents.ts'
 import { capDiff, readPullRequest } from './pull-requests.ts'
@@ -71,14 +70,25 @@ async function lastChangesRequest(db: Executor, epicId: string) {
   return action
 }
 
-export async function listEpicRounds(db: Executor, epicId: string): Promise<EpicReviewRound[]> {
+export async function listEpicRoundsFor(db: Executor, epicIds: string[]): Promise<Map<string, EpicReviewRound[]>> {
+  const result = new Map<string, EpicReviewRound[]>()
+  if (epicIds.length === 0) return result
   const rounds = await db.select({ review: epicReviewRounds, reviewer: { id: agents.id, name: agents.name } })
     .from(epicReviewRounds).innerJoin(agents, eq(agents.id, epicReviewRounds.reviewerId))
-    .where(eq(epicReviewRounds.epicId, epicId)).orderBy(asc(epicReviewRounds.round))
-  return rounds.map(({ review: r, reviewer }) => ({
-    round: r.round, verdict: r.verdict, reviewer, headSha: r.headSha,
-    summary: r.summary, findings: r.findings, at: r.createdAt.toISOString()
-  }))
+    .where(inArray(epicReviewRounds.epicId, epicIds)).orderBy(asc(epicReviewRounds.round))
+  for (const { review: r, reviewer } of rounds) {
+    const list = result.get(r.epicId) ?? []
+    list.push({
+      round: r.round, verdict: r.verdict, reviewer, headSha: r.headSha,
+      summary: r.summary, findings: r.findings, at: r.createdAt.toISOString()
+    })
+    result.set(r.epicId, list)
+  }
+  return result
+}
+
+export async function listEpicRounds(db: Executor, epicId: string): Promise<EpicReviewRound[]> {
+  return (await listEpicRoundsFor(db, [epicId])).get(epicId) ?? []
 }
 
 // A task's PR that integration review has yet to take up: none opened yet,

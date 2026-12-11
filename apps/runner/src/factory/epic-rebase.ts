@@ -5,6 +5,7 @@ import type { SetupJob, SetupJobResult } from '@corral/contracts'
 import { errorText } from '@corral/core'
 import { FALLBACK_COMMITTER, type GitAuthor } from './config.ts'
 import { git } from '../stable/exec.ts'
+import { CHECKOUT_TIMEOUT_MS } from '../stable/worktrees.ts'
 import { openRepo, remoteRef, type Repo } from './repos.ts'
 
 type Job<K extends SetupJob['kind']> = Extract<SetupJob, { kind: K }>
@@ -30,7 +31,7 @@ async function rebase(repo: Repo, author: GitAuthor | null, job: Job<'epic_rebas
   const parent = await mkdtemp(join(tmpdir(), 'corral-epic-rebase-'))
   const path = join(parent, 'candidate')
   try {
-    await repo.required(['worktree', 'add', '--quiet', '--detach', path, job.expectedHeadSha])
+    await repo.required(['worktree', 'add', '--quiet', '--detach', path, job.expectedHeadSha], { timeoutMs: CHECKOUT_TIMEOUT_MS })
     const committer = author ?? FALLBACK_COMMITTER
     const rebased = await git(['-c', `user.name=${committer.name}`, '-c', `user.email=${committer.email}`, '-c', 'commit.gpgsign=false', 'rebase', '--quiet', job.ontoSha], { cwd: path })
     if (rebased.code === 0) return outcome('rebased', await required(['rev-parse', 'HEAD'], path))
@@ -38,7 +39,7 @@ async function rebase(repo: Repo, author: GitAuthor | null, job: Job<'epic_rebas
     if (files.length === 0) throw new Error(rebased.stderr.trim() || 'git rebase failed')
     return outcome('conflict', null, files)
   } finally {
-    await repo.git(['worktree', 'remove', '--force', path])
+    await repo.git(['worktree', 'remove', '--force', '--force', path])
     await repo.git(['worktree', 'prune'])
     await rm(parent, { recursive: true, force: true })
   }
@@ -66,6 +67,21 @@ async function renames(repo: Repo, from: string, to: string): Promise<[string, s
 
 const exists = async (repo: Repo, commit: string, file: string) => (await repo.git(['cat-file', '-e', `${commit}:${file}`])).code === 0
 
+// Checks many paths in one git process rather than spawning one per file
+async function filterExisting(repo: Repo, commit: string, files: readonly string[]): Promise<string[]> {
+  if (files.length === 0) return []
+  const input = files.map(file => `${commit}:${file}\n`).join('')
+  const result = await repo.git(['cat-file', '--batch-check=%(objecttype)'], { input })
+  if (result.code !== 0) {
+    // Fallback if batch-check fails unexpectedly
+    const out: string[] = []
+    for (const file of files) if (await exists(repo, commit, file)) out.push(file)
+    return out
+  }
+  const types = result.stdout.split('\n')
+  return files.filter((_, i) => types[i] && !types[i]!.endsWith(' missing'))
+}
+
 // What a candidate does to the target's work. `undone` holds the files only the
 // target changed that the candidate leaves different from the target. A file the
 // target renamed under the epic's edit carries that edit, so it's both sides'
@@ -83,8 +99,7 @@ async function targetChanges(repo: Repo, job: { targetBranch: string, expectedHe
   const shared = new Set([...epicFiles, ...carried.map(([, to]) => to)])
   if (fork === base) {
     const edited = (await changed(repo, job.expectedHeadSha, job.candidateSha)).filter(file => !shared.has(file))
-    const present = await Promise.all(edited.map(file => exists(repo, base, file)))
-    return { base, carried, undone: edited.filter((_, i) => present[i]) }
+    return { base, carried, undone: await filterExisting(repo, base, edited) }
   }
   const targetOnly = (await changed(repo, fork, base)).filter(file => !shared.has(file))
   const altered = new Set(await changed(repo, base, job.candidateSha))
@@ -112,16 +127,25 @@ async function candidateProblem(repo: Repo, job: Job<'epic_rebase_push'>): Promi
 // A prompt can hold only so much. The reviewer has the checkout for the rest.
 const MAX_DIFF_CHARS = 20_000
 
+const DIFF_CONCURRENCY = 6
+
 // The changes to files only the target changed, for the rebase reviewer. A throw
 // means the runner couldn't read them, which the server treats as a wait.
 export async function inspectEpicRebase(dataDir: string, job: Job<'epic_rebase_inspect'>): Promise<Result<'epic_rebase_inspect'>> {
   const repo = await openRepo(dataDir, job.repository).synced()
   return repo.withLock(async () => {
     const { base, undone } = await targetChanges(repo, job)
-    const targetFiles = await Promise.all(undone.map(async (path) => {
-      const diff = await repo.required(['diff', base, job.candidateSha, '--', path])
-      return { path, diff: diff.slice(0, MAX_DIFF_CHARS), truncated: diff.length > MAX_DIFF_CHARS }
-    }))
+    const targetFiles: { path: string, diff: string, truncated: boolean }[] = new Array(undone.length)
+    let next = 0
+    const worker = async () => {
+      while (next < undone.length) {
+        const idx = next++
+        const path = undone[idx]!
+        const diff = await repo.required(['diff', base, job.candidateSha, '--', path])
+        targetFiles[idx] = { path, diff: diff.slice(0, MAX_DIFF_CHARS), truncated: diff.length > MAX_DIFF_CHARS }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(DIFF_CONCURRENCY, undone.length) }, worker))
     return { kind: 'epic_rebase_inspect', targetFiles }
   })
 }

@@ -33,6 +33,7 @@ export class WorktreeSweep {
   }
 
   start(intervalMs = SWEEP_INTERVAL_MS): void {
+    if (this.#timer) clearInterval(this.#timer)
     this.#timer = setInterval(() => void this.run(), intervalMs)
   }
 
@@ -49,11 +50,14 @@ export class WorktreeSweep {
       return this.#running
     }
     this.#running = (async () => {
-      do {
-        this.#again = false
-        await this.#sweep().catch(error => console.error('Worktree sweep failed', error))
-      } while (this.#again)
-      this.#running = null
+      try {
+        do {
+          this.#again = false
+          await this.#sweep().catch(error => console.error('Worktree sweep failed', error))
+        } while (this.#again)
+      } finally {
+        this.#running = null
+      }
     })()
     return this.#running
   }

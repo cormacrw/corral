@@ -14,7 +14,8 @@ export const Lease = {
   async renew(db: Database, ctx: RunContext, now: Date): Promise<void> {
     const leaseExpiresAt = leaseExpiry(now)
     if (ctx.kind !== 'task') {
-      await db.update(runs).set({ leaseExpiresAt }).where(eq(runs.id, ctx.run.id))
+      await db.update(runs).set({ leaseExpiresAt })
+        .where(and(eq(runs.id, ctx.run.id), inArray(runs.state, [...ACTIVE_RUN_STATES]), eq(runs.leaseEpoch, ctx.run.leaseEpoch!)))
       return
     }
     if (!ctx.task) return
@@ -22,9 +23,10 @@ export const Lease = {
       .where(and(eq(tasks.id, ctx.task.id), eq(tasks.leaseRunId, ctx.run.id), eq(tasks.leaseEpoch, ctx.run.leaseEpoch!)))
   },
 
-  // A task run whose lease ran out, though the run still looks live
+  // Any run whose lease ran out, though the run still looks live
   lapsed(ctx: RunContext, now: Date): boolean {
-    return ctx.kind === 'task' && ctx.task?.leaseExpiresAt != null && ctx.task.leaseExpiresAt <= now
+    const expiresAt = ctx.kind === 'task' ? ctx.task?.leaseExpiresAt : ctx.run.leaseExpiresAt
+    return expiresAt != null && expiresAt <= now
   },
 
   // Runs whose lease ran out: the runner stopped heartbeating

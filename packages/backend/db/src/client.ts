@@ -42,10 +42,15 @@ function reportWarning(notice: { severity?: string | undefined, message?: string
 
 // PGlite takes its notice listener per call, not per client
 function reportPgliteWarnings(client: PGlite) {
+  const wrapNotice = <N extends { severity?: string | undefined, message?: string | undefined }>(existing?: (notice: N) => void) =>
+    (notice: N) => {
+      reportWarning(notice)
+      existing?.(notice)
+    }
   const execProtocol = client.execProtocol.bind(client)
-  client.execProtocol = (message, options) => execProtocol(message, { ...options, onNotice: reportWarning })
+  client.execProtocol = (message, options) => execProtocol(message, { ...options, onNotice: wrapNotice(options?.onNotice) })
   const execProtocolStream = client.execProtocolStream.bind(client)
-  client.execProtocolStream = (message, options) => execProtocolStream(message, { ...options, onNotice: reportWarning })
+  client.execProtocolStream = (message, options) => execProtocolStream(message, { ...options, onNotice: wrapNotice(options?.onNotice) })
 }
 
 // Waiting for a free connection, so a stuck pool fails a pass instead of hanging it
@@ -76,7 +81,7 @@ export async function openDatabase(location: DatabaseLocation, options: OpenOpti
   const slowQueryMs = options.slowQueryMs ?? DEFAULT_SLOW_QUERY_MS
   if (location.driver === 'postgres') {
     // Migrations may take as long as they take, so they run before the limit
-    const migrating = postgresPool(location.url, { options: SEARCH_PATH_OPTION })
+    const migrating = postgresPool(location.url, { max: 2, options: SEARCH_PATH_OPTION })
     try {
       // Every app opens the one database (D35) and may start at once: one
       // migrates while the others wait on this lock, then find nothing to do
@@ -92,7 +97,7 @@ export async function openDatabase(location: DatabaseLocation, options: OpenOpti
   // PGlite creates its own folder but not missing parents
   if (location.dataDir !== null) await mkdir(location.dataDir, { recursive: true })
   const client = location.loadDataDir
-    ? new PGlite({ loadDataDir: location.loadDataDir })
+    ? new PGlite({ ...(location.dataDir !== null && { dataDir: location.dataDir }), loadDataDir: location.loadDataDir })
     : location.dataDir === null ? new PGlite() : new PGlite(location.dataDir)
   reportPgliteWarnings(client)
   const db = drizzlePglite(timedDriver(client, slowQueryMs), { schema, casing })
@@ -116,12 +121,19 @@ async function withMigrationLock<T>(pool: pg.Pool, migrate: () => Promise<T>): P
   // Unreachable: migrating fails the same way, and says so better
   const holder = await pool.connect().catch(() => null)
   if (!holder) return migrate()
+  let broken: Error | null = null
+  const onError = (error: Error) => {
+    broken = error
+    console.error('Migration lock Postgres connection failed', error)
+  }
+  holder.on('error', onError)
   try {
     await holder.query('select pg_advisory_lock($1)', [MIGRATION_LOCK])
     return await migrate()
   } finally {
-    await holder.query('select pg_advisory_unlock($1)', [MIGRATION_LOCK]).catch(() => {})
-    holder.release()
+    holder.off('error', onError)
+    if (!broken) await holder.query('select pg_advisory_unlock($1)', [MIGRATION_LOCK]).catch(() => {})
+    holder.release(broken ?? undefined)
   }
 }
 

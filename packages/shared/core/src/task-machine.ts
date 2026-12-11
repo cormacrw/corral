@@ -4,7 +4,7 @@ import { checkDefinitionOfReady, type ReadyProblem, type TaskContent } from './r
 import { isRepeatedFeedback, REPEATED_FEEDBACK_REASON } from './review-feedback.ts'
 import { isTaskDone, type CompletionState } from './completion.ts'
 import { needsStatusReason, type ReasonStatus, type TaskStatus } from './status.ts'
-import { requiresHumanReview, type TaskType } from './task.ts'
+import { deliversCode, requiresHumanReview, type TaskType } from './task.ts'
 
 // The task state machine (D10). Every status change in Corral goes through
 // `transition`; the server enforces it and rejects anything not listed here.
@@ -167,12 +167,18 @@ export function createTask(actor: Actor, humanReview: boolean, draft = false, ta
   if (type !== 'human' && type !== 'pm') {
     return fail({ code: 'actor_not_allowed', actor: type, event: 'approve' })
   }
-  return ok({ type: taskType, status: draft && type === 'pm' ? 'draft' : 'backlog', humanReview, reviewRounds: 0, failedRuns: 0, reason: null })
+  return ok({ type: taskType, status: draft && type === 'pm' ? 'draft' : 'backlog', humanReview: requiresHumanReview(taskType, humanReview), reviewRounds: 0, failedRuns: 0, reason: null })
 }
 
 // D27/D29 integration feedback: Ready work that needs no plan approval
 export function createFixTask(humanReview: boolean, taskType: TaskType = 'task'): TransitionResult {
   return ok({ type: taskType, status: 'ready', humanReview: requiresHumanReview(taskType, humanReview), reviewRounds: 0, failedRuns: 0, reason: null })
+}
+
+const CODE_ONLY_EVENTS: readonly TaskEventType[] = ['merged', 'integrated', 'merged_outside', 'ci_failed', 'base_conflict', 'head_moved', 'approval_carried']
+
+function invalidForTaskType(task: Pick<TaskState, 'status' | 'type'>, event: TaskEventType): boolean {
+  return (!deliversCode(task.type) && CODE_ONLY_EVENTS.includes(event)) || (task.status === 'approved' && task.type !== 'design')
 }
 
 export function transition(
@@ -181,8 +187,7 @@ export function transition(
   actor: Actor,
   limits: Readonly<TaskLimits> = DEFAULT_LIMITS
 ): TransitionResult {
-  const invalidDesignMerge = task.type === 'design' && ['merged', 'merged_outside', 'ci_failed', 'base_conflict', 'head_moved'].includes(event.type)
-  if (invalidDesignMerge || (task.status === 'approved' && task.type !== 'design')) {
+  if (invalidForTaskType(task, event.type)) {
     return fail({ code: 'invalid_transition', status: task.status, event: event.type })
   }
   if (task.status === 'approved' && event.type === 'human_request_changes' && !event.feedback?.trim()) {
@@ -225,7 +230,7 @@ export function transition(
 
     case 'changes_requested': {
       const reviewRounds = task.reviewRounds + 1
-      task = task.rebaseOnly ? { ...task, rebaseOnly: false } : task
+      task = task.rebaseOnly || task.approvedHeadSha ? { ...task, ...(task.rebaseOnly && { rebaseOnly: false }), ...(task.approvedHeadSha !== undefined && { approvedHeadSha: null }) } : task
       // Another round would go past the cap (flows.md step 7a)
       if (reviewRounds >= limits.reviewRoundCap) {
         return ok({ ...task, reviewRounds, status: 'blocked', reason: `Review-round cap reached (${limits.reviewRoundCap})` })
@@ -242,7 +247,12 @@ export function transition(
 
     case 'ci_failed':
     case 'human_request_changes':
-      return ok({ ...task, ...(task.rebaseOnly && { rebaseOnly: false }), status: 'in_progress' })
+      return ok({
+        ...task,
+        ...(task.rebaseOnly && { rebaseOnly: false }),
+        ...(task.approvedHeadSha !== undefined && { approvedHeadSha: null }),
+        status: 'in_progress'
+      })
 
     // D5: the task's flag sends it to a human, which the server also sets for
     // a human check (D28), and a design always goes
@@ -296,11 +306,14 @@ export function transition(
 
     case 'resolve':
       // D10: resolving Failed resets the failed-run counter; resolving
-      // Blocked resets the review-round counter
+      // Blocked resets the review-round counter. Sending back to Backlog/Ready
+      // also drops any unfinished rebase-only round.
       return ok({
         ...task,
         status: event.to,
         reason: null,
+        ...(event.to !== 'in_progress' && task.rebaseOnly && { rebaseOnly: false }),
+        ...(event.to !== 'in_progress' && task.approvedHeadSha !== undefined && { approvedHeadSha: null }),
         failedRuns: task.status === 'failed' ? 0 : task.failedRuns,
         reviewRounds: task.status === 'blocked' ? 0 : task.reviewRounds
       })
@@ -320,7 +333,8 @@ export function availableEvents(task: Pick<TaskState, 'status' | 'type'>, actor:
     const rule = TRANSITION_RULES[event]
     if (event === 'human_approve' && task.type === 'design') return false
     if (event === 'release_stop') return false // Offered by the Inbox item, not the status menu
-    return rule.from.includes(task.status) && rule.actors.includes(type) && (task.status !== 'approved' || task.type === 'design')
+    if (invalidForTaskType(task, event)) return false
+    return rule.from.includes(task.status) && rule.actors.includes(type)
   })
 }
 

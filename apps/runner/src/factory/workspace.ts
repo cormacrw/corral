@@ -67,12 +67,16 @@ async function checkOut(dataDir: string, repo: Repo, job: RunJob): Promise<Prepa
   }
 
   // A developer on an epic works one operation's candidate at a time, and a
-  // later operation's is another branch
-  if (job.taskId === null && await keptWorktree(bare, path) && (await git(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: path })).stdout.trim() !== job.branch) await discardWorktree(bare, path)
+  // later operation's is another branch. Check keptWorktree once and reuse it.
+  let kept = await keptWorktree(bare, path)
+  if (kept && job.taskId === null && (await git(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: path })).stdout.trim() !== job.branch) {
+    await discardWorktree(bare, path)
+    kept = false
+  }
 
   // Developer: reuse the worktree between revisions (D10) so uncommitted
   // work is never lost; otherwise start the branch from origin
-  if (await keptWorktree(bare, path)) return prepared(path, job.continueFrom ? await catchUp(path, job.continueFrom) : null)
+  if (kept) return prepared(path, job.continueFrom ? await catchUp(path, job.continueFrom) : null)
   const start = await repo.revParse(remoteRef(job.branch)) ? `origin/${job.branch}` : `origin/${job.baseBranch ?? job.defaultBranch}`
   return prepared(path, await addWorktree(bare, path, [path, '-B', job.branch, start]))
 }
@@ -118,30 +122,39 @@ interface SavedWork {
 export async function saveStoppedWork(worktree: string, branch: string, message: string, gitAuthor: GitAuthor | null, timeoutMs: number, canPush: () => boolean = () => true): Promise<SavedWork> {
   const failed = (error: string): SavedWork => ({ sha: null, pushed: false, error })
   const deadline = Date.now() + timeoutMs
-  const remaining = () => Math.max(deadline - Date.now(), 1)
-  const options = () => ({ cwd: worktree, timeoutMs: remaining() })
+  const remaining = () => deadline - Date.now()
+  const options = () => ({ cwd: worktree, timeoutMs: Math.max(remaining(), 1) })
+  const timedOut = () => remaining() <= 0
 
-  if (!(await hasUncommittedChanges(worktree, remaining()))) return { sha: null, pushed: false, error: null }
+  if (timedOut()) return failed('save deadline reached')
+  if (!(await hasUncommittedChanges(worktree, Math.max(remaining(), 1)))) return { sha: null, pushed: false, error: null }
+  if (timedOut()) return failed('save deadline reached')
   // In a rebase HEAD is a half-replayed commit, not the task branch
   const head = await git(['symbolic-ref', '--quiet', 'HEAD'], options())
   if (head.stdout.trim() !== `refs/heads/${branch}`) return failed(`the worktree is not on ${branch}`)
 
+  if (timedOut()) return failed('save deadline reached')
   const lock = await git(['rev-parse', '--git-path', 'index.lock'], options())
-  if (lock.code === 0) await rm(resolve(worktree, lock.stdout.trim()), { force: true })
+  const lockPath = lock.stdout.trim()
+  if (lock.code === 0 && lockPath) await rm(resolve(worktree, lockPath), { force: true })
+  if (timedOut()) return failed('save deadline reached')
   const added = await git(['add', '--all'], options())
   if (added.code !== 0) return failed(added.stderr.trim() || 'git add failed')
+  if (timedOut()) return failed('save deadline reached')
   // A runner with no identity of its own still has to save the work
   const configured = gitAuthor ?? ((await git(['config', 'user.email'], options())).code === 0 ? null : FALLBACK_COMMITTER)
   const identity = configured
     ? { GIT_AUTHOR_NAME: configured.name, GIT_AUTHOR_EMAIL: configured.email, GIT_COMMITTER_NAME: configured.name, GIT_COMMITTER_EMAIL: configured.email }
     : {}
-  // Hooks are for finished work, and this work may not even build
-  const committed = await git(['commit', '--no-verify', '--quiet', '--message', message], { ...options(), env: identity })
+  if (timedOut()) return failed('save deadline reached')
+  // Hooks are for finished work, and this work may not even build; disable GPG signing so headless saves never hang
+  const committed = await git(['-c', 'commit.gpgsign=false', 'commit', '--no-verify', '--quiet', '--message', message], { ...options(), env: identity })
   if (committed.code !== 0) return failed(committed.stderr.trim() || committed.stdout.trim() || 'git commit failed')
 
-  if (!canPush()) return { sha: await headSha(worktree), pushed: false, error: 'no recent lease acknowledgement; keeping the commit local' }
+  if (!canPush()) return { sha: await headSha(worktree, Math.max(remaining(), 1)), pushed: false, error: 'no recent lease acknowledgement; keeping the commit local' }
+  if (timedOut()) return { sha: await headSha(worktree, 2000), pushed: false, error: 'save deadline reached before push' }
   const pushed = await pushBranch(worktree, branch, remaining())
-  if (pushed.sha === null) return { sha: await headSha(worktree), pushed: false, error: pushed.error }
+  if (pushed.sha === null) return { sha: await headSha(worktree, Math.max(remaining(), 2000)), pushed: false, error: pushed.error }
   return { sha: pushed.sha, pushed: true, error: null }
 }
 

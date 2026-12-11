@@ -29,6 +29,7 @@ import {
 } from '@corral/core'
 import { schema, type Executor, type ProjectRow, type TaskRow } from '@corral/db'
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
+import { isDeepStrictEqual } from 'node:util'
 import { appendAudit, auditEvent } from './audit.ts'
 import { addComment, addCommentWithTransition } from './comments.ts'
 import { sendBackDesignVersion } from './designs.ts'
@@ -120,14 +121,14 @@ async function insertTask(db: Executor, project: ProjectRow, input: ReturnType<t
 }
 
 // Adds a sub-task, making a parent of the task if it isn't one yet
-export async function addSubtask(db: Executor, project: ProjectRow, taskId: string, input: CreateTaskInput, actor: Actor): Promise<string> {
+export async function addSubtask(db: Executor, project: ProjectRow, taskId: string, input: CreateTaskInput, actor: Actor, options: { invalidatedEpics?: InvalidatedEpics } = {}): Promise<string> {
   return db.transaction(async (tx) => {
     const { task } = await lockTask(tx, taskId)
     if (isParent(task)) {
       const [delivery] = await tx.select().from(epics).where(eq(epics.taskId, taskId))
       if (deliveredAt(delivery!)) throw new ApiFailure(409, { code: 'invalid_input', issues: [{ message: 'This task has delivered. Add a separate follow-up task instead.' }] })
       const live = await tx.select({ id: tasks.id, status: tasks.status }).from(tasks).where(and(eq(tasks.epicId, delivery!.id), isNull(tasks.deletedAt)))
-      const subId = await createTask(tx, project, { ...input, epicId: delivery!.id }, actor)
+      const subId = await createTask(tx, project, { ...input, epicId: delivery!.id }, actor, options)
       const drafted = live[0] && live.every(t => t.status === 'draft')
       if (drafted && await joinDraftPlan(tx, delivery!.id, subId, live[0]!.id)) await tx.update(tasks).set({ status: 'draft' }).where(eq(tasks.id, subId))
       return subId
@@ -138,7 +139,7 @@ export async function addSubtask(db: Executor, project: ProjectRow, taskId: stri
     if (claimed) throw new ApiFailure(409, { code: 'invalid_input', issues: [{ message: 'A plan waiting for approval already gives this task subtasks.' }] })
     const deliveryId = await createDelivery(tx, project, { taskId, title: task.title, description: richTextToMarkdown(task.description), priority: task.priority }, actor)
     // Ready needs a description, and the work it describes moves to this sub-task
-    const subId = await createTask(tx, project, { ...input, description: input.description ?? task.description as CreateTaskInput['description'], implementationPlan: input.implementationPlan ?? task.implementationPlan as CreateTaskInput['implementationPlan'], epicId: deliveryId }, actor)
+    const subId = await createTask(tx, project, { ...input, description: input.description ?? task.description as CreateTaskInput['description'], implementationPlan: input.implementationPlan ?? task.implementationPlan as CreateTaskInput['implementationPlan'], epicId: deliveryId }, actor, options)
     await promoteToParent(tx, project, task, subId, actor)
     if (task.status === 'draft') {
       await tx.update(tasks).set({ status: 'draft' }).where(eq(tasks.id, subId))
@@ -247,11 +248,14 @@ export interface TaskContentEdit {
 export async function patchTask(db: Executor, project: ProjectRow, taskId: string, input: PatchTaskInput, actor: Actor, options: { invalidatedEpics?: InvalidatedEpics | undefined, check?: ((task: TaskRow) => void) | undefined, paused?: boolean | undefined, now?: Date } = {}): Promise<TaskContentEdit | null> {
   const { invalidatedEpics } = options
   return db.transaction(async (tx) => {
-    // Serializes dependency edits, so concurrent patches can't each pass the
-    // cycle check against the old graph. Taken before the task, the order
-    // createTask needs. FOR UPDATE here would deadlock with any transaction
-    // holding the task, as its audit insert takes KEY SHARE on the project.
-    if (input.dependsOn) await tx.select({ id: projects.id }).from(projects).where(eq(projects.id, project.id)).for('no key update')
+    // Serializes dependency and epic-membership edits, so concurrent patches
+    // can't each pass the cycle check against the old graph or deadlock with
+    // ensureParent. Taken before the task, the order createTask needs. FOR UPDATE
+    // here would deadlock with any transaction holding the task, as its audit
+    // insert takes KEY SHARE on the project.
+    if (input.dependsOn !== undefined || input.epicId !== undefined) {
+      await tx.select({ id: projects.id }).from(projects).where(eq(projects.id, project.id)).for('no key update')
+    }
     const { task } = await lockTask(tx, taskId)
     options.check?.(task)
     // Merged is final (D10): the record stays as it shipped; comments still work
@@ -272,17 +276,19 @@ export async function patchTask(db: Executor, project: ProjectRow, taskId: strin
     if (isPrFree(task) && ((fields.epicId !== undefined && fields.epicId !== task.epicId) || (fields.type !== undefined && fields.type !== task.type))) {
       throw new ApiFailure(409, { code: 'invalid_input', issues: [{ message: 'A subtask submitting commits to the task\'s branch can\'t change membership or type' }] })
     }
-    const descriptionChanged = fields.description !== undefined && JSON.stringify(fields.description) !== JSON.stringify(task.description)
+    const descriptionChanged = fields.description !== undefined && !isDeepStrictEqual(fields.description, task.description)
     let criteriaChange: TaskContentEdit['criteria'] = null
     if (fields.epicId !== undefined && fields.epicId !== task.epicId && isOnBoard(task.status)) {
       for (const epicId of [task.epicId, fields.epicId]) {
         await invalidateEpicReview(tx, epicId, invalidatedEpics)
       }
     }
+    let currentTask = task
     if (Object.keys(fields).length > 0) {
-      await tx.update(tasks).set({ ...fields, updatedAt: new Date() }).where(eq(tasks.id, taskId))
+      const [updated] = await tx.update(tasks).set({ ...fields, updatedAt: new Date() }).where(eq(tasks.id, taskId)).returning()
+      if (updated) currentTask = updated
     }
-    await syncDeliveryContent(tx, task, fields)
+    await syncDeliveryContent(tx, currentTask, fields)
     if (fields.epicId) {
       await ensureParent(tx, fields.epicId, actor)
       await checkParentCycles(tx, project)
@@ -311,21 +317,21 @@ export async function patchTask(db: Executor, project: ProjectRow, taskId: strin
         }
       }
     }
-    if (task.status === 'ready_to_merge' && newAgentCheck && actor.kind === 'human') {
+    if (currentTask.status === 'ready_to_merge' && newAgentCheck && actor.kind === 'human') {
       // Evidence for it can only come from a developer run (D21, flows.md step
       // 5), so this is the human asking for more work, whatever else changed.
       // Without it the merge gate would wait for evidence nothing will produce.
-      await applyTransition(tx, task, project, { type: 'human_request_changes' }, actor, { event: { type: 'human_request_changes' } })
-      await addComment(tx, taskId, { body: `A criterion that needs evidence was added after approval. Attach evidence for it, then report ${isPrFree(task) ? 'commit_submitted' : 'pr_updated'}.`, pinned: true }, SERVER_ACTOR)
+      await applyTransition(tx, currentTask, project, { type: 'human_request_changes' }, actor, { event: { type: 'human_request_changes' } })
+      await addComment(tx, taskId, { body: `A criterion that needs evidence was added after approval. Attach evidence for it, then report ${isPrFree(currentTask) ? 'commit_submitted' : 'pr_updated'}.`, pinned: true }, SERVER_ACTOR)
     // A PR-free task's new check goes to the epic review instead
-    } else if (task.status === 'ready_to_merge' && newHumanCheck && !isPrFree(task)) {
-      await applyTransition(tx, task, project, { type: 'require_human_check' }, SERVER_ACTOR, { event: 'require_human_check' })
+    } else if (currentTask.status === 'ready_to_merge' && newHumanCheck && !isPrFree(currentTask)) {
+      await applyTransition(tx, currentTask, project, { type: 'require_human_check' }, SERVER_ACTOR, { event: 'require_human_check' })
     }
-    if (dependsOn) await setDependencies(tx, project, task, dependsOn)
+    if (dependsOn) await setDependencies(tx, project, currentTask, dependsOn)
     if (options.paused !== undefined) await setTaskPaused(tx, taskId, options.paused, actor, options.now)
     // An empty input still ran the merged guard above, but it edited nothing
     if (Object.keys(input).length > 0) await appendAudit(tx, { projectId: project.id, taskId, actor }, auditEvent('task.updated', { changed: Object.keys(input) }))
-    const changedFields = Object.keys(fields).filter(k => JSON.stringify(fields[k as keyof typeof fields]) !== JSON.stringify(task[k as keyof TaskRow]))
+    const changedFields = Object.keys(fields).filter(k => !isDeepStrictEqual(fields[k as keyof typeof fields], task[k as keyof TaskRow]))
     if (dependsOn !== undefined) changedFields.push('dependsOn')
     return descriptionChanged || criteriaChange || changedFields.length ? { description: descriptionChanged, criteria: criteriaChange, fields: changedFields.filter(k => k !== 'description') } : null
   })
@@ -340,7 +346,9 @@ async function setDependencies(tx: Executor, project: ProjectRow, task: TaskRow,
   const ids = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.projectId, project.id), isNull(tasks.deletedAt)))
   const graph = new Map<string, string[]>(ids.map(t => [t.id, []]))
   for (const edge of edges) {
-    if (edge.taskId !== task.id) graph.get(edge.taskId)?.push(edge.dependsOnId)
+    // Ignore edges to soft-deleted tasks so deleting one task never blocks
+    // editing dependencies on unrelated tasks in the project
+    if (edge.taskId !== task.id && graph.has(edge.dependsOnId)) graph.get(edge.taskId)?.push(edge.dependsOnId)
   }
   graph.set(task.id, found.map(d => d.id))
   const problems = checkDependencies(graph)

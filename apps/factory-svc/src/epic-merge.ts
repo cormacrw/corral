@@ -66,6 +66,7 @@ export class EpicMerger {
 
   // Every state is read, so a PR merged by hand on GitHub still counts
   async tick(): Promise<void> {
+    if (this.#d.gate.halted || !this.#d.runner.online) return
     const open = await this.#d.db.select({ epic: epics, project: projects }).from(epics)
       .innerJoin(projects, eq(projects.id, epics.projectId))
       .where(and(ne(epics.reviewState, 'merged'), isNotNull(epics.prNumber), eq(projects.paused, false)))
@@ -170,6 +171,7 @@ export class EpicMerger {
     const { db, github } = this.#d
     let failure: string | null
     let transient = false
+    let attempted = false
     try {
       failure = await db.transaction(async (tx) => {
         const [locked] = await tx.select().from(epics).where(eq(epics.id, epic.id)).for('update')
@@ -177,6 +179,7 @@ export class EpicMerger {
         if (this.#d.gate.halted || current?.paused !== false || locked?.reviewState !== 'ready_to_merge' || locked.prHeadSha !== pr.headSha || await activeRebase(tx, epic.id) || !boardComplete(await epicBoard(tx, epic.id))) return null
         // CI passed on an older target. The next pass waits for the rebase.
         if (await github.behindBy(project.repository, project.defaultBranch, pr.headSha) > 0) return null
+        attempted = true
         const result = await github.merge(project.repository, pr.number, 'squash', pr.headSha)
         return result.merged ? null : result.message
       })
@@ -184,6 +187,7 @@ export class EpicMerger {
       failure = errorText(error)
       transient = isTransient(error)
     }
+    if (!attempted) return
     const again = await github.getPullRequest(project.repository, pr.number).catch(() => null)
     if (again?.merged) return this.#recordMerged(epic, project, again)
     if (failure === null) return
@@ -200,11 +204,15 @@ export class EpicMerger {
 
   async #recordMerged(epic: EpicRow, project: ProjectRow, pr: PullRequest): Promise<void> {
     const { db, events, github, runner } = this.#d
-    await db.transaction(async (tx) => {
+    const recorded = await db.transaction(async (tx) => {
+      const [locked] = await tx.select({ reviewState: epics.reviewState }).from(epics).where(eq(epics.id, epic.id)).for('update')
+      if (!locked || locked.reviewState === 'merged') return false
       await tx.update(epics).set({ reviewState: 'merged', mergeCommitSha: pr.mergeCommitSha, mergedAt: this.#now(), prHeadSha: pr.headSha, syncError: null, updatedAt: this.#now() }).where(eq(epics.id, epic.id))
       await endActiveRuns(tx, eq(runs.epicId, epic.id), { state: 'interrupted', error: 'The task\'s PR merged' }, this.#now())
       await appendAudit(tx, { projectId: project.id, actor: SERVER_ACTOR }, auditEvent('epic.pr', { epicId: epic.id, event: 'merged', pr: pr.number, mergeCommitSha: pr.mergeCommitSha }))
+      return true
     })
+    if (!recorded) return
     this.#attempts.clear(epic.id)
     this.#poll.clear(epic.id)
     this.#retry.clear(epic.id)

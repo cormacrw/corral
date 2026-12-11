@@ -21,6 +21,8 @@ import { reinsOverHttp, type ReinsLink } from '@corral/contracts/app-links'
 import type { Actor } from '@corral/core'
 import type { EmbeddedApp, StableAccess } from '@corral/stable/embed'
 import type { EmbeddedGateway, EmbeddedReins, Embeds } from './embeds.ts'
+import { PullRequestGuides } from './pull-request-guides.ts'
+import { RepoCatalog } from './setup.ts'
 import { Transcripts } from './transcripts.ts'
 
 export interface ServiceOptions {
@@ -61,6 +63,9 @@ export interface ServiceOptions {
 export type Services = Omit<AppDeps, 'db' | 'events' | 'actor'> & {
   github: GitHubClient
   stableLink: StableAppClient | null
+  repos: RepoCatalog
+  guides: PullRequestGuides
+  inboxMessages: InboxMessages
   // The MCP gateway for agents outside Corral, served at /mcp (D37) when
   // it's embedded; on its own (apps/mcp-svc) otherwise
   gateway: EmbeddedGateway | null
@@ -97,6 +102,8 @@ export function createServices(options: ServiceOptions, owner: Actor): Services 
     toolbox.add({ kind: 'local', app: 'stable', tools: stableTools(runner.embedded.hub) })
     toolbox.follow(runner.embedded.hub, options.appToken ?? '')
   }
+  // Declared before `new Orchestrator` so `later(() => reins?.link)` cannot hit a TDZ
+  let reins: EmbeddedReins | null = null
   const orchestrator = new Orchestrator({
     db,
     events,
@@ -120,13 +127,15 @@ export function createServices(options: ServiceOptions, owner: Actor): Services 
   const { embeds = {} } = options
   if (!options.reins && !embeds.reins) throw new Error('Factory needs Reins: set CORRAL_REINS_URL, or run everything in one process with apps/demo-svc')
   // Juno gets every app's tools; Reins attaches to Stable as app `reins`
-  const reins: EmbeddedReins | null = options.reins ? null : embeds.reins?.({ db, events, actor: owner, toolbox, stable, factory: orchestrator.forReins, appToken: options.appToken, warmSeconds: options.warmSeconds, now: options.now }) ?? null
+  reins = options.reins ? null : embeds.reins?.({ db, events, actor: owner, toolbox, stable, factory: orchestrator.forReins, appToken: options.appToken, warmSeconds: options.warmSeconds, now: options.now }) ?? null
   // Library's tools join the toolbox, so runs and Juno read it (D38)
   const library = embeds.library?.({ db, toolbox, stable, syncMinutes: options.librarySyncMinutes ?? 15, now: options.now }) ?? null
-  new InboxMessages(db, events, runner, orchestrator.reins)
+  const repos = new RepoCatalog(db, runner)
+  const guides = new PullRequestGuides({ db, github, runner })
+  const inboxMessages = new InboxMessages(db, events, runner, orchestrator.reins)
   const mcp = new McpTokens({ db, toolbox, url: options.mcpUrl ?? null, ...(options.now && { now: options.now }) })
   const gateway = embeds.gateway?.({ toolbox, auth: mcp }) ?? null
-  return { runner, stableLink, reins, library, orchestrator, blobs, transcripts, github, releaseNotes, mcp, gateway, performance: new PerformanceSamples(db, options.slowRequestMs) }
+  return { runner, stableLink, reins, library, orchestrator, blobs, transcripts, github, releaseNotes, repos, guides, inboxMessages, mcp, gateway, performance: new PerformanceSamples(db, options.slowRequestMs) }
 }
 
 // A link whose other end is built after the orchestrator that holds it

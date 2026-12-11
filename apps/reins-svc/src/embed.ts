@@ -1,7 +1,7 @@
 import type { AppToolbox } from '@corral/app-tools'
 import { REINS_APP, type FactoryLink, type ReinsLink } from '@corral/contracts/app-links'
 import type { RunEvent } from '@corral/contracts'
-import type { Actor } from '@corral/core'
+import { isUuid, type Actor } from '@corral/core'
 import type { Database } from '@corral/db'
 import { AGENT_CONTRACT } from '@corral/stable/agent-contract'
 import { attachToStable, type EmbeddedApp, type StableAccess } from '@corral/stable/embed'
@@ -62,7 +62,8 @@ export function embedReins(context: ReinsEmbedContext): EmbeddedReins {
     },
     turnHandled: (turnId, type) => reins.turns.handled(turnId, type),
     async turnEvents(turnId) {
-      const turn = await reins.turns.find(turnId).catch(() => null)
+      if (!isUuid(turnId)) return null
+      const turn = await reins.turns.find(turnId)
       return turn ? turn.events as RunEvent[] : null
     }
   }

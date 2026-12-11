@@ -1,4 +1,5 @@
 import type { LibrarySource, LibraryStagedItem } from '@corral/contracts'
+import { clip } from '@corral/core'
 import { schema, type Database } from '@corral/db'
 import { and, asc, count, desc, eq, inArray } from 'drizzle-orm'
 import { createHash } from 'node:crypto'
@@ -41,8 +42,20 @@ interface SourceKind {
 const FIRST_SYNC_PRS = 30
 const BODY_CHARS = 8000
 const MAX_FILES = 300
+const MAX_PR_PAGES = 5
+const FILE_FETCH_CONCURRENCY = 4
 
-const clip = (text: string | null | undefined, chars: number) => !text ? '' : text.length > chars ? `${text.slice(0, chars)}…` : text
+async function mapLimit<T, R>(list: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(list.length)
+  let next = 0
+  await Promise.all(Array.from({ length: Math.min(limit, list.length) }, async () => {
+    while (next < list.length) {
+      const index = next++
+      results[index] = await fn(list[index]!)
+    }
+  }))
+  return results
+}
 
 interface GitHubPull {
   number: number
@@ -65,26 +78,35 @@ interface GitHubPull {
 const githubPrs: SourceKind = {
   async sync({ repository, cursor, github }) {
     const since = typeof cursor?.updatedAt === 'string' ? cursor.updatedAt : null
-    const pulls = await github.read(`repos/${repository}/pulls?state=all&sort=updated&direction=desc&per_page=${since ? 100 : FIRST_SYNC_PRS}`) as GitHubPull[]
-    const changed = pulls.filter(pull => !since || pull.updated_at > since)
-    const staged: StagedInput[] = []
-    for (const pull of changed) {
+    const pulls: GitHubPull[] = []
+    const perPage = since ? 100 : FIRST_SYNC_PRS
+    const maxPages = since ? MAX_PR_PAGES : 1
+    for (let page = 1; page <= maxPages; page++) {
+      const query = `repos/${repository}/pulls?state=all&sort=updated&direction=desc&per_page=${perPage}${page > 1 ? `&page=${page}` : ''}`
+      const batch = await github.read(query) as GitHubPull[]
+      pulls.push(...batch)
+      // Stop once we pass `since` or reach the last page (use `>=` so PRs updated within the same second aren't dropped)
+      if (batch.length < perPage || (since && batch.at(-1)!.updated_at < since)) break
+    }
+    const changed = pulls.filter(pull => !since || pull.updated_at >= since)
+    const staged = await mapLimit(changed, FILE_FETCH_CONCURRENCY, async (pull): Promise<StagedInput> => {
+      // One PR whose files can't be listed is staged without them, not the whole sync failed
       const files = await github.read(`repos/${repository}/pulls/${pull.number}/files?per_page=100`).catch(() => []) as { filename: string, status: string }[]
       const state = pull.merged_at ? 'merged' : pull.state
-      staged.push({
+      return {
         externalId: `pr#${pull.number}`,
         kind: 'pull_request',
         title: `#${pull.number} ${pull.title}`,
         url: pull.html_url,
         state,
         payload: {
-          number: pull.number, title: pull.title, body: clip(pull.body, BODY_CHARS), state, draft: pull.draft ?? false,
+          number: pull.number, title: pull.title, body: pull.body ? clip(pull.body, BODY_CHARS) : '', state, draft: pull.draft ?? false,
           author: pull.user?.login ?? null, head: pull.head.ref, base: pull.base.ref, labels: (pull.labels ?? []).map(label => label.name),
           createdAt: pull.created_at, mergedAt: pull.merged_at, closedAt: pull.closed_at,
           files: files.slice(0, MAX_FILES).map(file => `${file.status} ${file.filename}`)
         }
-      })
-    }
+      }
+    })
     const newest = pulls.reduce<string | null>((latest, pull) => !latest || pull.updated_at > latest ? pull.updated_at : latest, since)
     return { items: staged, cursor: { updatedAt: newest } }
   }
@@ -105,7 +127,19 @@ const code: SourceKind = {
         items: [{ externalId: `code@${head.sha}`, kind: 'code_snapshot', title: `${branch} at ${head.sha.slice(0, 7)}: survey the repository`, url: head.html_url, state: null, payload: { sha: head.sha, branch, message: head.commit.message.split('\n')[0] } }]
       }
     }
-    const compare = await github.read(`repos/${repository}/compare/${previous}...${head.sha}`) as { html_url: string, commits: GitHubCommit[], files?: { filename: string, status: string, additions: number, deletions: number }[] }
+    let compare: { html_url: string, commits: GitHubCommit[], files?: { filename: string, status: string, additions: number, deletions: number }[] }
+    try {
+      compare = await github.read(`repos/${repository}/compare/${previous}...${head.sha}`) as typeof compare
+    } catch (error) {
+      // Force-push or history rewrite dropped `previous`: fall back to a fresh snapshot
+      if (error instanceof Error && /\b404\b/.test(error.message)) {
+        return {
+          cursor: { sha: head.sha },
+          items: [{ externalId: `code@${head.sha}`, kind: 'code_snapshot', title: `${branch} at ${head.sha.slice(0, 7)}: survey the repository`, url: head.html_url, state: null, payload: { sha: head.sha, branch, message: head.commit.message.split('\n')[0] } }]
+        }
+      }
+      throw error
+    }
     return {
       cursor: { sha: head.sha },
       items: [{
@@ -154,12 +188,17 @@ export class Sources {
   async #project(repository: string): Promise<string> {
     const [existing] = await this.#db.select({ key: projects.key }).from(projects).where(eq(projects.repository, repository))
     if (existing) return existing.key
-    const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '')
+    const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'project'
     const name = repository.split('/')[1]!
-    const [taken] = await this.#db.select({ key: projects.key }).from(projects).where(eq(projects.key, slug(name)))
-    const key = taken ? slug(repository.replace('/', '-')) : slug(name)
-    await this.#db.insert(projects).values({ key, repository, name }).onConflictDoNothing()
-    return key
+    const base = slug(name)
+    const fallback = slug(repository.replace('/', '-'))
+    for (const candidate of [base, fallback, `${fallback}-${hash(repository).slice(0, 6)}`]) {
+      const inserted = await this.#db.insert(projects).values({ key: candidate, repository, name }).onConflictDoNothing().returning({ key: projects.key })
+      if (inserted[0]) return inserted[0].key
+      const [now] = await this.#db.select({ key: projects.key }).from(projects).where(eq(projects.repository, repository))
+      if (now) return now.key
+    }
+    throw new LibraryError(`Could not assign a project key for ${repository}`)
   }
 
   // The project a repository's pages are filed under
@@ -168,21 +207,30 @@ export class Sources {
     return row?.key ?? null
   }
 
+  async projectsOf(repositories: string[]): Promise<Map<string, string | null>> {
+    if (!repositories.length) return new Map()
+    const rows = await this.#db.select({ repository: projects.repository, key: projects.key }).from(projects).where(inArray(projects.repository, repositories))
+    return new Map(rows.map(row => [row.repository, row.key]))
+  }
+
   async remove(id: string): Promise<void> {
     const removed = await this.#db.delete(sources).where(eq(sources.id, id)).returning({ id: sources.id })
     if (!removed.length) throw new LibraryError('No such source')
   }
 
   async list(): Promise<LibrarySource[]> {
-    const rows = await this.#db.select().from(sources).orderBy(asc(sources.repository), asc(sources.kind))
-    const counts = await this.#db.select({ sourceId: items.sourceId, status: items.status, n: count() }).from(items).groupBy(items.sourceId, items.status)
+    const [rows, counts] = await Promise.all([
+      this.#db.select().from(sources).orderBy(asc(sources.repository), asc(sources.kind)),
+      this.#db.select({ sourceId: items.sourceId, status: items.status, n: count() }).from(items).groupBy(items.sourceId, items.status)
+    ])
+    const countMap = new Map(counts.map(c => [`${c.sourceId}:${c.status}`, c.n]))
     return rows.map(row => ({
       id: row.id, kind: row.kind, repository: row.repository, branch: row.branch,
       lastSyncedAt: row.lastSyncedAt?.toISOString() ?? null, lastError: row.lastError,
       items: {
-        pending: counts.find(c => c.sourceId === row.id && c.status === 'pending')?.n ?? 0,
-        absorbed: counts.find(c => c.sourceId === row.id && c.status === 'absorbed')?.n ?? 0,
-        discarded: counts.find(c => c.sourceId === row.id && c.status === 'discarded')?.n ?? 0
+        pending: countMap.get(`${row.id}:pending`) ?? 0,
+        absorbed: countMap.get(`${row.id}:absorbed`) ?? 0,
+        discarded: countMap.get(`${row.id}:discarded`) ?? 0
       }
     }))
   }
@@ -206,16 +254,23 @@ export class Sources {
   // Idempotent: an item already staged with the same content stays as it is;
   // one whose content changed goes back to pending
   async stage(sourceId: string, inputs: StagedInput[]): Promise<number> {
+    if (!inputs.length) return 0
+    const existingRows = await this.#db.select({ id: items.id, externalId: items.externalId, contentHash: items.contentHash })
+      .from(items).where(and(eq(items.sourceId, sourceId), inArray(items.externalId, inputs.map(i => i.externalId))))
+    const existingByExt = new Map(existingRows.map(row => [row.externalId, row]))
+    const now = this.#now()
+    const toInsert: (typeof items.$inferInsert)[] = []
     let staged = 0
     for (const input of inputs) {
       const contentHash = hash(input.payload)
-      const [existing] = await this.#db.select({ id: items.id, contentHash: items.contentHash }).from(items).where(and(eq(items.sourceId, sourceId), eq(items.externalId, input.externalId)))
+      const existing = existingByExt.get(input.externalId)
       if (existing?.contentHash === contentHash) continue
-      const fields = { kind: input.kind, title: input.title, url: input.url, state: input.state, payload: input.payload, contentHash, status: 'pending' as const, note: null, stagedAt: this.#now(), processedAt: null }
+      const fields = { kind: input.kind, title: input.title, url: input.url, state: input.state, payload: input.payload, contentHash, status: 'pending' as const, note: null, stagedAt: now, processedAt: null }
       if (existing) await this.#db.update(items).set(fields).where(eq(items.id, existing.id))
-      else await this.#db.insert(items).values({ sourceId, externalId: input.externalId, ...fields })
+      else toInsert.push({ sourceId, externalId: input.externalId, ...fields })
       staged++
     }
+    if (toInsert.length) await this.#db.insert(items).values(toInsert)
     return staged
   }
 

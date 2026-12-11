@@ -1,6 +1,21 @@
 import { Hono } from 'hono'
-import { createHash } from 'node:crypto'
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
+
+// Extracts the token from an RFC 7235 Bearer header (case-insensitive scheme)
+export function parseBearerHeader(header: string | undefined | null): string | null {
+  if (!header) return null
+  const match = /^Bearer\s+(.+)$/i.exec(header)
+  return match ? match[1]!.trim() || null : null
+}
+
+// Compares an Authorization header's Bearer token against a shared secret in constant time
+export function bearerTokenMatches(header: string | undefined | null, token: string): boolean {
+  const bearer = parseBearerHeader(header)
+  if (!bearer) return false
+  const digest = (value: string) => createHash('sha256').update(value).digest()
+  return timingSafeEqual(digest(bearer), digest(token))
+}
 
 // The agent tools each app in Corral offers the Plan agent (D35). An app
 // publishes a catalogue: each tool's name, description, input as JSON Schema,
@@ -100,7 +115,9 @@ export interface AppTool<Input extends z.ZodObject = z.ZodObject> {
 }
 
 export function defineTool<Input extends z.ZodObject>(tool: AppTool<Input>): AppTool {
+  if (!APP_TOOL_NAME.test(tool.name)) throw new Error(`Tool name must be snake_case, got "${tool.name}"`)
   if (!TOOLSET_NAME.test(tool.toolset)) throw new Error(`${tool.name}'s toolset must be <app>.<area>, got "${tool.toolset}"`)
+  if (tool.confirm === 'maybe' && !tool.card) throw new Error(`${tool.name} has confirm: "maybe" and requires a card() handler`)
   return tool as unknown as AppTool
 }
 
@@ -190,11 +207,19 @@ export function appToolRoutes(app: string, tools: readonly AppTool[] | (() => re
   const list = typeof tools === 'function' ? tools : () => tools
   const routes = new Hono()
   routes.use('*', async (context, next) => {
-    if (!token || context.req.header('authorization') !== `Bearer ${token}`) return context.json({ error: 'unauthorized' }, 401)
+    if (!token || !bearerTokenMatches(context.req.header('authorization'), token)) return context.json({ error: 'unauthorized' }, 401)
     await next()
   })
   routes.get('/', context => context.json({ app, tools: list().map(tool => toolSpec(app, tool)) }))
-  routes.post('/call', async context => context.json(await callTool(list(), await context.req.json() as AppToolCall, hooks)))
+  routes.post('/call', async (context) => {
+    let body: AppToolCall
+    try {
+      body = await context.req.json() as AppToolCall
+    } catch {
+      return context.json<AppToolOutcome>({ ok: false, error: 'Invalid JSON body' }, 400)
+    }
+    return context.json(await callTool(list(), body, hooks))
+  })
   return routes
 }
 
@@ -224,6 +249,9 @@ export type ToolSource =
   | { kind: 'remote', app: string, url: string, token: string }
 
 const CATALOGUE_TTL_MS = 60_000
+// A catalogue missing an app that didn't answer is kept briefly, so a down
+// app isn't waited on for every lookup but is tried again soon
+const PARTIAL_CATALOGUE_TTL_MS = 10_000
 const REMOTE_TIMEOUT_MS = 120_000
 
 // Every app's tools, for whoever offers them to an agent. Its sources are the
@@ -235,7 +263,8 @@ export class AppToolbox {
   #sources: ToolSource[]
   #registered: ToolSource[] = []
   #registeredKey = '[]'
-  #cache: { at: number, specs: AppToolSpec[] } | null = null
+  #cache: { at: number, ttl: number, specs: AppToolSpec[] } | null = null
+  #loading: { generation: number, promise: Promise<AppToolSpec[]> } | null = null
   // Counts source changes, so a listing started before one isn't cached after it
   #generation = 0
 
@@ -271,15 +300,27 @@ export class AppToolbox {
   }
 
   async specs(): Promise<AppToolSpec[]> {
-    if (this.#cache && Date.now() - this.#cache.at < CATALOGUE_TTL_MS) return this.#cache.specs
+    if (this.#cache && Date.now() - this.#cache.at < this.#cache.ttl) return this.#cache.specs
     const generation = this.#generation
-    const lists = await Promise.all(this.#all().map(source => this.#catalogue(source).catch((error: unknown) => {
-      console.warn(`${source.app}'s agent tools are unavailable: ${error instanceof Error ? error.message : String(error)}`)
-      return []
-    })))
-    const specs = lists.flat()
-    if (generation === this.#generation) this.#cache = { at: Date.now(), specs }
-    return specs
+    if (this.#loading?.generation === generation) return this.#loading.promise
+    const promise = (async () => {
+      let partial = false
+      const lists = await Promise.all(this.#all().map(source => this.#catalogue(source).catch((error: unknown) => {
+        partial = true
+        console.warn(`${source.app}'s agent tools are unavailable: ${error instanceof Error ? error.message : String(error)}`)
+        return []
+      })))
+      const specs = lists.flat()
+      if (generation === this.#generation) this.#cache = { at: Date.now(), ttl: partial ? PARTIAL_CATALOGUE_TTL_MS : CATALOGUE_TTL_MS, specs }
+      return specs
+    })()
+    const entry = { generation, promise }
+    this.#loading = entry
+    try {
+      return await promise
+    } finally {
+      if (this.#loading === entry) this.#loading = null
+    }
   }
 
   // Every toolset on offer, for a caller given all of them (Reins' Juno)
@@ -298,14 +339,18 @@ export class AppToolbox {
     if (!spec || !source) return { ok: false, error: `No tool named ${name}` }
     const call: AppToolCall = { tool: name, input, context, confirmed, ...(prepared !== undefined && { prepared }) }
     if (source.kind === 'local') return callTool(source.tools, call, source.hooks)
-    const response = await fetch(new URL('/api/agent-tools/call', source.url), {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'authorization': `Bearer ${source.token}` },
-      body: JSON.stringify(call),
-      signal: AbortSignal.timeout(REMOTE_TIMEOUT_MS)
-    })
-    if (!response.ok) return { ok: false, error: `${spec.app} refused the call (${response.status})` }
-    return await response.json() as AppToolOutcome
+    try {
+      const response = await fetch(new URL('/api/agent-tools/call', source.url), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'authorization': `Bearer ${source.token}` },
+        body: JSON.stringify(call),
+        signal: AbortSignal.timeout(REMOTE_TIMEOUT_MS)
+      })
+      if (!response.ok) return { ok: false, error: `${spec.app} refused the call (${response.status})` }
+      return await response.json() as AppToolOutcome
+    } catch (error) {
+      return { ok: false, error: `${spec.app} could not answer the call: ${error instanceof Error ? error.message : String(error)}` }
+    }
   }
 
   async #catalogue(source: ToolSource): Promise<AppToolSpec[]> {

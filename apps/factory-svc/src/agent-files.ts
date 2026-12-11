@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { readProjectAttachment, type MediaUpload } from './attachments.ts'
 import type { BlobStore } from './blob-store.ts'
 import { DesignNotFound, readDesign } from './designs.ts'
-import { ToolError } from './tool-error.ts'
+import { ToolError } from './errors.ts'
 
 // The files agents attach and read through their tools, for every role
 
@@ -19,17 +19,12 @@ export function parseEvidence(input: unknown): EvidenceInput {
   return parsed.data
 }
 
-// The PM's attach_evidence also names the task, or none for its own chat
-export function readEvidenceInput(input: unknown): { evidence: EvidenceInput, taskRef?: string | undefined, project?: string | undefined } {
-  const { taskRef, project, ...fields } = z.looseObject({ taskRef: z.string().optional(), project: z.string().optional() }).parse(input)
-  return { evidence: parseEvidence(fields), taskRef, project }
-}
-
 export async function attachEvidence(db: Database, blobs: BlobStore, to: { runId: string, task: TaskRow | null }, input: EvidenceInput): Promise<{ id: string, sha256?: string }> {
   const { task } = to
   if (input.criterionId) {
+    if (!task) throw new ToolError('Cannot attach criterion evidence without a task')
     const [criterion] = await db.select({ id: acceptanceCriteria.id }).from(acceptanceCriteria)
-      .where(and(eq(acceptanceCriteria.id, input.criterionId), eq(acceptanceCriteria.taskId, task!.id)))
+      .where(and(eq(acceptanceCriteria.id, input.criterionId), eq(acceptanceCriteria.taskId, task.id)))
     if (!criterion) throw new ToolError(`${input.criterionId} isn't one of this task's acceptance criteria`)
   }
   const row = { taskId: task?.id ?? null, criterionId: input.criterionId, runId: to.runId, round: task?.reviewRounds ?? 0, kind: input.kind }

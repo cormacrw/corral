@@ -1,5 +1,6 @@
 import { printReady, shortenHome } from '@corral/contracts/banner'
 import { loadConfig, startFactory } from './factory/index.ts'
+import { ToolServer } from './factory/mcp.ts'
 import { agentCapability } from './stable/agent/index.ts'
 import { StableConnection } from './stable/connection.ts'
 import { Credentials } from './stable/credential.ts'
@@ -41,13 +42,16 @@ const connection = new StableConnection(config.stableUrl, { runnerId, name: conf
   }
 }, credentials, new UpdateStatus(config.dataDir, config.buildSha, config.autoUpdate))
 
+const toolServer = new ToolServer()
+await toolServer.start()
+
 const apps = [
-  await startFactory(connection, config, runtimes),
+  await startFactory(connection, config, runtimes, toolServer),
   // Reins, the agent for all of Corral (docs/reins.md): its turns need no runner code of its own
-  await agentCapability('reins', { connection, config, runtimes }),
+  await agentCapability('reins', { connection, config, runtimes, toolServer }),
   // Library, the living documentation store (docs/library.md): its librarian's
   // turns and GitHub reads, with no runner code of its own either
-  await agentCapability('library', { connection, config, runtimes })
+  await agentCapability('library', { connection, config, runtimes, toolServer })
 ]
 connection.start()
 
@@ -55,12 +59,15 @@ connection.start()
 // hears its runs were interrupted (PRD §9.3)
 let shuttingDown = false
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-  process.once(signal, () => {
+  process.on(signal, () => {
     if (shuttingDown) process.exit(1)
     shuttingDown = true
-    void Promise.all(apps.map(app => app.shutdown())).finally(() => {
-      connection.close()
-      process.exit(0)
-    })
+    void Promise.allSettled(apps.map(app => app.shutdown()))
+      .then(() => toolServer.close())
+      .finally(() => {
+        connection.close()
+        // Let the close frame flush before exiting
+        setTimeout(() => process.exit(0), 50).unref()
+      })
   })
 }

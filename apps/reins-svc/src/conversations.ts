@@ -128,8 +128,12 @@ export class Conversations {
   // Approving its plan closes the conversation; a new message reopens it.
   // Factory says so once the approval has committed (D36).
   async planApproved(conversationId: string): Promise<void> {
-    await this.#d.db.update(conversations).set({ closedAt: this.#d.now() }).where(and(eq(conversations.id, conversationId), isNull(conversations.closedAt)))
-    await this.publish(conversationId)
+    const now = this.#d.now()
+    const [updated] = await this.#d.db.update(conversations)
+      .set({ closedAt: now, updatedAt: now, unread: false })
+      .where(and(eq(conversations.id, conversationId), isNull(conversations.closedAt))).returning()
+    const row = updated ?? await findConversation(this.#d.db, conversationId).catch(() => null)
+    if (row) this.#d.events.publish({ type: 'plan.session', session: await this.toSession(row) })
   }
 
   // Factory changed its plan (discarded it): the conversation's state follows
@@ -186,14 +190,19 @@ export class Conversations {
     })
     if (!created) return this.#retryStart(await findConversation(db, input.id!), projectId)
     const { conversation, message } = created
-    this.#pendingTurns.add(conversation.id)
     const detail = await this.get(conversation.id)
-    this.#d.events.publish({ type: 'plan.session', session: detail })
+    const session: PlanSession = {
+      id: detail.id, parentSessionId: detail.parentSessionId ?? null, projectId: detail.projectId, title: detail.title,
+      runtime: detail.runtime, preview: detail.preview, unread: detail.unread, closed: detail.closed,
+      status: detail.status, activeRunId: detail.activeRunId, createdAt: detail.createdAt, updatedAt: detail.updatedAt
+    }
+    this.#d.events.publish({ type: 'plan.session', session })
     this.messageSaved(message)
+    this.#pendingTurns.add(conversation.id)
     // Leave the response independent of runner work, including synchronous
     // failures. The durable message remains the turn's record.
     setImmediate(() => {
-      void this.#queueInitialTurn(conversation, project, sender ? threadText(sender, text) : text, attached)
+      void this.#queueInitialTurn(conversation, project, sender ? threadText(sender, text) : text, attached, message.id)
         .catch(error => console.error(`Recording a failed turn for ${conversation.id} failed`, error))
         .finally(() => this.#pendingTurns.delete(conversation.id))
       if (!input.title) void this.#generateTitle(conversation.id, fallback, runtime, { text, attachedTask: attached })
@@ -220,7 +229,7 @@ export class Conversations {
     if (created.message) this.messageSaved(created.message)
     else await this.publish(created.conversation.id)
     const attached = input.taskRef ? await this.#attached(project, input.taskRef).catch(() => input.taskRef!) : null
-    await this.#queueInitialTurn(created.conversation, project, input.text, attached)
+    await this.#queueInitialTurn(created.conversation, project, input.text, attached, created.message?.id ?? null)
     return { id: input.id, created: true }
   }
 
@@ -229,11 +238,12 @@ export class Conversations {
     return this.get(conversation.id)
   }
 
-  async #queueInitialTurn(conversation: ConversationRow, project: ProjectRow | null, text: string, attached: string | null): Promise<void> {
+  async #queueInitialTurn(conversation: ConversationRow, project: ProjectRow | null, text: string, attached: string | null, messageId: string | null): Promise<void> {
     try {
-      await this.#turn(conversation, project, { text, attributed: text, attached, fresh: true })
+      await this.#turn(conversation, project, { text, attributed: text, attached, fresh: true, messageId })
     } catch (error) {
-      if ((await findConversation(this.#d.db, conversation.id)).closedAt) return
+      const current = await findConversation(this.#d.db, conversation.id).catch(() => null)
+      if (!current || current.closedAt) return
       await this.post(conversation.id, { role: 'pm', kind: 'error', text: `Could not queue the turn: ${errorText(error)}` }, { unread: true })
     }
   }
@@ -258,12 +268,14 @@ export class Conversations {
   // an agent session ID only resumes on the vendor that made it (D18)
   async setRuntime(conversationId: string, runtime: AgentRuntime): Promise<PlanSession> {
     const { db } = this.#d
-    const conversation = await findConversation(db, conversationId)
-    if (conversation.runtime !== runtime) {
-      const [message] = await db.select({ id: messages.id }).from(messages).where(eq(messages.sessionId, conversationId)).limit(1)
+    await db.transaction(async (tx) => {
+      const [conversation] = await tx.select().from(conversations).where(eq(conversations.id, conversationId)).for('update')
+      if (!conversation) throw notFound()
+      if (conversation.runtime === runtime) return
+      const [message] = await tx.select({ id: messages.id }).from(messages).where(eq(messages.sessionId, conversationId)).limit(1)
       if (message || conversation.agentSessionId) throw new ApiFailure(409, { code: 'conflict', constraint: 'plan_session_runtime_locked' })
-      await db.update(conversations).set({ runtime, updatedAt: new Date() }).where(eq(conversations.id, conversationId))
-    }
+      await tx.update(conversations).set({ runtime, updatedAt: this.#d.now() }).where(eq(conversations.id, conversationId))
+    })
     return this.publish(conversationId)
   }
 
@@ -275,7 +287,7 @@ export class Conversations {
     const conversation = await findConversation(db, conversationId)
     const project = await this.#project(conversation.projectId)
     if (conversation.projectId && !project) throw notFound()
-    await this.assertTurnPossible()
+    await this.assertTurnPossible(conversation.runtime as AgentRuntime)
     // One turn at a time per conversation; others aren't held back (D9, D13)
     if (await this.#d.turns.live(conversationId) || this.#pendingTurns.has(conversationId)) throw new ApiFailure(409, { code: 'conflict', constraint: 'pm_turn_in_progress' })
 
@@ -286,9 +298,17 @@ export class Conversations {
     const text = input.text || `Refine ${attached}`
     const pending = (await conversationState(db, conversation)).attention
     const sender = input.senderSessionId ? await findConversation(db, input.senderSessionId) : null
-    const message = await insertMessage(db, conversationId, { role: sender ? 'thread' : 'human', kind: 'message', text }, { senderSessionId: sender?.id ?? null, senderTitle: sender?.title ?? null })
-    // A new message reopens a conversation closed by approving its plan
-    await db.update(conversations).set({ updatedAt: new Date(), unread: false, closedAt: null }).where(eq(conversations.id, conversationId))
+    const now = this.#d.now()
+    const message = await db.transaction(async (tx) => {
+      const [current] = await tx.select({ id: conversations.id }).from(conversations).where(eq(conversations.id, conversationId)).for('update')
+      if (!current) throw notFound()
+      const [active] = await tx.select({ id: turns.id }).from(turns).where(and(eq(turns.conversationId, conversationId), ne(turns.state, 'ended'))).limit(1)
+      if (active) throw new ApiFailure(409, { code: 'conflict', constraint: 'pm_turn_in_progress' })
+      const saved = await insertMessage(tx, conversationId, { role: sender ? 'thread' : 'human', kind: 'message', text }, { senderSessionId: sender?.id ?? null, senderTitle: sender?.title ?? null })
+      // A new message reopens a conversation closed by approving its plan
+      await tx.update(conversations).set({ updatedAt: now, unread: false, closedAt: null }).where(eq(conversations.id, conversationId))
+      return saved
+    })
     this.messageSaved(message)
     // A human's answer may release a stopped task in Factory (D11)
     if (actor.kind === 'human') {
@@ -297,29 +317,31 @@ export class Conversations {
     }
 
     // Warm agent sessions do not replay database history. Include the saved
-    // confirmation ledger in full, plus notices since the preceding input.
+    // confirmation ledger (capped to recent entries), plus notices since the preceding input.
     // The current input is already saved, so notices racing this query remain
     // after its timestamp and are delivered with the next turn.
-    const results = await db.select().from(messages)
+    const results = (await db.select().from(messages)
       .where(and(eq(messages.sessionId, conversationId), or(
         eq(messages.kind, 'action_result'),
         and(eq(messages.kind, 'notification'), lte(messages.createdAt, message.createdAt), previousInput ? gt(messages.createdAt, previousInput.createdAt) : undefined)
       )))
-      .orderBy(asc(messages.createdAt))
+      .orderBy(desc(messages.createdAt), desc(messages.id))
+      .limit(50)).reverse()
     const attributedText = sender ? threadText(sender, text) : text
     const turnText = results.length ? `${attributedText}\n\nRecorded tool results and thread notifications:\n${results.map(r => r.role === 'thread' ? threadText({ id: r.senderSessionId ?? 'removed', title: r.senderTitle ?? 'Removed thread' }, r.text) : r.text).join('\n')}` : attributedText
-    await this.#turn(conversation, project, { text: turnText, attributed: attributedText, attached, fresh: conversation.agentSessionId === null })
+    await this.#turn(conversation, project, { text: turnText, attributed: attributedText, attached, fresh: conversation.agentSessionId === null, messageId: message.id })
     return toMessage(message)
   }
 
   // A turn for the message `text`. A lost agent session is reseeded with the
   // conversation so far and the message as sent (`attributed`), without the
   // notices a warm session gets.
-  async #turn(conversation: ConversationRow, project: ProjectRow | null, turn: { text: string, attributed: string, attached: string | null, fresh: boolean }): Promise<void> {
+  async #turn(conversation: ConversationRow, project: ProjectRow | null, turn: { text: string, attributed: string, attached: string | null, fresh: boolean, messageId: string | null }): Promise<void> {
     const { db } = this.#d
     const about = { attachedTask: turn.attached, projectName: project?.name ?? null, prefix: project?.prefix ?? null }
     const prompt = pmPrompt({ ...about, text: turn.text, fresh: turn.fresh })
-    const fallbackPrompt = pmFallbackPrompt({ ...about, text: turn.attributed, history: await this.#history(conversation.id) })
+    const history = (await this.#history(conversation.id)).filter(m => m.id !== turn.messageId)
+    const fallbackPrompt = pmFallbackPrompt({ ...about, text: turn.attributed, history })
     const agent = await ensureAgent(db)
     const queued = await db.transaction(async (tx) => {
       // A delayed first turn must not start after close: queueing and closing
@@ -327,6 +349,8 @@ export class Conversations {
       const [current] = await tx.select({ closedAt: conversations.closedAt, runtime: conversations.runtime }).from(conversations).where(eq(conversations.id, conversation.id)).for('update')
       if (!current) throw notFound()
       if (current.closedAt) throw new ApiFailure(409, { code: 'conflict', constraint: 'plan_session_closed' })
+      const [active] = await tx.select({ id: turns.id }).from(turns).where(and(eq(turns.conversationId, conversation.id), ne(turns.state, 'ended'))).limit(1)
+      if (active) throw new ApiFailure(409, { code: 'conflict', constraint: 'pm_turn_in_progress' })
       return this.#d.turns.queueIn(tx, conversation.id, { runtime: current.runtime, model: agent.model, prompt, fallbackPrompt })
     })
     await this.publish(conversation.id, queued.id)
@@ -361,31 +385,34 @@ export class Conversations {
     // Every finished turn (reply, question or plan) waits for the human to read it
     await touchConversation(db, conversationId, { unread: true })
     await this.publish(conversationId, null)
-    await this.notifyParent(conversationId, turn.id, false, Boolean(outcome.error) && !reply)
+    if (!outcome.stopped) await this.notifyParent(conversationId, turn.id, false, Boolean(outcome.error) && !reply)
   }
 
   // A child thread's turn ended: its parent hears, once per turn, without
   // starting a turn of its own (D30)
   async notifyParent(conversationId: string, turnId: string, stopped = false, error = false): Promise<void> {
     const { db } = this.#d
-    const child = await findConversation(db, conversationId)
-    if (!child.parentSessionId) return
+    const child = await findConversation(db, conversationId).catch(() => null)
+    if (!child?.parentSessionId) return
+    const parentId = child.parentSessionId
     const notification = await db.transaction(async (tx) => {
+      const [parent] = await tx.select({ id: conversations.id }).from(conversations).where(eq(conversations.id, parentId))
+      if (!parent) return null
       await tx.select({ id: turns.id }).from(turns).where(eq(turns.id, turnId)).for('update')
       const [existing] = await tx.select({ id: messages.id }).from(messages)
-        .where(and(eq(messages.sessionId, child.parentSessionId!), eq(messages.runId, turnId), eq(messages.kind, 'notification'))).limit(1)
+        .where(and(eq(messages.sessionId, parentId), eq(messages.runId, turnId), eq(messages.kind, 'notification'))).limit(1)
       if (existing) return null
-      const message = await insertMessage(tx, child.parentSessionId!, {
+      const message = await insertMessage(tx, parentId, {
         role: 'thread', kind: 'notification',
         text: `Thread “${child.title}” ${stopped ? 'was stopped' : `finished its turn${error ? ' with an error' : ''}`}.`
       }, { runId: turnId, senderSessionId: child.id, senderTitle: child.title })
       // Child activity isn't a new reply waiting for the human (D11)
-      await touchConversation(tx, child.parentSessionId!, { unread: false })
+      await touchConversation(tx, parentId, { unread: false })
       return message
     })
     if (notification) {
       this.messageSaved(notification)
-      await this.publish(child.parentSessionId)
+      await this.publish(parentId)
     }
   }
 
@@ -411,8 +438,8 @@ export class Conversations {
   }
 
   // The conversation so far, for reseeding a lost session (D9)
-  #history(conversationId: string): Promise<PmHistoryMessage[]> {
-    return this.#d.db.select().from(messages).where(eq(messages.sessionId, conversationId)).orderBy(asc(messages.createdAt))
+  #history(conversationId: string): Promise<(PmHistoryMessage & { id: string })[]> {
+    return this.#d.db.select().from(messages).where(eq(messages.sessionId, conversationId)).orderBy(asc(messages.createdAt), asc(messages.id))
   }
 }
 

@@ -32,7 +32,7 @@ export class RunSpool {
   close(): void {
     const stream = this.#stream
     this.#stream = null
-    if (stream) {
+    if (stream && !stream.closed && !stream.destroyed) {
       this.#closed = new Promise((resolve) => {
         stream.once('close', () => resolve())
         stream.end()

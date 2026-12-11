@@ -93,6 +93,7 @@ export const RUNNER_STALE_MS = RUNNER_HEARTBEAT_MS * 3
 
 // Messages for an app that isn't attached wait for it, up to this much
 const DETACHED_BUFFER_BYTES = 64 * 1024 * 1024
+const MAX_DETACHED_APPS = 32
 
 type Status = Omit<RunnerInfo, 'toolContractReason' | 'slotsInUse' | 'slotsInUseElsewhere' | 'apps'>
 
@@ -102,6 +103,9 @@ interface Runner {
   connection: number
   status: Status
   apps: Record<string, { toolContract: string, activeRuns: ActiveRun[] }>
+  // What apps sent while they reconciled this connection (a run.stop for a
+  // run they don't know), delivered right after the welcome
+  held?: { app: string, message: unknown }[]
 }
 
 interface App {
@@ -118,7 +122,7 @@ interface App {
 export class StableHub implements ToolRegistry {
   #runners = new Map<string, Runner>()
   #apps = new Map<string, App>()
-  #detached = new Map<string, { bytes: number, messages: { runnerId: string, message: unknown }[] }>()
+  #detached = new Map<string, { bytes: number, messages: { runnerId: string, message: unknown, bytes: number }[] }>()
   #listeners = new Set<(status: RunnerStatus) => void>()
   #toolListeners = new Set<(apps: RegisteredTools[]) => void>()
   #enroller: Enroller | null
@@ -144,7 +148,11 @@ export class StableHub implements ToolRegistry {
     const waiting = this.#detached.get(app)
     this.#detached.delete(app)
     for (const { runnerId, message } of waiting?.messages ?? []) {
-      if (peer.message(runnerId, message) === false) this.#hold(app, runnerId, message)
+      try {
+        if (peer.message(runnerId, message) === false) this.#hold(app, runnerId, message)
+      } catch (error) {
+        console.error(`${app} failed on a buffered message from ${runnerId}`, error)
+      }
     }
     for (const [id, runner] of this.#runners) {
       if (!runner.socket || !runner.status.online) continue
@@ -172,6 +180,7 @@ export class StableHub implements ToolRegistry {
         if (!attached()) return
         this.#apps.delete(app)
         if (entry.tools) this.#publishTools()
+        this.#publish()
       }
     }
   }
@@ -226,10 +235,22 @@ export class StableHub implements ToolRegistry {
   }
 
   #publish(): void {
-    for (const [name, app] of this.#apps) app.peer.status(this.status(name))
+    for (const [name, app] of this.#apps) {
+      try {
+        app.peer.status(this.status(name))
+      } catch (error) {
+        console.error(`${name} failed on status update`, error)
+      }
+    }
     if (this.#listeners.size) {
       const status = this.status()
-      for (const listener of this.#listeners) listener(status)
+      for (const listener of this.#listeners) {
+        try {
+          listener(status)
+        } catch (error) {
+          console.error('Status listener failed', error)
+        }
+      }
     }
   }
 
@@ -238,43 +259,57 @@ export class StableHub implements ToolRegistry {
   // Called by the WebSocket route for each new connection
   connect(socket: RunnerSocket, auth: RunnerAuth) {
     let runnerId: string | null = null
+    // Frames after hello wait for its reconciliation, so none overtake it;
+    // after that they're handled concurrently, so a slow app's heartbeat
+    // handling doesn't hold up a run's tool calls
+    let helloDone: Promise<void> | null = null
+    const processMessage = async (raw: string) => {
+      let decoded: unknown
+      try {
+        decoded = JSON.parse(raw)
+      } catch {
+        console.warn('Runner protocol error (runner → Stable, <invalid JSON>): Invalid JSON syntax')
+        return
+      }
+      const anyHello = anyHelloSchema.safeParse(decoded)
+      if (anyHello.success && anyHello.data.protocol !== STABLE_PROTOCOL_VERSION) {
+        if (auth.kind === 'machine' && auth.runnerId !== anyHello.data.runnerId) {
+          console.warn(`Runner ${anyHello.data.name} presented another machine's credential`)
+          socket.close(STABLE_CLOSE_CODES.token, 'Missing or invalid runner token')
+          return
+        }
+        this.#turnAway(anyHello.data)
+        socket.close(STABLE_CLOSE_CODES.protocol, JSON.stringify({ protocol: STABLE_PROTOCOL_VERSION, commit: this.commit } satisfies StableRefusal))
+        return
+      }
+      const parsed = runnerToStableSchema.safeParse(decoded)
+      if (!parsed.success) {
+        console.warn(`Runner protocol error (runner → Stable, ${protocolMessageType(decoded)}): ${parsed.error.message}`)
+        return
+      }
+      const message = parsed.data
+      if (message.type === 'hello') {
+        if (runnerId !== null) return
+        runnerId = message.runnerId
+        helloDone = this.#hello(socket, auth, message)
+        await helloDone
+        return
+      }
+      if (runnerId === null) return
+      await helloDone?.catch(() => undefined)
+      const runner = this.#runners.get(runnerId)
+      if (!runner || runner.socket !== socket || !runner.status.online) return
+      // One bad message must not take the connection or the process down
+      try {
+        await this.#handle(message, runnerId)
+      } catch (error) {
+        console.error(`Runner message ${message.type} failed`, error)
+      }
+    }
     return {
-      onMessage: async (raw: string) => {
-        let decoded: unknown
-        try {
-          decoded = JSON.parse(raw)
-        } catch {
-          console.warn('Runner protocol error (runner → Stable, <invalid JSON>): Invalid JSON syntax')
-          return
-        }
-        const anyHello = anyHelloSchema.safeParse(decoded)
-        if (anyHello.success && anyHello.data.protocol !== STABLE_PROTOCOL_VERSION) {
-          this.#turnAway(anyHello.data)
-          socket.close(STABLE_CLOSE_CODES.protocol, JSON.stringify({ protocol: STABLE_PROTOCOL_VERSION, commit: this.commit } satisfies StableRefusal))
-          return
-        }
-        const parsed = runnerToStableSchema.safeParse(decoded)
-        if (!parsed.success) {
-          console.warn(`Runner protocol error (runner → Stable, ${protocolMessageType(decoded)}): ${parsed.error.message}`)
-          return
-        }
-        const message = parsed.data
-        if (message.type === 'hello') {
-          if (runnerId) return
-          runnerId = message.runnerId
-          await this.#hello(socket, auth, message)
-          return
-        }
-        if (!runnerId || this.#runners.get(runnerId)?.socket !== socket) return
-        // One bad message must not take the connection or the process down
-        try {
-          await this.#handle(message, runnerId)
-        } catch (error) {
-          console.error(`Runner message ${message.type} failed`, error)
-        }
-      },
+      onMessage: (raw: string) => processMessage(raw).catch(error => console.error('Runner message failed', error)),
       onClose: () => {
-        if (!runnerId) return
+        if (runnerId === null) return
         const runner = this.#runners.get(runnerId)
         if (runner?.socket !== socket) return
         this.#disconnected(runnerId, runner)
@@ -317,6 +352,7 @@ export class StableHub implements ToolRegistry {
       socket,
       connection,
       apps,
+      held: [],
       status: {
         id: runnerId,
         name: message.name,
@@ -337,14 +373,26 @@ export class StableHub implements ToolRegistry {
       }
     }
     this.#runners.set(runnerId, runner)
-    // Nothing is sent to this runner until every app has reconciled what it
-    // says it runs: a newly assigned run isn't in that snapshot
-    await Promise.all([...this.#apps].map(([name, app]) =>
-      app.peer.runnerConnected(runnerId, apps[name]?.activeRuns ?? []).catch(error => console.error(`${name} could not reconcile runner ${message.name}`, error))))
-    if (this.#runners.get(runnerId) !== runner || runner.socket !== socket) return
+    // Nothing is sent to this runner until every app (including any that
+    // attached while reconciliation ran) has reconciled what it says it runs
+    const reconciledApps = new Set<App>()
+    while (true) {
+      const pending = [...this.#apps].filter(([, app]) => !reconciledApps.has(app))
+      if (pending.length === 0) break
+      for (const [, app] of pending) reconciledApps.add(app)
+      await Promise.all(pending.map(([name, app]) =>
+        app.peer.runnerConnected(runnerId, apps[name]?.activeRuns ?? []).catch(error => console.error(`${name} could not reconcile runner ${message.name}`, error))))
+      if (this.#runners.get(runnerId) !== runner || runner.socket !== socket) return
+    }
+    if ([...this.#apps].some(([name, app]) => toolContractReason(apps[name]?.toolContract, app.toolContract)) && !failedHere) {
+      runner.status.draining = true
+    }
     runner.status.online = true
     const reasons = Object.fromEntries([...this.#apps].map(([name, app]) => [name, { toolContractReason: toolContractReason(apps[name]?.toolContract, app.toolContract) }]))
     this.#send(runner, { type: 'welcome', runnerId, commit: this.commit, draining: runner.status.draining, updateRequested: runner.status.updateRequested, apps: reasons, ...(credential && { credential }) })
+    const held = runner.held ?? []
+    delete runner.held
+    for (const { app, message } of held) this.#send(runner, { type: 'app', app, message })
     this.#publish()
   }
 
@@ -437,13 +485,22 @@ export class StableHub implements ToolRegistry {
 
   #send(runner: Runner, message: StableToRunner): boolean {
     if (!runner.socket) return false
-    runner.socket.send(JSON.stringify(message))
-    return true
+    try {
+      runner.socket.send(JSON.stringify(message))
+      return true
+    } catch {
+      return false
+    }
   }
 
   #sendApp(app: string, runnerId: string, message: unknown): boolean {
     const runner = this.#runners.get(runnerId)
-    if (!runner?.socket || !runner.status.online) return false
+    if (!runner?.socket) return false
+    if (!runner.status.online) {
+      if (!runner.held) return false
+      runner.held.push({ app, message })
+      return true
+    }
     return this.#send(runner, { type: 'app', app, message })
   }
 
@@ -456,8 +513,8 @@ export class StableHub implements ToolRegistry {
           draining: failed ? false : runner.status.draining || message.draining,
           updateRequested: failed ? false : runner.status.updateRequested || message.updateRequested,
           activeRunCount: message.activeRunCount,
-          updateState: message.updateState,
-          updateError: message.updateError
+          ...(message.updateState !== undefined && { updateState: message.updateState }),
+          ...(message.updateError !== undefined && { updateError: message.updateError })
         })
         this.#publish()
         return
@@ -467,10 +524,10 @@ export class StableHub implements ToolRegistry {
         return
       case 'heartbeat': {
         runner.status.lastHeartbeatAt = new Date().toISOString()
-        for (const [name, runs] of Object.entries(message.apps)) {
-          const known = runner.apps[name]
-          if (known) known.activeRuns = runs
+        for (const [name, known] of Object.entries(runner.apps)) {
+          known.activeRuns = message.apps[name] ?? []
         }
+        runner.status.activeRunCount = Object.values(runner.apps).reduce((n, app) => n + app.activeRuns.length, 0)
         this.#publish()
         await Promise.all([...this.#apps].map(async ([name, app]) => {
           try {
@@ -491,13 +548,16 @@ export class StableHub implements ToolRegistry {
 
   // An app that's restarting hears what its runs said meanwhile
   #hold(app: string, runnerId: string, message: unknown): void {
+    if (!this.#detached.has(app) && this.#detached.size >= MAX_DETACHED_APPS) return
     const bytes = JSON.stringify(message).length
     const queue = this.#detached.get(app) ?? { bytes: 0, messages: [] }
-    queue.messages.push({ runnerId, message })
+    queue.messages.push({ runnerId, message, bytes })
     queue.bytes += bytes
-    while (queue.bytes > DETACHED_BUFFER_BYTES && queue.messages.length > 1) {
-      queue.bytes -= JSON.stringify(queue.messages.shift()!.message).length
+    let drop = 0
+    while (queue.bytes > DETACHED_BUFFER_BYTES && queue.messages.length - drop > 1) {
+      queue.bytes -= queue.messages[drop++]!.bytes
     }
+    if (drop > 0) queue.messages.splice(0, drop)
     this.#detached.set(app, queue)
   }
 }

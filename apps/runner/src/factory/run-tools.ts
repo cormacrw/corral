@@ -6,6 +6,7 @@ import type { McpServer } from '../stable/agent-runtime.ts'
 import { packDesign, saveDesign } from './designs.ts'
 import { readEvidence } from './evidence.ts'
 import { withFile } from '../stable/media-file.ts'
+import { PendingToolCalls } from '../stable/tool-server.ts'
 import type { ToolOutcome, ToolServer } from './mcp.ts'
 import type { Run } from './run.ts'
 import type { RunConnection } from './run-outbox.ts'
@@ -25,7 +26,7 @@ type Pushed = { ok: true, result: string } | { ok: false, error: string }
 export class RunTools {
   #connection: RunConnection
   #server: ToolServer
-  #pendingCalls = new Map<string, { resolve: (o: ToolOutcome) => void, timer: NodeJS.Timeout }>()
+  #pendingCalls = new PendingToolCalls()
 
   constructor(connection: RunConnection, server: ToolServer) {
     this.#connection = connection
@@ -50,20 +51,16 @@ export class RunTools {
 
   // The server's answer to a forwarded call
   answered(message: Extract<ServerMessage, { type: 'tool.result' }>): void {
-    const pending = this.#pendingCalls.get(message.callId)
-    if (!pending) return
-    clearTimeout(pending.timer)
-    this.#pendingCalls.delete(message.callId)
-    pending.resolve(message.ok ? { ok: true, result: message.result } : { ok: false, error: message.error })
+    this.#pendingCalls.answer(message.callId, message.ok ? { ok: true, result: message.result } : { ok: false, error: message.error })
   }
 
   // A tool.result can't come back on the next socket, so nothing waits for one
   connectionLost(): void {
-    for (const [callId, pending] of this.#pendingCalls) {
-      clearTimeout(pending.timer)
-      this.#pendingCalls.delete(callId)
-      pending.resolve({ ok: false, error: UNREACHABLE })
-    }
+    this.#pendingCalls.clear(UNREACHABLE)
+  }
+
+  cancelRun(runId: string): void {
+    this.#pendingCalls.cancelOwner(runId, RUN_OVER)
   }
 
   // D20: a build task's developer and reviewer get the pinned design version
@@ -89,12 +86,14 @@ export class RunTools {
         if (input.path === undefined) return this.#forward(run, tool, input)
         const file = await readEvidence(run.scratchDir, String(input.path ?? ''), text => run.outbox.note(text))
         if (!file.ok) return file
+        if (run.ended || run.tools.outcomeAccepted) return { ok: false, error: RUN_OVER }
         return this.#forward(run, tool, { ...input, ...(file.result as object) })
       }
       // D39: the runner reads the image or video, as for evidence
       case 'upload_media': {
-        const read = await withFile(input, ['path'], [run.scratchDir, ...(run.worktree ? [run.worktree] : [])], text => run.outbox.note(text))
+        const read = await withFile(input, ['path'], [run.scratchDir, ...(run.worktree ? [run.worktree] : [])], text => run.outbox.note(text), run.scratchDir)
         if (!read.ok) return read
+        if (run.ended || run.tools.outcomeAccepted) return { ok: false, error: RUN_OVER }
         return this.#forward(run, tool, read.result)
       }
       case 'get_design':
@@ -106,10 +105,12 @@ export class RunTools {
       // D20: pack the bundle, push the design branch, then the server records
       // a new version at the pushed commit
       case 'submit_design': {
-        const packed = await run.timer.during('design_pack', () => packDesign(run.worktree!, input))
+        const packed = await run.timer.during('design_pack', () => packDesign(run.worktree!, input, [run.worktree!, run.scratchDir]))
         if (!packed.ok) return packed
+        if (run.ended || run.tools.outcomeAccepted) return { ok: false, error: RUN_OVER }
         const pushed = await this.#push(run)
         if (!pushed.ok) return pushed
+        if (run.ended || run.tools.outcomeAccepted) return { ok: false, error: RUN_OVER }
         return this.#forward(run, tool, { ...packed.result, headSha: pushed.result })
       }
       // An agent that gave up waiting calls again while the first call runs:
@@ -181,12 +182,6 @@ export class RunTools {
     const callId = randomUUID()
     const message: RunnerMessage = { type: 'tool.call', callId, runId: run.job.runId, leaseEpoch: run.job.leaseEpoch, tool, input }
     if (!this.#connection.send(message)) return Promise.resolve({ ok: false, error: UNREACHABLE })
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        this.#pendingCalls.delete(callId)
-        resolve({ ok: false, error: 'Corral did not answer in time. Try again.' })
-      }, TOOL_CALL_TIMEOUT_MS)
-      this.#pendingCalls.set(callId, { resolve, timer })
-    })
+    return this.#pendingCalls.register(callId, run.job.runId, TOOL_CALL_TIMEOUT_MS, 'Corral did not answer in time. Try again.')
   }
 }

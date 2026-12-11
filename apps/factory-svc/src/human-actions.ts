@@ -6,7 +6,7 @@ import { appendAudit, auditEvent } from './audit.ts'
 import type { Commands } from './commands.ts'
 import { publishDependents } from './dependent-tasks.ts'
 import { approveDesign } from './design-approval.ts'
-import { ApiFailure, notFound, requireHuman } from './errors.ts'
+import { ApiFailure, notFound, requireHuman, ToolError } from './errors.ts'
 import { endStop, idleStop, releaseStop, stuckQuestion } from './retry-recovery.ts'
 import { applyTransition, deleteTaskRows, setTaskPaused, type TaskContentEdit } from './tasks.ts'
 import type { EventBus } from './events.ts'
@@ -21,7 +21,6 @@ import type { RunnerHub } from './runner-hub.ts'
 import { addComment } from './comments.ts'
 import { loadTask, loadTasks } from './task-views.ts'
 import { lockTask } from './task-rows.ts'
-import { ToolError } from './tool-error.ts'
 import { recordSyncFailure } from './operations.ts'
 import { taskCriteria } from './criteria.ts'
 
@@ -115,6 +114,10 @@ export class HumanActions {
     const body = [input.text, ...images].join('\n\n')
 
     const comment = await db.transaction(async (tx) => {
+      // Re-verify the run still holds the task's lease before inserting the comment
+      const [live] = await tx.select({ leaseRunId: tasks.leaseRunId, leaseEpoch: tasks.leaseEpoch })
+        .from(tasks).where(and(eq(tasks.id, task.id), isNull(tasks.deletedAt))).for('update')
+      if (!live || live.leaseRunId !== run.id || live.leaseEpoch !== run.leaseEpoch) return 'lost_lease' as const
       const comment = await addComment(tx, task.id, { body, pinned: false }, actor)
       await appendAudit(tx, { projectId: task.projectId, taskId: task.id, actor }, auditEvent('run.message_sent', { runId: run.id, runNumber: run.number, commentId: comment.id, attachments: input.attachments }))
       // Sent last, so a runner that dropped off rolls the comment back
@@ -124,6 +127,7 @@ export class HumanActions {
       if (error instanceof Undelivered) return null
       throw error
     })
+    if (comment === 'lost_lease') return { notLive: `Run #${run.number} no longer holds ${taskRef(ctx.project!.prefix, task.number)}` }
     if (!comment) return noRunner
     events.publish({ type: 'comment.created', comment })
     return { comment }
@@ -143,8 +147,10 @@ export class HumanActions {
     if (!project || !roleTakesMessages(run.role)) return
     if (!isActiveRun(run.state)) return
 
-    const current = await loadTask(db, taskId)
-    const criteria = await taskCriteria(db, taskId)
+    const [current, criteria] = await Promise.all([
+      edit.fields?.length ? loadTask(db, taskId) : null,
+      edit.criteria ? taskCriteria(db, taskId) : []
+    ])
     const ref = taskRef(project.prefix, task.number)
     const what = [...(edit.fields ?? []), edit.description && 'description', edit.criteria && 'acceptance criteria'].filter(Boolean).join(' and ')
     const counts = edit.criteria
@@ -152,7 +158,7 @@ export class HumanActions {
       : null
     const body = (lead: string) => [
       lead,
-      edit.fields?.length ? `**Updated fields**\n\n${edit.fields.map(k => `${k}: ${JSON.stringify(current[k as keyof typeof current])}`).join('\n')}` : null,
+      edit.fields?.length && current ? `**Updated fields**\n\n${edit.fields.map(k => `${k}: ${JSON.stringify(current[k as keyof typeof current])}`).join('\n')}` : null,
       edit.description ? `**Description**\n\n${richTextToMarkdown(task.description) || '(no description)'}` : null,
       edit.criteria ? `**Acceptance criteria** (${counts})\n\n${criteria.map(c => `- [${c.id}] ${c.text}${c.checkedByHuman ? ' — checked by a human: skip evidence and verdict; do not request changes over it' : ''}`).join('\n') || '(none)'}` : null
     ].filter(Boolean).join('\n\n')
@@ -249,6 +255,7 @@ export class HumanActions {
 
     // Nothing new is claimed while the PR closes, which can take a while, and
     // the run's ending pokes the scheduler. The lease is read after that.
+    const wasPaused = task.paused
     const [paused] = await db.update(tasks).set({ paused: true }).where(eq(tasks.id, taskId)).returning({ leaseRunId: tasks.leaseRunId })
     if (paused?.leaseRunId) {
       const ctx = await this.#d.runs.load(paused.leaseRunId)
@@ -261,12 +268,17 @@ export class HumanActions {
       await github.closePullRequest(project.repository, task.prNumber).catch(error => console.error(`Closing PR #${task.prNumber} failed`, error))
       if (task.branch) await github.deleteBranch(project.repository, task.branch).catch(error => console.error(`Deleting ${task.branch} failed`, error))
     }
-    await deleteTaskRows(db, taskId, actor, reason)
+    let dependentIds: string[]
+    try {
+      dependentIds = await deleteTaskRows(db, taskId, actor, reason)
+    } catch (error) {
+      // Restore paused state if deletion was rejected (e.g. parent has subtasks)
+      if (!wasPaused) await db.update(tasks).set({ paused: false }).where(and(eq(tasks.id, taskId), isNull(tasks.deletedAt))).catch(() => {})
+      throw error
+    }
     // Worktrees with uncommitted work are kept (PRD §7.4)
-    if (task.status !== 'backlog') void this.#d.merges.cleanup(taskId)
-    const dependents = await db.select({ id: tasks.id }).from(schema.taskDependencies)
-      .innerJoin(tasks, eq(tasks.id, schema.taskDependencies.taskId)).where(eq(schema.taskDependencies.dependsOnId, taskId))
-    for (const dependent of await loadTasks(db, dependents.map(d => d.id))) this.#d.events.publish({ type: 'task.updated', task: dependent })
+    if (task.status !== 'backlog') void this.#d.merges.cleanup(taskId).catch(error => console.error(`Worktree cleanup for task ${taskId} failed`, error))
+    for (const dependent of await loadTasks(db, dependentIds)) this.#d.events.publish({ type: 'task.updated', task: dependent })
     this.#d.events.publish({ type: 'task.deleted', taskId, projectId: project.id })
   }
 
@@ -279,10 +291,15 @@ export class HumanActions {
     await db.update(projects).set({ paused: true }).where(eq(projects.id, projectId))
     const live = await db.select({ id: runs.id }).from(runs)
       .where(and(eq(runs.projectId, projectId), inArray(runs.state, [...ACTIVE_RUN_STATES])))
-    for (const { id } of live) {
+    const stopped = await Promise.allSettled(live.map(async ({ id }) => {
       const ctx = await this.#d.runs.load(id)
-      if (!ctx) continue
-      await this.#d.ending.stop(ctx, STOP.projectRemoved, { reason: STOP.projectRemoved })
+      if (ctx) await this.#d.ending.stop(ctx, STOP.projectRemoved, { reason: STOP.projectRemoved })
+    }))
+    // A run that didn't stop may still hold its task, so the project stays (paused)
+    const failed = stopped.flatMap((result, i) => result.status === 'rejected' ? [{ runId: live[i]!.id, error: result.reason as unknown }] : [])
+    if (failed.length > 0) {
+      for (const { runId, error } of failed) console.error(`Removing project ${projectId}: run ${runId} didn't stop`, error)
+      throw failed[0]!.error
     }
     await this.#d.ending.refreshLoad()
     const worked = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.projectId, projectId), ne(tasks.status, 'backlog')))
@@ -295,11 +312,16 @@ export class HumanActions {
       return row
     })
     this.#d.events.publish({ type: 'project.deleted', projectId })
-    // Worktrees with uncommitted work are kept (PRD §7.4). The runner has no
-    // hook yet for removing a repository's clone.
-    for (const { id } of worked) {
-      void runner.cleanupWorktrees({ kind: 'cleanup_worktrees', repository: project.repository, taskId: id })
-        .catch(error => console.error(`Worktree cleanup for task ${id} failed`, error))
+    // Worktrees with uncommitted work are kept (PRD §7.4). Bound concurrency
+    // so deleting a large project doesn't flood the runner with setup jobs.
+    const queue = worked.map(w => w.id)
+    const cleanWorker = async () => {
+      while (queue.length > 0) {
+        const id = queue.shift()!
+        await runner.cleanupWorktrees({ kind: 'cleanup_worktrees', repository: project.repository, taskId: id })
+          .catch(error => console.error(`Worktree cleanup for task ${id} failed`, error))
+      }
     }
+    void Promise.all(Array.from({ length: Math.min(5, queue.length) }, cleanWorker))
   }
 }

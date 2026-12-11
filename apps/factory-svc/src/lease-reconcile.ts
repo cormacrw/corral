@@ -48,7 +48,8 @@ export class LeaseReconcile {
     if (now.getTime() < this.sweepFrom) return
     for (const id of await Lease.expired(this.#d.db, now)) {
       const ctx = await this.#d.runs.load(id)
-      if (!ctx) continue
+      // Re-check after loading: a heartbeat may have renewed the lease just before
+      if (!ctx || !Lease.lapsed(ctx, this.#d.now())) continue
       await this.#d.ending.stop(ctx, Lease.expiredStop(ctx.kind), { reason: 'Lease expired' })
     }
   }
@@ -80,13 +81,15 @@ export class LeaseReconcile {
     // nothing else can have the task. A lost run is ended by then, and this
     // renews nothing for it.
     const now = this.#d.now()
+    const unrecognized: { runId: string, leaseEpoch: number }[] = []
     for (const active of activeRuns) {
       const ctx = await this.#d.runs.fenced(active.runId, active.leaseEpoch)
       if (ctx?.run.runnerId === runnerId) await Lease.renew(this.#d.db, ctx, now)
+      else unrecognized.push(active)
     }
     // Runs the server thinks are live but the runner doesn't have were lost
     // when the runner restarted
-    const live = await db.select().from(runs).where(and(eq(runs.runnerId, runnerId), inArray(runs.state, [...ACTIVE_RUN_STATES])))
+    const live = await db.select({ id: runs.id, leaseEpoch: runs.leaseEpoch }).from(runs).where(and(eq(runs.runnerId, runnerId), inArray(runs.state, [...ACTIVE_RUN_STATES])))
     for (const run of live) {
       if (activeRuns.some(a => a.runId === run.id && a.leaseEpoch === run.leaseEpoch)) continue
       const ctx = await this.#d.runs.load(run.id)
@@ -96,12 +99,9 @@ export class LeaseReconcile {
     }
     await this.#d.ending.refreshLoad()
     // Runs the runner has but the server no longer recognises must stop
-    for (const active of activeRuns) {
-      const ctx = await this.#d.runs.fenced(active.runId, active.leaseEpoch)
-      if (!ctx || ctx.run.runnerId !== runnerId) {
-        if (await this.#savingWork(active.runId, active.leaseEpoch, runnerId)) continue
-        runner.send({ type: 'run.stop', runId: active.runId, reason: 'The server no longer recognises this run' }, runnerId)
-      }
+    for (const active of unrecognized) {
+      if (await this.#savingWork(active.runId, active.leaseEpoch, runnerId)) continue
+      runner.send({ type: 'run.stop', runId: active.runId, reason: 'The server no longer recognises this run' }, runnerId)
     }
   }
 

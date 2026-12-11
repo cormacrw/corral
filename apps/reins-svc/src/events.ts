@@ -25,7 +25,13 @@ export class ReinsEventBus implements ReinsEvents {
   #listeners = new Set<Listener>()
 
   publish(event: ServerEvent): void {
-    for (const listener of this.#listeners) listener(event)
+    for (const listener of this.#listeners) {
+      try {
+        listener(event)
+      } catch (error) {
+        console.error(`Reins event listener failed on ${event.type}`, error)
+      }
+    }
   }
 
   subscribe(listener: Listener): () => void {

@@ -81,9 +81,10 @@ export async function codexInstructions(cwd: string, systemPrompt: string): Prom
   const parts = [systemPrompt]
   for (const name of PROJECT_DOC_FILES) {
     const text = (await readIfExists(join(cwd, name)))?.trim()
-    // The PM's project brief may already carry it
-    if (!text || systemPrompt.includes(text)) continue
+    if (!text) continue
     const body = text.length > MAX_BRIEF_CHARS ? `${text.slice(0, MAX_BRIEF_CHARS)}\n\n[Truncated: read ${name} for the rest.]` : text
+    // The PM's project brief may already carry it (full or truncated)
+    if (systemPrompt.includes(text) || systemPrompt.includes(body)) continue
     parts.push(`## ${name} (project instructions)\n\n${body}`)
   }
   return parts.join('\n\n')

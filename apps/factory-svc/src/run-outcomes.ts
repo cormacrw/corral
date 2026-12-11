@@ -16,7 +16,7 @@ import { recordTaskSubmission } from './task-submissions.ts'
 import { applyTransition } from './tasks.ts'
 import { runActor, type RunContext, type RunContexts } from './run-context.ts'
 import type { RunEnding } from './run-ending.ts'
-import { ToolError } from './tool-error.ts'
+import { ToolError } from './errors.ts'
 import { addComment, addCommentWithTransition } from './comments.ts'
 import { toTaskState } from './task-rows.ts'
 import { checkTrivialRebase } from './github-diff.ts'
@@ -281,6 +281,8 @@ export class RunOutcomes {
     const { criteria, attached, missing } = await evidenceState(db, task)
     // CI failed on this commit, so it can't be the fix
     if (task.ciFix !== null && !task.rebaseOnly && headSha === task.headSha) throw new ToolError('Not submitted. The branch is still at the commit CI failed on: there is nothing new to check. Commit your fix and report again, or report `stuck` if it isn\'t yours to fix.')
+    // A rebase-only round must actually produce a new commit (breaks infinite conflict loop)
+    if (task.rebaseOnly && task.approvedHeadSha && headSha === task.approvedHeadSha) throw new ToolError('Not submitted. The branch is still at the previously approved commit; rebase onto the base branch and resolve conflicts before reporting again.')
 
     // Check with core before touching GitHub, so a rejected outcome leaves no trace
     const check = transition(toTaskState(task), {
@@ -348,14 +350,17 @@ export class RunOutcomes {
       ? await github.getPullRequest(ctx.project!.repository, task.prNumber)
       : await github.findOpenPullRequest(ctx.project!.repository, task.branch!)
     const open = existing?.state === 'open' ? existing : null
+    const baseBranch = !open || (report.outcome === 'pr_rebased' && report.review === 'trivial' && report.behaviourChanged === false)
+      ? await taskBase(db, task, ctx.project!, github)
+      : null
     if (open) await github.updatePullRequest(ctx.project!.repository, open.number, { body })
-    const pr: PullRequest = open ?? await github.openPullRequest(ctx.project!.repository, { head: task.branch!, base: await taskBase(db, task, ctx.project!, github), title: `${ref}: ${task.title}`, body })
+    const pr: PullRequest = open ?? await github.openPullRequest(ctx.project!.repository, { head: task.branch!, base: baseBranch!, title: `${ref}: ${task.title}`, body })
 
     // D24: a trivial rebase goes to the reviewer unless the server can confirm
     // it. GitHub failing proves nothing, so that also means a review.
     const rebaseCheck = report.outcome === 'pr_rebased' && report.review === 'trivial' && report.behaviourChanged === false
       ? await checkTrivialRebase(github, ctx.project!.repository, {
-          baseBranch: await taskBase(db, task, ctx.project!, github),
+          baseBranch: baseBranch!,
           approvedHeadSha: task.approvedHeadSha!,
           newHeadSha: report.headSha,
           conflictedFiles: report.conflictedFiles!
@@ -368,7 +373,7 @@ export class RunOutcomes {
       const carried = rebaseCheck && !rebaseCheck.error && rebaseCheck.failures.length === 0
         ? await this.#carryVerifiedRebase(tx, ctx, { task: { ...locked.task, headSha: report.headSha!, prNumber: pr.number }, project: locked.project }, report)
         : null
-      const ciFix = locked.task.ciFix !== null && !task.rebaseOnly
+      const ciFix = locked.task.ciFix !== null && !locked.task.rebaseOnly
       const ciCarried = ciFix && report.behaviourChanged === false && locked.task.approvedHeadSha
         ? await this.#carryCiFix(tx, ctx, { task: { ...locked.task, headSha: report.headSha!, prNumber: pr.number }, project: locked.project }, report)
         : false
