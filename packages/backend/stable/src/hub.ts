@@ -256,8 +256,10 @@ export class StableHub implements ToolRegistry {
   // Called by the WebSocket route for each new connection
   connect(socket: RunnerSocket, auth: RunnerAuth) {
     let runnerId: string | null = null
-    // Serialize frames on this socket so post-hello messages never overtake reconciliation
-    let queue: Promise<void> = Promise.resolve()
+    // Frames after hello wait for its reconciliation, so none overtake it;
+    // after that they're handled concurrently, so a slow app's heartbeat
+    // handling doesn't hold up a run's tool calls
+    let helloDone: Promise<void> | null = null
     const processMessage = async (raw: string) => {
       let decoded: unknown
       try {
@@ -286,10 +288,12 @@ export class StableHub implements ToolRegistry {
       if (message.type === 'hello') {
         if (runnerId !== null) return
         runnerId = message.runnerId
-        await this.#hello(socket, auth, message)
+        helloDone = this.#hello(socket, auth, message)
+        await helloDone
         return
       }
       if (runnerId === null) return
+      await helloDone?.catch(() => undefined)
       const runner = this.#runners.get(runnerId)
       if (!runner || runner.socket !== socket || !runner.status.online) return
       // One bad message must not take the connection or the process down
@@ -300,11 +304,7 @@ export class StableHub implements ToolRegistry {
       }
     }
     return {
-      onMessage: (raw: string) => {
-        const next = queue.then(() => processMessage(raw)).catch(error => console.error('Runner message failed', error))
-        queue = next
-        return next
-      },
+      onMessage: (raw: string) => processMessage(raw).catch(error => console.error('Runner message failed', error)),
       onClose: () => {
         if (runnerId === null) return
         const runner = this.#runners.get(runnerId)

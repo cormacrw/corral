@@ -59,7 +59,8 @@ const warmSchema = z.object({ key: z.string().min(1), idleSeconds: z.number().no
 // changes there is discarded before the next turn, and it can't push.
 // eslint-disable-next-line no-control-regex -- reject ASCII control chars in git refs
 const SAFE_GIT_REF = /^[^-\s\x00-\x1f\x7f~^:?*[\]\\]+$/
-const SAFE_API_PATH = /^(?!.*\.\.)[A-Za-z0-9][\w./?=&%,:+-]*$/
+// `..` is refused as a path segment only: compare URLs use `base...head`
+const SAFE_API_PATH = /^(?!(?:.*\/)?\.\.(?:[/?]|$))[A-Za-z0-9][\w./?=&%,:+-]*$/
 
 const workspaceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('scratch') }),

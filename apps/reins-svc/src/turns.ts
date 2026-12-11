@@ -171,7 +171,7 @@ export class Turns {
   // Whether any runner is connected (with the runtime when given), whatever its
   // role or slot/drain state: a turn then waits as `queued` until a pm runner can take it (D9)
   reachable(runtime?: string): boolean {
-    return this.#status.runners.some(r => this.isOnline(r.id) && !r.toolContractReason && (!runtime || r.runtimes.includes(runtime)))
+    return this.#status.runners.some(r => this.isOnline(r.id) && (!runtime || r.runtimes.includes(runtime)))
   }
 
   #name(runnerId: string | null): string | null {
@@ -365,7 +365,7 @@ export class Turns {
 
   async #appendEvents(turnId: string, events: RunEvent[]): Promise<void> {
     if (!events.length) return
-    const offset = await this.#d.db.transaction(async (tx) => {
+    const appended = await this.#d.db.transaction(async (tx) => {
       const [row] = await tx.select({ length: sql<number>`jsonb_array_length(${turns.events})` }).from(turns).where(eq(turns.id, turnId)).for('update')
       if (!row) return null
       const length = Number(row.length)
@@ -376,9 +376,10 @@ export class Turns {
         ...(stored.length > 0 && { events: sql`${turns.events} || ${JSON.stringify(stored)}::jsonb` }),
         ...(usage && { usage: { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, cacheReadTokens: usage.cacheReadTokens, cacheWriteTokens: usage.cacheWriteTokens ?? null } })
       }).where(eq(turns.id, turnId))
-      return stored.length > 0 ? length : null
+      return stored.length > 0 ? { offset: length, stored } : null
     })
-    if (offset !== null) this.#d.events.publish({ type: 'run.events', runId: turnId, offset, events })
+    // Only what was stored, so the live view matches a reload
+    if (appended) this.#d.events.publish({ type: 'run.events', runId: turnId, offset: appended.offset, events: appended.stored })
   }
 
   // ── what runners say ───────────────────────────────────────────────────

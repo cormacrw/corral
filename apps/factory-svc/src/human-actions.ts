@@ -291,10 +291,16 @@ export class HumanActions {
     await db.update(projects).set({ paused: true }).where(eq(projects.id, projectId))
     const live = await db.select({ id: runs.id }).from(runs)
       .where(and(eq(runs.projectId, projectId), inArray(runs.state, [...ACTIVE_RUN_STATES])))
-    await Promise.allSettled(live.map(async ({ id }) => {
+    const stopped = await Promise.allSettled(live.map(async ({ id }) => {
       const ctx = await this.#d.runs.load(id)
       if (ctx) await this.#d.ending.stop(ctx, STOP.projectRemoved, { reason: STOP.projectRemoved })
     }))
+    // A run that didn't stop may still hold its task, so the project stays (paused)
+    const failed = stopped.flatMap((result, i) => result.status === 'rejected' ? [{ runId: live[i]!.id, error: result.reason as unknown }] : [])
+    if (failed.length > 0) {
+      for (const { runId, error } of failed) console.error(`Removing project ${projectId}: run ${runId} didn't stop`, error)
+      throw failed[0]!.error
+    }
     await this.#d.ending.refreshLoad()
     const worked = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.projectId, projectId), ne(tasks.status, 'backlog')))
     const project = await db.transaction(async (tx) => {

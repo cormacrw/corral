@@ -90,7 +90,8 @@ const githubPrs: SourceKind = {
     }
     const changed = pulls.filter(pull => !since || pull.updated_at >= since)
     const staged = await mapLimit(changed, FILE_FETCH_CONCURRENCY, async (pull): Promise<StagedInput> => {
-      const files = await github.read(`repos/${repository}/pulls/${pull.number}/files?per_page=100`) as { filename: string, status: string }[]
+      // One PR whose files can't be listed is staged without them, not the whole sync failed
+      const files = await github.read(`repos/${repository}/pulls/${pull.number}/files?per_page=100`).catch(() => []) as { filename: string, status: string }[]
       const state = pull.merged_at ? 'merged' : pull.state
       return {
         externalId: `pr#${pull.number}`,

@@ -395,7 +395,6 @@ const GITHUB_READ_TIMEOUT_MS = 60_000
 // A GET of GitHub's REST API with the runner's own `gh` login (D8): the
 // app never sees a credential, and can't write
 async function githubRead(path: string): Promise<unknown> {
-  if (!path.startsWith('/')) throw new Error(`Invalid GitHub API path: ${path}`)
   const result = await gh(['api', '-X', 'GET', '-H', 'Accept: application/vnd.github+json', '--', path], { timeoutMs: GITHUB_READ_TIMEOUT_MS })
   if (result.code !== 0) throw new Error(result.stderr.trim() || result.stdout.trim() || `gh api ${path} failed`)
   return JSON.parse(result.stdout)

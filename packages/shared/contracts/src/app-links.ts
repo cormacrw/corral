@@ -1,15 +1,16 @@
 import { ApiFailure } from './api-failure.ts'
 import type { ApiErrorBody } from './errors.ts'
 import type { Plan, PlanSession } from './plans.ts'
-import type { Actor } from '@corral/core'
+import { AGENT_ROLES, type Actor } from '@corral/core'
 import { z } from 'zod'
 
-// Canonical actor validation across service links (preserving extra fields like `viaPm`)
-export const actorSchema: z.ZodType<Actor> = z.discriminatedUnion('kind', [
+// An actor another service sends over a link, as core's Actor (extra fields
+// like `viaPm` and `sessionId` pass through)
+export const actorSchema = z.union([
   z.object({ kind: z.literal('human'), userId: z.string() }).loose(),
-  z.object({ kind: z.literal('agent'), agentId: z.string(), role: z.enum(['pm', 'developer', 'designer', 'reviewer']) }).loose(),
-  z.object({ kind: z.literal('system'), component: z.enum(['server', 'scheduler', 'runner']) }).loose()
-]) as z.ZodType<Actor>
+  z.object({ kind: z.literal('agent'), role: z.enum(AGENT_ROLES), runId: z.string() }).loose(),
+  z.object({ kind: z.literal('system'), component: z.enum(['scheduler', 'server']) })
+])
 
 // How Corral's services ask each other for things (D36, D38): each link's
 // interface, and its client over HTTP with the shared app token. A service

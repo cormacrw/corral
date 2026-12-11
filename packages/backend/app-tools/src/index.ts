@@ -249,6 +249,9 @@ export type ToolSource =
   | { kind: 'remote', app: string, url: string, token: string }
 
 const CATALOGUE_TTL_MS = 60_000
+// A catalogue missing an app that didn't answer is kept briefly, so a down
+// app isn't waited on for every lookup but is tried again soon
+const PARTIAL_CATALOGUE_TTL_MS = 10_000
 const REMOTE_TIMEOUT_MS = 120_000
 
 // Every app's tools, for whoever offers them to an agent. Its sources are the
@@ -260,7 +263,7 @@ export class AppToolbox {
   #sources: ToolSource[]
   #registered: ToolSource[] = []
   #registeredKey = '[]'
-  #cache: { at: number, specs: AppToolSpec[] } | null = null
+  #cache: { at: number, ttl: number, specs: AppToolSpec[] } | null = null
   #loading: { generation: number, promise: Promise<AppToolSpec[]> } | null = null
   // Counts source changes, so a listing started before one isn't cached after it
   #generation = 0
@@ -297,7 +300,7 @@ export class AppToolbox {
   }
 
   async specs(): Promise<AppToolSpec[]> {
-    if (this.#cache && Date.now() - this.#cache.at < CATALOGUE_TTL_MS) return this.#cache.specs
+    if (this.#cache && Date.now() - this.#cache.at < this.#cache.ttl) return this.#cache.specs
     const generation = this.#generation
     if (this.#loading?.generation === generation) return this.#loading.promise
     const promise = (async () => {
@@ -308,7 +311,7 @@ export class AppToolbox {
         return []
       })))
       const specs = lists.flat()
-      if (generation === this.#generation && !partial) this.#cache = { at: Date.now(), specs }
+      if (generation === this.#generation) this.#cache = { at: Date.now(), ttl: partial ? PARTIAL_CATALOGUE_TTL_MS : CATALOGUE_TTL_MS, specs }
       return specs
     })()
     const entry = { generation, promise }

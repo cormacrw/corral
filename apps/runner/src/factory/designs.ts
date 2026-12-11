@@ -9,15 +9,39 @@ import { inside } from '../stable/media-file.ts'
 const MAX_ARCHIVE_FILES = 10_000
 const MAX_EXTRACTED_BYTES = DESIGN_VERSION_MAX_BYTES * 2
 
+// PAX extended header records ("<len> <key>=<value>\n"), as key to value
+function paxRecords(payload: Buffer): Map<string, string> | null {
+  const records = new Map<string, string>()
+  let at = 0
+  while (at < payload.length) {
+    if (payload[at] === 0) break
+    const space = payload.indexOf(0x20, at)
+    if (space < 0) return null
+    const length = Number(payload.subarray(at, space).toString('ascii'))
+    if (!Number.isInteger(length) || length <= space - at || at + length > payload.length) return null
+    const record = payload.subarray(space + 1, at + length - 1).toString('utf8')
+    const equals = record.indexOf('=')
+    if (equals < 0) return null
+    records.set(record.slice(0, equals), record.slice(equals + 1))
+    at += length
+  }
+  return records
+}
+
 // Inspects a POSIX/ustar tar buffer before extraction so symlinks, hardlinks,
 // device nodes, absolute paths, path traversal, and zip-bomb payloads are
-// rejected across both GNU and BSD tar implementations.
+// rejected across both GNU and BSD tar implementations. PAX ('x') and GNU
+// long-name ('L') headers are read, so the name checked is the one tar
+// extracts to.
 function validateTarArchive(data: Buffer): string | null {
   if (data.length < 512) return 'Archive is truncated or not a tar file'
   let offset = 0
   let files = 0
   let totalBytes = 0
   let zeroBlocks = 0
+  // What the last PAX or long-name header says about the next entry
+  let nextName: string | null = null
+  let nextSize: number | null = null
   while (offset + 512 <= data.length) {
     const header = data.subarray(offset, offset + 512)
     if (header.every(byte => byte === 0)) {
@@ -29,27 +53,51 @@ function validateTarArchive(data: Buffer): string | null {
     zeroBlocks = 0
     const nameField = header.subarray(0, 100).toString('utf8').replace(/\0.*$/, '')
     const prefixField = header.subarray(345, 500).toString('utf8').replace(/\0.*$/, '')
-    const entryName = prefixField ? `${prefixField}/${nameField}` : nameField
+    const headerName = prefixField ? `${prefixField}/${nameField}` : nameField
     const typeFlag = header[156]!
     const type = typeFlag === 0 ? '0' : String.fromCharCode(typeFlag)
     const sizeRaw = header.subarray(124, 136).toString('ascii').replace(/\0.*$/, '').trim()
-    const size = sizeRaw ? parseInt(sizeRaw, 8) : 0
-    if (!Number.isFinite(size) || size < 0) return 'Invalid tar entry size'
-    // Allow regular files ('0'), directories ('5'), and PAX/GNU long-name headers ('x','g','L')
-    if (type !== '0' && type !== '5' && type !== 'x' && type !== 'g' && type !== 'L') {
+    const headerSize = sizeRaw ? parseInt(sizeRaw, 8) : 0
+    if (!Number.isFinite(headerSize) || headerSize < 0) return 'Invalid tar entry size'
+    const dataStart = offset + 512
+    if (type === 'x' || type === 'g' || type === 'L') {
+      if (dataStart + headerSize > data.length) return 'Archive is truncated'
+      const payload = data.subarray(dataStart, dataStart + headerSize)
+      if (type === 'L') {
+        nextName = payload.toString('utf8').replace(/\0.*$/s, '')
+      } else {
+        const records = paxRecords(payload)
+        if (!records) return 'Archive has a malformed PAX header'
+        // A global header would rename or resize every later entry
+        if (type === 'g' && (records.has('path') || records.has('size') || records.has('linkpath'))) return 'Archive has a global PAX header that renames entries'
+        if (records.has('path')) nextName = records.get('path')!
+        if (records.has('size')) {
+          const size = Number(records.get('size'))
+          if (!Number.isSafeInteger(size) || size < 0) return 'Invalid tar entry size'
+          nextSize = size
+        }
+      }
+      offset = dataStart + Math.ceil(headerSize / 512) * 512
+      continue
+    }
+    const entryName = nextName ?? headerName
+    const size = nextSize ?? headerSize
+    nextName = null
+    nextSize = null
+    // Allow regular files ('0') and directories ('5') only
+    if (type !== '0' && type !== '5') {
       return `Archive contains unsupported entry type "${type}" (${entryName})`
     }
-    if (type === '0' || type === '5') {
-      if (entryName.startsWith('/') || entryName.split('/').includes('..')) {
-        return `Archive entry escapes bundle directory: ${entryName}`
-      }
-      files += 1
-      totalBytes += size
-      if (files > MAX_ARCHIVE_FILES) return `Archive has too many entries (limit ${MAX_ARCHIVE_FILES})`
-      if (totalBytes > MAX_EXTRACTED_BYTES) return `Archive extracts past the size limit (${megabytes(MAX_EXTRACTED_BYTES)})`
+    if (entryName.startsWith('/') || entryName.split('/').includes('..')) {
+      return `Archive entry escapes bundle directory: ${entryName}`
     }
-    offset += 512 + Math.ceil(size / 512) * 512
+    files += 1
+    totalBytes += size
+    if (files > MAX_ARCHIVE_FILES) return `Archive has too many entries (limit ${MAX_ARCHIVE_FILES})`
+    if (totalBytes > MAX_EXTRACTED_BYTES) return `Archive extracts past the size limit (${megabytes(MAX_EXTRACTED_BYTES)})`
+    offset = dataStart + Math.ceil(size / 512) * 512
   }
+  if (nextName !== null || nextSize !== null) return 'Archive ends after an extended header'
   if (files === 0) return 'Archive contains no files'
   return null
 }
