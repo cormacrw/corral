@@ -30,7 +30,7 @@ Apps already attach to Stable (`packages/shared/stable-protocol/src/protocol.ts`
 - `AppToolbox.follow(registry, appToken)` takes every app the registry lists as a remote source. Apps given to the toolbox explicitly keep their own source, so an embedded app is still called in process. A change to the list drops the cached catalogues at once. An app that is down is left out, as before.
 - **Stable's own tools** aren't in the registry: every app already has Stable's URL, so each adds Stable as an explicit source.
 - **Factory** registers `CORRAL_FACTORY_URL` (set by `pnpm dev` and Compose). Without it, no other app gets Factory's tools. Reins registers nothing: its own tools only work in its conversations.
-- **Juno** follows the registry, in standalone Reins and in Reins embedded in the Factory server. `CORRAL_APP_TOOLS` is gone.
+- **Juno** follows the registry, in Reins on its own and embedded (the demo, tests). `CORRAL_APP_TOOLS` is gone.
 
 Stable still knows nothing about what the tools do. It holds a URL and a hash per app. The registry messages are additions to the app protocol, so `STABLE_PROTOCOL_VERSION` and runners are unchanged.
 
@@ -90,7 +90,7 @@ interface AppToolContext {
 
 `McpGateway` in `apps/mcp-svc`, built like Stable and Reins:
 
-- It will run embedded in the Factory server when `CORRAL_MCP_GATEWAY_URL` is unset (tests, the demo), and standalone as `apps/mcp-svc` otherwise, in `pnpm dev` and in Compose. Standalone, it attaches to Stable for the registry as an app with no runner code (`toolContract: null` in `app.hello`), which Stable drains no runner for.
+- It runs on its own as `apps/mcp-svc` in `pnpm dev` and in Compose, and embedded in the Factory server only by `apps/demo-svc` and Factory's tests (`embedGateway`, D40). Standalone, it attaches to Stable for the registry as an app with no runner code (`toolContract: null` in `app.hello`), which Stable drains no runner for.
 - **Transport:** MCP over Streamable HTTP at `/mcp` (`routes()`), with the SDK's web-standard transport, so it mounts on any Hono app. Sessions are kept so a client's searches and reads can be tied together. Responses are plain JSON, not SSE, so Cloudflare's idle limit (D12) never cuts one off. A session unused for an hour is closed, and its client starts a new one.
 - **Every request is authenticated** through `GatewayAuth.authenticate(request)`, so a revoked token stops working at once. A session belongs to the token that opened it; another token gets 403.
 - **Listing:** on every `tools/list`, the token's toolsets as the toolbox has them then, each served with its own JSON Schema (the SDK's low-level `Server`), so an app that registers after a session opened is listed without a new one. A call is checked against the same list.

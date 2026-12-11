@@ -79,4 +79,4 @@ The Library is split by **project**. Each repository it reads is a project (`lib
 
 ## Processes
 
-`apps/library-svc` is the server (routes, sources, staging, pages, librarian turns), embedded in the Factory server when `CORRAL_LIBRARY_URL` is unset (tests, the demo) and standalone as `apps/library-svc` (port 4600) otherwise, in `pnpm dev` and Compose. Its tables are in the `library` schema. It registers its tools with Stable's registry (D37).
+`apps/library-svc` is the server (routes, sources, staging, pages, librarian turns), on its own (port 4600) in `pnpm dev` and Compose, and embedded in the Factory server only by `apps/demo-svc` and Factory's tests (`embedLibrary`, D40). Its tables are in the `library` schema. It registers its tools with Stable's registry (D37).

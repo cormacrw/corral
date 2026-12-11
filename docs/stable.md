@@ -57,9 +57,9 @@ An app is three pieces that know about each other, and nothing in Stable needs t
    }
    ```
 
-   Add one `await startDocs(connection, config, runtimes)` to `apps/runner/src/main.ts`, and the package to the runner Dockerfile.
+   Add one `await startDocs(connection, config, runtimes)` to `apps/runner/src/main.ts`, with the code in `apps/runner/src/docs/`.
 2. **Its server**, which attaches with `StableAppClient` from `@corral/stable/client`, passing an `AppPeer`. The peer hears `runnerConnected` (reconcile the runs that runner says it has, then resolve), `runnerHeartbeat`, `runnerDisconnected`, `message` and `status`. The client's `send(runnerId, message)` reaches the runner code, and `setInUse(counts)` reports the app's live runs per runner so other apps see the slots taken. Factory's `apps/factory-svc/src/runner-hub.ts` is the worked example: setup-job requests with timeouts, ordered run traffic, and placement on `slots - slotsInUseElsewhere`. The app owns its own database (D8, D34).
-3. **Its web layer**, `layers/docs`, registering itself in the module rail (`.corral/wiki/frontend-structure.md`).
+3. **Its web layer**, `apps/docs-ui`, registering itself in the module rail (`.corral/wiki/frontend-structure.md`).
 4. **Its tools for agents** (D35, D37), with `@corral/app-tools`: `defineTool({ name: 'docs_search', description, input: z.object(…), confirm: 'never', toolset: 'docs.read', run })`, served at `/api/agent-tools` by `appToolRoutes('docs', tools, appToken)`. Register them with Stable through the app's link, `client.registerTools({ url: 'http://docs:4500', catalogueHash: catalogueHash('docs', tools) })`, and Juno is offered them with every turn ([mcp.md](mcp.md)); `confirm: 'always'` tools become confirm cards, and a `confirm: 'maybe'` tool's `card` decides per call (a change that lowers a gate, say). A card carries the tool's opaque `prepared` back on Confirm, so the tool can refuse when its target has changed; the rules are at the top of `packages/backend/app-tools/src/index.ts`. Factory publishes its own PM tools this way too (`apps/factory-svc/src/factory-tools.ts`, D36).
 5. **Its tables** in its own schema of the Corral database: `docs.table(...)` from a new `pgSchema('docs')` in `packages/backend/db/src/schema/schemas.ts`, and a migration.
 

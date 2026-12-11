@@ -26,7 +26,7 @@ A layer may use the ones below it, never above: Reins → Factory → Stable →
 
 **Each layer is a package** with its own dependencies, `nuxt prepare` on install, `eslint.config.mjs` (the shared rules are `packages/frontend/ui/eslint.shared.mjs`) and `vitest.config.ts` (`packages/frontend/ui/vitest.shared.ts`, which maps the same aliases). Typecheck and builds run in the shell, whose `tsconfig` covers every layer. Run a layer's checks with `pnpm --filter @corral/factory-ui lint` and so on.
 
-**Things that don't follow layers by themselves:** Tailwind only scans the app being built, so `main.css` adds `@source` for the whole `layers/` folder; without it most classes silently vanish. `@nuxt/icon` scans `app/**` in every layer's folder, so a layer's icons are bundled wherever it lives. Each module's `app.config.ts` registers it in the rail.
+**Things that don't follow layers by themselves:** Tailwind only scans the app being built, so the ui layer's `main.css` adds an `@source` for itself and for each `apps/<name>-ui`; without one a layer's classes silently vanish (a glob like `apps/*-ui` finds nothing). `@nuxt/icon` scans `app/**` in every layer's folder, so a layer's icons are bundled wherever it lives. Each module's `app.config.ts` registers it in the rail.
 
 ### Modules
 
@@ -34,7 +34,7 @@ Each module layer adds itself to `modules` in its `app/app.config.ts` (`id`, `la
 
 A module that isn't Factory picks its layout with `definePageMeta({ layout })`, which also keeps it off Factory's mobile layout, and lays itself out for phones (`useDevice()`). Factory's onboarding redirect applies only to Factory's paths.
 
-To add a module (Docs, say): create `layers/docs` with a `package.json` (`@corral/layer-docs`, depending on `@corral/ui`), a `nuxt.config.ts` with `$meta: { name: 'docs' }` and `extends: ['../ui']`, `eslint.config.mjs`, `vitest.config.ts` and `tsconfig.json` like Stable's, and `app/app.config.ts` registering `{ id: 'docs', match: '/docs', … }`. Put its pages under `app/pages/docs/`, its own client in `app/queries/`, and add `'../../layers/docs'` to the shell's `extends`, the package to the shell's dependencies, its `package.json` to the Dockerfile and a proxy rule if it has its own service.
+To add a module (Docs, say): create `apps/docs-ui` with a `package.json` (`@corral/docs-ui`, depending on `@corral/ui`), a `nuxt.config.ts` with `$meta: { name: 'docs' }` and `extends: ['../../packages/frontend/ui']`, `eslint.config.mjs`, `vitest.config.ts` and `tsconfig.json` like Stable's, and `app/app.config.ts` registering `{ id: 'docs', match: '/docs', … }`. Put its pages under `app/pages/docs/`, its own client in `app/queries/`, and add `'../docs-ui'` to the shell's `extends`, the package to the shell's dependencies, its `@source` line to `main.css`, its `package.json` to the Dockerfile and a proxy rule if it has its own service. The `#layers/docs/…` alias maps to `apps/docs-ui` by its name, in tests and the cycle and boundary checks too.
 
 ### Data
 

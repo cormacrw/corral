@@ -171,12 +171,12 @@ Each decision has an ID so code comments, commits and PRs can refer to it (e.g. 
 
 **Decision:** Corral is a Turborepo + pnpm monorepo. The software factory this document describes is one app, **Factory**, on a shared runner network, **Stable** (D34). The processes:
 
-- `web`: Nuxt, UI only, built on shadcn-nuxt (D32). One shell that extends a Nuxt layer per module (Factory, Stable, later apps).
-- `server`: Factory's Hono control plane, sole owner of Factory's database, scheduler and orchestrator, single instance.
-- `stable`: the runner network's hub (D34).
-- `runner`: Node/TypeScript daemon that dials out to Stable over WebSocket, spawns agents, and carries each app's runner code.
+- `web` (`apps/web-ui`): Nuxt, UI only, built on shadcn-nuxt (D32). One shell that extends a Nuxt layer per module (`apps/factory-ui`, `apps/stable-ui`, …).
+- `server` (`apps/factory-svc`): Factory's Hono control plane, sole owner of Factory's database, scheduler and orchestrator, single instance.
+- `stable` (`apps/stable-svc`): the runner network's hub (D34). Reins, Library and the MCP gateway are services too (D36–D38).
+- `runner` (`apps/runner`): Node/TypeScript daemon that dials out to Stable over WebSocket, spawns agents, and carries each app's runner code (`src/stable`, `src/factory`).
 
-Shared code lives in `packages/backend/stable` (the network's protocol, hub and app link), `apps/runner/src/stable` (every runner's connection and agent CLI adapters), `apps/runner/src/factory` (Factory's runner code), `packages/shared/contracts`, `packages/shared/core` (pure domain logic) and `packages/backend/db` (Drizzle, one database with a schema per app, D35; Postgres deployed and in `pnpm dev`, PGlite in tests and the demo, D14). Node 26 runs the TypeScript directly.
+Code more than one app uses lives in `packages/`, by where it may run (D40): `packages/shared` (`contracts`, `core`, the pure domain logic, and `stable-protocol`), `packages/frontend/ui`, and `packages/backend` (`stable`, the hub and app link; `app-tools`; `db`, Drizzle, one database with a schema per app, D35; Postgres deployed and in `pnpm dev`, PGlite in tests and the demo, D14). Node 26 runs the TypeScript directly.
 
 Details, runner rules and resource estimates are in [architecture.md](architecture.md).
 
@@ -189,7 +189,7 @@ Details, runner rules and resource estimates are in [architecture.md](architectu
 - **Stable owns machines, apps own work.** The `stable` service holds every runner connection: identity, enrollment, capacity (slots, roles, runtimes), heartbeats, drain and updates, and `/runner/version`. It knows nothing about tasks, leases or prompts. Each app's server attaches to it (`/apps`, with `CORRAL_STABLE_APP_TOKEN`) and gets the runners, their traffic for that app, and a way to send to them. Leases, fencing (D8) and placement decisions stay in each app.
 - **One runner, many apps.** A runner is one process and one image with a capability per app: Stable's runner core (`apps/runner/src/stable`: connection, credential, update status, Claude and Codex adapters) plus each app's runner package (Factory's is `apps/runner/src/factory`). Apps' messages travel in envelopes named by app, so each app hears only its own. Each capability advertises its app's contract hash; a runner whose code for an app differs gets no work from it and is drained, as before (COR-435). Slots are the machine's: Stable counts what every app holds, and an app places its runs on what's left. There is one shared `gh` login per machine (D8).
 - **Adding a machine** is Stable → **Add machine** → run the command it prints on the new machine (`scripts/deploy/join.sh`), which builds the runner, joins with a one-time token and keeps its own credential (D25). Machines are listed, updated and forgotten in the Stable module of the web app.
-- **Embedded for tests and the demo.** With `CORRAL_STABLE_URL` unset, the Factory server runs Stable in-process and serves `/runner` and `/api/stable` itself, so tests and `pnpm dev:demo` need no second process. `pnpm dev` and the deployment run it standalone.
+- **Embedded for tests and the demo.** With `CORRAL_STABLE_URL` unset, the Factory server runs Stable in-process and serves `/runner` and `/api/stable` itself, so tests and `pnpm dev:demo` (`apps/demo-svc`, D40) need no second process. `pnpm dev` and the deployment run it standalone.
 - **The web app** is one Nuxt shell with a module rail; each module (Factory, Stable, then Docs) is a Nuxt layer with its own pages, queries and API client. Factory keeps its URLs; Stable lives under `/stable`.
 - Still single-user (D1). Cross-app slot claims aren't atomic: two apps that place onto a runner's last slot at once can both have it, which the runner tolerates. Until a second app exists that can't happen.
 
@@ -210,7 +210,7 @@ Details, runner rules and resource estimates are in [architecture.md](architectu
 
 **Decision:** Factory's Plan becomes **Reins**, an app of its own on Stable: its own server, `reins` schema and web layer. Its agent (Juno) works through every app's tools (D35). Agent turns become a generic Stable service any app can use: the runner's agent capability runs the CLI, keeps warm sessions, checks out a repository read-only and serves the turn's tools, so an app needs no runner code to run an agent. Factory keeps its data, proposals included, and publishes its PM tools; it no longer runs PM turns. The design and the order of the break-out are in [reins.md](reins.md).
 
-- **Done (steps 4 and 5):** `apps/reins-svc` is the server, embedded in Factory's when `CORRAL_REINS_URL` is unset and standalone as `apps/reins-svc` otherwise. Its `reins` schema holds conversations, messages, turns (with their transcripts) and the agent. Juno's turns run on runners taking `pm` through the agent capability; cards, pause and titles are Reins'. Factory's recovery triage and design builds start conversations in Reins; `/api/inbox` lists only Factory's items and Reins serves `/api/reins/attention`.
+- **Done (steps 4 and 5):** `apps/reins-svc` is the server, on its own in `pnpm dev` and Compose (Factory reaches it at `CORRAL_REINS_URL`), and embedded only by `apps/demo-svc` and Factory's tests (D40). Its `reins` schema holds conversations, messages, turns (with their transcripts) and the agent. Juno's turns run on runners taking `pm` through the agent capability; cards, pause and titles are Reins'. Factory's recovery triage and design builds start conversations in Reins; `/api/inbox` lists only Factory's items and Reins serves `/api/reins/attention`.
 - **People see it as Chat.** The module rail, page titles, links (`/chat`, with `/reins` and `/plan` redirecting there) and Juno's prompt say Chat. Reins stays the internal name for compatibility: the packages and layer, the app id on Stable, `/api/reins`, the `reins` schema, `CORRAL_REINS_URL` and the Compose service.
 
 **Why:** The agent you talk to should reach all of Corral and work whether or not Factory is the app in question; and the next apps (Docs) need agents without writing runner code.
@@ -222,7 +222,7 @@ Details, runner rules and resource estimates are in [architecture.md](architectu
 - **Done (step 1):** toolsets, caller identity and the call hook in `@corral/app-tools`; Factory's, Stable's and Reins' tools declare their toolsets, and Reins names Juno's turn as the caller.
 - **Done (step 2):** the registry. Apps register their tools URL with Stable, which pushes the list to every attached app; Factory registers `CORRAL_FACTORY_URL`, and Juno follows the registry.
 - **Done (step 6):** the gateway runs on its own as `apps/mcp-svc`, in `pnpm dev` and Compose, published on the host's loopback for the tunnel ([operations/mcp-clients.md](operations/mcp-clients.md)).
-- **Done (step 5):** tokens in `corral.mcp_tokens`, Settings → MCP to make and revoke them, and the gateway at `/mcp` on the Factory server.
+- **Done (step 5):** tokens in `corral.mcp_tokens` (`packages/backend/mcp-tokens`), Settings → MCP to make and revoke them, and the gateway at `/mcp` on the Factory server when it's embedded (the demo).
 - **Done (step 4):** `McpGateway` (`apps/mcp-svc`): MCP over Streamable HTTP with sessions, every request's token checked, the token's toolsets offered, confirm cards refused. Apps with no runner code can attach to Stable. Agents outside Corral only read Factory: its `factory.read` tools take them, as a new actor kind (`external`, named for its token) that D10 lets move nothing, and `factory.act` refuses them.
 - **Done (step 3):** Factory's developers, designers and reviewers are given `wiki.read`. A run is offered every other app's tool in its role's toolsets that never takes a card, and calls it as itself after its lease is checked.
 
@@ -230,7 +230,7 @@ Details, runner rules and resource estimates are in [architecture.md](architectu
 - **Toolsets.** Every tool belongs to a named toolset (`wiki.read`, `factory.read`). A run gets the toolsets its starting app chooses for its role. An outside client gets the ones its token grants. The owning app checks the toolset again on every call.
 - **Every call names its caller.** `AppToolContext.caller` is either a run (`app`, `runId`, `role`), which the starting app fills in after checking the run's lease, or an outside client (`tokenId`, `tokenName`, `client`, `sessionId`), which the gateway fills in from the token and the MCP session. Apps may log calls with their caller (the living wiki audits its queries this way).
 - **Inside Corral** nothing changes in transport: the runner's per-run loopback MCP server, calls forwarded over Stable to the app that started the run, which checks the lease (D8) before calling the owning app.
-- **Outside Corral** a new **MCP gateway** (`apps/mcp-svc`, standalone as `apps/mcp-svc`, embedded in the Factory server for tests and the demo) serves MCP over Streamable HTTP on its own tunnel hostname. A request needs both a **Corral token** (created, granted toolsets, listed and revoked in Settings, stored hashed in the `corral` schema) and a **Cloudflare Access service token**. The token check is one interface, so OAuth can replace it when Corral is hosted for more than one user.
+- **Outside Corral** a new **MCP gateway** (`apps/mcp-svc`, embedded in the Factory server only by the demo and tests, D40) serves MCP over Streamable HTTP on its own tunnel hostname. A request needs both a **Corral token** (created, granted toolsets, listed and revoked in Settings, stored hashed in the `corral` schema) and a **Cloudflare Access service token**. The token check is one interface, so OAuth can replace it when Corral is hosted for more than one user.
 - **Agents outside Corral only read Factory,** as actor `{ kind: 'external', tokenId, tokenName }`, which no transition (D10) admits.
 - **No confirm cards outside Corral.** A tool whose `confirm` is `always`, or a `maybe` call that needs a card, is refused for an outside caller with a message saying to do it from Corral. An outside agent's request isn't the human's approval (D30).
 - The gateway is the second thing reachable from outside, after `web` (D12).
@@ -249,9 +249,21 @@ Details, runner rules and resource estimates are in [architecture.md](architectu
 - **The librarian organises the pages as it sees fit**, through `library.curate`, and reads the query log. One turn at a time, on runners taking `pm`.
 - **Readers** get `library.read`: Factory's developers, designers and reviewers, Juno, and agents outside Corral given it in Settings → MCP.
 - **The Library comes first.** An agent with `library.read` starts any investigation of a project there, before searching the repository; its prompts say so (`LIBRARY_FIRST_NOTE`). Juno goes to the code only for what the Library doesn't give it, such as details it lacks or the exact files a plan will change. Developers and designers then read the code they will change.
-- `apps/library-svc` is the server, embedded in the Factory server when `CORRAL_LIBRARY_URL` is unset and standalone as `apps/library-svc` otherwise; its tables are in the `library` schema (D35). The repository's own `.corral/wiki/` stays where it is: it's code, so the librarian reads it like the rest.
+- `apps/library-svc` is the server, on its own in `pnpm dev` and Compose and embedded only by `apps/demo-svc` and Factory's tests (D40); its tables are in the `library` schema (D35). The repository's own `.corral/wiki/` stays where it is: it's code, so the librarian reads it like the rest.
 
 **Why:** Agents keep re-learning the same things from the code and from PRs. One store that an agent curates, that tells what's built from what's being built, and that learns from how it's read, gives every agent, in Corral or out, the same current picture.
+
+### D40 — Repository layout: services and frontends are apps; packages are shared code, by where it runs
+
+**Decision:** Every deployable or runnable thing is an app under `apps/`, named for what it is: `-svc` for a backend service (`factory-svc`, `stable-svc`, `reins-svc`, `library-svc`, `mcp-svc`, `demo-svc`), `-ui` for a frontend (`web-ui`, the shell, and its layers `factory-ui`, `stable-ui`, `reins-ui`, `library-ui`), and `runner`. A package holds only what more than one app uses, under `packages/shared` (safe in the browser and in Node), `packages/frontend` or `packages/backend`. The layout is in [architecture.md](architecture.md#repo-layout-turborepo--pnpm-workspaces).
+
+- **A service owns its code.** No package holds one app's server: `src/main.ts` runs it, `src/index.ts` is what it exports. The runner's Stable core and Factory capability are `apps/runner/src/stable` and `src/factory`.
+- **Services talk through links,** never imports. A link's interface and HTTP client are in `@corral/contracts/app-links` (`ReinsLink`, `FactoryLink`). Factory asks Reins where recovery triage stands for its Inbox, rather than reading Reins' tables.
+- **One process only in `apps/demo-svc`.** Each service exports an embed function (`embedReins`, `embedLibrary`, `embedGateway`) built on `EmbeddedApp` in `@corral/stable/embed`; Factory takes them as options (`apps/factory-svc/src/embeds.ts`) without knowing the services. `pnpm dev:demo` and its seed run `demo-svc`; Factory's tests wire the real services the same way. Factory on its own needs `CORRAL_REINS_URL`. Stable's hub is a package, since every service can embed it.
+- **Checked with lint** (`scripts/check-boundaries.ts`): shared imports only shared; frontend and backend import their own kind and shared, never each other; no service imports another outside tests and `demo-svc`.
+- `scripts/deploy` and `deploy/runner` stay where they are: installed systemd units and runner hosts use those paths.
+
+**Why:** Folders said nothing about what ran where: most of each service lived in a package, apps were thin launchers, and Factory imported every service to embed it. Naming apps by kind and grouping packages by where they may run makes the boundary visible, and the check keeps it.
 
 ### D32 — The web app uses shadcn-nuxt, not Nuxt UI
 

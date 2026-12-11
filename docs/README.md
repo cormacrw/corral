@@ -14,7 +14,7 @@ Reference material for agents building Corral. Read this file first.
 
 | File | What it is | Binding? |
 |---|---|---|
-| [decisions.md](decisions.md) | How Corral works now: decisions D1–D39, grouped by area, overriding the PRD. | **Yes** |
+| [decisions.md](decisions.md) | How Corral works now: decisions D1–D40, grouped by area, overriding the PRD. | **Yes** |
 | [architecture.md](architecture.md) | Processes, repo layout, stack, runner implementation rules, resource estimates (D7). | **Yes** |
 | [flows.md](flows.md) | Walkthroughs: talking to the PM, a task from Ready to Merged, failure handling, a task from its first subtask to its PR merging. | **Yes** |
 | [prd.md](prd.md) | The MVP Product Requirements Document (v1.0, 2026-10-26). | **Yes**, except where `decisions.md` overrides it |

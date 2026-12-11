@@ -128,33 +128,47 @@ states and requests updates through the existing runner update endpoint.
 
 ## Repo layout (Turborepo + pnpm workspaces)
 
+Services and frontends are apps; packages hold only what more than one app
+uses, grouped by where it may run (D40).
+
 ```
 apps/
-  web/              the Nuxt shell: module rail, extends every layer below
-  server/           Factory: Hono API, scheduler, orchestrator, GitHub client, SSE
-  stable/           the Stable service: runner and app sockets, /api/stable
-  reins/            Reins standalone (D36): apps/reins-svc on port 4400
-  runner/           the runner binary: stable-runner + each app's runner package
-layers/
-  ui/               shared shadcn components, App* composites, theme
-  factory/          Factory's pages, features and queries (today's Corral UI)
-  stable/           machines, add machine, updates
+  factory-svc/      Factory: Hono API, scheduler, orchestrator, GitHub client, SSE
+  stable-svc/       the Stable service: runner and app sockets, /api/stable
+  reins-svc/        Reins (D36): conversations, turns, tools, cards; port 4400
+  library-svc/      Library (D38): sources, pages, the librarian; port 4600
+  mcp-svc/          the MCP gateway (D37); port 4500
+  demo-svc/         every service in one process: pnpm dev:demo and its seed
+  runner/           the runner: src/stable (every runner: connection, credential,
+                    update status, agent CLI adapters, agent turns) and
+                    src/factory (Factory's capability: run manager, worktrees,
+                    integration, MCP tools, jobs)
+  web-ui/           the Nuxt shell: module rail, extends every layer
+  factory-ui/       Factory's layer: pages, features and queries
+  stable-ui/        Stable's layer: machines, add machine, updates
+  reins-ui/         Chat (Reins) layer
+  library-ui/       Library's layer
 packages/
-  stable/           the network: protocol, hub, enrollment, routes, app link
-  stable-runner/    every runner: connection, credential, update status, agent CLI adapters, agent turns
-  reins/            Reins' server as a library: conversations, turns, tools, cards (D36)
-  app-tools/        apps' agent tools: definitions, /api/agent-tools, AppToolbox (D35)
-  factory-runner/   Factory's runner code: run manager, worktrees, integration, MCP tools, jobs
-  contracts/        Factory's zod schemas + types: HTTP API, its runner messages, RunJob, outcomes, events
-  core/             Factory's pure domain logic: task state machine, transitions, merge gates
-  db/               Factory's Drizzle schema + migrations
-  tsconfig/         shared TS configs
+  shared/           safe in the browser and in Node
+    contracts/      zod schemas + types: HTTP API, runner messages, outcomes,
+                    events; app-links (how services call each other)
+    core/           pure domain logic: task state machine, transitions, gates
+    stable-protocol/ Stable's protocols, status, runtimes, run events
+    tsconfig/       shared TS configs
+  frontend/
+    ui/             shadcn components, App* composites, theme (a Nuxt layer)
+  backend/
+    stable/         the hub every service embeds, its client, enrollment, routes
+    app-tools/      apps' agent tools: definitions, /api/agent-tools, AppToolbox (D35)
+    db/             Drizzle schema + migrations, one database (D35)
+    mcp-tokens/     MCP tokens: Factory manages them, the gateway checks them
 ```
 
-- **`packages/backend/stable` and `apps/runner/src/stable` know no app.** They never import contracts or core; contracts and core import the shared runtime ids and run events from them. A new app adds a server (attached with `StableAppClient`), a runner package (a capability), and a layer.
-
+- **Boundaries are checked** (`scripts/check-boundaries.ts`, with lint): shared code imports only shared; frontend and backend import their own kind and shared, never each other; no service imports another outside tests and `apps/demo-svc`.
+- **Services talk through links.** `@corral/contracts/app-links` has each link's interface and its HTTP client (`ReinsLink`, `FactoryLink`). In one process (the demo, Factory's tests) each service's `embed…` function builds it, and Factory takes those as options (`apps/factory-svc/src/embeds.ts`) without importing the service.
+- **`packages/backend/stable`, `packages/shared/stable-protocol` and `apps/runner/src/stable` know no app.** A new app adds a service (attached with `StableAppClient`), a runner capability, and a layer.
 - **`packages/shared/core` has no I/O.** The state machine, transition rules and gate checks are the most important code in Corral. Keep them pure and heavily unit-tested. The web app can reuse them to explain why a task is blocked or waiting.
-- **`packages/shared/contracts` is Factory's boundary** between its web layer, server and runner package, so a protocol change is a type error everywhere at once. Stable's protocol is in `packages/backend/stable`.
+- **`packages/shared/contracts` is the boundary** between the web layers, the services and the runner, so a protocol change is a type error everywhere at once.
 
 ## Stack
 

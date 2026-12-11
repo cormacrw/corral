@@ -1,6 +1,7 @@
 # Demo data
 
-`pnpm dev:demo` starts web and server on a seeded demo, so a new worktree
+`pnpm dev:demo` starts web and `apps/demo-svc` (Factory with Stable, Reins,
+Library and the MCP gateway embedded, D40) on a seeded demo, so a new worktree
 shows real data at once: two projects, a task in every board column, eight
 Inbox items, Plan conversations, PR pages, run transcripts and evidence
 screenshots. Data lives in `.corral/demo/server`, apart from `pnpm dev`'s
@@ -8,8 +9,8 @@ screenshots. Data lives in `.corral/demo/server`, apart from `pnpm dev`'s
 --reseed` starts over, and `pnpm seed:demo` rebuilds it while nothing runs on it.
 
 **Seeded through the real flows.** `apps/factory-svc/src/demo/harness.ts` starts
-the server with `boot()` (`src/boot.ts`, the same start as `index.ts` and the
-tests) and drives it with `FakeRunner` and `FakeGitHub` (`src/fake-runner.ts`,
+the server with `boot()` (`src/boot.ts`, the same start as `serve.ts` and the
+tests), with the services `apps/demo-svc` embeds (its `seed.ts` is the entry) and drives it with `FakeRunner` and `FakeGitHub` (`src/fake-runner.ts`,
 `src/fake-github.ts`), the fakes the tests use.
 `scenarios.ts` then plays the human, the agents and GitHub step by step. A
 task reaches Human review because a fake developer opened a PR and a fake

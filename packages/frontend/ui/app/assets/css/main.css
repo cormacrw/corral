@@ -6,8 +6,14 @@
 @import "./dark-neutrals.css";
 
 /* Tailwind finds classes under the app being built (apps/web-ui). The module
-   layers live beside it in layers/, so every layer is a source too. */
-@source "../../../../";
+   layers are this package and apps/<name>-ui, so each is a source too: a new
+   module adds its line here, or its classes silently vanish. (A glob such as
+   apps/*-ui finds nothing.) */
+@source "../../../";
+@source "../../../../../../apps/factory-ui";
+@source "../../../../../../apps/stable-ui";
+@source "../../../../../../apps/reins-ui";
+@source "../../../../../../apps/library-ui";
 
 @custom-variant dark (&:is(.dark *));
 
