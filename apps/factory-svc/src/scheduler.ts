@@ -36,7 +36,7 @@ interface SchedulerDeps {
   placement: Placement
   jobs: Pick<RunJobs, 'developerJob' | 'designerJob' | 'reviewerJob' | 'previousAuthorRun'>
   epicPrs: Pick<EpicPullRequests, 'reconcile' | 'publish'>
-  epicReviews: Pick<EpicReviewRuns, 'claim' | 'addCiResult'>
+  epicReviews: Pick<EpicReviewRuns, 'claim' | 'addCiResult' | 'refreshCi'>
   fixes: Pick<EpicFixes, 'claim' | 'job'>
   recovery: Pick<RecoveryPass, 'run'>
 }
@@ -136,6 +136,7 @@ export class Scheduler {
     // choosing per interval, counted from its last run however that one
     // started. Tasks an event is about start regardless.
     if (agent.role === 'reviewer' && (agent.wakeIntervalSeconds === null || await this.#awake(agent))) {
+      await this.#d.epicReviews.refreshCi()
       const claimEpic = () => placement.exclusive(() => this.#d.epicReviews.claim(agent.id, tx => placement.pickRunner(tx, 'reviewer', agent.runtime)))
       for (let job = await claimEpic(); job; job = await claimEpic()) {
         if (!await this.#assignEpicReview(job)) break

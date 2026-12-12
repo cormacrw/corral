@@ -222,6 +222,9 @@ async function deliver(epicId: string, file: string, text = `${file}\n`, input: 
 
 async function integrationReview(epicId: string) {
   await t.orchestrator.scheduler.schedule()
+  // A required check with no result on the PR holds the review until it would have appeared
+  t.clock.now = new Date(t.clock.now.getTime() + 3 * 60_000 + 1_000)
+  await t.orchestrator.scheduler.schedule()
   const job = (await runner.next('run.assign', m => m.job.epicId === epicId && m.job.role === 'reviewer')).job
   expect(await runner.call(job.runId, job.leaseEpoch, 'report_outcome', { outcome: 'approved', summary: 'Fits together' })).toMatchObject({ ok: true })
   return job
@@ -405,6 +408,35 @@ it('completes a task with subtasks mixing a grandfathered task PR with a PR-free
     filesOnTarget: (await git('ls-tree', '--name-only', 'main')).split('\n'),
     epicHistory: (await history(epic.id)).map(e => `${e.actor}: ${e.text}`)
   })
+})
+
+it('holds the task\'s PR review until its required checks settle, and shows the reviewer a failure', async () => {
+  runner = await connectRunner()
+  // Required from the start, so no review can start before it was
+  await t.db.update(schema.projects).set({ requiredChecks: ['ci'] }).where(eq(schema.projects.id, project.id))
+  const epic = await createEpic()
+  const task = await deliver(epic.id, 'feature.txt')
+  // The candidate's check never appears, so it's left to the PR
+  await mergePasses(3)
+  expect(await taskRow(task.id)).toMatchObject({ status: 'merged' })
+  const reviews = async () => t.db.select().from(schema.runs).where(and(eq(schema.runs.epicId, epic.id), eq(schema.runs.role, 'reviewer')))
+  const later = async () => {
+    t.clock.now = new Date(t.clock.now.getTime() + 10 * 60_000)
+    await t.orchestrator.scheduler.schedule()
+  }
+  await t.orchestrator.scheduler.schedule()
+  await t.orchestrator.scheduler.schedule()
+  const { prHeadSha } = await epicRow(epic.id)
+  expect(prHeadSha).toBeTruthy()
+  expect(await reviews()).toEqual([])
+  t.github.setChecks(prHeadSha!, [{ name: 'ci', conclusion: 'pending', url: null }])
+  await later()
+  expect(await reviews()).toEqual([])
+
+  t.github.setChecks(prHeadSha!, [{ name: 'ci', conclusion: 'failure', url: 'https://ci/1' }])
+  await later()
+  const job = (await runner.next('run.assign', m => m.job.epicId === epic.id && m.job.role === 'reviewer')).job
+  expect(job.prompt).toContain('https://ci/1')
 })
 
 describe('restarting during an integration', () => {

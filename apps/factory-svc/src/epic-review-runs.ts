@@ -5,7 +5,7 @@ import { and, asc, desc, eq, gte, inArray, isNotNull, ne } from 'drizzle-orm'
 import { appendAudit, auditEvent } from './audit.ts'
 import { hasCapacity } from './claim.ts'
 import { readCiFailures } from './ci-output.ts'
-import { requiredChecks } from './checks.ts'
+import { checkRows, requiredChecks } from './checks.ts'
 import { openEpicFix } from './epic-fixes.ts'
 import { approvalSnapshot, epicReviewContext, REVIEW_FAILED } from './epic-review.ts'
 import { publishEpic } from './epics.ts'
@@ -15,6 +15,7 @@ import { activeOperation, activeRebase } from './operations.ts'
 import { epicBoard } from './parents.ts'
 import { epicReviewCiSection, epicReviewPrompt, findingsText, type EpicReviewCi } from './prompts.ts'
 import { endRunIn } from './run-lifecycle.ts'
+import { Backoff, LONGEST_POLL_MS } from './retries.ts'
 import { workerJob } from './run-context.ts'
 
 const { agents, epicReviewRounds, epics, projects, runs, taskIntegrationOperations: operations } = schema
@@ -36,6 +37,14 @@ async function unreviewedTargetFiles(tx: Executor, epicId: string): Promise<Targ
   return [...files.values()]
 }
 
+// A task PR's review waits for its required checks to settle, so the reviewer
+// reads a result and a failure is found before the human approves. A check
+// that hasn't appeared by CI_APPEAR_MS doesn't run on this PR, and one still
+// running at CI_SETTLE_MS is left to the merge gate.
+const CI_APPEAR_MS = 3 * 60_000
+const CI_SETTLE_MS = 30 * 60_000
+const CI_POLL_MS = 30_000
+
 interface EpicReviewRunsDeps {
   db: Database
   events: EventBus
@@ -47,12 +56,57 @@ interface EpicReviewRunsDeps {
 // reviewer, what CI says, its verdict, and giving up after repeated failures
 export class EpicReviewRuns {
   #d: EpicReviewRunsDeps
+  // Per epic in review: the head being watched, since when, and whether its
+  // checks have settled. Lost on a restart, which only means reading again.
+  #ci = new Map<string, { headSha: string, since: number, settled: boolean }>()
+  #ciPoll: Backoff
 
   constructor(deps: EpicReviewRunsDeps) {
     this.#d = deps
+    this.#ciPoll = new Backoff(CI_POLL_MS, LONGEST_POLL_MS, () => this.#now())
   }
 
   #now() { return this.#d.now() }
+
+  // Reads CI for the task PRs waiting on a review, before any claim and with
+  // no lock held. A claim takes only epics whose checks have settled.
+  async refreshCi(): Promise<void> {
+    const waiting = await this.#d.db.select({ id: epics.id, headSha: epics.prHeadSha, repository: projects.repository, required: projects.requiredChecks }).from(epics)
+      .innerJoin(projects, eq(projects.id, epics.projectId))
+      .where(and(eq(epics.reviewState, 'in_review'), isNotNull(epics.prHeadSha), eq(projects.paused, false)))
+    for (const id of this.#ci.keys()) {
+      if (!waiting.some(e => e.id === id)) this.#ci.delete(id)
+    }
+    const now = this.#now().getTime()
+    for (const epic of waiting) {
+      let watch = this.#ci.get(epic.id)
+      if (watch?.headSha !== epic.headSha) {
+        watch = { headSha: epic.headSha!, since: now, settled: epic.required.length === 0 }
+        this.#ci.set(epic.id, watch)
+        this.#ciPoll.clear(epic.id)
+      }
+      if (watch.settled || !this.#ciPoll.due(epic.id)) continue
+      watch.settled = await this.#ciSettled(epic.repository, watch.headSha, epic.required, now - watch.since)
+      if (watch.settled) this.#ciPoll.clear(epic.id)
+      else this.#ciPoll.later(epic.id)
+    }
+  }
+
+  async #ciSettled(repository: string, headSha: string, required: string[], age: number): Promise<boolean> {
+    if (age >= CI_SETTLE_MS) return true
+    // A read that fails is tried again on a later pass
+    const found = await this.#d.github.checks(repository, headSha).catch(() => null)
+    if (!found) return false
+    const rows = checkRows(required, found)
+    if (rows.some(c => c.conclusion === 'failure')) return true
+    if (rows.some(c => c.conclusion === 'pending')) return false
+    return !rows.some(c => c.conclusion === 'missing') || age >= CI_APPEAR_MS
+  }
+
+  #ciReady(epicId: string, headSha: string): boolean {
+    const watch = this.#ci.get(epicId)
+    return watch?.headSha === headSha && watch.settled
+  }
 
   async claim(agentId: string, place: (tx: Executor) => Promise<string | null>): Promise<RunJob | null> {
     return this.#d.db.transaction(async (tx) => {
@@ -64,6 +118,7 @@ export class EpicReviewRuns {
         .orderBy(asc(epics.updatedAt)).for('update', { of: epics, skipLocked: true })
       for (const { epic, project } of candidates) {
         const [live] = await tx.select({ id: runs.id }).from(runs).where(and(eq(runs.epicId, epic.id), inArray(runs.state, [...ACTIVE_RUN_STATES]))).limit(1)
+        if (!epic.prHeadSha || !this.#ciReady(epic.id, epic.prHeadSha)) continue
         if (live || await activeRebase(tx, epic.id) || !epic.prHeadSha || !epic.branch || !boardComplete(await epicBoard(tx, epic.id))) continue
         // No reviewer runner free: the epic stays in review for the next pass
         const runnerId = await place(tx)
