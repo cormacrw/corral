@@ -17,6 +17,10 @@ const root = ref<HTMLElement>()
 const { width } = useElementSize(root)
 const showTable = ref(false)
 const HEIGHT = 220
+const XY_PADDING = { top: 8 }
+const Y_DOMAIN_MIN: [number | undefined, number | undefined] = [undefined, 0]
+const sliceValue = (d: Slice) => d.value
+const sliceColor = (d: Slice) => d.color
 
 const series = computed(() => drawnSeries(props.chart))
 const slices = computed<Slice[]>(() => props.chart.type === 'pie' ? pieSlices(props.chart) : [])
@@ -35,9 +39,12 @@ const lineColor = (_: Row[], k: number) => series.value[k]?.color
 
 // The x axis labels every step-th category, as many as fit the width
 const xTicks = computed(() => {
+  const len = props.chart.labels.length
   const fit = Math.max(2, Math.floor((width.value || 320) / 72))
-  const step = Math.ceil(props.chart.labels.length / fit)
-  return props.chart.labels.map((_, i) => i).filter(i => i % step === 0)
+  const step = Math.max(1, Math.ceil(len / fit))
+  const ticks: number[] = []
+  for (let i = 0; i < len; i += step) ticks.push(i)
+  return ticks
 })
 const xLabel = (tick: number | Date) => {
   const i = Number(tick)
@@ -136,8 +143,8 @@ const legend = computed(() => props.chart.type === 'pie'
         :height="HEIGHT"
       >
         <VisDonut
-          :value="(d: Slice) => d.value"
-          :color="(d: Slice) => d.color"
+          :value="sliceValue"
+          :color="sliceColor"
           :arc-width="32"
           :pad-angle="0.02"
           :corner-radius="2"
@@ -150,8 +157,8 @@ const legend = computed(() => props.chart.type === 'pie'
         v-else
         :data="rows"
         :height="HEIGHT"
-        :padding="{ top: 8 }"
-        :y-domain-min-constraint="[undefined, 0]"
+        :padding="XY_PADDING"
+        :y-domain-min-constraint="Y_DOMAIN_MIN"
       >
         <VisStackedBar
           v-if="chart.type === 'bar' && stacked"

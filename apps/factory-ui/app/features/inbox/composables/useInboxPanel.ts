@@ -3,7 +3,6 @@ import type { ResolveTarget } from '@corral/core'
 import type { Evidence, InboxActionInput, InboxItem, PmActivityItem, Review, Task, TaskInboxItem } from '@corral/contracts'
 import { keys } from '#layers/factory/app/queries/keys'
 import { taskDesignsQuery, taskPullRequestQuery } from '#layers/factory/app/queries/tasks'
-import { inboxTldr } from '#layers/factory/app/features/inbox/utils/inbox-summary'
 import { currentEvidence } from '#layers/factory/app/features/evidence/utils/evidenceRounds'
 import { inboxKind, RESOLVED_KIND, type InboxItemKind } from '#layers/factory/app/utils/inbox-kinds'
 
@@ -91,8 +90,6 @@ export function useInboxPanel(ctx: InboxPanelContext) {
 
   const readOnlyNote = computed(() => item.value.resolution ?? (ctx.alreadyResolved ? 'Already resolved. This task changed status elsewhere.' : FOR_INFORMATION))
 
-  const tldr = computed(() => inboxTldr(item.value.body))
-
   const latestReview = computed<Review | null>(() => ctx.reviews[0] ?? task.value?.latestReview ?? null)
   const history = computed(() => !isReview.value ? [] : ctx.reviews.length > 0 ? ctx.reviews : latestReview.value ? [latestReview.value] : [])
   const criteria = computed(() => isReview.value ? task.value?.acceptanceCriteria ?? [] : [])
@@ -148,6 +145,6 @@ export function useInboxPanel(ctx: InboxPanelContext) {
     retry: 'Starts another run from where the task stopped.'
   }))
 
-  return { task, isReview, canAct, kind, readOnlyNote, tldr, latestReview, history, criteria, met, gates, images, others, hasVerdict, pr, hasPullRequest, prDetail, prLoading, prFailed, prError, retryPullRequest, preview, explanations }
+  return { task, isReview, canAct, kind, readOnlyNote, latestReview, history, criteria, met, gates, images, others, hasVerdict, pr, hasPullRequest, prDetail, prLoading, prFailed, prError, retryPullRequest, preview, explanations }
 }
 export type InboxPanel = ReturnType<typeof useInboxPanel>

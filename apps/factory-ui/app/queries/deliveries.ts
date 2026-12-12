@@ -3,6 +3,7 @@ import type { Delivery, DeliveryReviewActionInput, PatchDeliveryInput } from '@c
 import { api } from '#layers/factory/app/queries/api'
 import { defineMutation } from './dependencies'
 import { keys } from './keys'
+import { POLL_STALE_MS } from '#layers/ui/app/lib/query-client'
 
 export const deliveriesQuery = (slug: string) => queryOptions({ queryKey: keys.deliveries.list(slug), queryFn: () => api.deliveries.list(slug) })
 export const deliveryQuery = (id: string) => queryOptions({ queryKey: keys.deliveries.detail(id), queryFn: () => api.deliveries.get(id) })
@@ -29,5 +30,5 @@ export const retryDeliverySync = defineMutation<{ ok: boolean }, { id: string }>
   invalidates: (_, { id }) => [keys.inbox(), keys.deliveries.lists(), keys.deliveries.detail(id)]
 })
 
-export const deliveryReviewQuery = (id: string) => queryOptions({ queryKey: keys.deliveries.review(id), queryFn: () => api.deliveries.getReview(id) })
+export const deliveryReviewQuery = (id: string) => queryOptions({ queryKey: keys.deliveries.review(id), queryFn: () => api.deliveries.getReview(id), staleTime: POLL_STALE_MS })
 export const deliveryActivityQuery = (id: string) => queryOptions({ queryKey: keys.deliveries.activity(id), queryFn: () => api.deliveries.activity(id) })

@@ -24,7 +24,8 @@ async function reconnect() {
 // The commands for the CLIs that need signing in, or the claude one to sign in again
 const commands = computed(() => {
   const signedOut = (clis.value ?? []).filter(cli => cli.version && !cli.signedIn).map(cli => cliLoginCommand(cli.id))
-  return signedOut.length ? signedOut : [cliLoginCommand('claude')]
+  const list = signedOut.length ? signedOut : [cliLoginCommand('claude')]
+  return [...new Set([...list, GH_LOGIN_COMMAND])]
 })
 const copy = useCopy()
 </script>
@@ -107,7 +108,7 @@ const copy = useCopy()
         To sign in, run this on the server:
       </p>
       <div
-        v-for="command in [...commands, GH_LOGIN_COMMAND]"
+        v-for="command in commands"
         :key="command"
         class="flex items-center gap-2 rounded-lg bg-muted/50 py-2 ps-3 pe-1"
       >

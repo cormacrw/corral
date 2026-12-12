@@ -15,8 +15,12 @@ const toast = useToast()
 async function choose(alternative: number) {
   chosen.value = alternative
   const { parentId, headSha } = props.item
-  await deciding.mutateAsync({ id: parentId, input: { action: 'decide', alternative, headSha } })
-  toast.add({ title: 'Done', description: 'Decision sent; the rebase carries on', color: 'success' })
+  try {
+    await deciding.mutateAsync({ id: parentId, input: { action: 'decide', alternative, headSha } })
+    toast.add({ title: 'Done', description: 'Decision sent; the rebase carries on', color: 'success' })
+  } catch {
+    // Error is shown in the alert via deciding.error
+  }
 }
 </script>
 

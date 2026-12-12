@@ -16,4 +16,4 @@ export function readDarkNeutral(): DarkNeutral {
 
 // Runs in the static head before the app or its styles paint. Keep the same
 // validation as the composable; storage may be blocked in sandboxed previews.
-export const darkNeutralInit = `try { document.documentElement.dataset.darkNeutral = ${JSON.stringify(DARK_NEUTRALS)}.includes(localStorage.getItem('${DARK_NEUTRAL_KEY}')) ? localStorage.getItem('${DARK_NEUTRAL_KEY}') : 'neutral' } catch {}`
+export const darkNeutralInit = `try { var v = localStorage.getItem('${DARK_NEUTRAL_KEY}'); document.documentElement.dataset.darkNeutral = ${JSON.stringify(DARK_NEUTRALS)}.includes(v) ? v : 'neutral' } catch {}`

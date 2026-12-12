@@ -5,7 +5,6 @@ import type { Run } from '@corral/contracts'
 import type { AgentRuns } from '#layers/factory/app/features/agents/composables/useAgentRuns'
 import { agentIdleNote } from '#layers/factory/app/features/agents/utils/agents'
 import { ACTIVITY_DAYS, hourTick, useAgentActivity } from '#layers/factory/app/features/agents/composables/useAgentActivity'
-import { duration, timeAgo } from '#layers/factory/app/utils/labels'
 
 // An agent's page on mobile (design/agent.md, design/mobile.md): the
 // header and stat tiles, the current run, its Activity charts, then previous
@@ -13,7 +12,7 @@ import { duration, timeAgo } from '#layers/factory/app/utils/labels'
 // PM turn. Without the runs nothing is guessed: the run sections read
 // "Unavailable", never idle or empty.
 const props = defineProps<{ view: AgentRuns }>()
-const { name, agent, missing, runs, pending, error, runsFailed, now, current, tiles, facts, load, project } = props.view
+const { name, agent, missing, runs, pending, error, runsFailed, current, tiles, facts, load, project } = props.view
 
 const activity = useAgentActivity(() => agent.value?.id, load)
 const { bars, outcomes, tokens, lengths, loading: chartsLoading, failed: chartsFailed } = activity
@@ -24,7 +23,6 @@ const previous = computed(() => runs.value.filter(r => !isActiveRun(r.state)))
 const to = (run: Run) => run.role === 'pm' && run.planSessionId
   ? { path: planThreadPath(run.planSessionId), query: { project: run.projectId } }
   : runPath(name.value, run.id)
-const meta = (run: Run) => [project(run)?.name, `Run #${run.number}`, isActiveRun(run.state) ? null : duration(run.startedAt, run.endedAt, now.value)].filter(Boolean).join(' · ')
 </script>
 
 <template>
@@ -100,9 +98,7 @@ const meta = (run: Run) => [project(run)?.name, `Run #${run.number}`, isActiveRu
         <AgentRunSummary
           :run="current"
           :project="project(current)"
-          :detail="meta(current)"
-          :when="duration(current.startedAt, null, now)"
-          tabular
+          live
         />
       </NuxtLink>
       <UiSkeleton
@@ -220,8 +216,6 @@ const meta = (run: Run) => [project(run)?.name, `Run #${run.number}`, isActiveRu
             <AgentRunSummary
               :run="run"
               :project="project(run)"
-              :detail="meta(run)"
-              :when="timeAgo(run.queuedAt, now)"
             />
             <span
               v-if="run.error"

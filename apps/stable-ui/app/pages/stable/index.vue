@@ -10,9 +10,15 @@ const status = useQuery(stableStatusQuery())
 const summary = computed(() => {
   const runners = status.data.value?.runners ?? []
   if (!runners.length) return 'No machines yet'
-  const online = runners.filter(r => r.online).length
-  const slots = runners.filter(r => r.online).reduce((sum, r) => sum + r.slots, 0)
-  const busy = runners.filter(r => r.online).reduce((sum, r) => sum + r.slotsInUse, 0)
+  let online = 0
+  let slots = 0
+  let busy = 0
+  for (const r of runners) {
+    if (!r.online) continue
+    online++
+    slots += r.slots
+    busy += r.slotsInUse
+  }
   return `${online} of ${runners.length} online · ${busy} of ${slots} slots in use`
 })
 </script>

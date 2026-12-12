@@ -25,7 +25,9 @@ const listed = (id: string | null) => {
 }
 // The viewer flips through the files in the order they're listed
 const files = computed(() => [...props.criteria.flatMap(c => listed(c.id)), ...listed(null)].filter(e => e.url))
-const note = (id: string) => latest.value?.criteria.find(c => c.criterionId === id)?.note ?? ''
+const notesByCriterion = computed(() => new Map((latest.value?.criteria ?? []).map(c => [c.criterionId, c.note ?? ''])))
+const note = (id: string) => notesByCriterion.value.get(id) ?? ''
+const captions = computed(() => Object.fromEntries(props.evidence.map(e => [e.id, evidenceCriterion(e, props.criteria)])))
 </script>
 
 <template>
@@ -98,7 +100,7 @@ const note = (id: string) => latest.value?.criteria.find(c => c.criterionId === 
     <EvidenceViewer
       v-model="open"
       :files="files"
-      :captions="Object.fromEntries(props.evidence.map(e => [e.id, evidenceCriterion(e, props.criteria)]))"
+      :captions="captions"
     />
   </div>
 </template>

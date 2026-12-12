@@ -1,3 +1,4 @@
+import { cloneMock } from '#layers/ui/app/lib/mock'
 import type { StableEndpoint, StableEndpoints, StableRequest, StableResponse } from '#layers/stable/app/queries/endpoints'
 import { StableError, describeStableError } from '#layers/stable/app/queries/client'
 import { runner as status } from './fixtures'
@@ -55,7 +56,6 @@ const routes: Routes = {
 
 // Answers one call as the service would, copied both ways as if over the wire
 export async function mockStable<K extends StableEndpoint>(key: K, request?: StableRequest<K>): Promise<StableResponse<K>> {
-  const copy = <T>(value: T): T => value === undefined ? value : JSON.parse(JSON.stringify(value)) as T
   const handle = routes[key] as (request: StableRequest<K>) => StableResponse<K>
-  return copy(handle(copy(request) as StableRequest<K>))
+  return cloneMock(handle(cloneMock(request) as StableRequest<K>))
 }

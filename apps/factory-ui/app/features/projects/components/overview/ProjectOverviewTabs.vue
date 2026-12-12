@@ -26,7 +26,21 @@ const filter = computed({
   get: () => filters.find(item => item.value === route.query.deliveryFilter)?.value ?? 'open',
   set: (value) => { void router.push({ query: { ...route.query, deliveryFilter: value } }) }
 })
-const matching = computed(() => deliveries.value.filter(group => group.delivery && matchesOverviewDeliveryFilter(group.delivery, tasks.value.filter(task => task.parentId === group.id), filter.value)))
+const tasksByDelivery = computed(() => {
+  const map = new Map<string, typeof tasks.value>()
+  for (const task of tasks.value) {
+    if (!task.parentId) continue
+    const list = map.get(task.parentId)
+    if (list) list.push(task)
+    else map.set(task.parentId, [task])
+  }
+  return map
+})
+const matching = computed(() => deliveries.value.flatMap((group) => {
+  if (!group.delivery) return []
+  const groupTasks = tasksByDelivery.value.get(group.id) ?? []
+  return matchesOverviewDeliveryFilter(group.delivery, groupTasks, filter.value) ? [{ group, tasks: groupTasks }] : []
+}))
 </script>
 
 <template>
@@ -65,12 +79,12 @@ const matching = computed(() => deliveries.value.filter(group => group.delivery 
         </div>
         <ul class="flex flex-col gap-3">
           <li
-            v-for="group in matching"
-            :key="group.id"
+            v-for="item in matching"
+            :key="item.group.id"
           >
             <OverviewDeliveryCard
-              :group="group"
-              :tasks="tasks.filter(task => task.parentId === group.id)"
+              :group="item.group"
+              :tasks="item.tasks"
             />
           </li>
           <li v-if="loading">

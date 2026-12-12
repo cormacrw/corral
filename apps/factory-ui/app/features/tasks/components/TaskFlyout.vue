@@ -26,7 +26,8 @@ function onPointerUp() {
 }
 function onKey(event: KeyboardEvent) {
   if (event.key === 'ArrowLeft') width.value = Math.min(960, width.value + 16)
-  if (event.key === 'ArrowRight') width.value = Math.max(360, width.value - 16)
+  else if (event.key === 'ArrowRight') width.value = Math.max(360, width.value - 16)
+  else return
   saved.value = width.value
 }
 </script>
@@ -50,6 +51,7 @@ function onKey(event: KeyboardEvent) {
       @pointerdown="onPointerDown"
       @pointermove="onPointerMove"
       @pointerup="onPointerUp"
+      @pointercancel="onPointerUp"
       @keydown="onKey"
     />
     <AsyncTaskDetail

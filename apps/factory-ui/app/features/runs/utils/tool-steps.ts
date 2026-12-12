@@ -224,7 +224,11 @@ function lowerFirst(text: string): string {
 
 // How many tool steps a transcript shows, for a turn's "N steps" disclosure
 export function countSteps(events: RunEvent[]): number {
-  return transcriptEntries(events).reduce((n, entry) => n + (entry.type === 'steps' ? entry.steps.length : 0), 0)
+  let count = 0
+  for (const event of events) {
+    if (event.type === 'tool_call' && !HIDDEN_TOOLS.has(event.tool)) count++
+  }
+  return count
 }
 
 // A transcript without the messages already shown on their own, such as the

@@ -8,8 +8,9 @@ import { AttachmentImage, imageFiles, insertImages } from '#layers/factory/app/f
 
 // A task's description being edited. Its own chunk, since the editor is the
 // largest thing on the page. RichTextText renders the read-only view.
-const props = defineProps<{ doc: unknown, slug?: string }>()
-const emit = defineEmits<{ 'update:doc': [doc: { type: 'doc', content?: never[] }], 'cancel': [] }>()
+const props = defineProps<{ slug?: string }>()
+const emit = defineEmits<{ cancel: [] }>()
+const doc = defineModel<unknown>('doc', { required: true })
 const uploading = defineModel<number>('uploading', { default: 0 })
 
 const toast = useToast()
@@ -80,14 +81,13 @@ const toolbarItems = [
 <template>
   <AppEditor
     ref="descriptionEditor"
-    :model-value="props.doc"
+    v-model="doc"
     :extensions="descriptionExtensions"
     :editor-props="descriptionEditorProps"
     :tools="toolbarItems"
     :content-class="descriptionClass"
     class="rounded-md ring-2 ring-primary"
     placeholder="Describe the task…"
-    @update:model-value="emit('update:doc', $event as never)"
     @keydown.esc="emit('cancel')"
   />
   <input

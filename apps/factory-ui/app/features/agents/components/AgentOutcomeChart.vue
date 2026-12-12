@@ -1,22 +1,33 @@
-<script setup lang="ts">
+<script lang="ts">
 import { VisAxis, VisStackedBar, VisXYContainer } from '@unovis/vue'
 import type { ChartConfig } from '#layers/ui/app/components/ui/chart'
 import { ChartContainer, ChartCrosshair, ChartTooltip, ChartTooltipContent, componentToString } from '#layers/ui/app/components/ui/chart'
+import { formatShortDate, integerTick } from '#layers/ui/app/lib/chart'
 import type { OutcomeDay } from '#layers/factory/app/features/agents/utils/fleet'
 import { END_TONES, RUN_TONE } from '#layers/factory/app/features/agents/utils/fleet'
 
+const TONES = END_TONES.map(tone => ({ tone, ...RUN_TONE[tone] }))
+const CONFIG = Object.fromEntries(TONES.map(t => [t.tone, { label: t.label, color: t.color }])) satisfies ChartConfig
+const LEGEND = TONES.map(t => ({ label: t.label, color: t.color }))
+type Row = { index: number } & OutcomeDay['byTone']
+const X = (d: Row) => d.index
+const Y = TONES.map(t => (d: Row) => d[t.tone])
+const COLOR = (_: Row, i: number) => TONES[i]!.color
+const MARGIN = { right: 4 }
+const PADDING = { top: 8 }
+</script>
+
+<script setup lang="ts">
 // One agent's finished runs per day, stacked by how they ended, in the run
 // timeline's colours (design/agent.md, Activity)
 const props = withDefaults(defineProps<{ days: OutcomeDay[], height?: number }>(), { height: 200 })
 
-const tones = END_TONES.map(tone => ({ tone, ...RUN_TONE[tone] }))
-const config = Object.fromEntries(tones.map(t => [t.tone, { label: t.label, color: t.color }])) satisfies ChartConfig
-const data = computed(() => props.days.map(d => ({ index: d.index, ...d.byTone })))
-type Row = typeof data.value[number]
-const y = tones.map(t => (d: Row) => d[t.tone])
-const color = (_: Row, i: number) => tones[i]!.color
-const label = (x: number | Date) => props.days[Math.round(Number(x))]?.date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) ?? ''
-const tooltip = componentToString(config, ChartTooltipContent, { labelFormatter: label })
+const data = computed<Row[]>(() => props.days.map(d => ({ index: d.index, ...d.byTone })))
+const label = (x: number | Date) => {
+  const date = props.days[Math.round(Number(x))]?.date
+  return date ? formatShortDate(date) : ''
+}
+const tooltip = componentToString(CONFIG, ChartTooltipContent, { labelFormatter: label })
 const empty = computed(() => props.days.every(d => d.total === 0))
 </script>
 
@@ -31,19 +42,19 @@ const empty = computed(() => props.days.every(d => d.total === 0))
     </p>
     <ChartContainer
       v-else
-      :config="config"
+      :config="CONFIG"
       class="aspect-auto"
       :style="{ height: `${height}px` }"
     >
       <VisXYContainer
         :data="data"
-        :margin="{ right: 4 }"
-        :padding="{ top: 8 }"
+        :margin="MARGIN"
+        :padding="PADDING"
       >
         <VisStackedBar
-          :x="(d: Row) => d.index"
-          :y="y"
-          :color="color"
+          :x="X"
+          :y="Y"
+          :color="COLOR"
           :rounded-corners="3"
           :bar-padding="0.25"
         />
@@ -58,7 +69,7 @@ const empty = computed(() => props.days.every(d => d.total === 0))
         <VisAxis
           type="y"
           :num-ticks="3"
-          :tick-format="(v: number) => Number.isInteger(v) ? String(v) : ''"
+          :tick-format="integerTick"
           :domain-line="false"
           :tick-line="false"
         />
@@ -69,6 +80,6 @@ const empty = computed(() => props.days.every(d => d.total === 0))
         />
       </VisXYContainer>
     </ChartContainer>
-    <ChartLegend :items="tones.map(t => ({ label: t.label, color: t.color }))" />
+    <ChartLegend :items="LEGEND" />
   </div>
 </template>

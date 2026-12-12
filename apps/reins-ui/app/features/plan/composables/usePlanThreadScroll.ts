@@ -21,9 +21,8 @@ export function usePlanThreadScroll(state: () => ThreadScrollState) {
   function position() {
     const el = log.value
     if (!el) return
-    const question = questionId
-      ? Array.from(el.querySelectorAll<HTMLElement>('[data-message-id]')).find(row => row.dataset.messageId === questionId)
-      : undefined
+    const escaped = questionId && (typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(questionId) : questionId.replaceAll('"', '\\"'))
+    const question = escaped ? el.querySelector<HTMLElement>(`[data-message-id="${escaped}"]`) : null
     if (question) {
       el.scrollTop += question.getBoundingClientRect().top - el.getBoundingClientRect().top - 16
       following = el.scrollHeight - el.scrollTop - el.clientHeight < 64
@@ -37,7 +36,7 @@ export function usePlanThreadScroll(state: () => ThreadScrollState) {
     const el = log.value
     // Ignore the scroll event dispatched by our own positioning. In
     // particular a tall question intentionally leaves us far from the end.
-    if (!el || el.scrollTop === appliedTop) return
+    if (!el || Math.abs(el.scrollTop - appliedTop) <= 1) return
     questionId = undefined
     following = el.scrollHeight - el.scrollTop - el.clientHeight < 64
     appliedTop = el.scrollTop
@@ -63,7 +62,8 @@ export function usePlanThreadScroll(state: () => ThreadScrollState) {
 
   watch([log, content], () => {
     observer?.disconnect()
-    if (typeof ResizeObserver !== 'undefined') {
+    observer = undefined
+    if ((content.value || log.value) && typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver(position)
       if (content.value) observer.observe(content.value)
       if (log.value) observer.observe(log.value)

@@ -1,3 +1,4 @@
+import { interpolatePath, requestJson } from '#layers/ui/app/lib/http'
 import { LibraryError } from './client'
 import type { LibraryEndpoint, LibraryRequest, LibraryResponse } from './endpoints'
 
@@ -8,8 +9,7 @@ type Args<K extends LibraryEndpoint> = LibraryRequest<K> extends undefined ? [] 
 
 function url(key: LibraryEndpoint, request: Record<string, unknown> | undefined): string {
   const [, pattern] = key.split(' ') as [string, string]
-  const params = (request?.params ?? {}) as Record<string, string>
-  let path = pattern.replaceAll(/:(\w+)/g, (_, name: string) => encodeURIComponent(params[name]!))
+  let path = interpolatePath(pattern, request?.params as Record<string, string> | undefined)
   if (key === 'GET /pages/*') path = `/pages/${String(request?.path).split('/').map(encodeURIComponent).join('/')}`
   const query = new URLSearchParams()
   if ((key === 'GET /pages/*' || key === 'GET /pages') && request && 'project' in request && request.project !== undefined) query.set('project', String(request.project ?? ''))
@@ -27,28 +27,17 @@ async function call<K extends LibraryEndpoint>(key: K, ...[request]: Args<K>): P
     const { mockLibrary } = await import('#layers/library/app/prototype/mock-api')
     return mockLibrary(key, request as LibraryRequest<K>)
   }
-  const method = key.split(' ')[0]!
-  const body = (request as { body?: unknown } | undefined)?.body
-  const res = await fetch(url(key, request as Record<string, unknown> | undefined), {
-    method,
-    headers: body === undefined ? {} : { 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body)
+  return requestJson<LibraryResponse<K>>(url(key, request as Record<string, unknown> | undefined), {
+    method: key.split(' ')[0]!,
+    body: (request as { body?: unknown } | undefined)?.body,
+    onUnexpected: status => new LibraryError(status, null, `Unexpected response (${status})`),
+    onError: (status, data) => {
+      const error = (data as { error?: { code?: unknown, issues?: { message?: unknown }[] } } | null)?.error
+      const code = typeof error?.code === 'string' ? error.code : null
+      const issue = error?.issues?.[0]?.message
+      return new LibraryError(status, code, typeof issue === 'string' ? issue : code === 'not_found' ? 'Not found' : `Request failed (${code ?? status})`)
+    }
   })
-  if (res.status === 204) return undefined as LibraryResponse<K>
-  const text = await res.text()
-  let data: unknown = null
-  try {
-    data = text ? JSON.parse(text) : null
-  } catch {
-    if (res.ok) throw new LibraryError(res.status, null, `Unexpected response (${res.status})`)
-  }
-  if (!res.ok) {
-    const error = (data as { error?: { code?: unknown, issues?: { message?: unknown }[] } } | null)?.error
-    const code = typeof error?.code === 'string' ? error.code : null
-    const issue = error?.issues?.[0]?.message
-    throw new LibraryError(res.status, code, typeof issue === 'string' ? issue : code === 'not_found' ? 'Not found' : `Request failed (${code ?? res.status})`)
-  }
-  return data as LibraryResponse<K>
 }
 
 export const libraryApi = {

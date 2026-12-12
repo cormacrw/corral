@@ -9,8 +9,7 @@ import { QUEUE_WAIT_LABEL, RUN_SESSION_LABELS, STATUS, dollars, formatMs, tokens
 const WINDOWS = ['7d', '30d', '90d'] as const
 const props = defineProps<{ slug: string }>()
 const window = ref<FlowMetricsQuery['window']>(DEFAULT_FLOW_WINDOW)
-// The project parent route keeps the default window current; events invalidate the rest
-const { data: metrics, error, isPending, isPlaceholderData, refetch } = useQuery(computed(() => ({ ...flowQuery(props.slug, window.value), refetchOnMount: false })))
+const { data: metrics, error, isPending, isPlaceholderData, refetch } = useQuery(computed(() => flowQuery(props.slug, window.value)))
 const maxStatus = computed(() => Math.max(1, ...metrics.value?.timeInStatus.map(s => s.medianMs) ?? []))
 function category(status: string) {
   if (status === 'human_review') return 'Human wait'
@@ -57,7 +56,7 @@ function category(status: string) {
         v-else-if="error && !metrics"
         class="mt-4"
         :title="error.message"
-        :retry="refetch"
+        :retry="() => refetch()"
       />
       <template v-else-if="metrics">
         <section

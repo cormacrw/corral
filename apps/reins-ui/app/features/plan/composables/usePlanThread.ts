@@ -68,7 +68,7 @@ export function usePlanThread(id: () => string, options: PlanThreadOptions = {})
     sent.value = false
   })
   // The PM answered, or the turn ended with no run left and nothing new to say
-  watch(() => [session.value?.messages.findLast(m => m.role === 'pm')?.id, latest.value?.id], () => {
+  watch([() => session.value?.messages.findLast(m => m.role === 'pm')?.id, () => latest.value?.id], () => {
     sent.value = false
   })
   watch([activeRunId, detail.dataUpdatedAt], ([run, updated]) => {

@@ -8,7 +8,5 @@ export function planAttention(session: Pick<PlanSession, 'status'> & { unread?: 
 }
 
 export const PLAN_STATUS_BADGE = {
-  needs_approval: { label: 'Needs approval', color: 'primary' },
-  question: { label: 'Question', color: 'info' },
-  failed: { label: 'Failed', color: 'error' }
+  needs_approval: { label: 'Needs approval', color: 'primary' }
 } as const

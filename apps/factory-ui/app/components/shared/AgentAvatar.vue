@@ -17,7 +17,9 @@ const shell = useShell()
 const picture = computed(() => {
   if (props.src !== undefined) return props.src ?? undefined
   if (props.name === 'You') return shell.profile?.avatarUrl ?? undefined
-  return shell.agents.find(a => a.name.toLowerCase() === props.name.toLowerCase())?.avatarUrl ?? undefined
+  const key = props.name.toLowerCase()
+  const agent = shell.agentsByName ? shell.agentsByName.get(key) : shell.agents.find(a => a.name.toLowerCase() === key)
+  return agent?.avatarUrl ?? undefined
 })
 </script>
 

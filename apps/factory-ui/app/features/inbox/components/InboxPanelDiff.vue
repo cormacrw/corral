@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import type { PullRequestDetail } from '@corral/contracts'
 import { PULL_REQUEST_LINE_LIMIT } from '@corral/contracts/client'
 import { plural } from '#layers/factory/app/utils/labels'
-import { scrollInPanel } from '#layers/factory/app/features/inbox/utils/guide'
+import { diffLineClass, scrollInPanel } from '#layers/factory/app/features/inbox/utils/guide'
 
 // A PR's diff in the Inbox (design/inbox.md, the Code diff tab): the changed
 // files with their line counts, each opening to its unified diff. The first
@@ -12,31 +13,35 @@ import { scrollInPanel } from '#layers/factory/app/features/inbox/utils/guide'
 // "In Files" (COR-525).
 const props = defineProps<{ pr: PullRequestDetail, githubUrl?: string, focus?: string | null }>()
 const github = computed(() => props.githubUrl ?? `${props.pr.url}/files`)
-const open = ref<string[]>([])
+const open = shallowRef(new Set<string>())
 watch(() => props.pr.number, () => {
-  open.value = props.pr.files.slice(0, 1).map(f => f.path)
+  open.value = new Set(props.pr.files.slice(0, 1).map(f => f.path))
 }, { immediate: true })
 const root = ref<HTMLElement | null>(null)
 watch(() => props.focus, async (path) => {
   if (!path) return
-  if (!open.value.includes(path)) open.value = [...open.value, path]
+  if (!open.value.has(path)) open.value = new Set([...open.value, path])
   await nextTick()
   scrollInPanel(root.value?.querySelector(`[data-path="${CSS.escape(path)}"]`))
 }, { immediate: true, flush: 'post' })
 const toggle = (path: string) => {
-  open.value = open.value.includes(path) ? open.value.filter(p => p !== path) : [...open.value, path]
+  const next = new Set(open.value)
+  if (next.has(path)) next.delete(path)
+  else next.add(path)
+  open.value = next
 }
+const files = computed(() => props.pr.files.map(file => ({
+  file,
+  lines: file.patch ? file.patch.split('\n') : null
+})))
 const additions = computed(() => props.pr.files.reduce((n, f) => n + f.additions, 0))
 const deletions = computed(() => props.pr.files.reduce((n, f) => n + f.deletions, 0))
 // The cap is on files and on changed lines, so every file can be here with the
 // last one cut
 const shown = computed(() => {
-  const { files, totalFiles } = props.pr
-  return files.length < totalFiles ? `Showing ${files.length} of ${plural(totalFiles, 'file')}` : `Showing all ${plural(totalFiles, 'file')}, the last one cut`
+  const { files: list, totalFiles } = props.pr
+  return list.length < totalFiles ? `Showing ${list.length} of ${plural(totalFiles, 'file')}` : `Showing all ${plural(totalFiles, 'file')}, the last one cut`
 })
-const lineClass = (line: string) => line.startsWith('@@')
-  ? 'bg-muted text-muted-foreground'
-  : line.startsWith('+') ? 'bg-success/10 text-foreground' : line.startsWith('-') ? 'bg-destructive/10 text-foreground' : 'text-muted-foreground'
 </script>
 
 <template>
@@ -73,7 +78,7 @@ const lineClass = (line: string) => line.startsWith('@@')
       data-testid="inbox-diff-truncated"
     />
     <div
-      v-for="file in pr.files"
+      v-for="{ file, lines } in files"
       :key="file.path"
       :data-path="file.path"
       :data-focused="file.path === focus || undefined"
@@ -83,11 +88,11 @@ const lineClass = (line: string) => line.startsWith('@@')
       <button
         type="button"
         class="flex w-full items-center gap-2 bg-muted/50 px-3 py-2 text-start text-sm hover:bg-muted"
-        :aria-expanded="open.includes(file.path)"
+        :aria-expanded="open.has(file.path)"
         @click="toggle(file.path)"
       >
         <Icon
-          :name="open.includes(file.path) ? 'i-hugeicons-arrow-down-01' : 'i-hugeicons-arrow-right-01'"
+          :name="open.has(file.path) ? 'i-hugeicons-arrow-down-01' : 'i-hugeicons-arrow-right-01'"
           class="size-4 shrink-0 text-muted-foreground/70"
         />
         <span class="min-w-0 flex-1 truncate font-mono text-xs">{{ file.path }}</span>
@@ -97,15 +102,15 @@ const lineClass = (line: string) => line.startsWith('@@')
         >{{ file.status }}</span>
         <span class="shrink-0 font-mono text-xs"><span class="text-success">+{{ file.additions }}</span> <span class="text-destructive">−{{ file.deletions }}</span></span>
       </button>
-      <template v-if="open.includes(file.path)">
+      <template v-if="open.has(file.path)">
         <div
-          v-if="file.patch"
+          v-if="lines"
           class="overflow-x-auto border-t border-border font-mono text-xs/5"
         >
           <div
-            v-for="(line, i) in file.patch.split('\n')"
+            v-for="(line, i) in lines"
             :key="i"
-            :class="['min-w-max px-3 whitespace-pre', lineClass(line)]"
+            :class="['min-w-max px-3 whitespace-pre', diffLineClass(line)]"
             v-text="line || ' '"
           />
         </div>

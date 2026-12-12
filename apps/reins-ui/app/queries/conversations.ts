@@ -4,7 +4,8 @@ import type { QueryClient } from '@tanstack/vue-query'
 import type { Plan, PlanMessage, PlanSession, PlanSessionDetail, PmActionDecision } from '@corral/contracts'
 import type { AgentRuntime, PlanApprovalTarget } from '@corral/core'
 import { computed, watch } from 'vue'
-import { defineMutation, writeQuery } from '#layers/factory/app/queries/dependencies'
+import { cloneMock } from '#layers/ui/app/lib/mock'
+import { defineMutation, invalidateKeys, writeQuery } from '#layers/ui/app/lib/query'
 import { markRead, type InboxSource } from '#layers/factory/app/queries/inbox'
 import { isPendingId, keys, pendingId } from '#layers/factory/app/queries/keys'
 import { reinsApi } from './api'
@@ -23,8 +24,13 @@ export const turnTranscriptQuery = (id: string) => queryOptions({ queryKey: keys
 export function useThreadSession(id: () => string, enabled: () => boolean = () => true) {
   const detail = useQuery(computed(() => ({ ...planSessionQuery(id()), enabled: enabled() })))
   const read = useMutation(markRead)
-  watch([id, () => detail.data.value?.unread], ([id, unread]) => {
-    if (unread) read.mutate({ type: 'plan_thread', id })
+  let attempted: string | null = null
+  watch([id, enabled, () => detail.data.value], ([currentId, isEnabled, session]) => {
+    if (!isEnabled || !session || (session.id && session.id !== currentId) || !session.unread) return
+    const token = `${currentId}:${session.updatedAt ?? ''}`
+    if (attempted === token) return
+    attempted = token
+    read.mutate({ type: 'plan_thread', id: currentId })
   }, { immediate: true })
   return detail
 }
@@ -57,7 +63,7 @@ export const sendPlanMessage = defineMutation<PlanMessage, { id: string, text: s
   refreshes: (_, { id }) => [reinsKeys.session(id)]
 })
 
-const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value))
+const copy = cloneMock
 
 // Threads started here (optimistic-plan-starts.md). The new-session page seeds
 // one before navigating to it and the POST runs after, so the thread shows at
@@ -127,5 +133,8 @@ export const reinsInboxSource: InboxSource = {
   markedRead: (client: QueryClient, id: string) => {
     writeQuery<PlanSessionDetail>(client, reinsKeys.session(id), session => session && { ...session, unread: false })
     writeQuery<PlanSession[]>(client, reinsKeys.sessions(), sessions => sessions?.map(session => session.id === id ? { ...session, unread: false } : session))
+  },
+  onReadError: (client: QueryClient, id: string) => {
+    void invalidateKeys(client, [reinsKeys.session(id), reinsKeys.sessions()])
   }
 }

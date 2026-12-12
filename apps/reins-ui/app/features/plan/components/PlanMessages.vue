@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { computed, watch } from 'vue'
 import { planThreadPath } from '#layers/factory/app/utils/routes'
 import type { Plan, PlanMessage, PlanSessionDetail } from '@corral/contracts'
-import { answerTo, openQuestionId } from '#layers/reins/app/features/plan/utils/plan-questions'
+import { openQuestionId } from '#layers/reins/app/features/plan/utils/plan-questions'
 import { isPendingId } from '#layers/factory/app/queries/keys'
 
 // The messages of a Plan conversation. Its own component with what each message
@@ -32,7 +33,7 @@ const openQuestion = computed(() => openQuestionId(props.session.messages))
 const arrived = new Set<string>()
 let seen = new Set<string>()
 let placeholders = new Set<string>()
-function noteArrivals(messages: PlanMessage[]) {
+watch(() => props.session.messages, (messages) => {
   const opening = !messages.some(m => seen.has(m.id))
   if (opening) arrived.clear()
   for (const m of messages) {
@@ -41,25 +42,38 @@ function noteArrivals(messages: PlanMessage[]) {
   }
   seen = new Set(messages.map(m => m.id))
   placeholders = new Set(messages.filter(m => isPendingId(m.id)).map(m => m.text))
-}
+}, { immediate: true, flush: 'sync' })
 
 const rows = computed(() => {
   const { messages, plans } = props.session
-  noteArrivals(messages)
+  const plansById = new Map(plans.map(p => [p.id, p]))
   const replies = new Map<string, string[]>()
   const firsts = new Map<string, string>()
   for (const m of messages) {
     if (m.role !== 'pm' || m.runId === null) continue
-    replies.set(m.runId, [...replies.get(m.runId) ?? [], m.text])
+    let list = replies.get(m.runId)
+    if (!list) {
+      list = []
+      replies.set(m.runId, list)
+    }
+    list.push(m.text)
     if (!firsts.has(m.runId)) firsts.set(m.runId, m.id)
+  }
+  // Single backward pass: each question's answer is the next human message after it
+  const answers = new Map<string, string | null>()
+  let nextHumanText: string | null = null
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]!
+    if (m.role === 'human') nextHumanText = m.text
+    else if (m.kind === 'question') answers.set(m.id, nextHumanText)
   }
   return messages.map((message: PlanMessage) => ({
     message,
-    plan: plans.find(p => p.id === message.planId) ?? null,
+    plan: message.planId ? plansById.get(message.planId) ?? null : null,
     // A finished turn's steps sit above its first message
     firstOfTurn: message.runId !== null && message.runId !== props.activeRunId && firsts.get(message.runId) === message.id,
     replies: message.runId === null ? [] : replies.get(message.runId) ?? [],
-    answer: message.kind === 'question' ? answerTo(messages, message.id) : undefined,
+    answer: message.kind === 'question' ? answers.get(message.id) ?? null : undefined,
     entering: arrived.has(message.id)
   }))
 })

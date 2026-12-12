@@ -3,7 +3,7 @@
 // outside any page, so leaving the Inbox doesn't cancel a delete, and one
 // still pending when the tab closes or reloads is sent as it unloads.
 import { errorText } from '@corral/core'
-import { useMutation } from '@tanstack/vue-query'
+import { useQueryClient } from '@tanstack/vue-query'
 import { closePlanThread, closePlanThreadOnExit } from '#layers/reins/app/queries/conversations'
 import { readonly, ref } from 'vue'
 
@@ -20,7 +20,7 @@ function forget(id: string) {
 
 export function usePlanThreadDelete() {
   const toast = useToast()
-  const closing = useMutation(closePlanThread)
+  const client = useQueryClient()
   const threads = usePlanThreads()
 
   if (!listening && typeof window !== 'undefined') {
@@ -49,8 +49,9 @@ export function usePlanThreadDelete() {
     async function commit(id: string) {
       timers.delete(id)
       try {
-        // Settles once the list has refetched, so the row can't reappear in between
-        await closing.mutateAsync(id)
+        // Settles once the list has refetched, so the row can't reappear in between.
+        // Run directly on the QueryClient so unmount of the caller doesn't detach the observer.
+        await client.getMutationCache().build(client, closePlanThread).execute(id)
         threads.remove(id)
       } catch (e) {
         toast.add({ title: 'Could not delete the thread', description: errorText(e), color: 'error' })

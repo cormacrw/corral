@@ -18,6 +18,8 @@ export interface InboxSource {
   read: (id: string) => Promise<unknown>
   // Clears the item's unread flag in the module's own cache, before the request
   markedRead?: (client: QueryClient, id: string) => void
+  // Restores the module's own cache if marking read fails
+  onReadError?: (client: QueryClient, id: string) => void
 }
 const sources: InboxSource[] = []
 export function addInboxSource(source: InboxSource): () => void {
@@ -31,7 +33,7 @@ const sourceOf = (type: InboxItem['type']) => sources.find(source => source.type
 // Another module's items among Factory's: Needs you stays newest first by when
 // each began waiting, and the count is still its length. An item both list
 // (the server's own list, until it stops listing it) shows once.
-export function mergeInbox(inbox: Inbox, extra: ActionableInboxItem[]): Inbox {
+function mergeInbox(inbox: Inbox, extra: ActionableInboxItem[]): Inbox {
   if (!extra.length) return inbox
   const ids = new Set(extra.map(item => item.id))
   const own = inbox.needsYou.filter(item => !ids.has(item.id))
@@ -81,7 +83,10 @@ export const markRead = {
     sourceOf(type)?.markedRead?.(client, id)
     writeQuery<Inbox>(client, keys.inbox(), inbox => inbox && inboxWithRead(inbox, id))
   },
-  onError: (_error: Error, _target: ReadTarget, _context: unknown, { client }: { client: QueryClient }) => invalidateKeys(client, [keys.inbox()])
+  onError: (_error: Error, { type, id }: ReadTarget, _context: unknown, { client }: { client: QueryClient }) => {
+    sourceOf(type)?.onReadError?.(client, id)
+    return invalidateKeys(client, [keys.inbox()])
+  }
 }
 
 export const dismissDeployment = defineMutation<unknown, string>({

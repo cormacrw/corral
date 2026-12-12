@@ -1,5 +1,6 @@
 import { partialMatchKey, queryOptions } from '@tanstack/vue-query'
 import type { CreateProjectInput, FlowMetricsQuery, PatchProjectInput, Project } from '@corral/contracts'
+import { POLL_STALE_MS } from '#layers/ui/app/lib/query-client'
 import { api } from '#layers/factory/app/queries/api'
 import { clearProject, defineMutation, removedProjectStale } from './dependencies'
 import { keys } from './keys'
@@ -28,6 +29,7 @@ export const workspaceFlowQuery = (window: FlowMetricsQuery['window']) => queryO
 export const pullRequestsQuery = (slug: string) => queryOptions({
   queryKey: keys.projects.pullRequests(slug),
   queryFn: () => api.projects.pullRequests(slug),
+  staleTime: POLL_STALE_MS,
   refetchInterval: PULL_REQUESTS_POLL_MS,
   refetchOnWindowFocus: true
 })
@@ -47,5 +49,6 @@ export const removeProject = defineMutation<unknown, { id: string, slug: string,
 })
 export const patchProject = defineMutation<Project, { slug: string, input: PatchProjectInput }>({
   mutationFn: ({ slug, input }) => api.projects.patch(slug, input),
+  // detail(slug) prefixes flow and pull requests, which settings like requiredChecks change
   invalidates: (_, { slug }) => [keys.projects.list(), keys.projects.detail(slug)]
 })

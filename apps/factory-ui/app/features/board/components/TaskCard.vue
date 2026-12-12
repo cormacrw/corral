@@ -71,6 +71,7 @@ function onClick(event: MouseEvent) {
         <span :class="priorityClass">{{ PRIORITY[task.priority].label }}</span>
         <span class="ms-auto flex items-center gap-2">
           <TaskCardBlockers
+            v-if="task.status === 'ready' && (task.dependsOn.length > 0 || task.waitingOnDeliveries.length > 0)"
             :task="task"
             :tasks="tasks"
           />

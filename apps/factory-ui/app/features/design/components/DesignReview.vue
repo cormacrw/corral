@@ -17,11 +17,14 @@ const toast = useToast()
 const designs = useQuery(computed(() => ({ ...taskDesignsQuery({ ...props.task, slug: props.slug }), enabled: Boolean(props.slug) })))
 const versions = computed(() => designs.data.value ?? [])
 const loaded = computed(() => designs.isSuccess.value)
-const selectedId = ref<string | undefined>()
-const selected = computed(() => versions.value.find(v => v.id === selectedId.value) ?? versions.value[0] ?? null)
-watch(versions, () => {
-  if (!versions.value.some(v => v.id === selectedId.value)) selectedId.value = versions.value[0]?.id
-}, { immediate: true })
+const pickedId = ref<string | undefined>()
+const selected = computed(() => versions.value.find(v => v.id === pickedId.value) ?? versions.value[0] ?? null)
+const selectedId = computed({
+  get: () => selected.value?.id,
+  set: (value: string | undefined) => {
+    pickedId.value = value
+  }
+})
 watch(designs.error, (e) => {
   if (e) toast.add({ title: 'Couldn\'t load the design', description: e.message, color: 'error' })
 })

@@ -37,13 +37,18 @@ export function useBoardRouteState() {
   onBeforeUnmount(() => {
     if (urlWrite) clearTimeout(urlWrite)
   })
-  // Back, forward and links change the query from outside
-  watch(() => route.query, (query) => {
-    if (writing) return
-    const next = filtersFromQuery(query)
-    if (JSON.stringify(next) !== JSON.stringify(filters.value)) filters.value = next
-    view.value = boardView(query.view, view.value)
-  })
+  // Back, forward and links change filter/view params from outside (ignore
+  // unrelated params like ?task= / ?epic= flyout navigation)
+  watch(
+    [() => route.query.q, () => route.query.epics, () => route.query.status, () => route.query.priority, () => route.query.agent, () => route.query.view],
+    () => {
+      if (writing) return
+      const query = route.query
+      const next = filtersFromQuery(query)
+      if (JSON.stringify(next) !== JSON.stringify(filters.value)) filters.value = next
+      view.value = boardView(query.view, view.value)
+    }
+  )
   const search = computed({
     get: () => filters.value.search,
     set: (value: string) => { filters.value = { ...filters.value, search: value } }

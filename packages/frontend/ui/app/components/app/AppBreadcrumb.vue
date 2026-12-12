@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '#layers/ui/app/components/ui/breadcrumb'
 
-defineProps<{ items: readonly { label: string, to?: string, icon?: string }[] }>()
+defineProps<{ items: readonly { label: string, to?: string }[] }>()
 </script>
 
 <template>

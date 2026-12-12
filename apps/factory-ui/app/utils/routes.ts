@@ -42,7 +42,7 @@ export const SETTINGS_SECTIONS = [
   { section: 'agents', label: 'Agents', icon: 'i-hugeicons-robot-01', fullBleed: true },
   { section: 'runner', label: 'Runners', icon: 'i-hugeicons-server-stack-01', fullBleed: true },
   { section: 'performance', label: 'Performance', icon: 'i-hugeicons-dashboard-speed-02', fullBleed: false },
-  { section: 'mcp', label: 'MCP', icon: 'i-hugeicons-plug-socket', fullBleed: false },
+  { section: 'mcp', label: 'MCP', icon: 'i-hugeicons-plug-socket', fullBleed: true },
   { section: 'appearance', label: 'Appearance', icon: 'i-hugeicons-paint-board', fullBleed: false }
 ] as const
 type SettingsSection = typeof SETTINGS_SECTIONS[number]['section']

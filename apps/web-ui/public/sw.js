@@ -58,9 +58,13 @@ async function cacheFirst(request) {
 }
 
 self.addEventListener('install', (event) => {
-  // One missing file (or a sign-in redirect) shouldn't stop the install
+  // One missing file (or a sign-in redirect) shouldn't stop the install; fetch
+  // through cacheable() so Cloudflare Access redirects are never stored
   event.waitUntil(caches.open(CACHE)
-    .then(cache => Promise.allSettled(SHELL.map(path => cache.add(path))))
+    .then(cache => Promise.allSettled(SHELL.map(async (path) => {
+      const response = await fetch(path)
+      if (cacheable(response)) await cache.put(path, response)
+    })))
     .then(() => self.skipWaiting()))
 })
 

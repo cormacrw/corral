@@ -32,7 +32,17 @@ export function useDeliveryDetail(parentId: () => string) {
 
   const { tasks: projectTasks, deliveries: deliveryList } = useProjectLists(() => project.value?.slug ?? '')
   // Task events update the shared task list, not the delivery's aggregate counts.
-  const related = computed(() => deliveryList.value.map(e => deliveryWithLiveCounts(e, projectTasks.value)))
+  // Grouped once, so each delivery counts only its own tasks
+  const related = computed(() => {
+    const byParent = new Map<string, typeof projectTasks.value>()
+    for (const task of projectTasks.value) {
+      if (!task.parentId) continue
+      const list = byParent.get(task.parentId)
+      if (list) list.push(task)
+      else byParent.set(task.parentId, [task])
+    }
+    return deliveryList.value.map(e => deliveryWithLiveCounts(e, byParent.get(e.id) ?? []))
+  })
   const prerequisites = computed(() => related.value.filter(e => delivery.value?.dependsOn.includes(e.id)))
   const blockedDeliveries = computed(() => related.value.filter(e => delivery.value?.blocks.includes(e.id)))
   const waiting = computed(() => prerequisites.value.filter(e => e.mergedCount < e.taskCount))

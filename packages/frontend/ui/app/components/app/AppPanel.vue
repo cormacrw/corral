@@ -14,7 +14,7 @@ const props = defineProps<{ class?: HTMLAttributes['class'] }>()
   >
     <slot name="header" />
     <slot>
-      <div :class="'flex flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-4 sm:gap-6 sm:p-6'">
+      <div class="flex flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-4 sm:gap-6 sm:p-6">
         <slot name="body" />
       </div>
     </slot>

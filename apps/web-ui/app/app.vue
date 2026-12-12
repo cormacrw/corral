@@ -49,26 +49,29 @@ const layout = computed(() => device.isMobile.value && route.meta.layout === und
 // The header and the module rail frame every module's own sidebar on the web.
 // Phones switch modules from each module's menu instead, and onboarding has no chrome.
 const rail = computed(() => !device.isMobile.value && route.meta.layout !== 'bare')
+const MOBILE_TOAST_OFFSET = { top: 'calc(env(safe-area-inset-top) + 1rem)' }
 </script>
 
 <template>
-  <!-- One tree whether or not the chrome shows, so showing it never remounts the page -->
-  <div :class="['flex flex-col', rail && 'h-svh']">
-    <PlatformHeader v-if="rail" />
-    <div class="flex min-h-0 flex-1">
-      <ModuleRail v-if="rail" />
-      <!-- Clips a collapsed module sidebar, which waits just off its left edge -->
-      <div :class="['min-w-0 flex-1', rail && 'relative min-h-0 overflow-hidden']">
-        <NuxtLayout :name="layout">
-          <NuxtPage />
-        </NuxtLayout>
+  <UiTooltipProvider :delay-duration="200">
+    <!-- One tree whether or not the chrome shows, so showing it never remounts the page -->
+    <div :class="['flex flex-col', rail && 'h-svh']">
+      <PlatformHeader v-if="rail" />
+      <div class="flex min-h-0 flex-1">
+        <ModuleRail v-if="rail" />
+        <!-- Clips a collapsed module sidebar, which waits just off its left edge -->
+        <div :class="['min-w-0 flex-1', rail && 'relative min-h-0 overflow-hidden']">
+          <NuxtLayout :name="layout">
+            <NuxtPage />
+          </NuxtLayout>
+        </div>
       </div>
     </div>
-  </div>
-  <InstallSheet />
-  <UiToaster
-    rich-colors
-    :position="device.isMobile.value ? 'top-center' : 'bottom-right'"
-    :offset="device.isMobile.value ? { top: 'calc(env(safe-area-inset-top) + 1rem)' } : undefined"
-  />
+    <InstallSheet />
+    <UiToaster
+      rich-colors
+      :position="device.isMobile.value ? 'top-center' : 'bottom-right'"
+      :offset="device.isMobile.value ? MOBILE_TOAST_OFFSET : undefined"
+    />
+  </UiTooltipProvider>
 </template>

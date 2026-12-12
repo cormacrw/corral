@@ -1,10 +1,14 @@
-<script setup lang="ts">
+<script lang="ts">
 import { inject, onMounted, useTemplateRef } from 'vue'
 import { FIELD_ID } from '#layers/ui/app/lib/field'
 import type { HTMLAttributes } from 'vue'
 import { cn } from 'cn'
 import { Input } from '#layers/ui/app/components/ui/input'
 
+const SIZES = { xs: 'h-6 text-xs', sm: 'h-7 text-xs', md: 'h-8 text-sm', lg: 'h-9 text-sm', xl: 'h-10 text-base' }
+</script>
+
+<script setup lang="ts">
 defineOptions({ inheritAttrs: false })
 const fieldId = inject(FIELD_ID, undefined)
 const props = withDefaults(defineProps<{
@@ -16,7 +20,6 @@ const props = withDefaults(defineProps<{
 }>(), { size: 'md', icon: undefined, variant: undefined, class: undefined })
 const model = defineModel<string | number | null>()
 
-const SIZES = { xs: 'h-6 text-xs', sm: 'h-7 text-xs', md: 'h-8 text-sm', lg: 'h-9 text-sm', xl: 'h-10 text-base' }
 const box = useTemplateRef<HTMLElement>('box')
 const focus = () => box.value?.querySelector('input')?.focus()
 defineExpose({ focus })

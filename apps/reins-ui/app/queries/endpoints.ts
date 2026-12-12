@@ -5,7 +5,7 @@ import type { AgentRuntime, PlanApprovalTarget } from '@corral/core'
 // returns. The conversations are Factory's Plan sessions as they were, so
 // the types are the same ones. Errors are `{ error: { code } }`, as Factory's are.
 
-export interface StartConversation {
+interface StartConversation {
   // Chosen here, so the thread shows before the server has it
   id?: string
   projectId: string | null

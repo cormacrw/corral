@@ -81,9 +81,10 @@ export function recentDeliveries<P extends Pick<Project, 'id'>>(projects: P[], d
   return projects
     .flatMap(project => (deliveries[project.id] ?? [])
       .filter(delivery => delivery.taskId || delivery.branch)
-      .map(delivery => ({ delivery: deliveryWithLiveCounts(delivery, tasks[project.id] ?? []), project })))
+      .map(delivery => ({ delivery, project })))
     .sort((a, b) => Date.parse(b.delivery.updatedAt) - Date.parse(a.delivery.updatedAt))
     .slice(0, limit)
+    .map(({ delivery, project }) => ({ delivery: deliveryWithLiveCounts(delivery, tasks[project.id] ?? []), project }))
 }
 
 // Hours, to one decimal under 10 and whole above; days past two days

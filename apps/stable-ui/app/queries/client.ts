@@ -1,14 +1,11 @@
+import { HttpError } from '#layers/ui/app/lib/http'
+
 // A Stable API failure, with the service's error code when it sent one
 // (`{ error: { code } }`, the same shape as Factory's). Pages tell failures
 // apart with this; the transport stays in app/queries.
-export class StableError extends Error {
-  status: number
-  code: string | null
-
+export class StableError extends HttpError {
   constructor(status: number, code: string | null, message: string) {
-    super(message)
-    this.status = status
-    this.code = code
+    super(status, message, code)
   }
 }
 

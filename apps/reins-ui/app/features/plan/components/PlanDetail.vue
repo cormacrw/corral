@@ -10,7 +10,7 @@ import PlanDetailBody from '#layers/reins/app/features/plan/components/PlanDetai
 // `sheet`: in the mobile bottom sheet, where the approve buttons share the width.
 // `disabled`: nothing can be approved for now, as while Juno is working.
 // `card`: floating beside the desktop thread, which has no close or back.
-const props = defineProps<{ plan: Plan, previous: Plan | null, busy: boolean, disabled?: boolean, sheet?: boolean, card?: boolean }>()
+const props = defineProps<{ plan: Plan, previous: Plan | null, approvingTo?: PlanApprovalTarget | null, disabled?: boolean, sheet?: boolean, card?: boolean }>()
 const emit = defineEmits<{ approve: [to: PlanApprovalTarget], close: [] }>()
 const flyout = useTaskFlyout()
 
@@ -73,8 +73,8 @@ const revisesReady = computed(() => tasks.value.some(t => t.revises && t.status 
             label="Add to board"
             icon="i-hugeicons-kanban"
             :class="props.sheet && 'flex-1 justify-center'"
-            :loading="props.busy"
-            :disabled="props.disabled"
+            :loading="props.approvingTo === 'ready'"
+            :disabled="props.disabled || props.approvingTo != null"
             @click="emit('approve', 'ready')"
           />
           <AppButton
@@ -83,7 +83,8 @@ const revisesReady = computed(() => tasks.value.some(t => t.revises && t.status 
             variant="outline"
             color="neutral"
             :class="props.sheet && 'flex-1 justify-center'"
-            :disabled="props.busy || props.disabled"
+            :loading="props.approvingTo === 'backlog'"
+            :disabled="props.disabled || props.approvingTo != null"
             @click="emit('approve', 'backlog')"
           />
         </div>

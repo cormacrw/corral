@@ -49,12 +49,5 @@ const current = computed(() => {
         <SettingsInstallRow dense />
       </UiSidebarGroup>
     </UiSidebarContent>
-    <UiSidebarFooter>
-      <div class="flex items-center justify-end gap-2">
-        <AppColorModeButton />
-        <UiSidebarTrigger />
-      </div>
-    </UiSidebarFooter>
-    <UiSidebarRail />
   </AppModuleSidebar>
 </template>

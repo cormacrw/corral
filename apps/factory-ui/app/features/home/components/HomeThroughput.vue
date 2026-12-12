@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Project } from '@corral/contracts'
 import { VisAxis, VisStackedBar, VisXYContainer } from '@unovis/vue'
+import { integerTick } from '#layers/ui/app/lib/chart'
 import type { ChartConfig } from '#layers/ui/app/components/ui/chart'
 import { ChartContainer, ChartCrosshair, ChartTooltip, ChartTooltipContent, componentToString } from '#layers/ui/app/components/ui/chart'
 import type { MergedDay } from '#layers/factory/app/features/home/utils/figures'
@@ -18,11 +19,21 @@ type Row = { index: number, date: Date } & Record<string, number>
 const y = computed(() => props.projects.map((_, i) => (d: Row) => d[`p${i}`] ?? 0))
 const color = (_: Row, i: number) => props.projects[i]?.color ?? 'var(--muted-foreground)'
 const label = (x: number | Date) => props.rows[Math.round(Number(x))]?.date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) ?? ''
+const MARGIN = { right: 4 }
+const PADDING = { top: 8 }
+const x = (d: Row) => d.index
 // Built once at setup (it registers an ID), over an object kept in step with
-// the projects, so a renamed or added project shows in the tooltip
+// the projects, so a renamed, added or removed project shows in the tooltip
 const tooltipConfig: ChartConfig = {}
-watchEffect(() => Object.assign(tooltipConfig, config.value))
+watchEffect(() => {
+  const next = config.value
+  for (const key of Object.keys(tooltipConfig)) {
+    if (!(key in next)) Reflect.deleteProperty(tooltipConfig, key)
+  }
+  Object.assign(tooltipConfig, next)
+})
 const tooltip = componentToString(tooltipConfig, ChartTooltipContent, { labelFormatter: label })
+const legendItems = computed(() => props.projects.map(p => ({ label: p.name, color: p.color })))
 const empty = computed(() => props.rows.every(r => r.total === 0))
 </script>
 
@@ -43,11 +54,11 @@ const empty = computed(() => props.rows.every(r => r.total === 0))
     >
       <VisXYContainer
         :data="data"
-        :margin="{ right: 4 }"
-        :padding="{ top: 8 }"
+        :margin="MARGIN"
+        :padding="PADDING"
       >
         <VisStackedBar
-          :x="(d: Row) => d.index"
+          :x="x"
           :y="y"
           :color="color"
           :rounded-corners="3"
@@ -65,7 +76,7 @@ const empty = computed(() => props.rows.every(r => r.total === 0))
         <VisAxis
           type="y"
           :num-ticks="3"
-          :tick-format="(v: number) => Number.isInteger(v) ? String(v) : ''"
+          :tick-format="integerTick"
           :domain-line="false"
           :tick-line="false"
         />
@@ -78,7 +89,7 @@ const empty = computed(() => props.rows.every(r => r.total === 0))
     </ChartContainer>
     <ChartLegend
       v-if="projects.length > 1"
-      :items="projects.map(p => ({ label: p.name, color: p.color }))"
+      :items="legendItems"
     />
   </div>
 </template>

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { Plan, Task } from '@corral/contracts'
 import { useQueries } from '@tanstack/vue-query'
-import { useLocalStorage } from '@vueuse/core'
 import { computed } from 'vue'
+import { useLocalStorage } from '#layers/ui/app/composables/useLocalStorage'
 import { deliveryQuery } from '#layers/factory/app/queries/deliveries'
 import { plural } from '#layers/factory/app/utils/labels'
 import { currentTasks } from '#layers/reins/app/features/plan/utils/plan-versions'
@@ -20,19 +20,28 @@ const tasks = computed(() => currentTasks(props.plan))
 // Tasks without a delivery, or a Draft moved to another delivery by hand, are
 // listed last, under Other tasks (just Tasks when the plan has no deliveries).
 const groups = computed(() => {
+  const byParent = new Map<string, Plan['tasks']>()
   const planned = new Set(props.plan.deliveries.map(e => e.id))
+  for (const task of tasks.value) {
+    const key = task.parentId && planned.has(task.parentId) ? task.parentId : ''
+    let list = byParent.get(key)
+    if (!list) {
+      list = []
+      byParent.set(key, list)
+    }
+    list.push(task)
+  }
   const other = { key: '', id: '', title: props.plan.deliveries.length > 0 ? 'Other tasks' : 'Tasks', dependsOn: [], reviewMode: null }
-  return [...props.plan.deliveries, other].map((delivery) => {
-    const own = tasks.value.filter(t => delivery.id ? t.parentId === delivery.id : !t.parentId || !planned.has(t.parentId))
-    return { ...delivery, tasks: own }
-  }).filter(g => g.tasks.length > 0)
+  return [...props.plan.deliveries, other]
+    .map(delivery => ({ ...delivery, tasks: byParent.get(delivery.id) ?? [] }))
+    .filter(g => g.tasks.length > 0)
 })
 const deliveryCount = computed(() => groups.value.filter(g => g.id).length)
 
 // Each delivery shows its tasks as a list or a dependency graph, remembered per delivery
 const views = useLocalStorage<Record<string, 'list' | 'graph'>>('corral.plan.views', {})
 const shownGraphs = computed(() => groups.value.filter(g => g.id && views.value[g.id] === 'graph').map(g => g.id))
-const graphs = useQueries({ queries: computed(() => shownGraphs.value.map(id => deliveryQuery(id))) })
+const graphs = useQueries({ queries: computed(() => shownGraphs.value.map(id => deliveryQuery(id))), shallow: true })
 const graphTasks = computed<Record<string, Task[]>>(() => Object.fromEntries(graphs.value.flatMap(graph => graph.data ? [[graph.data.id, graph.data.tasks]] : [])))
 </script>
 

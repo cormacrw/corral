@@ -7,7 +7,7 @@ const props = defineProps<{ items: readonly StepItem[], linear?: boolean, class?
 const model = defineModel<string | number>()
 const stepOf = (index: number) => index + 1
 const current = computed(() => {
-  const index = props.items.findIndex(item => (item.value ?? 0) === model.value)
+  const index = props.items.findIndex((item, i) => (item.value ?? i) === model.value)
   return index < 0 ? 1 : stepOf(index)
 })
 function select(step: number | undefined) {

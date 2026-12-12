@@ -1,46 +1,10 @@
-import type { QueryClient, QueryKey } from '@tanstack/vue-query'
+import type { QueryClient } from '@tanstack/vue-query'
 import type { ServerEvent } from '@corral/contracts'
-import { hashKey } from '@tanstack/vue-query'
-import { applyEvent, invalidateKeys } from './dependencies'
+import { createInvalidationQueue, MAX_WAIT_MS, QUIET_MS } from '#layers/ui/app/lib/query'
+import { applyEvent } from './dependencies'
 import { subscribeLive, subscribeReconnect } from './stream'
 
-// Events arrive in bursts, with pauses inside them. Refetch after a full second
-// without an event, so any gap within a one-second burst keeps it together, and
-// at the latest after MAX_WAIT_MS so constant traffic can't hold a refetch back
-// forever. MAX_WAIT_MS must exceed QUIET_MS: it's what a burst fits inside.
-export const QUIET_MS = 1000
-export const MAX_WAIT_MS = 2000
-
-// Reins' events share it (apps/reins-ui/app/queries/events.ts)
-export function createInvalidationQueue(client: QueryClient) {
-  const pending = new Map<string, QueryKey>()
-  let quiet: ReturnType<typeof setTimeout> | null = null
-  let deadline: ReturnType<typeof setTimeout> | null = null
-
-  function clear(): void {
-    if (quiet) clearTimeout(quiet)
-    if (deadline) clearTimeout(deadline)
-    quiet = deadline = null
-    pending.clear()
-  }
-
-  function flush(): void {
-    const stale = [...pending.values()]
-    clear()
-    void invalidateKeys(client, stale)
-  }
-
-  return {
-    add: (stale: readonly QueryKey[]) => {
-      if (!stale.length) return
-      for (const key of stale) pending.set(hashKey(key), key)
-      if (quiet) clearTimeout(quiet)
-      quiet = setTimeout(flush, QUIET_MS)
-      deadline ??= setTimeout(flush, MAX_WAIT_MS)
-    },
-    clear
-  }
-}
+export { createInvalidationQueue, MAX_WAIT_MS, QUIET_MS }
 
 type RunEvents = Extract<ServerEvent, { type: 'run.events' }>
 
@@ -64,10 +28,18 @@ export function createLineBuffer(write: (event: RunEvents) => void) {
         return write(event)
       }
       const held = pending.get(event.runId)
-      if (held && held.offset + held.events.length === event.offset) {
-        pending.set(event.runId, { ...held, events: [...held.events, ...event.events] })
+      if (held) {
+        const heldEnd = held.offset + held.events.length
+        const nextEnd = event.offset + event.events.length
+        // Ignore duplicates delivered by both Factory and Reins streams
+        if (event.offset >= held.offset && nextEnd <= heldEnd) return
+        if (event.offset === heldEnd) {
+          pending.set(event.runId, { ...held, events: [...held.events, ...event.events] })
+        } else {
+          flush()
+          pending.set(event.runId, event)
+        }
       } else {
-        if (held) flush()
         pending.set(event.runId, event)
       }
       frame ??= requestAnimationFrame(flush)
@@ -84,12 +56,17 @@ export function connectQueries(client: QueryClient): () => void {
     if (event.type === 'run.events') lines.add(event)
     else queue.add(applyEvent(client, event))
   })
-  // Anything could have been missed while disconnected. Queries with data
-  // refetch behind it: isFetching changes, isPending doesn't.
+  // Anything could have been missed while disconnected. Leave polling modules
+  // (Library, Stable) and local optimistic starts alone.
   const stopReconnect = subscribeReconnect(() => {
     lines.flush()
     queue.clear()
-    void client.invalidateQueries()
+    void client.invalidateQueries({
+      predicate: (query) => {
+        const root = query.queryKey[0]
+        return root !== 'library' && root !== 'stable' && !(root === 'reins' && query.queryKey[1] === 'starts')
+      }
+    })
   })
   return () => {
     stopEvents()

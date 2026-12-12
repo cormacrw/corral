@@ -1,10 +1,10 @@
 import type { QueryClient, QueryKey } from '@tanstack/vue-query'
 import { MutationObserver } from '@tanstack/vue-query'
 import type { Inbox, Plan, PlanMessage, PlanSession, PlanSessionDetail, ServerEvent } from '@corral/contracts'
-import { inboxWithRead, merge, upsert, writeQuery, type Update } from '#layers/factory/app/queries/dependencies'
+import { createInvalidationQueue, merge, upsert, writeQuery, type Update } from '#layers/ui/app/lib/query'
+import { inboxWithRead } from '#layers/factory/app/queries/dependencies'
 import { markRead } from '#layers/factory/app/queries/inbox'
 import { isPendingId, keys } from '#layers/factory/app/queries/keys'
-import { createInvalidationQueue } from '#layers/factory/app/queries/live'
 import { subscribeLive } from '#layers/factory/app/queries/stream'
 import { reinsKeys } from './keys'
 
@@ -54,7 +54,7 @@ function writeSession(client: QueryClient, id: string, update: Update<PlanSessio
 // A thread on screen is read, as it opens and as each reply lands (D11). Only
 // an open conversation or Inbox pane observes a session, so an observed
 // session is one on screen.
-export const threadOnScreen = (client: QueryClient, id: string) =>
+const threadOnScreen = (client: QueryClient, id: string) =>
   client.getQueryCache().find({ queryKey: reinsKeys.session(id), exact: true })?.isActive() ?? false
 
 // Writes the event into Reins' cache and returns the keys it leaves stale.
@@ -96,18 +96,25 @@ export function applyReinsEvent(client: QueryClient, event: ServerEvent): readon
 export function connectReins(client: QueryClient): () => void {
   const queue = createInvalidationQueue(client)
   const reads = new MutationObserver(client, markRead)
+  // Deduplicates dual-stream plan.session delivery (Factory + Reins streams)
+  const lastReadAt = new Map<string, string>()
   const stop = subscribeLive((event) => {
     // A reply to the thread on screen is read before it reaches the cache, so
     // no list shows it unread
     if (event.type === 'plan.session' && event.session.unread && threadOnScreen(client, event.session.id)) {
+      const { id, updatedAt } = event.session
       event = { ...event, session: { ...event.session, unread: false } }
-      // A failure is handled by markRead itself
-      reads.mutate({ type: 'plan_thread', id: event.session.id }).catch(() => {})
+      if (lastReadAt.get(id) !== updatedAt) {
+        lastReadAt.set(id, updatedAt)
+        // A failure is handled by markRead itself
+        reads.mutate({ type: 'plan_thread', id }).catch(() => {})
+      }
     }
     queue.add(applyReinsEvent(client, event))
   })
   return () => {
     stop()
     queue.clear()
+    lastReadAt.clear()
   }
 }

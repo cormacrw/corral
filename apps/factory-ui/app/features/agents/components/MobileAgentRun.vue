@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { isActiveRun } from '@corral/core'
 import type { AgentRuns } from '#layers/factory/app/features/agents/composables/useAgentRuns'
-import { duration, runBadge, runRef, runTitle, runTokens } from '#layers/factory/app/utils/labels'
+import { runBadge, runRef, runTitle, runTokens } from '#layers/factory/app/utils/labels'
 import { agentPath, taskPath } from '#layers/factory/app/utils/routes'
 
 // One run's transcript on mobile (design/agent.md, design/mobile.md). It
@@ -10,8 +10,9 @@ import { agentPath, taskPath } from '#layers/factory/app/utils/routes'
 // and a footer with the composer while it's live. The layout drops its
 // header and tab bar here.
 const props = defineProps<{ view: AgentRuns }>()
-const { name, agent, pending, events, now, selected, stop, stopping, sent } = props.view
+const { name, agent, pending, events, selected, stop, stopping, sent } = props.view
 const live = computed(() => !!selected.value && isActiveRun(selected.value.state))
+const badge = computed(() => selected.value ? runBadge(selected.value) : null)
 </script>
 
 <template>
@@ -62,13 +63,16 @@ const live = computed(() => !!selected.value && isActiveRun(selected.value.state
       >
         <p class="flex items-center gap-2 text-xs text-muted-foreground">
           <AppBadge
-            v-if="!live"
-            :label="runBadge(selected).label"
-            :color="runBadge(selected).color"
+            v-if="!live && badge"
+            :label="badge.label"
+            :color="badge.color"
             variant="subtle"
             size="sm"
           />
-          <span class="truncate tabular-nums">{{ duration(selected.startedAt, selected.endedAt, now) }} · {{ runTokens(selected) }}<template v-if="selected.runnerName"> · on {{ selected.runnerName }}</template></span>
+          <span class="truncate tabular-nums"><ElapsedTime
+            :from="selected.startedAt"
+            :to="selected.endedAt"
+          /> · {{ runTokens(selected) }}<template v-if="selected.runnerName"> · on {{ selected.runnerName }}</template></span>
         </p>
         <AppButton
           v-if="live"

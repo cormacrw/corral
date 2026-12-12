@@ -1,45 +1,53 @@
-<script setup lang="ts">
+<script lang="ts">
 import type { LibraryDashboard } from '@corral/contracts'
 import { CurveType } from '@unovis/ts'
 import { VisArea, VisAxis, VisLine, VisXYContainer } from '@unovis/vue'
 import type { ChartConfig } from '#layers/ui/app/components/ui/chart'
 import { ChartContainer, ChartCrosshair, ChartTooltip, ChartTooltipContent, componentToString } from '#layers/ui/app/components/ui/chart'
+import { integerTick, shortChartDate } from '#layers/ui/app/lib/chart'
 
+const CONFIG = { pages: { label: 'Pages', color: 'var(--series-1)' } } satisfies ChartConfig
+type Row = { index: number, pages: number }
+const X = (d: Row) => d.index
+const Y = (d: Row) => d.pages
+const MARGIN = { right: 4 }
+const PADDING = { top: 8 }
+</script>
+
+<script setup lang="ts">
 // Pages in the Library on each day: one series, named by the card's title
 const props = withDefaults(defineProps<{ days: LibraryDashboard['growth'], height?: number }>(), { height: 220 })
 
-const config = { pages: { label: 'Pages', color: 'var(--series-1)' } } satisfies ChartConfig
-const data = computed(() => props.days.map((d, index) => ({ index, pages: d.pages })))
-type Row = typeof data.value[number]
+const data = computed<Row[]>(() => props.days.map((d, index) => ({ index, pages: d.pages })))
 const label = (x: number | Date) => {
   const day = props.days[Math.round(Number(x))]
-  return day ? new Date(`${day.date}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' }) : ''
+  return day ? shortChartDate(day.date) : ''
 }
-const tooltip = componentToString(config, ChartTooltipContent, { labelFormatter: label })
+const tooltip = componentToString(CONFIG, ChartTooltipContent, { labelFormatter: label })
 </script>
 
 <template>
   <ChartContainer
-    :config="config"
+    :config="CONFIG"
     class="aspect-auto"
     cursor
     :style="{ height: `${height}px` }"
   >
     <VisXYContainer
       :data="data"
-      :margin="{ right: 4 }"
-      :padding="{ top: 8 }"
+      :margin="MARGIN"
+      :padding="PADDING"
     >
       <VisArea
-        :x="(d: Row) => d.index"
-        :y="(d: Row) => d.pages"
+        :x="X"
+        :y="Y"
         color="var(--series-1)"
         :opacity="0.12"
         :curve-type="CurveType.StepAfter"
       />
       <VisLine
-        :x="(d: Row) => d.index"
-        :y="(d: Row) => d.pages"
+        :x="X"
+        :y="Y"
         color="var(--series-1)"
         :line-width="2"
         :curve-type="CurveType.StepAfter"
@@ -55,7 +63,7 @@ const tooltip = componentToString(config, ChartTooltipContent, { labelFormatter:
       <VisAxis
         type="y"
         :num-ticks="3"
-        :tick-format="(v: number) => Number.isInteger(v) ? String(v) : ''"
+        :tick-format="integerTick"
         :domain-line="false"
         :tick-line="false"
       />

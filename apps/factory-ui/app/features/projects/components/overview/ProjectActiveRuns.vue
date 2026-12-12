@@ -3,7 +3,8 @@ import { runPath } from '#layers/factory/app/utils/routes'
 import type { Run, Task } from '@corral/contracts'
 
 defineProps<{ runs: Run[], taskOf: (run: Run) => Task | undefined, mobile?: boolean }>()
-const verb = (run: Run) => run.role === 'reviewer' ? 'reviewing' : run.role === 'pm' ? 'planning' : 'building'
+const ROLE_VERB: Record<string, string> = { reviewer: 'reviewing', designer: 'designing', pm: 'planning' }
+const verb = (run: Run) => ROLE_VERB[run.role] ?? 'building'
 </script>
 
 <template>

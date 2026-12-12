@@ -8,21 +8,22 @@ import type { Toggle } from './AppEditorToolbar.vue'
 
 // A TipTap document editor bound to JSON, with its toolbar.
 const props = defineProps<{
-  modelValue: unknown
   extensions?: Extensions
   editorProps?: Record<string, unknown>
   placeholder?: string
   contentClass?: string
   tools?: readonly (readonly Toggle[])[]
 }>()
-const emit = defineEmits<{ 'update:modelValue': [doc: unknown] }>()
+const model = defineModel<unknown>({ required: true })
 
 const editor = useEditor({
-  content: props.modelValue as never,
+  content: model.value as never,
   autofocus: 'end',
   extensions: [StarterKit, Placeholder.configure({ placeholder: props.placeholder }), ...(props.extensions ?? [])],
   editorProps: { ...props.editorProps, attributes: { class: `outline-none ${props.contentClass ?? ''}` } },
-  onUpdate: ({ editor }) => emit('update:modelValue', editor.getJSON())
+  onUpdate: ({ editor }) => {
+    model.value = editor.getJSON()
+  }
 })
 defineExpose({ editor, view: (): EditorView | undefined => editor.value?.view })
 </script>

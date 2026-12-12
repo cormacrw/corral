@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import type { LibraryPage } from '@corral/contracts'
-import { timeAgo } from '#layers/ui/app/lib/time'
+import { richBlocksToText } from '@corral/core'
 import { LIBRARY_PATH, libraryProjectPath } from '#layers/library/app/utils/library-routes'
 
 // One Library page (D38): its sections, each with its status and the pull
 // requests and commits it came from, and its history
 const props = defineProps<{ page: LibraryPage, projectName?: string | null }>()
 const crumbs = computed(() => props.page.path.split('/').slice(0, -1))
+const summary = computed(() => richBlocksToText(props.page.summary))
 const showHistory = ref(false)
+watch(() => `${props.page.project ?? ''}:${props.page.path}`, () => {
+  showHistory.value = false
+})
 </script>
 
 <template>
@@ -32,8 +36,8 @@ const showHistory = ref(false)
         >{{ projectName ?? page.project }}</NuxtLink>
         <span v-else>top level</span>
         <template
-          v-for="crumb in crumbs"
-          :key="crumb"
+          v-for="(crumb, i) in crumbs"
+          :key="i"
         >
           <span aria-hidden="true">/</span>
           <span>{{ crumb }}</span>
@@ -43,10 +47,10 @@ const showHistory = ref(false)
         {{ page.title }}
       </h1>
       <p class="text-muted-foreground">
-        {{ page.summary }}
+        {{ summary }}
       </p>
       <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <span>Revision {{ page.revision }} · updated {{ timeAgo(page.updatedAt) }}</span>
+        <span>Revision {{ page.revision }} · updated <TimeAgo :at="page.updatedAt" /></span>
         <LibrarySectionStatus
           v-for="(count, status) in page.statuses"
           :key="status"
@@ -124,7 +128,7 @@ const showHistory = ref(false)
           class="flex flex-wrap gap-x-2 text-muted-foreground"
         >
           <span class="font-mono text-xs text-foreground">r{{ revision.revision }}</span>
-          <span>{{ revision.change }} {{ timeAgo(revision.createdAt) }}:</span>
+          <span>{{ revision.change }} <TimeAgo :at="revision.createdAt" />:</span>
           <span class="text-foreground">{{ revision.reason }}</span>
         </li>
       </ol>

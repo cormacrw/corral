@@ -150,7 +150,6 @@ const placeholder = computed(() => {
       v-if="device.isMobile.value"
       :plan="null"
       :previous="null"
-      :busy="false"
     />
     <TaskFlyout v-else />
   </div>

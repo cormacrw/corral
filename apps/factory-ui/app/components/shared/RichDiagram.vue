@@ -1,20 +1,20 @@
 <script setup lang="ts">
 import { errorText } from '@corral/core'
-import { onMounted, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { renderMermaid } from '#layers/factory/app/utils/mermaid'
 
 // An agent's ```mermaid block, drawn (D39). Until it's drawn, and if it can't
 // be, the source shows as a code block; a failure adds mermaid's error.
 const props = defineProps<{ source: string }>()
 const colorMode = useColorMode()
-const svg = ref<string | null>(null)
-const error = ref<string | null>(null)
+const svg = shallowRef<string | null>(null)
+const error = shallowRef<string | null>(null)
 
 let latest = 0
 async function draw() {
   const run = ++latest
   try {
-    const out = await renderMermaid(props.source, colorMode.value === 'dark')
+    const out = await renderMermaid(props.source, colorMode.value === 'dark', () => run !== latest)
     if (run !== latest) return
     svg.value = out
     error.value = null
@@ -24,6 +24,10 @@ async function draw() {
     error.value = errorText(e)
   }
 }
+
+onBeforeUnmount(() => {
+  latest++
+})
 
 // Mermaid needs the DOM, so it draws only once mounted
 onMounted(() => watch([() => props.source, () => colorMode.value], draw, { immediate: true }))

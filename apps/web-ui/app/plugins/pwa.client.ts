@@ -17,7 +17,7 @@ export default defineNuxtPlugin(() => {
   window.addEventListener('beforeinstallprompt', (event) => {
     // Show it from the Install screen instead of Chrome's own mini-bar
     event.preventDefault()
-    prompt.value = event as BeforeInstallPromptEvent
+    prompt.value = markRaw(event as BeforeInstallPromptEvent)
   })
   window.addEventListener('appinstalled', () => {
     prompt.value = null

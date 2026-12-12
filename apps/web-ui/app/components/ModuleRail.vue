@@ -5,6 +5,9 @@
 // icon, once you're in it, opens its start. With the sidebar collapsed,
 // hovering the rail slides it out.
 const SETTINGS = { id: 'settings', to: '/settings', label: 'Settings', icon: 'i-hugeicons-settings-01' }
+const ITEM_BASE = 'flex size-14 shrink-0 flex-col items-center justify-center gap-1 rounded-lg px-1 transition-colors'
+const ITEM_ACTIVE = `${ITEM_BASE} bg-sidebar-accent text-sidebar-accent-foreground`
+const ITEM_IDLE = `${ITEM_BASE} text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground`
 
 const { modules, active } = useModules()
 const { peek, release } = useSidebarPeek()
@@ -14,15 +17,19 @@ const inSettings = computed(() => route.path === SETTINGS.to || route.path.start
 const lastPath = useState<Record<string, string>>('module-rail-last', () => ({}))
 watch(() => route.fullPath, (path) => {
   // Settings aren't a module's page to come back to
-  if (active.value && !inSettings.value) lastPath.value = { ...lastPath.value, [active.value.id]: path }
+  const id = active.value?.id
+  if (id && !inSettings.value && lastPath.value[id] !== path) {
+    lastPath.value = { ...lastPath.value, [id]: path }
+  }
 }, { immediate: true })
-const items = computed(() => modules.value.map(module => ({
-  ...module,
-  current: module.id === active.value?.id && !inSettings.value,
-  href: module.id === active.value?.id && !inSettings.value ? module.to : lastPath.value[module.id] ?? module.to
-})))
-const settings = computed(() => ({ ...SETTINGS, href: SETTINGS.to, current: inSettings.value }))
-const itemClass = (current: boolean) => ['flex size-14 shrink-0 flex-col items-center justify-center gap-1 rounded-lg px-1 transition-colors', current ? 'bg-sidebar-accent text-sidebar-accent-foreground' : 'text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground']
+const items = computed(() => [
+  ...modules.value.map(module => ({
+    ...module,
+    current: module.id === active.value?.id && !inSettings.value,
+    href: module.id === active.value?.id && !inSettings.value ? module.to : lastPath.value[module.id] ?? module.to
+  })),
+  { ...SETTINGS, href: SETTINGS.to, current: inSettings.value }
+])
 </script>
 
 <template>
@@ -33,11 +40,11 @@ const itemClass = (current: boolean) => ['flex size-14 shrink-0 flex-col items-c
     @mouseleave="release"
   >
     <NuxtLink
-      v-for="item in [...items, settings]"
+      v-for="item in items"
       :key="item.id"
       :to="item.href"
       :aria-current="item.current ? 'true' : undefined"
-      :class="[itemClass(item.current), item.id === 'settings' && 'mt-auto']"
+      :class="[item.current ? ITEM_ACTIVE : ITEM_IDLE, item.id === 'settings' && 'mt-auto']"
     >
       <span class="relative">
         <Icon

@@ -1,5 +1,6 @@
 import type { ApiErrorBody, PlanThreadItem, PmActionDecision, RunEvent } from '@corral/contracts'
 import type { AgentRuntime, PlanApprovalTarget } from '@corral/core'
+import { interpolatePath, requestJson } from '#layers/ui/app/lib/http'
 import { api } from '#layers/factory/app/queries/api'
 import { ApiError, describeApiError } from '#layers/factory/app/queries/client'
 import type { ReinsEndpoint, ReinsRequest, ReinsResponse } from './endpoints'
@@ -16,29 +17,18 @@ async function call<K extends ReinsEndpoint>(key: K, ...[request]: Args<K>): Pro
     const { mockReins } = await import('#layers/reins/app/prototype/mock-api')
     return mockReins(key, request as ReinsRequest<K>)
   }
-  const { params = {}, body, keepalive } = (request ?? {}) as { params?: Record<string, string>, body?: unknown, keepalive?: boolean }
+  const { params, body, keepalive } = (request ?? {}) as { params?: Record<string, string>, body?: unknown, keepalive?: boolean }
   const [method, pattern] = key.split(' ') as [string, string]
-  const path = pattern.replaceAll(/:(\w+)/g, (_, name: string) => encodeURIComponent(params[name]!))
-  const res = await fetch(`/api/reins${path}`, {
+  return requestJson<ReinsResponse<K>>(`/api/reins${interpolatePath(pattern, params)}`, {
     method,
-    headers: body === undefined ? {} : { 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    keepalive
+    body,
+    keepalive,
+    onUnexpected: status => new ApiError(status, null, `Unexpected response (${status})`),
+    onError: (status, data) => {
+      const error = (data as ApiErrorBody | null)?.error ?? null
+      return new ApiError(status, error, describeApiError(status, error))
+    }
   })
-  if (res.status === 204) return undefined as unknown as ReinsResponse<K>
-  const text = await res.text()
-  let data: unknown = null
-  try {
-    data = text ? JSON.parse(text) : null
-  } catch {
-    // A page from something in front of the service, such as a proxy
-    if (res.ok) throw new ApiError(res.status, null, `Unexpected response (${res.status})`)
-  }
-  if (!res.ok) {
-    const error = (data as ApiErrorBody | null)?.error ?? null
-    throw new ApiError(res.status, error, describeApiError(res.status, error))
-  }
-  return data as ReinsResponse<K>
 }
 
 // Everything Reins' pages ask its server for

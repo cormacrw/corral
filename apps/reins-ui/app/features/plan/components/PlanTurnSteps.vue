@@ -27,16 +27,24 @@ function toggle() {
 
 // Opens and closes by its height, quickly; no motion when the reader asks for none
 const still = () => typeof window === 'undefined' || !('animate' in Element.prototype) || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+let activeAnimation: Animation | null = null
 function slide(el: Element, done: () => void, opening: boolean) {
+  activeAnimation?.cancel()
+  activeAnimation = null
   const box = el as HTMLElement
   if (still()) return done()
   const shut = { height: '0px', opacity: 0 }
   const full = { height: `${box.scrollHeight}px`, opacity: 1 }
   box.style.overflow = 'hidden'
-  box.animate(opening ? [shut, full] : [full, shut], { duration: opening ? 180 : 140, easing: 'cubic-bezier(0.2, 0, 0, 1)' }).onfinish = () => {
+  const anim = box.animate(opening ? [shut, full] : [full, shut], { duration: opening ? 180 : 140, easing: 'cubic-bezier(0.2, 0, 0, 1)' })
+  activeAnimation = anim
+  const finish = () => {
+    if (activeAnimation === anim) activeAnimation = null
     box.style.overflow = ''
     done()
   }
+  anim.onfinish = finish
+  anim.oncancel = finish
 }
 </script>
 

@@ -52,21 +52,14 @@ const HOVER: Record<Tone, { fill: string, wash: string }> = {
   error: { fill: 'hover:bg-destructive/80', wash: 'hover:bg-destructive/15' }
 }
 
-const TEXT: Record<Tone, string> = {
-  primary: 'text-brand',
-  neutral: 'text-foreground',
-  success: 'text-success',
-  warning: 'text-warning',
-  info: 'text-info',
-  error: 'text-destructive'
+export const TONE_TEXT: Record<Tone, string> = {
+  primary: 'text-brand', neutral: 'text-muted-foreground', info: 'text-info', warning: 'text-warning', success: 'text-success', error: 'text-destructive'
 }
+
+const TEXT: Record<Tone, string> = { ...TONE_TEXT, neutral: 'text-foreground' }
 
 export function buttonToneClass(tone: Tone, appearance: ButtonAppearance): string {
   if (appearance === 'ghost') return `${TEXT[tone]} ${HOVER[tone].wash}`
   if (appearance === 'link') return `${TEXT[tone]} underline-offset-4 hover:underline`
   return `${TONE_CLASSES[tone][appearance]} ${appearance === 'solid' ? HOVER[tone].fill : HOVER[tone].wash}`
-}
-
-export const TONE_TEXT: Record<Tone, string> = {
-  primary: 'text-brand', neutral: 'text-muted-foreground', info: 'text-info', warning: 'text-warning', success: 'text-success', error: 'text-destructive'
 }

@@ -6,7 +6,7 @@ import type { AgentRuns } from '#layers/factory/app/features/agents/composables/
 // activity dashboard, or with a run in the URL the runs list and the
 // selected run in the slot
 const props = defineProps<{ view: AgentRuns }>()
-const { name, agent, missing, runs, pending, runsFailed, error, now, selected, load, project } = props.view
+const { name, agent, missing, runs, pending, runsFailed, error, selected, load, project } = props.view
 const router = useRouter()
 const route = useRoute()
 const open = computed(() => typeof route.params.runId === 'string' && route.params.runId !== '')
@@ -62,7 +62,6 @@ const open = computed(() => typeof route.params.runId === 'string' && route.para
             <AgentRunRow
               :run="run"
               :project="project(run)"
-              :now="now"
               :selected="selected?.id === run.id"
               @click="router.push(runPath(name, run.id))"
             />

@@ -26,10 +26,12 @@ const shell = useShell()
 const tab = ref<'activity' | 'evidence' | 'history'>(useRoute().query.evidence ? 'evidence' : 'activity')
 const tabs = computed(() => [{ label: 'Activity', value: 'activity' }, { label: `Evidence (${props.evidence.length})`, value: 'evidence' }, { label: 'History', value: 'history' }])
 
+const runAgents = computed(() => new Map(props.runs.map(r => [r.id, r.agentName])))
+const pmName = computed(() => shell.agents.find(a => a.role === 'pm')?.name ?? ROLE_LABELS.pm)
 const agentName = (role: AgentRole, runId: string | null) => {
-  const run = runId ? props.runs.find(r => r.id === runId) : undefined
-  if (run) return run.agentName
-  return role === 'pm' ? (shell.agents.find(a => a.role === 'pm')?.name ?? ROLE_LABELS.pm) : ROLE_LABELS[role]
+  const byRun = runId ? runAgents.value.get(runId) : undefined
+  if (byRun) return byRun
+  return role === 'pm' ? pmName.value : ROLE_LABELS[role]
 }
 const authorName = (actor: Comment['author']) => actorName(actor, agentName)
 const authorLabel = (actor: Comment['author']) => actorLabel(actor, agentName)

@@ -13,7 +13,7 @@ const shell = useShell()
 const lists = useAllProjectLists(() => shell.projects)
 // The shell keeps the Inbox current, so mounting here never asks again. The
 // cards still work without the Needs-you counts.
-const { data: inbox } = useQuery({ ...inboxQuery(), refetchOnMount: false })
+const { data: inbox } = useQuery(inboxQuery())
 
 const cards = computed(() => shell.projects.map((project) => {
   const needsYou = projectNeedsYou(inbox.value ?? null, project.id).length

@@ -33,8 +33,11 @@ export function usePullRequests() {
   const refreshing = ref(false)
   async function refresh() {
     refreshing.value = true
-    await refetch()
-    refreshing.value = false
+    try {
+      await refetch()
+    } finally {
+      refreshing.value = false
+    }
   }
   const rows = computed(() => (prs.value ?? []).map(pullRequestRow))
   const summary = computed(() => {

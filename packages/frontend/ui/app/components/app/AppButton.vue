@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script lang="ts">
 import type { HTMLAttributes } from 'vue'
 import { computed, resolveComponent, useSlots } from 'vue'
 import { cn } from 'cn'
@@ -6,6 +6,11 @@ import { Button } from '#layers/ui/app/components/ui/button'
 import { buttonToneClass } from '#layers/ui/app/lib/tone'
 import type { ButtonAppearance, Tone } from '#layers/ui/app/lib/tone'
 
+const SIZES = { xs: 'xs', sm: 'sm', md: 'sm', lg: 'default', xl: 'lg' } as const
+const ICON_SIZES = { xs: 'icon-xs', sm: 'icon-sm', md: 'icon-sm', lg: 'icon', xl: 'icon-lg' } as const
+</script>
+
+<script setup lang="ts">
 // Every button in the product: a shadcn Button with icon, loading, tone and link
 // handling in one place. Defaults to a compact solid primary button.
 const props = withDefaults(defineProps<{
@@ -26,17 +31,14 @@ const props = withDefaults(defineProps<{
 }>(), { color: 'primary', variant: 'solid', size: 'md', type: 'button', label: undefined, icon: undefined, trailingIcon: undefined, to: undefined, target: undefined, class: undefined })
 
 const slots = useSlots()
-const iconOnly = computed(() => !props.label && !slots.default)
-const SIZES = { xs: 'xs', sm: 'sm', md: 'sm', lg: 'default', xl: 'lg' } as const
-const ICON_SIZES = { xs: 'icon-xs', sm: 'icon-sm', md: 'icon-sm', lg: 'icon', xl: 'icon-lg' } as const
-const size = computed(() => (iconOnly.value || props.square ? ICON_SIZES : SIZES)[props.size])
-const link = computed(() => props.to ? resolveComponent('NuxtLink') : undefined)
+const NuxtLink = resolveComponent('NuxtLink')
+const size = computed(() => (((!props.label && !slots.default) || props.square) ? ICON_SIZES : SIZES)[props.size])
 const inert = computed(() => props.disabled || props.loading)
 </script>
 
 <template>
   <Button
-    :as="link ?? 'button'"
+    :as="to ? NuxtLink : 'button'"
     :to="to"
     :target="target"
     :type="to ? undefined : type"
