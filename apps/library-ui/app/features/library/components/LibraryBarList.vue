@@ -7,6 +7,7 @@ const props = withDefaults(defineProps<{
   empty?: string
 }>(), { format: (value: number) => value.toLocaleString(), empty: 'Nothing yet.' })
 const max = computed(() => Math.max(1, ...props.items.map(item => item.value)))
+const NuxtLink = resolveComponent('NuxtLink')
 </script>
 
 <template>
@@ -27,7 +28,7 @@ const max = computed(() => Math.max(1, ...props.items.map(item => item.value)))
     >
       <div class="flex items-baseline justify-between gap-3 text-sm">
         <component
-          :is="item.to ? resolveComponent('NuxtLink') : 'span'"
+          :is="item.to ? NuxtLink : 'span'"
           :to="item.to"
           class="min-w-0 truncate"
           :class="item.to && 'hover:underline'"

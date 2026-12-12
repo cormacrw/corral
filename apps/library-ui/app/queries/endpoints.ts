@@ -2,7 +2,7 @@ import type { AddLibrarySourceInput, LibraryDashboard, LibraryDashboardWindow, L
 
 // Library's endpoints under /api/library (apps/library-svc/src/routes.ts).
 // Errors are `{ error: { code } }`, as Factory's are.
-export interface LibraryEndpoints {
+interface LibraryEndpoints {
   'GET /status': { request: undefined, response: LibraryStatus }
   'GET /projects': { request: undefined, response: LibraryProject[] }
   // project: a project's key, null for the top level, undefined for every page

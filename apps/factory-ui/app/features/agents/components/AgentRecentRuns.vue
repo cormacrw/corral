@@ -6,7 +6,7 @@ import { runPath } from '#layers/factory/app/utils/routes'
 // The agent page's Recent runs card (design/agent.md, Activity): the live run
 // pinned first, then the latest runs. Each row opens its run.
 const props = defineProps<{ view: AgentRuns }>()
-const { name, agent, runs, pending, runsFailed, error, now, load, project } = props.view
+const { name, agent, runs, pending, runsFailed, error, load, project } = props.view
 const router = useRouter()
 
 const ordered = computed(() => [...runs.value.filter(r => isActiveRun(r.state)), ...runs.value.filter(r => !isActiveRun(r.state))])
@@ -50,7 +50,6 @@ const ordered = computed(() => [...runs.value.filter(r => isActiveRun(r.state)),
         <AgentRunRow
           :run="run"
           :project="project(run)"
-          :now="now"
           dashboard
           @click="router.push(runPath(name, run.id))"
         />

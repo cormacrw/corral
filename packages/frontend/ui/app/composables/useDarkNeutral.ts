@@ -6,7 +6,7 @@ export function useDarkNeutral() {
 
   function setPalette(value: DarkNeutral) {
     palette.value = parseDarkNeutral(value)
-    document.documentElement.dataset.darkNeutral = palette.value
+    if (typeof document !== 'undefined') document.documentElement.dataset.darkNeutral = palette.value
     try {
       localStorage.setItem(DARK_NEUTRAL_KEY, palette.value)
     } catch {

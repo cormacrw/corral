@@ -1,17 +1,23 @@
-<script setup lang="ts">
+<script lang="ts">
 import type { Plan, Task } from '@corral/contracts'
 import { EPIC_REVIEW_MODE, plural, PRIORITY, priorityText } from '#layers/factory/app/utils/labels'
 
 type PlanGroupView = 'list' | 'graph'
 
+const VIEW_TABS = [
+  { label: 'List', value: 'list', icon: 'i-hugeicons-left-to-right-list-bullet' },
+  { label: 'Graph', value: 'graph', icon: 'i-hugeicons-hierarchy' }
+]
+</script>
+
+<script setup lang="ts">
 // One epic of a plan, or its tasks without one (no id), as a list or a
 // dependency graph. `graphTasks` is what the graph draws, once loaded.
 const props = defineProps<{
   group: Pick<Plan['epics'][number], 'id' | 'title' | 'dependsOn'> & { reviewMode: Plan['epics'][number]['reviewMode'] | null, tasks: Plan['tasks'] }
-  view: PlanGroupView
   graphTasks?: Task[]
 }>()
-const emit = defineEmits<{ 'update:view': [view: PlanGroupView] }>()
+const view = defineModel<PlanGroupView>('view', { required: true })
 const flyout = useTaskFlyout()
 </script>
 
@@ -50,16 +56,16 @@ const flyout = useTaskFlyout()
       </div>
       <AppTabs
         v-if="props.group.id"
-        :model-value="props.view"
-        :items="[{ label: 'List', value: 'list', icon: 'i-hugeicons-left-to-right-list-bullet' }, { label: 'Graph', value: 'graph', icon: 'i-hugeicons-hierarchy' }]"
+        :model-value="view"
+        :items="VIEW_TABS"
         variant="link"
         :content="false"
         :aria-label="`Show ${props.group.title} as`"
-        @update:model-value="emit('update:view', $event as PlanGroupView)"
+        @update:model-value="view = $event as PlanGroupView"
       />
     </div>
     <ul
-      v-if="!props.group.id || props.view === 'list'"
+      v-if="!props.group.id || view === 'list'"
       class="mt-2 divide-y divide-border overflow-hidden rounded-lg border border-border"
     >
       <li

@@ -1,16 +1,23 @@
-import { h } from 'vue'
+import { computed, h } from 'vue'
 import TaskLink from '#layers/factory/app/components/shared/TaskLink.vue'
 import { useShell } from '#layers/factory/app/queries/shell'
 
-// Read all projects at render time so newly loaded prefixes take effect too.
+const ESCAPE_RE = /[.*+?^${}()|[\]\\]/g
+
+// Compiles one shared regex whenever the project prefixes change, instead of
+// rebuilding arrays and a RegExp on every markdown/rich-text token.
 export function useTaskRefText() {
   const shell = useShell()
-  return (text: string) => {
+  const pattern = computed(() => {
     const prefixes = shell.projects.map(p => p.prefix)
-    if (!prefixes.length) return text
-    const escaped = prefixes.map(prefix => prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-    const pattern = new RegExp(`\\b((?:${escaped.join('|')})-\\d+)\\b`)
-    return h('span', text.split(pattern).map((part, i) => i % 2
+    if (!prefixes.length) return null
+    const escaped = prefixes.map(prefix => prefix.replace(ESCAPE_RE, '\\$&'))
+    return new RegExp(`\\b((?:${escaped.join('|')})-\\d+)\\b`)
+  })
+  return (text: string) => {
+    const re = pattern.value
+    if (!re || !re.test(text)) return text
+    return h('span', text.split(re).map((part, i) => i % 2
       ? h(TaskLink, { taskRef: part }, () => part)
       : part))
   }

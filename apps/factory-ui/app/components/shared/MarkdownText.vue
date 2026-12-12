@@ -1,11 +1,29 @@
-<script setup lang="ts">
+<script lang="ts">
 import type { Token, Tokens } from 'marked'
 import { attachmentIdFromSrc, attachmentUrl, parseChart, VIDEO_TITLE } from '@corral/core'
 import { marked } from 'marked'
-import { defineAsyncComponent, h, ref, type VNode } from 'vue'
+import { computed, defineAsyncComponent, h, shallowRef, type VNode } from 'vue'
 import { useTaskRefText } from '#layers/factory/app/composables/useTaskRefText'
-import RichDiagram from '#layers/factory/app/components/shared/RichDiagram.vue'
 
+const SAFE_HREF = /^(?:https?:|mailto:|\/(?!\/)|#)/i
+const CODE = 'overflow-x-auto overscroll-x-contain rounded-md border border-border/60 bg-muted/50 px-3 py-2 font-mono text-xs/5 wrap-normal whitespace-pre'
+
+// Own chunks hoisted to module scope so mounting dozens of MarkdownText blocks
+// never allocates new async component definitions or eagerly loads chart/diagram code.
+const RichChart = defineAsyncComponent({
+  loader: () => import('#layers/factory/app/components/shared/RichChart.vue'),
+  loadingComponent: () => h('div', { 'class': 'h-64 rounded-md border border-border/60', 'aria-busy': 'true' })
+})
+const RichDiagram = defineAsyncComponent({
+  loader: () => import('#layers/factory/app/components/shared/RichDiagram.vue')
+})
+
+function unescapeHtml(text: string): string {
+  return text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&#39;', '\'').replaceAll('&amp;', '&')
+}
+</script>
+
+<script setup lang="ts">
 // Agents write markdown (PM replies, transcripts, comments, summaries).
 // Rendered from marked's tokens into Vue nodes rather than v-html, so agent
 // output can never inject markup. Images show only when they're attachments
@@ -18,17 +36,8 @@ import RichDiagram from '#layers/factory/app/components/shared/RichDiagram.vue'
 const props = defineProps<{ text: string, breaks?: boolean }>()
 const textNode = useTaskRefText()
 // A modal for every block of a long log adds up, so it exists only once opened
-const lightbox = ref<{ src: string, alt: string } | null>(null)
-const lightboxOpen = ref(false)
-
-const SAFE_HREF = /^(https?:|mailto:|\/|#)/i
-const CODE = 'overflow-x-auto overscroll-x-contain rounded-md border border-border/60 bg-muted/50 px-3 py-2 font-mono text-xs/5 wrap-normal whitespace-pre'
-// Its own chunk, so a page without a chart never loads the chart library.
-// Until it loads, a box of the chart's size holds its place.
-const RichChart = defineAsyncComponent({
-  loader: () => import('#layers/factory/app/components/shared/RichChart.vue'),
-  loadingComponent: () => h('div', { 'class': 'h-64 rounded-md border border-border/60', 'aria-busy': 'true' })
-})
+const lightbox = shallowRef<{ src: string, alt: string } | null>(null)
+const lightboxOpen = shallowRef(false)
 
 function code(token: Tokens.Code): VNode[] {
   const lang = token.lang?.trim().split(/\s/)[0]?.toLowerCase()
@@ -131,12 +140,11 @@ function inline(tokens: Token[], linkRefs = true): (VNode | string)[] {
   })
 }
 
-function unescapeHtml(text: string): string {
-  return text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&#39;', '\'').replaceAll('&amp;', '&')
-}
-
-// Options passed to the lexer replace marked's defaults, which turns off GFM tables
-const Rendered = () => blocks(marked.lexer(props.text, { ...marked.defaults, breaks: props.breaks }))
+// Memoize lexed tokens and VNodes so lightbox toggles or unrelated parent
+// re-renders never re-lex markdown.
+const tokens = computed(() => marked.lexer(props.text, { ...marked.defaults, breaks: props.breaks }))
+const nodes = computed(() => blocks(tokens.value))
+const Rendered = () => nodes.value
 </script>
 
 <template>

@@ -2,6 +2,8 @@ import { completedAt, isTaskDone } from '@corral/core'
 import type { AuditEntry, Epic, Project, Run, Task } from '@corral/contracts'
 import { useQueries, useQuery } from '@tanstack/vue-query'
 import type { ComputedRef } from 'vue'
+import { startOfLocalDay } from '#layers/ui/app/lib/chart'
+import { useNow } from '#layers/ui/app/composables/useNow'
 import { inboxQuery } from '#layers/factory/app/queries/inbox'
 import { runsQuery } from '#layers/factory/app/queries/runs'
 import { taskHistoryQuery } from '#layers/factory/app/queries/tasks'
@@ -25,7 +27,7 @@ interface OverviewSource {
 export function useProjectOverview({ slug, project, tasks, epics: epicList, loading, error: listError, open }: OverviewSource) {
   const shell = useShell()
   // The shell keeps the Inbox current, so mounting here never asks again
-  const inboxState = useQuery({ ...inboxQuery(), refetchOnMount: false })
+  const inboxState = useQuery(inboxQuery())
 
   // Preload once to keep the first Overview visit free of requests and an
   // empty-activity flash. After that an event only marks these stale while
@@ -65,19 +67,28 @@ export function useProjectOverview({ slug, project, tasks, epics: epicList, load
     await Promise.all([...failed.value, ...failedActivity.value].map(query => query.refetch()))
   }
 
+  const now = useNow()
+  const dayStart = computed(() => startOfLocalDay(now.value))
+  const tasksById = computed(() => new Map(tasks.value.map(t => [t.id, t])))
   const count = (status: Task['status']) => tasks.value.filter(t => t.status === status).length
   const needsYou = computed(() => projectNeedsYou(inbox.value, project.value?.id))
-  const weekAgo = Date.now() - 7 * 86_400_000
+  const weekAgo = computed(() => dayStart.value - 7 * 86_400_000)
   const mergedThisWeek = computed(() => tasks.value.filter((t) => {
     const at = completedAt(t)
-    return isTaskDone(t) && at !== null && new Date(at).getTime() > weekAgo
+    return isTaskDone(t) && at !== null && new Date(at).getTime() > weekAgo.value
   }))
   const firstPass = computed(() => {
     const merged = tasks.value.filter(t => t.status === 'merged')
     if (merged.length === 0) return null
     return Math.round(100 * merged.filter(t => t.reviewRounds === 0).length / merged.length)
   })
-  const waitingOnDependency = computed(() => tasks.value.filter(t => t.status === 'ready' && (t.waitingOnEpics.length > 0 || t.dependsOn.some(ref => !tasks.value.some(x => x.ref === ref && isTaskDone(x))))).length)
+  const waitingOnDependency = computed(() => {
+    const doneRefs = new Set<string>()
+    for (const task of tasks.value) {
+      if (isTaskDone(task)) doneRefs.add(task.ref)
+    }
+    return tasks.value.filter(t => t.status === 'ready' && (t.waitingOnEpics.length > 0 || t.dependsOn.some(ref => !doneRefs.has(ref)))).length
+  })
   // The agents of the active runs, e.g. "Atlas working" or "Atlas and Bolt
   // reviewing"; tasks aren't assigned ahead of time (D15)
   const activeAgents = (role: 'developer' | 'reviewer') => {
@@ -86,27 +97,41 @@ export function useProjectOverview({ slug, project, tasks, epics: epicList, load
   }
   const developer = computed(() => activeAgents('developer'))
   const reviewer = computed(() => activeAgents('reviewer'))
-  const pmName = computed(() => shell.agents.find(a => a.role === 'pm')?.name ?? 'the PM')
+  const pmAgentName = computed(() => shell.agents.find(a => a.role === 'pm')?.name ?? null)
+  const pmName = computed(() => pmAgentName.value ?? 'the PM')
   const epics = computed(() => {
-    const groups = new Map<string, { id: string, title: string, merged: number, total: number, epic?: Epic }>()
     const list = epicList.value
+    const byId = new Map(list.map(e => [e.id, e]))
+    const tasksByEpic = new Map<string, Task[]>()
     for (const task of tasks.value) {
-      const delivering = list.find(e => e.id === task.epicId && e.branch)
-      const id = task.parentTask || delivering ? task.epicId! : 'none'
-      const found = list.find(e => e.id === id)
-      const group = groups.get(id) ?? { id, title: id === 'none' ? 'On their own' : epicTitle(list, id, groups.size), merged: 0, total: 0, epic: found && epicWithLiveCounts(found, tasks.value) }
+      if (!task.epicId) continue
+      const bucket = tasksByEpic.get(task.epicId)
+      if (bucket) bucket.push(task)
+      else tasksByEpic.set(task.epicId, [task])
+    }
+    const groups = new Map<string, { id: string, title: string, merged: number, total: number, epic?: Epic }>()
+    for (const task of tasks.value) {
+      const foundEpic = task.epicId ? byId.get(task.epicId) : undefined
+      const id = task.parentTask || foundEpic?.branch ? task.epicId! : 'none'
+      let group = groups.get(id)
+      if (!group) {
+        const found = id === 'none' ? undefined : byId.get(id)
+        group = { id, title: id === 'none' ? 'On their own' : epicTitle(list, id, groups.size), merged: 0, total: 0, epic: found && epicWithLiveCounts(found, tasksByEpic.get(id) ?? []) }
+        groups.set(id, group)
+      }
       group.total++
       if (isTaskDone(task)) group.merged++
-      groups.set(id, group)
     }
     for (const epic of list) {
-      if ((epic.taskId || epic.branch) && !groups.has(epic.id)) groups.set(epic.id, { id: epic.id, title: epic.title, merged: 0, total: 0, epic: epicWithLiveCounts(epic, tasks.value) })
+      if ((epic.taskId || epic.branch) && !groups.has(epic.id)) {
+        groups.set(epic.id, { id: epic.id, title: epic.title, merged: 0, total: 0, epic: epicWithLiveCounts(epic, tasksByEpic.get(epic.id) ?? []) })
+      }
     }
     return [...groups.values()]
   })
-  const taskOf = (run: Run) => tasks.value.find(t => t.id === run.taskId)
-  const actorName = (entry: AuditEntry) => entry.actor.kind === 'human' ? 'You' : entry.actor.kind === 'agent' ? (entry.actor.role === 'pm' ? shell.agents.find(a => a.role === 'pm')?.name ?? 'PM' : runAgents.value.get(entry.actor.runId) ?? (entry.actor.role === 'developer' ? 'Developer' : entry.actor.role === 'designer' ? 'Designer' : 'Reviewer')) : entry.actor.kind === 'external' ? entry.actor.tokenName : 'Corral'
-  const taskRefOf = (entry: AuditEntry) => tasks.value.find(t => t.id === entry.taskId)?.ref ?? ''
+  const taskOf = (run: Run) => run.taskId ? tasksById.value.get(run.taskId) : undefined
+  const actorName = (entry: AuditEntry) => entry.actor.kind === 'human' ? 'You' : entry.actor.kind === 'agent' ? (entry.actor.role === 'pm' ? pmAgentName.value ?? 'PM' : runAgents.value.get(entry.actor.runId) ?? (entry.actor.role === 'developer' ? 'Developer' : entry.actor.role === 'designer' ? 'Designer' : 'Reviewer')) : entry.actor.kind === 'external' ? entry.actor.tokenName : 'Corral'
+  const taskRefOf = (entry: AuditEntry) => entry.taskId ? tasksById.value.get(entry.taskId)?.ref ?? '' : ''
   const activityText = (entry: AuditEntry) => {
     const d = entry.detail
     if (entry.action === 'task.transition') return `${String(d.from).replaceAll('_', ' ')} → ${String(d.to).replaceAll('_', ' ')}`

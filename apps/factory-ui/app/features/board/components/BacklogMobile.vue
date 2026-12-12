@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { taskPath } from '#layers/factory/app/utils/routes'
 import type { Backlog } from '#layers/factory/app/features/board/composables/useBacklog'
-import { moveGroupLabel, movableRows, priorityText } from '#layers/factory/app/features/board/utils/backlog'
-import { PRIORITY } from '#layers/factory/app/utils/labels'
+import { moveGroupLabel } from '#layers/factory/app/features/board/utils/backlog'
+import { PRIORITY, priorityText } from '#layers/factory/app/utils/labels'
 
 // The Backlog on a phone (design/backlog.md, design/mobile.md): the same epic
 // groups as the web page, stacked, with rows that open the task's page.
@@ -88,7 +88,7 @@ const { search, showCompleted, collapsed, groups, summary, planTo, pmName, inPla
               block
             />
             <AppButton
-              v-if="movableRows(group).length > 0"
+              v-if="group.movableCount > 0"
               :label="moveGroupLabel(group)"
               icon="i-hugeicons-kanban"
               variant="outline"

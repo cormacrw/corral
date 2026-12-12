@@ -1,3 +1,4 @@
+import { cloneMock } from '#layers/ui/app/lib/mock'
 import type { LibraryEndpoint, LibraryRequest, LibraryResponse } from '#layers/library/app/queries/endpoints'
 import { LibraryError } from '#layers/library/app/queries/client'
 import { dashboard, items, pages, projects, status } from './fixtures'
@@ -30,5 +31,5 @@ const routes: Routes = {
 }
 
 export function mockLibrary<K extends LibraryEndpoint>(key: K, request: LibraryRequest<K>): LibraryResponse<K> {
-  return (routes[key] as (request: LibraryRequest<K>) => LibraryResponse<K>)(request)
+  return cloneMock((routes[key] as (request: LibraryRequest<K>) => LibraryResponse<K>)(cloneMock(request)))
 }

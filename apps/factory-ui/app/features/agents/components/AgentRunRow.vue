@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import type { Project, Run } from '@corral/contracts'
 import { isActiveRun } from '@corral/core'
-import { duration, projectColor, runRef, runTitle, timeAgo } from '#layers/factory/app/utils/labels'
+import { projectColor, runRef, runTitle } from '#layers/factory/app/utils/labels'
 
 // One run in an agent's runs list (design/agent.md): ref and when, title,
 // "{project dot} project · Run #n · duration" and any error. No outcome dot
 // or tag: outcome colour belongs to the charts. On the dashboard a live run
 // gets a Live badge and shows how long it has been running.
-const props = defineProps<{ run: Run, project: Pick<Project, 'name' | 'thumbnailColor'> | null, now: number, selected?: boolean, dashboard?: boolean }>()
+const props = defineProps<{ run: Run, project: Pick<Project, 'name' | 'thumbnailColor'> | null, selected?: boolean, dashboard?: boolean }>()
 defineEmits<{ click: [] }>()
 const live = computed(() => isActiveRun(props.run.state))
-const meta = computed(() => [props.project?.name, `Run #${props.run.number}`, duration(props.run.startedAt, props.run.endedAt, props.now)].filter(Boolean).join(' · '))
+const prefix = computed(() => [props.project?.name, `Run #${props.run.number}`].filter(Boolean).join(' · '))
 </script>
 
 <template>
@@ -30,7 +30,16 @@ const meta = computed(() => [props.project?.name, `Run #${props.run.number}`, du
         variant="subtle"
         size="sm"
       />
-      <span class="ms-auto text-xs tabular-nums text-muted-foreground/70">{{ live && dashboard ? duration(run.startedAt, null, now) : timeAgo(run.queuedAt, now) }}</span>
+      <span class="ms-auto text-xs tabular-nums text-muted-foreground/70">
+        <ElapsedTime
+          v-if="live && dashboard"
+          :from="run.startedAt"
+        />
+        <TimeAgo
+          v-else
+          :at="run.queuedAt"
+        />
+      </span>
     </span>
     <span class="truncate">{{ runTitle(run) }}</span>
     <span class="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
@@ -41,7 +50,10 @@ const meta = computed(() => [props.project?.name, `Run #${props.run.number}`, du
         data-testid="project-dot"
         aria-hidden="true"
       />
-      <span class="truncate">{{ meta }}</span>
+      <span class="truncate">{{ prefix }} · <ElapsedTime
+        :from="run.startedAt"
+        :to="run.endedAt"
+      /></span>
     </span>
     <span
       v-if="run.error"

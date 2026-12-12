@@ -12,7 +12,7 @@ const props = defineProps<{ item: PlanThreadItem }>()
 // Task links in the summary and reply open in PlanSheets, not on the task's page
 provideFlyoutHost({ sheets: true })
 const flyout = useTaskFlyout()
-const { detail, plan: latest, previous, counts, text, busy, working, cantSend, cantApprove, approving, send, quick, approve, writing, answer, submitAnswer, remove, log, content, onLogScroll, composer } = useInboxPlanThread(() => props.item)
+const { detail, plan: latest, previous, counts, text, busy, working, cantSend, cantApprove, approving, send, quick, approve, writing, answer, submitAnswer, remove, log, content, onLogScroll } = useInboxPlanThread(() => props.item)
 const error = computed(() => detail.error.value?.message ?? null)
 const loadingPlan = detail.isPending
 // A failed turn is answered here, a question in its card (Other… is written
@@ -165,7 +165,7 @@ const canReply = computed(() => Boolean(props.item.failure))
     >
       <PlanRunnerOffline class="mb-2" />
       <PromptComposer
-        ref="composer"
+        :key="item.id"
         v-model="text"
         :placeholder="`Reply to ${item.sender.name}…`"
         :project="item.project?.slug"
@@ -178,7 +178,7 @@ const canReply = computed(() => Boolean(props.item.failure))
     <PlanSheets
       :plan="latest"
       :previous="previous"
-      :busy="approving !== null"
+      :approving-to="approving?.to ?? null"
       :disabled="cantApprove"
       @approve="latest && approve(latest, $event)"
     />

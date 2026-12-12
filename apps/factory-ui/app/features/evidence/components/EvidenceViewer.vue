@@ -36,16 +36,18 @@ const pinch = usePinchZoom(frame, step, () => Boolean(open.value && isImage(open
 watch(() => open.value?.id, pinch.reset)
 const text = ref<string | null>(null)
 const textError = ref<string | null>(null)
-watch(open, async (item) => {
+watch(open, async (item, _prev, onCleanup) => {
   text.value = null
   textError.value = null
   if (!item?.url || !isText(item)) return
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
   try {
-    const res = await fetch(item.url)
+    const res = await fetch(item.url, { signal: controller.signal })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    if (open.value?.id === item.id) text.value = await res.text()
+    if (!controller.signal.aborted && open.value?.id === item.id) text.value = await res.text()
   } catch (e) {
-    if (open.value?.id === item.id) textError.value = `Couldn't load the file: ${errorText(e)}`
+    if (!controller.signal.aborted && open.value?.id === item.id) textError.value = `Couldn't load the file: ${errorText(e)}`
   }
 })
 </script>

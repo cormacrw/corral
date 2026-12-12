@@ -3,13 +3,13 @@ import { partialMatchKey } from '@tanstack/vue-query'
 import { ACTIVE_RUN_STATES } from '@corral/core'
 import type { Agent, Comment, Epic, EpicDetail, Inbox, Project, Run, RunEvent, ServerEvent, ServerEventType, Task } from '@corral/contracts'
 import { runnerItemId, runnerUpdateProblem } from '@corral/contracts/client'
-import { ApiError } from './client'
+import { defineMutation, invalidateKeys, merge, upsert, writeQuery, type Update } from '#layers/ui/app/lib/query'
 import { isPendingId, keys, projectData, type RunFilter } from './keys'
+
+export { defineMutation, invalidateKeys, merge, upsert, writeQuery, type Update }
 
 // What depends on what: the single place that says which queries an event or
 // a mutation affects (wiki: query-layer).
-
-export type Update<T> = (current: T | undefined) => T | undefined
 
 // How an event reaches the cache. Every read goes through here so `write` and
 // `invalidates` stay declarative.
@@ -22,6 +22,7 @@ interface EventCache {
   // The cached epics listing a task, so it can leave one as well as join one
   epicsWith: (taskId: string) => string[]
   runLists: () => QueryKey[]
+  commentQueries: () => QueryKey[]
   clearProject: (projectId: string) => void
 }
 
@@ -34,33 +35,9 @@ interface EventEffect<E extends ServerEvent> {
 
 type EventDependencies = { [T in ServerEventType]: EventEffect<Extract<ServerEvent, { type: T }>> }
 
-export const upsert = <T extends { id: string }>(list: T[], item: T): T[] =>
-  list.some(x => x.id === item.id) ? list.map(x => x.id === item.id ? item : x) : [...list, item]
-
 // Updates a list only once it's loaded: a list made from one event would look
 // complete
 const upsertInto = <T extends { id: string }>(item: T): Update<T[]> => list => list && upsert(list, item)
-export const merge = <T>(patch: Partial<T>): Update<T> => current => current && { ...current, ...patch }
-
-// The one way to change cached data in place. A fetch already in flight
-// started before the change and would overwrite it, so the change is applied
-// again to what that fetch returns.
-export function writeQuery<T>(client: QueryClient, key: QueryKey, update: Update<T>): void {
-  client.setQueryData<T>(key, update)
-  const cache = client.getQueryCache()
-  const query = cache.find({ queryKey: key, exact: true })
-  if (query?.state.fetchStatus !== 'fetching') return
-  const stop = cache.subscribe((event) => {
-    if (event.type !== 'updated' || event.query !== query) return
-    const { action } = event
-    if (action.type === 'success') {
-      // Another write, perhaps an earlier one replaying
-      if (action.manual) return
-      client.setQueryData<T>(key, update)
-    } else if (action.type !== 'error' && query.state.fetchStatus !== 'idle') return
-    stop()
-  })
-}
 
 // A fetch can already hold lines whose event is still on its way, so a line
 // counts by where it sits. Undefined when there is nothing to add: writing
@@ -116,6 +93,11 @@ export function inboxWithRead(current: Inbox, id: string): Inbox {
 
 // What a change to a project's tasks or runs leaves stale. A project not
 // cached yet has no slug, so its lists go stale across all projects.
+function projectFlowStale(projectId: string, cache: EventCache): QueryKey[] {
+  const slug = cache.slug(projectId)
+  return slug ? [keys.projects.flow(slug), keys.projects.workspaceFlow()] : [keys.projects.all()]
+}
+
 function projectStale(projectId: string, cache: EventCache): QueryKey[] {
   const slug = cache.slug(projectId)
   return slug ? [keys.projects.flow(slug), keys.projects.pullRequests(slug), keys.projects.workspaceFlow()] : [keys.projects.all()]
@@ -146,7 +128,6 @@ export const eventDependencies: EventDependencies = {
   'project.updated': {
     write: ({ project }, cache) => {
       cache.set<Project[]>(keys.projects.list(), upsertInto(project))
-      cache.set<Project>(keys.projects.detail(project.slug), current => current && project)
     },
     // Inbox rows carry the project's name
     invalidates: () => [keys.inbox()]
@@ -172,7 +153,7 @@ export const eventDependencies: EventDependencies = {
       const ref = cache.taskRef(taskId)
       return [
         keys.inbox(),
-        keys.epics.details(),
+        ...cache.epicsWith(taskId).map(keys.epics.detail),
         ...(ref ? [keys.tasks.detail(ref)] : []),
         ...(cache.slug(projectId) ? [] : [keys.tasks.lists()]),
         ...projectStale(projectId, cache)
@@ -184,8 +165,9 @@ export const eventDependencies: EventDependencies = {
       const ref = cache.taskRef(comment.taskId)
       if (ref) cache.set<Comment[]>(keys.tasks.comments(ref), comments => comments && withComment(comments, comment))
     },
-    // A comment adds no audit entry, so history and evidence stay as they are
-    invalidates: ({ comment }, cache) => cache.taskRef(comment.taskId) ? [] : [keys.tasks.details()]
+    // A comment adds no audit entry, so history and evidence stay as they are;
+    // on a cache miss only cached comment lists need to check, never PRs or details.
+    invalidates: ({ comment }, cache) => cache.taskRef(comment.taskId) ? [] : cache.commentQueries()
   },
   'epic.updated': {
     write: ({ epic }, cache) => {
@@ -211,7 +193,7 @@ export const eventDependencies: EventDependencies = {
     invalidates: ({ run }, cache) => [
       keys.agents.list(), keys.inbox(),
       ...(run.taskRef ? [keys.tasks.history(run.taskRef), keys.tasks.evidence(run.taskRef), keys.tasks.reviews(run.taskRef), keys.tasks.designs(run.taskRef), ...(run.endedAt ? [keys.tasks.pullRequests(run.taskRef)] : [])] : []),
-      ...(run.projectId ? projectStale(run.projectId, cache) : [])
+      ...(run.projectId ? (run.endedAt ? projectStale(run.projectId, cache) : projectFlowStale(run.projectId, cache)) : [])
     ]
   },
   'run.events': {
@@ -267,13 +249,6 @@ export const eventDependencies: EventDependencies = {
 
 export const serverEventTypes = Object.keys(eventDependencies) as ServerEventType[]
 
-// Marks each query once and refetches the active ones, however many of the
-// keys cover it, so overlapping keys never fetch a query twice.
-export function invalidateKeys(client: QueryClient, stale: readonly QueryKey[]): Promise<void> {
-  if (!stale.length) return Promise.resolve()
-  return client.invalidateQueries({ predicate: query => stale.some(key => partialMatchKey(query.queryKey, key)) })
-}
-
 function cachedTasks(client: QueryClient): Task[] {
   const details = client.getQueriesData<Task>({ queryKey: keys.tasks.details(), predicate: query => query.queryKey.length === keys.tasks.detail('').length })
   const lists = client.getQueriesData<Task[]>({ queryKey: keys.tasks.lists() })
@@ -316,6 +291,10 @@ function eventCache(client: QueryClient): EventCache {
       .filter(([, epic]) => epic?.tasks.some(t => t.id === taskId))
       .map(([, epic]) => epic!.id),
     runLists: () => client.getQueriesData({ queryKey: keys.runs.lists() }).map(([key]) => key),
+    commentQueries: () => client.getQueriesData({
+      queryKey: keys.tasks.details(),
+      predicate: query => query.queryKey.at(-1) === 'comments'
+    }).map(([key]) => key),
     clearProject: projectId => clearProject(client, projectId)
   }
 }
@@ -335,37 +314,4 @@ export function applyEvent(client: QueryClient, event: ServerEvent): readonly Qu
   const stale = effect.invalidates(event, cache)
   effect.write?.(event, cache)
   return stale
-}
-
-type Stale<TData, TVariables> = readonly QueryKey[] | ((data: TData, variables: TVariables) => readonly QueryKey[])
-
-interface MutationDefinition<TData, TVariables> {
-  mutationFn: (variables: TVariables) => Promise<TData>
-  // Puts in the cache what a refetch can't get, before anything is invalidated
-  write?: (client: QueryClient, data: TData, variables: TVariables) => void
-  // Either fixed keys, or keys that depend on the result
-  invalidates: Stale<TData, TVariables>
-  // The same, without holding up the caller: data the screen isn't waiting on
-  refreshes?: Stale<TData, TVariables>
-  // Refetched before the caller hears of a 409: the server refused because
-  // what the human saw had changed
-  onConflict?: (variables: TVariables) => readonly QueryKey[]
-}
-
-// Options for useMutation. A mutation says what it changes; nothing reloads by
-// hand. Invalidation runs only on success, and `invalidates` waits for the
-// refetch, so a caller's pending state ends once the screen is current. A
-// failure rejects mutateAsync and sets `error`.
-export function defineMutation<TData, TVariables = void>({ mutationFn, write, invalidates, refreshes = [], onConflict }: MutationDefinition<TData, TVariables>) {
-  const stale = (keys: Stale<TData, TVariables>, data: TData, variables: TVariables) => typeof keys === 'function' ? keys(data, variables) : keys
-  return {
-    mutationFn,
-    onSuccess: (data: TData, variables: TVariables, _result: unknown, { client }: { client: QueryClient }) => {
-      write?.(client, data, variables)
-      void invalidateKeys(client, stale(refreshes, data, variables))
-      return invalidateKeys(client, stale(invalidates, data, variables))
-    },
-    onError: (error: Error, variables: TVariables, _result: unknown, { client }: { client: QueryClient }) =>
-      onConflict && error instanceof ApiError && error.status === 409 ? invalidateKeys(client, onConflict(variables)) : undefined
-  }
 }

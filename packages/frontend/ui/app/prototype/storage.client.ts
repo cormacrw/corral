@@ -1,8 +1,22 @@
 // The static prototype (`pnpm prototype`, D20) runs in a sandboxed iframe
 // with an opaque origin, where reading document.cookie or localStorage
-// throws. Nuxt UI keeps panel sizes in a cookie, so stand in memory for both:
-// preferences last until reload. Registered only in the prototype build
-// (nuxt.config.ts).
+// throws. Sidebar state uses cookies and UI preferences use storage, so stand
+// in memory for both: preferences last until reload. Registered only in the
+// prototype build (nuxt.config.ts).
+function memoryStorage(): Storage {
+  const items = new Map<string, string>()
+  return {
+    get length() {
+      return items.size
+    },
+    key: index => [...items.keys()][index] ?? null,
+    getItem: key => items.get(key) ?? null,
+    setItem: (key, value) => void items.set(key, String(value)),
+    removeItem: key => void items.delete(key),
+    clear: () => items.clear()
+  }
+}
+
 export default defineNuxtPlugin({
   enforce: 'pre',
   setup() {
@@ -16,6 +30,7 @@ export default defineNuxtPlugin({
         set: (value: string) => {
           const [pair = ''] = value.split(';')
           const index = pair.indexOf('=')
+          if (index <= 0) return
           const name = pair.slice(0, index).trim()
           if (!name) return
           // An expired cookie is a delete
@@ -29,19 +44,8 @@ export default defineNuxtPlugin({
     try {
       void window.localStorage
     } catch {
-      const items = new Map<string, string>()
-      const storage: Storage = {
-        get length() {
-          return items.size
-        },
-        key: index => [...items.keys()][index] ?? null,
-        getItem: key => items.get(key) ?? null,
-        setItem: (key, value) => void items.set(key, String(value)),
-        removeItem: key => void items.delete(key),
-        clear: () => items.clear()
-      }
-      Object.defineProperty(window, 'localStorage', { configurable: true, value: storage })
-      Object.defineProperty(window, 'sessionStorage', { configurable: true, value: storage })
+      Object.defineProperty(window, 'localStorage', { configurable: true, value: memoryStorage() })
+      Object.defineProperty(window, 'sessionStorage', { configurable: true, value: memoryStorage() })
     }
   }
 })

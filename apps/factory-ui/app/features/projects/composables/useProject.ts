@@ -1,14 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, inject, provide, toValue, type ComputedRef, type InjectionKey, type MaybeRefOrGetter } from 'vue'
-import { DEFAULT_FLOW_WINDOW, flowQuery, projectsQuery, pullRequestsQuery } from '#layers/factory/app/queries/projects'
+import { projectsQuery, pullRequestsQuery } from '#layers/factory/app/queries/projects'
 
 // The project behind every /projects/:slug route. pages/projects/[slug].vue
-// holds it, so moving between tabs keeps its observers: a new observer on
-// entries older than staleTime would refetch them, and events already keep
-// them current. Another project gets a new parent, so nothing carries over.
+// holds it, so moving between tabs keeps its observers; SSE keeps them current.
+// Another project gets a new parent, so nothing carries over.
 function projectList() {
-  // The shell keeps the list current, so mounting here never asks again
-  return useQuery({ ...projectsQuery(), refetchOnMount: false })
+  return useQuery(projectsQuery())
 }
 
 // Until the list loads, nothing counts as missing. The project being removed
@@ -33,7 +31,6 @@ export function provideProject(slug: ComputedRef<string>, overviewOpen: () => bo
   watch(known, (current) => {
     if (current) void client.prefetchQuery(pullRequestsQuery(current))
   }, { immediate: true })
-  useQuery(computed(() => ({ ...flowQuery(slug.value, DEFAULT_FLOW_WINDOW), enabled: Boolean(known.value) })))
   const overview = useProjectOverview({ slug, project, ...lists, open: overviewOpen })
   const context = { slug, projects, project, ...lists, overview }
   provide(PROJECT, context)

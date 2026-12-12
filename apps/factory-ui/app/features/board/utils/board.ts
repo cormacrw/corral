@@ -1,7 +1,7 @@
 import type { Agent, Epic, HumanTransitionInput, Run, Task } from '@corral/contracts'
 import type { AgentRole, ParentStage, ResolveTarget, TaskPriority, TaskStatus } from '@corral/core'
 import { availableEvents, completedAt, RESOLVE_TARGETS, deliveryInProgress, DONE_STATUS, isActiveRun, isNotStarted, isOnBoard, isTaskDone, parentStage, TASK_PRIORITIES } from '@corral/core'
-import { PRIORITY } from '#layers/factory/app/utils/labels.ts'
+import { PRIORITY } from '#layers/factory/app/utils/labels'
 
 // How long a completed task stays in the Board's Complete column. Older ones are
 // still on the Backlog, epic and task pages.

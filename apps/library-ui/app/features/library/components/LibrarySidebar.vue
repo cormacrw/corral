@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useQuery } from '@tanstack/vue-query'
-import { useLocalStorage } from '@vueuse/core'
+import { computed, watch } from 'vue'
+import type { LibraryPageSummary } from '@corral/contracts'
+import { useLocalStorage } from '#layers/ui/app/composables/useLocalStorage'
 import { ancestors, pageTree } from '#layers/library/app/features/library/utils/library'
 import { libraryPagesQuery, libraryProjectsQuery } from '#layers/library/app/queries/library'
 import { LIBRARY_SECTIONS, libraryProjectPath } from '#layers/library/app/utils/library-routes'
@@ -20,11 +22,18 @@ function toggle(key: string) {
 }
 
 const trees = computed(() => {
-  const all = pages.data.value ?? []
-  const topLevel = all.filter(page => page.project === null)
+  const byProject = new Map<string | null, LibraryPageSummary[]>()
+  for (const page of pages.data.value ?? []) {
+    let list = byProject.get(page.project)
+    if (!list) {
+      list = []
+      byProject.set(page.project, list)
+    }
+    list.push(page)
+  }
   return {
-    top: pageTree(topLevel),
-    projects: (projects.data.value ?? []).map(project => ({ ...project, tree: pageTree(all.filter(page => page.project === project.key)) }))
+    top: pageTree(byProject.get(null) ?? []),
+    projects: (projects.data.value ?? []).map(project => ({ ...project, tree: pageTree(byProject.get(project.key) ?? []) }))
   }
 })
 
@@ -34,11 +43,11 @@ const here = computed(() => {
   const project = typeof route.params.project === 'string' ? route.params.project : route.path.startsWith('/library/doc/') ? null : undefined
   return { project, path: segments.join('/') }
 })
-watch(here, ({ project, path }) => {
+watch([here, () => pages.data.value], ([{ project, path }, allPages]) => {
   if (project === undefined) return
   const keys = [project ? `p:${project}` : 'p:', ...ancestors(path).map(folder => `f:${project ?? ''}:${folder}`)]
   // A folder's own page opens that folder too
-  if (path && pages.data.value?.some(page => page.project === project && page.path.startsWith(`${path}/`))) keys.push(`f:${project ?? ''}:${path}`)
+  if (path && allPages?.some(page => page.project === project && page.path.startsWith(`${path}/`))) keys.push(`f:${project ?? ''}:${path}`)
   const missing = keys.filter(key => !isOpen(key))
   if (missing.length) opened.value = [...opened.value, ...missing]
 }, { immediate: true })
@@ -130,12 +139,5 @@ const isActive = (section: typeof LIBRARY_SECTIONS[number]) => route.path === se
         </nav>
       </UiSidebarGroup>
     </UiSidebarContent>
-    <UiSidebarFooter>
-      <div class="flex items-center justify-end gap-2">
-        <AppColorModeButton />
-        <UiSidebarTrigger />
-      </div>
-    </UiSidebarFooter>
-    <UiSidebarRail />
   </AppModuleSidebar>
 </template>

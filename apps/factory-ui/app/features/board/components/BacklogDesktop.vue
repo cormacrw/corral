@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Backlog } from '#layers/factory/app/features/board/composables/useBacklog'
-import { moveGroupLabel, movableRows, priorityText } from '#layers/factory/app/features/board/utils/backlog'
-import { PRIORITY } from '#layers/factory/app/utils/labels'
+import { moveGroupLabel } from '#layers/factory/app/features/board/utils/backlog'
+import { PRIORITY, priorityText } from '#layers/factory/app/utils/labels'
 import TimeAgo from '#layers/ui/app/components/shared/TimeAgo.vue'
 
 // The Backlog on the web (design/backlog.md): rows open the task flyout
@@ -97,7 +97,7 @@ const prefetch = useTaskPrefetch()
             class="ms-auto"
           />
           <AppButton
-            v-if="movableRows(group).length > 0"
+            v-if="group.movableCount > 0"
             :label="moveGroupLabel(group)"
             icon="i-hugeicons-kanban"
             variant="outline"

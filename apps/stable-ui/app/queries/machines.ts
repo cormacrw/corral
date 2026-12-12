@@ -1,5 +1,6 @@
-import { queryOptions, type QueryClient } from '@tanstack/vue-query'
+import { queryOptions } from '@tanstack/vue-query'
 import type { RunnerStatus } from '@corral/contracts'
+import { defineMutation } from '#layers/ui/app/lib/query'
 import { stableApi } from './api'
 
 // Stable's data, under its own key so it never meets Factory's. Stable has no
@@ -10,7 +11,7 @@ export const stableKeys = {
   status: () => ['stable', 'status'] as const
 }
 
-export const POLL_MS = 5_000
+const POLL_MS = 5_000
 export const JOINING_POLL_MS = 2_000
 
 export const stableStatusQuery = (refetchInterval = POLL_MS) => queryOptions({
@@ -20,26 +21,24 @@ export const stableStatusQuery = (refetchInterval = POLL_MS) => queryOptions({
   staleTime: 0
 })
 
-const refresh = (client: QueryClient) => client.invalidateQueries({ queryKey: stableKeys.status() })
-
 // Asks the machine to update once its runs drain (D25)
-export const updateMachine = (client: QueryClient) => ({
-  mutationFn: (runnerId: string) => stableApi.updateRunner(runnerId),
-  onSuccess: () => refresh(client)
+export const updateMachine = defineMutation<unknown, string>({
+  mutationFn: runnerId => stableApi.updateRunner(runnerId),
+  invalidates: [stableKeys.status()]
 })
 
 // Forgets an offline machine. It drops out of the list at once; a refusal
 // (it came back online meanwhile) refetches, so the list shows why.
-export const forgetMachine = (client: QueryClient) => ({
-  mutationFn: (runnerId: string) => stableApi.forgetRunner(runnerId),
-  onSuccess: (_: unknown, runnerId: string) => {
+export const forgetMachine = defineMutation<unknown, string>({
+  mutationFn: runnerId => stableApi.forgetRunner(runnerId),
+  write: (client, _, runnerId) => {
     client.setQueryData<RunnerStatus>(stableKeys.status(), status => status && { ...status, runners: status.runners.filter(r => r.id !== runnerId) })
-    return refresh(client)
   },
-  onError: () => refresh(client)
+  invalidates: [stableKeys.status()],
+  onErrorInvalidates: () => [stableKeys.status()]
 })
 
 // A one-time token for a new machine, with the commands that use it
-export const createJoinToken = () => ({
+export const createJoinToken = {
   mutationFn: (name?: string) => stableApi.createJoinToken(name)
-})
+}

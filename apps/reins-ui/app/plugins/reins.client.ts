@@ -44,7 +44,12 @@ export default defineNuxtPlugin({
     const badges = useModuleBadges()
     const shell = useReinsShell()
     const { threads } = usePlanThreads()
-    watch(() => shell.sessions.filter(s => threads.value.includes(s.id) && planAttention(s)).length, (count) => {
+    watch(() => {
+      const open = new Set(threads.value)
+      let count = 0
+      for (const s of shell.sessions) if (open.has(s.id) && planAttention(s)) count++
+      return count
+    }, (count) => {
       badges.value = { ...badges.value, reins: count }
     }, { immediate: true })
   }

@@ -8,6 +8,11 @@ let loaded: Promise<Mermaid> | null = null
 let queue: Promise<unknown> = Promise.resolve()
 let count = 0
 
+// Bounded LRU cache keyed by theme + source so remounts and theme toggles
+// reuse rendered SVG without re-running Mermaid layout.
+const MAX_CACHE = 64
+const svgCache = new Map<string, string>()
+
 const load = () => (loaded ??= import('mermaid').then(m => m.default))
 
 // Each diagram at its own size rather than shrunk to the column, so a wide one
@@ -15,13 +20,28 @@ const load = () => (loaded ??= import('mermaid').then(m => m.default))
 const DIAGRAMS = ['flowchart', 'sequence', 'class', 'state', 'er', 'gantt', 'journey', 'pie', 'gitGraph', 'mindmap', 'timeline', 'quadrantChart', 'xyChart', 'block', 'sankey', 'architecture', 'requirement', 'c4', 'kanban', 'packet', 'radar']
 const natural = Object.fromEntries(DIAGRAMS.map(d => [d, { useMaxWidth: false }]))
 
-export function renderMermaid(source: string, dark: boolean): Promise<string> {
+export function renderMermaid(source: string, dark: boolean, isCancelled?: () => boolean): Promise<string> {
+  const key = `${dark ? 'd' : 'l'}:${source}`
+  const hit = svgCache.get(key)
+  if (hit !== undefined) {
+    // Refresh recency
+    svgCache.delete(key)
+    svgCache.set(key, hit)
+    return Promise.resolve(hit)
+  }
   const run = queue.then(async () => {
+    if (isCancelled?.()) return ''
+    const cached = svgCache.get(key)
+    if (cached !== undefined) return cached
     const mermaid = await load()
+    if (isCancelled?.()) return ''
     mermaid.initialize({ ...natural, startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'neutral', fontFamily: 'var(--font-sans)' })
     const id = `corral-mermaid-${++count}`
     try {
-      return (await mermaid.render(id, source)).svg
+      const svg = (await mermaid.render(id, source)).svg
+      if (svgCache.size >= MAX_CACHE) svgCache.delete(svgCache.keys().next().value!)
+      svgCache.set(key, svg)
+      return svg
     } finally {
       // A failed render leaves its scratch element in the body
       document.getElementById(id)?.remove()

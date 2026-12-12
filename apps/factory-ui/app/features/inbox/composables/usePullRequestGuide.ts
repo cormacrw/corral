@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/vue-query'
 import type { PullRequestDetail, PullRequestGuide, Task } from '@corral/contracts'
-import { useLocalStorage } from '@vueuse/core'
+import { useLocalStorage } from '#layers/ui/app/composables/useLocalStorage'
 import { generatePullRequestGuide, pullRequestGuideQuery } from '#layers/factory/app/queries/tasks'
 import { guideSteps } from '#layers/factory/app/features/inbox/utils/guide'
 
@@ -18,11 +18,12 @@ export function usePullRequestGuide(slug: string, taskRef: string, pr: () => Pul
   const stale = computed(() => guide.value?.status === 'ready' && !!guide.value.headSha && guide.value.headSha !== pr().headSha)
 
   const read = useLocalStorage<string[]>(computed(() => `corral:guide-read:${taskRef}:${pr().headSha}`), [])
-  const isRead = (id: string) => read.value.includes(id)
+  const readSet = computed(() => new Set(read.value))
+  const isRead = (id: string) => readSet.value.has(id)
   const setRead = (id: string, value: boolean) => {
     read.value = value ? [...new Set([...read.value, id])] : read.value.filter(x => x !== id)
   }
-  const readCount = computed(() => steps.value.filter(s => isRead(s.id)).length)
+  const readCount = computed(() => steps.value.filter(s => readSet.value.has(s.id)).length)
   return { guide, status, error, failed, steps, stale, generate: () => generate.mutate({ slug, ref: taskRef, number: pr().number }), isRead, setRead, readCount }
 }
 export type PullRequestGuideState = ReturnType<typeof usePullRequestGuide>

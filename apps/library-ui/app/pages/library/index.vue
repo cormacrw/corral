@@ -9,7 +9,8 @@ definePageMeta({ layout: 'library' })
 useSeoMeta({ title: 'Library' })
 
 const projects = useQuery(libraryProjectsQuery())
-const topLevel = useQuery(libraryPagesQuery(null))
+// Share the sidebar's all-pages query instead of polling a second /pages?project= query
+const topLevel = useQuery({ ...libraryPagesQuery(), select: pages => pages.filter(p => p.project === null) })
 const names = computed(() => Object.fromEntries((projects.data.value ?? []).map(p => [p.key, p.name])))
 const search = useTemplateRef<{ searching: boolean }>('search')
 const error = computed(() => projects.error.value ?? topLevel.error.value)
@@ -32,7 +33,7 @@ const error = computed(() => projects.error.value ?? topLevel.error.value)
 
     <template v-if="!search?.searching">
       <AppLoadError
-        v-if="error"
+        v-if="error && (!projects.data.value || !topLevel.data.value)"
         title="Could not load the Library"
         :description="error.message"
         :retry="() => { projects.refetch(); topLevel.refetch() }"

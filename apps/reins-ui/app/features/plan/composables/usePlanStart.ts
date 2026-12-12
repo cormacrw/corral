@@ -19,13 +19,14 @@ export function usePlanStart(initialProjectId: () => string | undefined) {
   const shell = useShell()
   const router = useRouter()
   const pending = usePlanStarts()
+  const threads = usePlanThreads()
   const restoredStart = useRestoredStart()
 
   const lastProject = useLocalStorage<string | null>('corral.plan.project', null)
   const projectId = ref<string | null>(initialProjectId() ?? lastProject.value)
   const project = computed(() => shell.projects.find(p => p.id === projectId.value) ?? null)
-  watch(project, (p) => {
-    lastProject.value = p?.id ?? null
+  watch([project, () => shell.loaded], ([p, loaded]) => {
+    if (loaded) lastProject.value = p?.id ?? null
   }, { immediate: true })
 
   // The PM's runtime for the new session (D18): only CLIs the runner has.
@@ -58,12 +59,16 @@ export function usePlanStart(initialProjectId: () => string | undefined) {
   async function start(message: string): Promise<boolean> {
     if (busy.value) return false
     busy.value = true
-    const id = pending.seed(project.value?.id ?? null, message, runtime.value, taskRef.value ?? undefined)
-    usePlanThreads().add(id)
-    text.value = ''
-    await router.push(planThreadPath(id))
-    void pending.start(id)
-    return true
+    try {
+      const id = pending.seed(project.value?.id ?? null, message, runtime.value, taskRef.value ?? undefined)
+      threads.add(id)
+      text.value = ''
+      await router.push(planThreadPath(id))
+      void pending.start(id)
+      return true
+    } finally {
+      busy.value = false
+    }
   }
 
   return { projectId, project, runtime, runtimeItems, lastRuntime, restoredImages, text, taskRef, busy, start }

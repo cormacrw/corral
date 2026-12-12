@@ -1,6 +1,7 @@
 import { planMessageFields } from '@corral/contracts'
 import { DEFAULT_AGENT_RUNTIME } from '@corral/core'
 import type { NewPlanMessageFields, Plan, PlanMessage, PlanSessionDetail, RunEvent } from '@corral/contracts'
+import { cloneMock } from '#layers/ui/app/lib/mock'
 import { ApiError } from '#layers/factory/app/queries/client'
 import * as factory from '#layers/factory/app/prototype/fixtures'
 import { drafts, emit } from '#layers/factory/app/prototype/mock-api'
@@ -172,7 +173,6 @@ const routes: Routes = {
 
 // Answers one call as the service would, copied both ways as if over the wire
 export async function mockReins<K extends ReinsEndpoint>(key: K, request?: ReinsRequest<K>): Promise<ReinsResponse<K>> {
-  const copy = <T>(value: T): T => value === undefined ? value : JSON.parse(JSON.stringify(value)) as T
   const handle = routes[key] as (request: ReinsRequest<K>) => ReinsResponse<K>
-  return copy(handle(copy(request) as ReinsRequest<K>))
+  return cloneMock(handle(cloneMock(request) as ReinsRequest<K>))
 }

@@ -8,7 +8,7 @@ import type { ChartSeries, ChartSpec } from '@corral/core'
 export const SERIES_COLORS = Array.from({ length: 8 }, (_, i) => `var(--series-${i + 1})`)
 export const MAX_DRAWN = SERIES_COLORS.length
 
-export interface DrawnSeries extends ChartSeries {
+interface DrawnSeries extends ChartSeries {
   color: string
 }
 

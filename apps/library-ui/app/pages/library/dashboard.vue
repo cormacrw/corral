@@ -1,10 +1,17 @@
-<script setup lang="ts">
+<script lang="ts">
 import type { LibraryDashboardWindow } from '@corral/contracts'
 import { LIBRARY_DASHBOARD_WINDOWS } from '@corral/contracts/client'
 import { useQuery } from '@tanstack/vue-query'
 import { libraryDashboardQuery, libraryProjectsQuery } from '#layers/library/app/queries/library'
 import { libraryPagePath, libraryProjectPath } from '#layers/library/app/utils/library-routes'
 
+const COMPACT_FORMAT = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
+const WINDOW_TABS = LIBRARY_DASHBOARD_WINDOWS.map(value => ({ label: `${value}d`, value }))
+const compact = (value: number) => COMPACT_FORMAT.format(value)
+const size = (bytes: number) => bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`
+</script>
+
+<script setup lang="ts">
 // The Library dashboard (docs/library.md): how big the Library is, how much
 // of it is fact, how agents read it and what they couldn't find
 definePageMeta({ layout: 'library' })
@@ -16,11 +23,23 @@ const data = query.data
 const projects = useQuery(libraryProjectsQuery())
 const names = computed<Record<string, string>>(() => Object.fromEntries((projects.data.value ?? []).map(p => [p.key, p.name])))
 
-const compact = (value: number) => new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(value)
-const size = (bytes: number) => bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`
 const readsDelta = computed(() => data.value ? data.value.reads.window - data.value.reads.previous : undefined)
 const emptyShare = computed(() => data.value?.reads.searches ? Math.round(data.value.reads.emptySearches / data.value.reads.searches * 100) : 0)
 const spark = computed(() => data.value?.reads.byDay.map(d => d.inCorral + d.outside))
+const mostReadItems = computed(() => (data.value?.mostRead ?? []).map(page => ({
+  key: `${page.project}:${page.path}`,
+  label: page.title ?? page.path,
+  sublabel: page.project ? names.value[page.project] ?? page.project : 'top level',
+  value: page.reads,
+  to: libraryPagePath(page.project, page.path)
+})))
+const projectWordItems = computed(() => (data.value?.projects ?? []).map(entry => ({
+  key: entry.project ?? '-',
+  label: entry.name,
+  sublabel: `${entry.pages} page${entry.pages === 1 ? '' : 's'}`,
+  value: entry.words,
+  to: entry.project ? libraryProjectPath(entry.project) : undefined
+})))
 </script>
 
 <template>
@@ -36,7 +55,7 @@ const spark = computed(() => data.value?.reads.byDay.map(d => d.inCorral + d.out
       </div>
       <AppTabs
         v-model="days"
-        :items="LIBRARY_DASHBOARD_WINDOWS.map(value => ({ label: `${value}d`, value }))"
+        :items="WINDOW_TABS"
         :content="false"
         aria-label="Time window"
         data-testid="library-dashboard-window"
@@ -44,10 +63,10 @@ const spark = computed(() => data.value?.reads.byDay.map(d => d.inCorral + d.out
     </div>
 
     <AppLoadError
-      v-if="query.error.value"
+      v-if="query.error.value && !data"
       title="Could not load the dashboard"
       :description="query.error.value.message"
-      :retry="query.refetch"
+      :retry="() => query.refetch()"
     />
     <UiSkeleton
       v-else-if="!data"
@@ -138,7 +157,7 @@ const spark = computed(() => data.value?.reads.byDay.map(d => d.inCorral + d.out
             </p>
           </template>
           <LibraryBarList
-            :items="data.mostRead.map(page => ({ key: `${page.project}:${page.path}`, label: page.title ?? page.path, sublabel: page.project ? names[page.project] ?? page.project : 'top level', value: page.reads, to: libraryPagePath(page.project, page.path) }))"
+            :items="mostReadItems"
             empty="No page has been opened yet."
           />
         </AppCard>
@@ -152,7 +171,7 @@ const spark = computed(() => data.value?.reads.byDay.map(d => d.inCorral + d.out
             </p>
           </template>
           <LibraryBarList
-            :items="data.projects.map(entry => ({ key: entry.project ?? '-', label: entry.name, sublabel: `${entry.pages} page${entry.pages === 1 ? '' : 's'}`, value: entry.words, to: entry.project ? libraryProjectPath(entry.project) : undefined }))"
+            :items="projectWordItems"
             :format="compact"
             empty="No pages yet."
           />

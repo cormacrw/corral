@@ -53,23 +53,33 @@ interface Image {
   id?: string
   error?: string
 }
-const imagesKey = props.draftKey && `${props.draftKey}:images`
-function savedImages(): { id: string, name: string }[] {
+const imagesKey = computed(() => props.draftKey ? `${props.draftKey}:images` : '')
+function savedImages(key: string): { id: string, name: string }[] {
+  if (!key) return []
   try {
-    return JSON.parse(readDraft(imagesKey) || '[]')
+    return JSON.parse(readDraft(key) || '[]')
   } catch {
     return []
   }
 }
-const restored = props.initialImages?.length ? props.initialImages : savedImages()
-const images = ref<Image[]>(restored.map((image, key) => ({ ...image, key, preview: attachmentUrl(image.id), status: 'done' })))
+function loadImages(key: string): Image[] {
+  const restored = props.initialImages?.length ? props.initialImages : savedImages(key)
+  return restored.map(image => ({ ...image, key: nextKey++, preview: attachmentUrl(image.id), status: 'done' }))
+}
+let nextKey = 0
+let unmounted = false
+const images = ref<Image[]>(loadImages(imagesKey.value))
 const picker = ref<HTMLInputElement | null>(null)
 const dragging = ref(false)
 const sending = ref(false)
-let nextKey = images.value.length
-function saveImages() {
+watch(imagesKey, (nextKeyVal, prevKeyVal) => {
+  if (nextKeyVal === prevKeyVal) return
+  images.value.forEach(i => URL.revokeObjectURL(i.preview))
+  images.value = loadImages(nextKeyVal)
+})
+function saveImages(key = imagesKey.value) {
   const done = images.value.filter(i => i.status === 'done').map(i => ({ id: i.id!, name: i.name }))
-  writeDraft(imagesKey, done.length ? JSON.stringify(done) : '')
+  writeDraft(key, done.length ? JSON.stringify(done) : '')
 }
 
 const uploading = computed(() => images.value.some(i => i.status === 'uploading'))
@@ -103,13 +113,16 @@ function attach(files: Iterable<File>) {
       continue
     }
     const name = file.name || `image.${file.type.slice(6)}`
+    const keyAtStart = imagesKey.value
     images.value.push({ key: nextKey++, name, preview: URL.createObjectURL(file), status: 'uploading' })
     const image = images.value[images.value.length - 1]!
     upload.mutateAsync({ slug, file, name }).then((attachment) => {
+      if (unmounted || imagesKey.value !== keyAtStart) return
       image.status = 'done'
       image.id = attachment.id
-      saveImages()
+      saveImages(keyAtStart)
     }, (e: unknown) => {
+      if (unmounted || imagesKey.value !== keyAtStart) return
       image.status = 'failed'
       image.error = errorText(e)
       toast.add({ title: `Couldn't upload ${name}`, description: image.error, color: 'error' })
@@ -122,7 +135,10 @@ function remove(image: Image) {
   images.value = images.value.filter(i => i.key !== image.key)
   saveImages()
 }
-onBeforeUnmount(() => images.value.forEach(i => URL.revokeObjectURL(i.preview)))
+onBeforeUnmount(() => {
+  unmounted = true
+  images.value.forEach(i => URL.revokeObjectURL(i.preview))
+})
 
 // Lets a page put the cursor in the composer (e.g. Other… on a question)
 const box = ref<{ $el: HTMLElement } | null>(null)

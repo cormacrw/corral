@@ -3,7 +3,7 @@ import type { RunnerInfo, RunnerStatus } from '@corral/contracts'
 // Stable's endpoints under /api/stable: what each takes and returns. Errors
 // are `{ error: { code } }`, as Factory's are.
 
-export interface JoinToken {
+interface JoinToken {
   token: string
   expiresAt: string
   // What to run on the new machine, by how it's installed

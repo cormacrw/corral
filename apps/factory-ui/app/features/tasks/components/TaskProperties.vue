@@ -3,7 +3,7 @@ import { epicPath, taskPath } from '#layers/factory/app/utils/routes'
 import type { PatchTaskInput, Project, Task } from '@corral/contracts'
 import { DEFAULT_LIMITS, authorRoleFor, canChangeType, type TaskPriority, type TaskStatus } from '@corral/core'
 import { statusOptions as humanStatusOptions } from '#layers/factory/app/features/tasks/utils/taskDetail'
-import { PRIORITY, STATUS, TASK_TYPE } from '#layers/factory/app/utils/labels'
+import { PRIORITY, STATUS, STATUS_DOT, TASK_TYPE } from '#layers/factory/app/utils/labels'
 
 // The property rows of a task (design/task.md): label/value rows in the
 // flyout, label-above-value in the page rail
@@ -23,9 +23,7 @@ const statusEditable = computed(() => statusOptions.value.length > 1)
 const readonly = computed(() => props.task.status === 'merged')
 const selectClass = '-ms-2.5 w-[calc(100%+0.625rem)] md:text-sm'
 
-const dotClass = (status: TaskStatus) => ({
-  neutral: 'bg-neutral-400', info: 'bg-info', primary: 'bg-primary', warning: 'bg-warning', error: 'bg-destructive', success: 'bg-success', secondary: 'bg-secondary'
-})[STATUS[status].color]
+const dotClass = (status: TaskStatus) => STATUS_DOT[STATUS[status].color]
 // Why a task stopped: the card no longer says, so this is where it's read
 const hasReason = computed(() => Boolean(props.task.statusReason))
 // Tasks aren't assigned ahead of time: these are the agents of the task's
@@ -156,8 +154,8 @@ const rows = computed(() => ([
         class="py-1.5 wrap-anywhere text-destructive"
       >{{ task.statusReason }}</span>
 
-      <span v-else-if="readonly && row.key === 'priority'">{{ priorityOptions.find(o => o.value === task.priority)?.label }}</span>
-      <span v-else-if="readonly && row.key === 'type'">{{ typeOptions.find(o => o.value === task.type)?.label }}</span>
+      <span v-else-if="readonly && row.key === 'priority'">{{ PRIORITY[task.priority].label }}</span>
+      <span v-else-if="readonly && row.key === 'type'">{{ TASK_TYPE[task.type] }}</span>
       <span v-else-if="readonly && row.key === 'humanReview'">{{ task.humanReview ? 'Yes' : 'No' }}</span>
 
       <AppSelectMenu

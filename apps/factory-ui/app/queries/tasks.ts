@@ -1,5 +1,6 @@
 import { queryOptions, type QueryClient } from '@tanstack/vue-query'
 import type { Comment, CreateTaskInput, HumanTransitionInput, PatchTaskInput, PullRequestGuide, Task } from '@corral/contracts'
+import { POLL_STALE_MS } from '#layers/ui/app/lib/query-client'
 import { api } from '#layers/factory/app/queries/api'
 import { defineMutation, inTaskList, invalidateKeys, withComment, writeTaskResponse } from './dependencies'
 import { keys, pendingId } from './keys'
@@ -16,7 +17,7 @@ export const taskReviewsQuery = ({ slug, number, ref }: TaskAddress) => queryOpt
 export const taskDesignsQuery = ({ slug, number, ref }: TaskAddress) => queryOptions({ queryKey: keys.tasks.designs(ref), queryFn: () => api.tasks.designs(slug, number) })
 // By the item's PR, which may differ from the task's current PR.
 // A run ending refreshes it, as does a change the human makes to the task.
-export const taskPullRequestQuery = ({ slug, ref }: Pick<TaskAddress, 'slug' | 'ref'>, number: number) => queryOptions({ queryKey: keys.tasks.pullRequest(ref, number), queryFn: () => api.projects.pullRequest(slug, number) })
+export const taskPullRequestQuery = ({ slug, ref }: Pick<TaskAddress, 'slug' | 'ref'>, number: number) => queryOptions({ queryKey: keys.tasks.pullRequest(ref, number), queryFn: () => api.projects.pullRequest(slug, number), staleTime: POLL_STALE_MS })
 
 // A list row is the whole task, so opening one shows it while its own copy
 // loads, and its side queries needn't wait for that copy. Drafts aren't in
@@ -33,7 +34,6 @@ export const seededTaskQuery = (client: QueryClient, ref: string) => ({ ...taskQ
 // history, evidence, epics), so an edit is done when the request is. Whether it
 // still needs the human is only known to the server.
 const edit = { write: (client: QueryClient, task: Task) => writeTaskResponse(client, task), invalidates: [], refreshes: [keys.inbox()] }
-const changed = (slug: string, ref: string) => [keys.tasks.list(slug), keys.tasks.detail(ref), keys.inbox()]
 
 export const createTask = defineMutation<Task, { slug: string, input: CreateTaskInput }>({
   mutationFn: ({ slug, input }) => api.tasks.create(slug, input),
@@ -83,7 +83,8 @@ export const commentOnTask = {
 
 export const removeTask = defineMutation<unknown, { task: TaskAddress }>({
   mutationFn: ({ task }) => api.tasks.remove(task.slug, task.number),
-  invalidates: (_, { task }) => [...changed(task.slug, task.ref), keys.epics.lists()]
+  write: (client, _, { task }) => client.removeQueries({ queryKey: keys.tasks.detail(task.ref), exact: true }),
+  invalidates: (_, { task }) => [keys.tasks.list(task.slug), keys.inbox(), keys.epics.lists()]
 })
 
 // Only the moved card is restored on rejection: rolling back a whole list
@@ -117,6 +118,7 @@ export const moveTask = {
 export const pullRequestGuideQuery = ({ slug, ref }: Pick<TaskAddress, 'slug' | 'ref'>, number: number) => queryOptions({
   queryKey: keys.tasks.pullRequestGuide(ref, number),
   queryFn: () => api.projects.pullRequestGuide(slug, number),
+  staleTime: POLL_STALE_MS,
   refetchInterval: query => query.state.data?.status === 'generating' ? 1000 : false
 })
 export const generatePullRequestGuide = defineMutation<PullRequestGuide, { slug: string, ref: string, number: number }>({

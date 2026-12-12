@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { LibraryPageSummary } from '@corral/contracts'
 import { useQuery } from '@tanstack/vue-query'
 import { libraryPagesQuery, libraryProjectsQuery } from '#layers/library/app/queries/library'
 import { LIBRARY_PATH } from '#layers/library/app/utils/library-routes'
@@ -9,7 +10,10 @@ const route = useRoute()
 const key = computed(() => String(route.params.project))
 const projects = useQuery(libraryProjectsQuery())
 const project = computed(() => projects.data.value?.find(p => p.key === key.value) ?? null)
-const pages = useQuery(computed(() => libraryPagesQuery(key.value)))
+const pages = useQuery(computed(() => ({
+  ...libraryPagesQuery(),
+  select: (all: LibraryPageSummary[]) => all.filter(p => p.project === key.value)
+})))
 const search = useTemplateRef<{ searching: boolean }>('search')
 useSeoMeta({ title: () => `${project.value?.name ?? key.value} · Library` })
 </script>
@@ -39,10 +43,10 @@ useSeoMeta({ title: () => `${project.value?.name ?? key.value} · Library` })
     />
     <template v-if="!search?.searching">
       <AppLoadError
-        v-if="pages.error.value"
+        v-if="pages.error.value && !pages.data.value"
         title="Could not load the project's pages"
         :description="pages.error.value.message"
-        :retry="pages.refetch"
+        :retry="() => pages.refetch()"
       />
       <UiSkeleton
         v-else-if="!pages.data.value"

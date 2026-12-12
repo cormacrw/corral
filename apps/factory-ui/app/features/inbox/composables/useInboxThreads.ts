@@ -4,7 +4,7 @@ import { markRaw, shallowRef, type Component, type Ref } from 'vue'
 // Reins brings the panes and the delete, and registers them from its plugin;
 // Factory never imports Reins. Their items come in through the Inbox's query
 // (queries/inbox.ts, addInboxSource). Without Reins there are none.
-export interface InboxThreads {
+interface InboxThreads {
   // The selected thread: beside the list on the web, a screen of its own on a phone. Each takes `item`.
   pane: Component
   mobilePane: Component

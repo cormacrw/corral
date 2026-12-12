@@ -1,15 +1,14 @@
 <script setup lang="ts">
+import AppDrawer from '#layers/ui/app/components/app/AppDrawer.vue'
+import AppModal from '#layers/ui/app/components/app/AppModal.vue'
+
 // The Install screen (design/mobile.md, "Install Corral" frame): a bottom
 // sheet on mobile, a modal on the web. Chrome gets its install prompt
 // behind one button; iOS, which has no prompt, gets the Add to Home Screen
 // steps. Settings opens it while useInstall() says it can install.
 const { mode, open, install } = useInstall()
 const device = useDevice()
-
-const AppDrawer = resolveComponent('AppDrawer')
-const AppModal = resolveComponent('AppModal')
-// Each takes its content in a different slot
-const slot = computed(() => device.isMobile.value ? 'content' : 'body')
+const slotName = computed(() => device.isMobile.value ? 'content' : 'body')
 
 // Nothing to offer once installed, or if the prompt went away
 watch(mode, (next) => {
@@ -25,7 +24,7 @@ watch(mode, (next) => {
     description="Opens full screen from your home screen, like an app."
     :content-class="device.isMobile.value ? 'data-[swipe-direction=down]:max-h-[88%] data-[swipe-direction=down]:rounded-t-2xl shadow-[0_-8px_30px_rgb(0_0_0/0.15)]' : 'sm:max-w-sm'"
   >
-    <template #[slot]>
+    <template #[slotName]>
       <div
         class="overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)]"
         data-testid="install-sheet"

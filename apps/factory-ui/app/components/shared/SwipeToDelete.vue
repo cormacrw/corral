@@ -9,6 +9,7 @@ const row = ref<HTMLElement | null>(null)
 const action = ref<HTMLElement | null>(null)
 let start: { x: number, y: number, offset: number, pointer: number } | null = null
 let horizontal: boolean | null = null
+let rowWidth = 0
 // A drag ends with a click on the row, which mustn't open it
 let swiped = false
 
@@ -16,6 +17,7 @@ function down(e: PointerEvent) {
   if (e.button !== 0) return
   start = { x: e.clientX, y: e.clientY, offset: offset.value, pointer: e.pointerId }
   horizontal = null
+  rowWidth = 0
   swiped = false
 }
 function move(e: PointerEvent) {
@@ -32,16 +34,17 @@ function move(e: PointerEvent) {
     }
     dragging.value = true
     swiped = true
+    rowWidth = row.value?.offsetWidth ?? 0
     row.value?.setPointerCapture?.(e.pointerId)
   }
-  offset.value = Math.min(0, Math.max(start.offset + dx, -(row.value?.offsetWidth ?? 0)))
+  offset.value = Math.min(0, Math.max(start.offset + dx, -rowWidth))
 }
 function up() {
   if (!start) return
   start = null
   dragging.value = false
   if (!horizontal) return
-  const width = row.value?.offsetWidth ?? 0
+  const width = rowWidth || row.value?.offsetWidth || 0
   if (width > 0 && -offset.value > width * 0.6) {
     offset.value = -width
     emit('delete')

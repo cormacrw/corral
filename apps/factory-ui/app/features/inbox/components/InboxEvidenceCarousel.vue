@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Evidence } from '@corral/contracts'
-import { ref, watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import AppCarousel from '#layers/ui/app/components/app/AppCarousel.vue'
 
 // Screenshots one at a time, large, each opening in the viewer. `current` is
@@ -13,16 +13,28 @@ const carousel = ref<{ scrollTo: (i: number, smooth?: boolean) => void, focusSli
 // opened it, which would scroll back there, so focus moves on to this one.
 // The dialog gives focus back once it has animated out.
 let closedOn = -1
+let clearTimer: ReturnType<typeof setTimeout> | null = null
+function clearClosedTimer() {
+  if (!clearTimer) return
+  clearTimeout(clearTimer)
+  clearTimer = null
+}
 watch(() => props.current, (id, previous) => {
   const i = props.shots.findIndex(s => s.evidence.id === id)
   if (i !== -1) carousel.value?.scrollTo(i, false)
   if (!id && previous) {
     closedOn = props.shots.findIndex(s => s.evidence.id === previous)
     // Focus may go back to a file outside the carousel instead
-    setTimeout(() => closedOn = -1, 1000)
+    clearClosedTimer()
+    clearTimer = setTimeout(() => {
+      closedOn = -1
+      clearTimer = null
+    }, 1000)
   }
 })
+onBeforeUnmount(clearClosedTimer)
 function onFocusin(event: FocusEvent) {
+  clearClosedTimer()
   const i = closedOn
   closedOn = -1
   if (i === -1 || (event.currentTarget as HTMLElement).children[i] === event.target) return

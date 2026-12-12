@@ -11,8 +11,16 @@ const props = defineProps<{ project?: string, projectNames?: Record<string, stri
 const route = useRoute()
 const router = useRouter()
 const query = ref(typeof route.query.q === 'string' ? route.query.q : '')
+watch(() => route.query.q, (q) => {
+  const next = typeof q === 'string' ? q : ''
+  if (next !== query.value) query.value = next
+})
 const debounced = refDebounced(query, 250)
-watch(debounced, q => void router.replace({ query: q ? { q } : {} }))
+watch(debounced, (q) => {
+  const trimmed = q.trim()
+  const current = typeof route.query.q === 'string' ? route.query.q : ''
+  if (trimmed !== current) void router.replace({ query: trimmed ? { q: trimmed } : {} })
+})
 const search = useQuery(computed(() => librarySearchQuery(debounced.value, props.project)))
 const searching = computed(() => debounced.value.trim().length > 0)
 defineExpose({ searching })
@@ -29,8 +37,14 @@ const where = (project: string | null) => project ? props.projectNames?.[project
       data-testid="library-search"
     />
     <template v-if="searching">
+      <AppLoadError
+        v-if="search.error.value && !search.data.value"
+        title="Could not search the Library"
+        :description="search.error.value.message"
+        :retry="() => search.refetch()"
+      />
       <UiSkeleton
-        v-if="search.isPending.value"
+        v-else-if="search.isPending.value"
         class="h-24 w-full"
       />
       <p

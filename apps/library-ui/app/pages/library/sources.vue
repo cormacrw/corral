@@ -1,62 +1,62 @@
-<script setup lang="ts">
-import { errorText } from '@corral/core'
+<script lang="ts">
 import type { LibrarySource, LibraryStagedItem } from '@corral/contracts'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
-import { timeAgo } from '#layers/ui/app/lib/time'
+import { useQuery } from '@tanstack/vue-query'
+import { shallowRef } from 'vue'
 import { SOURCE_KIND } from '#layers/library/app/features/library/utils/library'
 import { addLibrarySource, libraryItemsQuery, libraryStatusQuery, removeLibrarySource, stopLibrarian, syncLibrary } from '#layers/library/app/queries/library'
 
+const STAGED_TABS = [
+  { label: 'Waiting', value: 'pending' },
+  { label: 'Absorbed', value: 'absorbed' },
+  { label: 'Discarded', value: 'discarded' },
+  { label: 'All', value: 'all' }
+] as const
+</script>
+
+<script setup lang="ts">
 // Sources (docs/library.md): what the Library reads, what's staged, and the
 // librarian's turns
 definePageMeta({ layout: 'library' })
 useSeoMeta({ title: 'Sources · Library' })
 
-const client = useQueryClient()
-const toast = useToast()
 const status = useQuery(libraryStatusQuery())
-const filter = ref<LibraryStagedItem['status'] | 'all'>('pending')
+const filter = shallowRef<LibraryStagedItem['status'] | 'all'>('pending')
 const items = useQuery(computed(() => libraryItemsQuery(filter.value === 'all' ? undefined : filter.value)))
-const add = useMutation(addLibrarySource(client))
-const remove = useMutation(removeLibrarySource(client))
-const sync = useMutation(syncLibrary(client))
-const stop = useMutation(stopLibrarian(client))
-const repository = ref('')
+const add = useActionMutation(addLibrarySource, {
+  errorTitle: 'Not added',
+  success: (_, name) => ({ title: `Added ${name}`, description: 'The librarian surveys it once it has synced.', color: 'success' })
+})
+const remove = useActionMutation(removeLibrarySource, { errorTitle: 'Not removed' })
+const sync = useActionMutation(syncLibrary, { errorTitle: 'Not synced' })
+const stop = useActionMutation(stopLibrarian, { errorTitle: 'Not stopped' })
+const repository = shallowRef('')
 
 const repositories = computed(() => {
   const byRepo = new Map<string, LibrarySource[]>()
-  for (const source of status.data.value?.sources ?? []) byRepo.set(source.repository, [...byRepo.get(source.repository) ?? [], source])
+  for (const source of status.data.value?.sources ?? []) {
+    const list = byRepo.get(source.repository)
+    if (list) list.push(source)
+    else byRepo.set(source.repository, [source])
+  }
   return [...byRepo].map(([name, sources]) => ({ name, sources }))
 })
 const running = computed(() => status.data.value?.turns.find(turn => turn.state === 'running') ?? null)
 
 async function addSource() {
+  if (add.isPending.value) return
   const name = repository.value.trim()
   if (!name) return
-  try {
-    await add.mutateAsync(name)
-    repository.value = ''
-    toast.add({ title: `Added ${name}`, description: 'The librarian surveys it once it has synced.', color: 'success' })
-  } catch (e) {
-    toast.add({ title: 'Not added', description: errorText(e), color: 'error' })
-  }
-}
-
-async function act(work: () => Promise<unknown>, failed: string) {
-  try {
-    await work()
-  } catch (e) {
-    toast.add({ title: failed, description: errorText(e), color: 'error' })
-  }
+  if (await add.run(name) !== undefined) repository.value = ''
 }
 </script>
 
 <template>
   <div class="mx-auto flex w-full max-w-4xl flex-col gap-6 p-4 sm:p-6">
     <AppLoadError
-      v-if="status.error.value"
+      v-if="status.error.value && !status.data.value"
       title="Could not load the Library's sources"
       :description="status.error.value.message"
-      :retry="status.refetch"
+      :retry="() => status.refetch()"
     />
 
     <AppCard data-testid="library-sources">
@@ -76,7 +76,7 @@ async function act(work: () => Promise<unknown>, failed: string) {
             variant="outline"
             :loading="status.data.value?.syncing || sync.isPending.value"
             data-testid="library-sync"
-            @click="act(() => sync.mutateAsync(), 'Not synced')"
+            @click="sync.run()"
           />
         </div>
       </template>
@@ -132,7 +132,8 @@ async function act(work: () => Promise<unknown>, failed: string) {
               <div class="flex min-w-0 flex-1 flex-col">
                 <span class="text-sm">{{ SOURCE_KIND[source.kind]?.label ?? source.kind }} <span class="text-muted-foreground">· {{ source.branch }}</span></span>
                 <span class="text-xs text-muted-foreground">
-                  {{ source.lastSyncedAt ? `Synced ${timeAgo(source.lastSyncedAt)}` : 'Not synced yet' }}
+                  <template v-if="source.lastSyncedAt">Synced <TimeAgo :at="source.lastSyncedAt" /></template>
+                  <template v-else>Not synced yet</template>
                   · {{ source.items.pending }} waiting · {{ source.items.absorbed }} absorbed · {{ source.items.discarded }} discarded
                 </span>
                 <span
@@ -145,7 +146,7 @@ async function act(work: () => Promise<unknown>, failed: string) {
                 variant="ghost"
                 color="error"
                 size="sm"
-                @click="act(() => remove.mutateAsync(source.id), 'Not removed')"
+                @click="remove.run(source.id)"
               />
             </li>
           </ul>
@@ -171,7 +172,7 @@ async function act(work: () => Promise<unknown>, failed: string) {
             variant="outline"
             color="error"
             :loading="stop.isPending.value"
-            @click="act(() => stop.mutateAsync(), 'Not stopped')"
+            @click="stop.run()"
           />
         </div>
       </template>
@@ -199,7 +200,7 @@ async function act(work: () => Promise<unknown>, failed: string) {
               size="sm"
             />
             <span>{{ turn.itemCount }} item{{ turn.itemCount === 1 ? '' : 's' }} from {{ turn.repository }}</span>
-            <span class="text-xs text-muted-foreground">started {{ timeAgo(turn.startedAt) }}</span>
+            <span class="text-xs text-muted-foreground">started <TimeAgo :at="turn.startedAt" /></span>
           </div>
           <p
             v-if="turn.error"
@@ -224,14 +225,24 @@ async function act(work: () => Promise<unknown>, failed: string) {
           </h2>
           <AppTabs
             v-model="filter"
-            :items="[{ label: 'Waiting', value: 'pending' }, { label: 'Absorbed', value: 'absorbed' }, { label: 'Discarded', value: 'discarded' }, { label: 'All', value: 'all' }]"
+            :items="STAGED_TABS"
             :content="false"
             aria-label="Which items"
           />
         </div>
       </template>
+      <AppLoadError
+        v-if="items.error.value && !items.data.value"
+        title="Could not load staged items"
+        :description="items.error.value.message"
+        :retry="() => items.refetch()"
+      />
+      <UiSkeleton
+        v-else-if="!items.data.value"
+        class="h-24 w-full"
+      />
       <p
-        v-if="items.data.value && !items.data.value.length"
+        v-else-if="!items.data.value.length"
         class="text-sm text-muted-foreground"
       >
         Nothing here.

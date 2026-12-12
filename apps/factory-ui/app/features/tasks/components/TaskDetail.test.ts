@@ -15,7 +15,7 @@ import DraftComposer from '#layers/factory/app/components/shared/DraftComposer.v
 import TaskCriteria from '#layers/factory/app/features/tasks/components/TaskCriteria.vue'
 import TaskDeleteSection from '#layers/factory/app/features/tasks/components/TaskDeleteSection.vue'
 import TaskDependencies from '#layers/factory/app/features/tasks/components/TaskDependencies.vue'
-import TaskDescriptionField from '#layers/factory/app/features/tasks/components/TaskDescriptionField.vue'
+import TaskRichTextField from '#layers/factory/app/features/tasks/components/TaskRichTextField.vue'
 import TaskDetail from '#layers/factory/app/features/tasks/components/TaskDetail.vue'
 import TaskStatusNotices from '#layers/factory/app/features/tasks/components/TaskStatusNotices.vue'
 
@@ -84,7 +84,7 @@ const UiSkeleton = defineComponent({ name: 'UiSkeleton', setup: () => () => h('d
 
 // The detail's own parts render; everything they're built from stays an inert tag
 const components = {
-  TaskActivity, TaskActivityFeed, TaskCriteria, TaskDeleteSection, TaskDependencies, TaskDescriptionField, TaskStatusNotices, DetailLoading, DraftComposer,
+  TaskActivity, TaskActivityFeed, TaskCriteria, TaskDeleteSection, TaskDependencies, TaskRichTextField, TaskStatusNotices, DetailLoading, DraftComposer,
   AppButton, AppInput, AppTabs, AppModal, PromptComposer, MarkdownText, AsyncTaskDescription, UiSkeleton
 }
 const stubs = { TimeAgo: true, CriterionMetIcon: true, AuditActivity: true, teleport: true }

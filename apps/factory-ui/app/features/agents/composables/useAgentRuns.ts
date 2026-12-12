@@ -1,7 +1,9 @@
 import { taskNumber, agentStatus, tokens, waitingOnUsageLimit } from '#layers/factory/app/utils/labels'
+import { startOfLocalDay } from '#layers/ui/app/lib/chart'
+import { useNow } from '#layers/ui/app/composables/useNow'
 import { useMutation, useQueries, useQuery } from '@tanstack/vue-query'
 import { errorText, isActiveRun } from '@corral/core'
-import type { Run } from '@corral/contracts'
+import type { Project, Run } from '@corral/contracts'
 import { patchAgent } from '#layers/factory/app/queries/agents'
 import { messageRun, runsQuery, runTranscriptQuery, stopRun } from '#layers/factory/app/queries/runs'
 import { useShell } from '#layers/factory/app/queries/shell'
@@ -19,9 +21,16 @@ export function useAgentRuns() {
   const name = computed(() => String(route.params.name))
   const shell = useShell()
   const projects = computed(() => shell.projects)
-  const agent = computed(() => shell.agents.find(a => a.name.toLowerCase() === name.value.toLowerCase()) ?? null)
+  const projectsById = computed(() => new Map<string, Project>(projects.value.map(p => [p.id, p])))
+  const agent = computed(() => {
+    const key = name.value.toLowerCase()
+    return shell.agentsByName ? shell.agentsByName.get(key) ?? null : shell.agents.find(a => a.name.toLowerCase() === key) ?? null
+  })
   const missing = computed(() => shell.loaded && !agent.value)
-  const now = ref(Date.now())
+  // Shared 30s clock for status/usage-limit countdowns; live run elapsed timers
+  // tick independently inside leaf <ElapsedTime> components so whole pages never
+  // re-render every second.
+  const now = useNow()
   const status = computed(() => agent.value ? agentStatus(agent.value, now.value) : null)
   // Resume now only makes sense while waiting out a usage limit
   const limited = computed(() => !!agent.value && waitingOnUsageLimit(agent.value, now.value))
@@ -46,7 +55,7 @@ export function useAgentRuns() {
     return [...new Map(designed.map(r => [r.taskId!, r])).values()]
   })
   const designTasks = computed(() => authored.value.flatMap((run) => {
-    const slug = projects.value.find(p => p.id === run.projectId)?.slug
+    const slug = run.projectId ? projectsById.value.get(run.projectId)?.slug : undefined
     return slug ? [{ taskId: run.taskId!, slug, ref: run.taskRef!, number: taskNumber(run.taskRef!) }] : []
   }))
   const designQueries = useQueries({ queries: computed(() => designTasks.value.map(task => taskDesignsQuery(task))), shallow: true })
@@ -63,16 +72,9 @@ export function useAgentRuns() {
     await Promise.all([list.refetch(), ...designQueries.value.map(query => query.refetch())])
   }
 
-  onMounted(() => {
-    const timer = setInterval(() => {
-      now.value = Date.now()
-    }, 1000)
-    onBeforeUnmount(() => clearInterval(timer))
-  })
-
-  // The tiles count by day and week, so they needn't follow every second
-  const minute = computed(() => Math.floor(now.value / 60_000) * 60_000)
-  const weekAgo = computed(() => minute.value - 7 * 86_400_000)
+  // The tiles count by day and week, so key them on calendar day instead of every tick
+  const dayStart = computed(() => startOfLocalDay(now.value))
+  const weekAgo = computed(() => dayStart.value - 7 * 86_400_000)
   const thisWeek = computed(() => runs.value.filter(r => new Date(r.queuedAt).getTime() > weekAgo.value))
   const avgRun = computed(() => {
     const done = thisWeek.value.filter(r => r.startedAt && r.endedAt)
@@ -80,7 +82,7 @@ export function useAgentRuns() {
     const ms = done.reduce((n, r) => n + new Date(r.endedAt!).getTime() - new Date(r.startedAt!).getTime(), 0) / done.length
     return `${Math.round(ms / 60_000)}m`
   })
-  const today = computed(() => runs.value.filter(r => sameDay(r.queuedAt, minute.value)))
+  const today = computed(() => runs.value.filter(r => sameDay(r.queuedAt, dayStart.value)))
   const usageToday = computed(() => tokens(today.value.reduce((n, r) => n + usedTokens(r), 0)))
   // Without the runs every count is unknown: a dash and the reason, never a zero
   const tiles = computed(() => list.error.value
@@ -97,13 +99,16 @@ export function useAgentRuns() {
         { label: 'Avg run', value: avgRun.value, sub: 'this week', icon: 'i-hugeicons-clock-01', avg: true },
         { label: 'Usage today', value: usageToday.value, sub: 'tokens', icon: 'i-hugeicons-coins-01' }
       ]
-      case 'designer': return [
-        { label: 'Runs this week', value: String(thisWeek.value.filter(r => r.role === 'designer').length), sub: `${today.value.length} today`, icon: 'i-hugeicons-play' },
-        { label: 'Design versions submitted', value: error.value ? '—' : String(designerStats(runs.value, designs.value).submitted), sub: 'recent authoring runs', icon: 'i-hugeicons-task-01' },
-        { label: 'Designs approved', value: error.value ? '—' : String(designerStats(runs.value, designs.value).approved), sub: 'tasks · recent runs', icon: 'i-hugeicons-checkmark-circle-02' },
-        { label: 'Avg run', value: avgRun.value, sub: 'this week', icon: 'i-hugeicons-clock-01', avg: true },
-        { label: 'Usage today', value: usageToday.value, sub: 'tokens', icon: 'i-hugeicons-coins-01' }
-      ]
+      case 'designer': {
+        const stats = error.value ? null : designerStats(runs.value, designs.value)
+        return [
+          { label: 'Runs this week', value: String(thisWeek.value.filter(r => r.role === 'designer').length), sub: `${today.value.length} today`, icon: 'i-hugeicons-play' },
+          { label: 'Design versions submitted', value: stats ? String(stats.submitted) : '—', sub: 'recent authoring runs', icon: 'i-hugeicons-task-01' },
+          { label: 'Designs approved', value: stats ? String(stats.approved) : '—', sub: 'tasks · recent runs', icon: 'i-hugeicons-checkmark-circle-02' },
+          { label: 'Avg run', value: avgRun.value, sub: 'this week', icon: 'i-hugeicons-clock-01', avg: true },
+          { label: 'Usage today', value: usageToday.value, sub: 'tokens', icon: 'i-hugeicons-coins-01' }
+        ]
+      }
       case 'reviewer': return [
         { label: 'Reviews this week', value: String(thisWeek.value.length), sub: `${today.value.length} today`, icon: 'i-hugeicons-play' },
         { label: 'Approved', value: String(count('approved')), sub: '', icon: 'i-hugeicons-checkmark-circle-02' },
@@ -139,7 +144,7 @@ export function useAgentRuns() {
       toast.add({ title: 'Could not resume', description: errorText(e), color: 'error' })
     }
   }
-  const project = (run: Run) => projects.value.find(p => p.id === run.projectId) ?? null
+  const project = (run: Run) => (run.projectId ? projectsById.value.get(run.projectId) : undefined) ?? null
   const projectName = (run: Run) => project(run)?.name ?? ''
 
   // Mid-run messages (design/agent.md). The runner shows a delivered one as

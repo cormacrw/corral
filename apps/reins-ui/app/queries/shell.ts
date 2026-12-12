@@ -12,11 +12,13 @@ function createReinsShell(client: QueryClient) {
 
 const current = shallowRef<ReturnType<typeof createReinsShell> | null>(null)
 
+const reinsShellView = effectScope(true).run(() => reactive({
+  sessions: computed(() => current.value?.sessions.data.value ?? [])
+}))!
+
 // Read-only and empty until it starts. Change this data with a mutation.
 export function useReinsShell() {
-  return reactive({
-    sessions: computed(() => current.value?.sessions.data.value ?? [])
-  })
+  return reinsShellView
 }
 
 // Returns a stop
