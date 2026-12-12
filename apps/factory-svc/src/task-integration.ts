@@ -3,6 +3,7 @@ import { schema, type EpicRow, type Executor, type OperationRow, type ProjectRow
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm'
 import { appendAudit, auditEvent } from './audit.ts'
 import { checkRows } from './checks.ts'
+import { CiReruns } from './ci-reruns.ts'
 import type { EpicSynchronizer } from './epic-sync.ts'
 import { activeOperation, beginOperation, countsAsFailure, endedBy, endingText, moveOperation, runnerUnavailable, type BranchWriterDeps, type OperationEnding } from './operations.ts'
 import { lockTask } from './task-rows.ts'
@@ -52,6 +53,7 @@ export class TaskIntegrator {
   // needs a remote read. The push's compare-and-swap catches a branch that moved.
   #awaitingChecks = new Set<string>()
   #checkPoll: Backoff
+  #reruns: CiReruns
   // Per project, required checks that never appeared on a candidate. One that
   // shows up is dropped, so a project that starts running them is waited for.
   #absent = new Map<string, Set<string>>()
@@ -59,6 +61,7 @@ export class TaskIntegrator {
   constructor(deps: IntegrationDeps) {
     this.#d = deps
     this.#checkPoll = new Backoff(CHECK_POLL_MS, LONGEST_POLL_MS, () => this.#now())
+    this.#reruns = new CiReruns(deps.github, () => this.#now())
   }
 
   #now(): Date {
@@ -236,6 +239,11 @@ export class TaskIntegrator {
       return false
     }
     const verdict = await this.#checks(project, operation)
+    if (verdict.state === 'failed' && await this.#reruns.judge(project.repository, operation.resultHeadSha!, verdict.checks) === 'waiting') {
+      this.#awaitingChecks.add(operation.id)
+      this.#checkPoll.later(operation.id)
+      return false
+    }
     if (verdict.state === 'waiting') {
       this.#awaitingChecks.add(operation.id)
       this.#checkPoll.later(operation.id)

@@ -4,6 +4,7 @@ import { schema, type Database, type EpicRow, type ProjectRow } from '@corral/db
 import { and, asc, eq, isNotNull, ne } from 'drizzle-orm'
 import { appendAudit, auditEvent } from './audit.ts'
 import { failedCheckLine, requiredChecks } from './checks.ts'
+import { CiReruns } from './ci-reruns.ts'
 import { publishEpicDependents } from './dependent-tasks.ts'
 import { openEpicFix } from './epic-fixes.ts'
 import { awaitsReview } from './epic-review.ts'
@@ -47,6 +48,7 @@ export class EpicMerger {
   #attempts = new HeadAttempts()
   #poll: Backoff
   #retry: Backoff
+  #reruns: CiReruns
   // Epics being advanced right now: a slow pass can overlap the next one
   #busy = new Set<string>()
 
@@ -54,6 +56,7 @@ export class EpicMerger {
     this.#d = deps
     this.#poll = new Backoff(CI_POLL_MS, IDLE_POLL_MS, () => this.#now())
     this.#retry = new Backoff(RETRY_MS, RETRY_MAX_MS, () => this.#now())
+    this.#reruns = new CiReruns(deps.github, () => this.#now())
   }
 
   #now(): Date {
@@ -121,7 +124,10 @@ export class EpicMerger {
     }
 
     const { failed, pending } = requiredChecks(project.requiredChecks, await github.checks(project.repository, pr.headSha))
-    if (failed.length > 0) return this.#ciFailed(epic, project, failed)
+    if (failed.length > 0) {
+      if (await this.#reruns.judge(project.repository, pr.headSha, failed) === 'waiting') return this.#poll.later(epic.id)
+      return this.#ciFailed(epic, project, failed)
+    }
     if (pending.length > 0) return this.#poll.later(epic.id)
     if (pr.mergeable === null) return // GitHub is still computing mergeability
 

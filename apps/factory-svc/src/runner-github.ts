@@ -189,6 +189,13 @@ export class RunnerGitHub implements GitHubClient {
     ]
   }
 
+  async rerunFailedJobs(repository: string, check: GateCheck) {
+    const runId = /\/actions\/runs\/(\d+)\/job\//.exec(check.url ?? '')?.[1]
+    if (!runId) return false
+    await this.#call('POST', `/repos/${repository}/actions/runs/${runId}/rerun-failed-jobs`, undefined, [201])
+    return true
+  }
+
   // Only a GitHub Actions check run links to its job
   async ciFailure(repository: string, check: GateCheck) {
     const jobId = /\/job\/(\d+)/.exec(check.url ?? '')?.[1]

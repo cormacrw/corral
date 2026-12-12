@@ -3,6 +3,7 @@ import { schema, type Database, type Executor, type ProjectRow, type TaskRow } f
 import { and, asc, eq, exists, isNull, sql } from 'drizzle-orm'
 import { appendAudit, auditEvent } from './audit.ts'
 import { requiredChecks } from './checks.ts'
+import { CiReruns } from './ci-reruns.ts'
 import { publishDependents } from './dependent-tasks.ts'
 import { ApiFailure } from './errors.ts'
 import type { EventBus } from './events.ts'
@@ -69,6 +70,7 @@ export class MergeOrchestrator {
   #d: MergeDeps
   #attempts = new HeadAttempts()
   #ciPoll: Backoff
+  #reruns: CiReruns
   #retry: Backoff
   // The commit each task's failed gates were last recorded for
   #gatesNoted = new Map<string, string>()
@@ -79,6 +81,7 @@ export class MergeOrchestrator {
   constructor(deps: MergeDeps) {
     this.#d = deps
     this.#ciPoll = new Backoff(CI_POLL_MS, CI_POLL_MAX_MS, () => this.#now())
+    this.#reruns = new CiReruns(deps.github, () => this.#now())
     this.#retry = new Backoff(RETRY_MS, RETRY_MAX_MS, () => this.#now())
   }
 
@@ -217,6 +220,10 @@ export class MergeOrchestrator {
     const checks = await github.checks(project.repository, pr.headSha)
     const { failed, pending } = requiredChecks(project.requiredChecks, checks)
     if (failed.length > 0) {
+      if (await this.#reruns.judge(project.repository, pr.headSha, failed) === 'waiting') {
+        this.#ciPoll.later(task.id)
+        return
+      }
       await this.#settle(task.id, await ciFailed(db, task.id, failed, pr.headSha, 'CI failed on this commit; please fix and report pr_updated.'))
       return
     }

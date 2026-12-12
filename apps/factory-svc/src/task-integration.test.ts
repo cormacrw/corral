@@ -2,7 +2,7 @@ import { schema } from '@corral/db'
 import { eq } from 'drizzle-orm'
 import { writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { exec } from '../../../apps/runner/src/stable/exec.ts'
 import { inspectIntegration, prepareIntegration, pushIntegration } from '../../../apps/runner/src/factory/integration.ts'
 import { createTestDataDir, TEST_REPOSITORY } from '../../../apps/runner/src/factory/test-repo.ts'
@@ -287,6 +287,33 @@ it('reads a slow candidate\'s checks less often the longer they take', async () 
   t.github.setChecks(candidate, [{ name: 'ci', conclusion: 'success', url: null }])
   await tick()
   expect(await row(task)).toMatchObject({ status: 'merged' })
+})
+
+it('reruns a failed Actions job once on a candidate before sending the task back', async () => {
+  await t.db.update(schema.projects).set({ requiredChecks: ['ci'] }).where(eq(schema.projects.id, project.id))
+  const epic = await createEpic()
+  const task = await approved(epic, 'a.txt')
+  await tick()
+  const candidate = (await ops(epic.id))[0]!.resultHeadSha!
+  const job = (id: number) => `https://github.com/acme/app/actions/runs/7/job/${id}`
+  const reruns = () => t.github.calls.filter(c => c.method === 'rerunFailedJobs').length
+  const before = reruns()
+  t.github.rerunsJobs = true
+  onTestFinished(() => {
+    t.github.rerunsJobs = false
+  })
+
+  t.github.setChecks(candidate, [{ name: 'ci', conclusion: 'failure', url: job(1) }])
+  await tick()
+  expect(reruns()).toBe(before + 1)
+  // GitHub still shows the old job until the rerun starts
+  await tick()
+  expect(await row(task)).toMatchObject({ status: 'ready_to_merge' })
+
+  t.github.setChecks(candidate, [{ name: 'ci', conclusion: 'failure', url: job(2) }])
+  await tick()
+  expect(reruns()).toBe(before + 1)
+  expect(await row(task)).toMatchObject({ status: 'in_progress' })
 })
 
 it('integrates once CI passes the candidate', async () => {
