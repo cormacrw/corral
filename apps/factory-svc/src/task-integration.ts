@@ -23,6 +23,9 @@ const MAX_OPERATIONS_PER_PASS = 5
 // A required check that hasn't appeared on the candidate by now doesn't run on
 // such a commit (a PR-only workflow, say), and is left to the epic PR's merge gate
 const CHECK_APPEAR_MS = 3 * 60_000
+// For checks that didn't appear on the project's last candidates: long enough
+// for GitHub to register a workflow that does run, not three minutes a task
+const KNOWN_ABSENT_MS = 45_000
 const CHECK_FINISH_MS = 60 * 60_000
 // How often a candidate's checks are read, at first and at most
 const CHECK_POLL_MS = 30_000
@@ -49,6 +52,9 @@ export class TaskIntegrator {
   // needs a remote read. The push's compare-and-swap catches a branch that moved.
   #awaitingChecks = new Set<string>()
   #checkPoll: Backoff
+  // Per project, required checks that never appeared on a candidate. One that
+  // shows up is dropped, so a project that starts running them is waited for.
+  #absent = new Map<string, Set<string>>()
 
   constructor(deps: IntegrationDeps) {
     this.#d = deps
@@ -278,13 +284,20 @@ export class TaskIntegrator {
     const found = await this.#d.github.checks(project.repository, operation.resultHeadSha!).catch(() => null)
     if (!found) return { state: 'waiting' }
     const rows = checkRows(required, found)
+    const absent = this.#absent.get(project.id) ?? new Set<string>()
+    for (const row of rows) {
+      if (row.conclusion !== 'missing') absent.delete(row.name)
+    }
     const failed = rows.filter(c => c.conclusion === 'failure')
     if (failed.length > 0) return { state: 'failed', checks: failed }
     const age = this.#now().getTime() - operation.updatedAt.getTime()
     const pending = rows.filter(c => c.conclusion === 'pending')
     if (pending.length > 0) return age >= CHECK_FINISH_MS ? { state: 'timed_out', checks: pending } : { state: 'waiting' }
     const deferred = rows.filter(c => c.conclusion === 'missing').map(c => c.name)
-    return deferred.length > 0 && age < CHECK_APPEAR_MS ? { state: 'waiting' } : { state: 'passed', deferred }
+    const appearMs = deferred.every(name => absent.has(name)) ? KNOWN_ABSENT_MS : CHECK_APPEAR_MS
+    if (deferred.length > 0 && age < appearMs) return { state: 'waiting' }
+    this.#absent.set(project.id, new Set([...absent, ...deferred]))
+    return { state: 'passed', deferred }
   }
 
   // Nothing is assumed about an operation found part-way, or one whose push

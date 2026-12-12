@@ -272,7 +272,7 @@ it('checks the exact candidate on CI: a failure sends the task back and the bran
 it('reads a slow candidate\'s checks less often the longer they take', async () => {
   await t.db.update(schema.projects).set({ requiredChecks: ['ci'] }).where(eq(schema.projects.id, project.id))
   const epic = await createEpic()
-  await approved(epic, 'a.txt')
+  const task = await approved(epic, 'a.txt')
   await tick()
   const candidate = (await ops(epic.id))[0]!.resultHeadSha!
   t.github.setChecks(candidate, [{ name: 'ci', conclusion: 'pending', url: null }])
@@ -283,6 +283,10 @@ it('reads a slow candidate\'s checks less often the longer they take', async () 
   expect(reads()).toBe(before)
   await tick()
   expect(reads()).toBe(before + 1)
+  // Leaves nothing waiting for the next test
+  t.github.setChecks(candidate, [{ name: 'ci', conclusion: 'success', url: null }])
+  await tick()
+  expect(await row(task)).toMatchObject({ status: 'merged' })
 })
 
 it('integrates once CI passes the candidate', async () => {
@@ -310,6 +314,21 @@ it('needs no task PR when CI only runs on the task\'s PR, and leaves those check
   expect(t.github.calls.some(c => c.method === 'openPullRequest' && JSON.stringify(c.args).includes(task.branch))).toBe(false)
   const audit = await t.db.select().from(schema.auditLog).where(eq(schema.auditLog.taskId, task.id))
   expect(audit.some(e => e.action === 'integration.operation' && (e.detail as { event: string, error?: string }).event === 'checks_deferred' && (e.detail as { error?: string }).error === 'pr-only')).toBe(true)
+})
+
+it('waits the full time only once for a check that never runs on a candidate', async () => {
+  await t.db.update(schema.projects).set({ requiredChecks: ['pr-only'] }).where(eq(schema.projects.id, project.id))
+  const epic = await createEpic()
+  const first = await approved(epic, 'a.txt')
+  await tick()
+  t.clock.now = new Date(t.clock.now.getTime() + 4 * 60_000)
+  await tick()
+  expect(await row(first)).toMatchObject({ status: 'merged' })
+
+  const second = await approved(epic, 'b.txt')
+  await tick()
+  await tick()
+  expect(await row(second)).toMatchObject({ status: 'merged' })
 })
 
 it('fails a task over later passes when its own submission can\'t be integrated', async () => {
