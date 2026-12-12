@@ -17,7 +17,7 @@ import { provideFlyoutHost } from '#layers/factory/app/composables/useTaskFlyout
 // up top, the plan in the body, the actions and the reply box at the bottom.
 const props = defineProps<{ item: PlanThreadItem }>()
 provideFlyoutHost({ docked: () => true })
-const { detail, plan, previous, counts, text, busy, working, cantSend, cantApprove, approving, send, quick, approve, writing, answer, submitAnswer, remove, log, content, onLogScroll, composer } = useInboxPlanThread(() => props.item)
+const { detail, plan, previous, counts, text, busy, offline: runnerOffline, working, cantSend, cantApprove, approving, send, quick, approve, writing, answer, submitAnswer, remove, log, content, onLogScroll, composer } = useInboxPlanThread(() => props.item)
 const layout = ref<{ scroller: HTMLElement | null } | null>(null)
 watchEffect(() => {
   log.value = layout.value?.scroller ?? null
@@ -236,7 +236,7 @@ function approveTo(to: PlanApprovalTarget) {
             ref="composer"
             v-model="text"
             :placeholder="item.plan ? `What should ${item.sender.name} change?` : `Reply to ${item.sender.name}…`"
-            :disabled="cantSend"
+            :disabled="runnerOffline || working"
             :busy="busy"
             :rows="1"
             :project="item.project?.slug"

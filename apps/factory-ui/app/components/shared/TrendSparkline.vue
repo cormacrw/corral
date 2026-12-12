@@ -12,7 +12,8 @@ const PAD = 2
 const paths = computed(() => {
   const vals = props.values
   if (!vals.length) return { line: '', area: '' }
-  const max = Math.max(1, ...vals)
+  // Scaled to the data's own max (values can be fractions, e.g. minutes)
+  const max = Math.max(...vals) || 1
   const innerH = HEIGHT - PAD * 2
   const step = vals.length > 1 ? WIDTH / (vals.length - 1) : WIDTH
   const pts = vals.map((v, i): [number, number] => [

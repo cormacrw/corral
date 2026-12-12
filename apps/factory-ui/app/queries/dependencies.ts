@@ -153,7 +153,8 @@ export const eventDependencies: EventDependencies = {
       const ref = cache.taskRef(taskId)
       return [
         keys.inbox(),
-        ...cache.epicsWith(taskId).map(keys.epics.detail),
+        // Every epic's detail, review and history can list the task, cached or not
+        keys.epics.details(),
         ...(ref ? [keys.tasks.detail(ref)] : []),
         ...(cache.slug(projectId) ? [] : [keys.tasks.lists()]),
         ...projectStale(projectId, cache)

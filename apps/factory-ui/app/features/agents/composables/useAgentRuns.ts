@@ -72,9 +72,10 @@ export function useAgentRuns() {
     await Promise.all([list.refetch(), ...designQueries.value.map(query => query.refetch())])
   }
 
-  // The tiles count by day and week, so key them on calendar day instead of every tick
+  // Today keys on calendar day; the week is a rolling 7×24h, moved by the minute
   const dayStart = computed(() => startOfLocalDay(now.value))
-  const weekAgo = computed(() => dayStart.value - 7 * 86_400_000)
+  const minute = computed(() => Math.floor(now.value / 60_000) * 60_000)
+  const weekAgo = computed(() => minute.value - 7 * 86_400_000)
   const thisWeek = computed(() => runs.value.filter(r => new Date(r.queuedAt).getTime() > weekAgo.value))
   const avgRun = computed(() => {
     const done = thisWeek.value.filter(r => r.startedAt && r.endedAt)

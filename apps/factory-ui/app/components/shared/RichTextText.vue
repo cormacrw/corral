@@ -3,7 +3,7 @@ import { computed, h, type VNodeChild } from 'vue'
 import { useTaskRefText } from '#layers/factory/app/composables/useTaskRefText'
 import { shownImageSrc } from '#layers/factory/app/utils/attachments'
 
-const SAFE_HREF = /^(?:https?:|mailto:|\/(?!\/)|#)/i
+const SAFE_HREF = /^(?:https?:|mailto:|\/(?![\\/])|#)/i
 const SAFE_IMAGE = /^(?:https?:|attachment:|data:image\/(?:png|jpe?g|gif|webp|avif);|\/(?!\/))/i
 const HEADING_SIZE: Record<number, string> = { 1: 'text-lg', 2: 'text-base', 3: 'text-sm' }
 const MARK_TAG: Record<string, string> = { bold: 'strong', italic: 'em', strike: 's', underline: 'u', code: 'code' }

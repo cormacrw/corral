@@ -26,8 +26,10 @@ const arrived = computed(() => {
 watch(arrived, (next) => {
   connected.value = Boolean(next)
 })
-watch(() => status.data.value, (next) => {
-  if (waiting.value && next && !known.value) known.value = new Set(next.runners.map(r => r.id))
+// Also on waiting: status may have loaded before the token, and an unchanged
+// runner list (none yet) wouldn't fire a data-only watch again
+watch([waiting, () => status.data.value], ([isWaiting, next]) => {
+  if (isWaiting && next && !known.value) known.value = new Set(next.runners.map(r => r.id))
 })
 const expires = computed(() => join.data.value ? new Date(join.data.value.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '')
 const commands = computed(() => join.data.value

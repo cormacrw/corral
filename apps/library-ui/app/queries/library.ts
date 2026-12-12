@@ -39,9 +39,9 @@ export const removeLibrarySource = defineMutation<unknown, string>({
 })
 export const syncLibrary = defineMutation<unknown>({
   mutationFn: () => libraryApi.sync(),
-  invalidates: [libraryKeys.status(), libraryKeys.items()]
+  invalidates: [libraryKeys.all]
 })
 export const stopLibrarian = defineMutation<unknown>({
   mutationFn: () => libraryApi.stopTurn(),
-  invalidates: [libraryKeys.status()]
+  invalidates: [libraryKeys.all]
 })

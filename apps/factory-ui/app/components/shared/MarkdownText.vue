@@ -5,7 +5,7 @@ import { marked } from 'marked'
 import { computed, defineAsyncComponent, h, shallowRef, type VNode } from 'vue'
 import { useTaskRefText } from '#layers/factory/app/composables/useTaskRefText'
 
-const SAFE_HREF = /^(?:https?:|mailto:|\/(?!\/)|#)/i
+const SAFE_HREF = /^(?:https?:|mailto:|\/(?![\\/])|#)/i
 const CODE = 'overflow-x-auto overscroll-x-contain rounded-md border border-border/60 bg-muted/50 px-3 py-2 font-mono text-xs/5 wrap-normal whitespace-pre'
 
 // Own chunks hoisted to module scope so mounting dozens of MarkdownText blocks

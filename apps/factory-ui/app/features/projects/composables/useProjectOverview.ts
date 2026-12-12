@@ -72,7 +72,7 @@ export function useProjectOverview({ slug, project, tasks, epics: epicList, load
   const tasksById = computed(() => new Map(tasks.value.map(t => [t.id, t])))
   const count = (status: Task['status']) => tasks.value.filter(t => t.status === status).length
   const needsYou = computed(() => projectNeedsYou(inbox.value, project.value?.id))
-  const weekAgo = computed(() => dayStart.value - 7 * 86_400_000)
+  const weekAgo = computed(() => dayStart.value - 6 * 86_400_000)
   const mergedThisWeek = computed(() => tasks.value.filter((t) => {
     const at = completedAt(t)
     return isTaskDone(t) && at !== null && new Date(at).getTime() > weekAgo.value

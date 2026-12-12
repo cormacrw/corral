@@ -63,11 +63,15 @@ export function createEventStream<TEvent>(options: EventStreamOptions<TEvent>) {
     for (const type of eventTypes) {
       source.addEventListener(type, (message) => {
         heard()
+        let event: TEvent
         try {
-          onEvent(JSON.parse((message as MessageEvent).data) as TEvent)
+          event = JSON.parse((message as MessageEvent).data) as TEvent
         } catch {
           // Ignore malformed event frames rather than tearing down the stream
+          return
         }
+        // Outside the try so a handler bug still surfaces in the console
+        onEvent(event)
       })
     }
     source.addEventListener('ping', heard)

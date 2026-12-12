@@ -6,7 +6,10 @@ defineProps<{ text?: string, disabled?: boolean }>()
 
 <template>
   <slot v-if="disabled || !text" />
-  <Tooltip v-else>
+  <Tooltip
+    v-else
+    :delay-duration="200"
+  >
     <TooltipTrigger as-child>
       <slot />
     </TooltipTrigger>

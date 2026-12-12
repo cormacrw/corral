@@ -43,7 +43,10 @@ const here = computed(() => {
   const project = typeof route.params.project === 'string' ? route.params.project : route.path.startsWith('/library/doc/') ? null : undefined
   return { project, path: segments.join('/') }
 })
-watch([here, () => pages.data.value], ([{ project, path }, allPages]) => {
+// Again when pages first load (a folder's own page needs them), but not on
+// later refetches, which would re-open what the user collapsed
+watch([here, () => pages.data.value], ([{ project, path }, allPages], previous) => {
+  if (previous && previous[0] === here.value && previous[1] !== undefined) return
   if (project === undefined) return
   const keys = [project ? `p:${project}` : 'p:', ...ancestors(path).map(folder => `f:${project ?? ''}:${folder}`)]
   // A folder's own page opens that folder too

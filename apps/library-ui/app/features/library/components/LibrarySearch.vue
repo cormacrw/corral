@@ -13,7 +13,8 @@ const router = useRouter()
 const query = ref(typeof route.query.q === 'string' ? route.query.q : '')
 watch(() => route.query.q, (q) => {
   const next = typeof q === 'string' ? q : ''
-  if (next !== query.value) query.value = next
+  // Compared trimmed: the URL holds the trimmed text, so a space being typed stays
+  if (next !== query.value.trim()) query.value = next
 })
 const debounced = refDebounced(query, 250)
 watch(debounced, (q) => {

@@ -11,7 +11,11 @@ let count = 0
 // Bounded LRU cache keyed by theme + source so remounts and theme toggles
 // reuse rendered SVG without re-running Mermaid layout.
 const MAX_CACHE = 64
-const svgCache = new Map<string, string>()
+// Each entry keeps the id it was drawn with, so a reuse gets a fresh one: the
+// id is baked into the SVG's style selectors and marker refs, and two copies
+// sharing it would point at each other's arrowheads
+const svgCache = new Map<string, { id: string, svg: string }>()
+const reid = ({ id, svg }: { id: string, svg: string }) => svg.replaceAll(id, `corral-mermaid-${++count}`)
 
 const load = () => (loaded ??= import('mermaid').then(m => m.default))
 
@@ -27,12 +31,12 @@ export function renderMermaid(source: string, dark: boolean, isCancelled?: () =>
     // Refresh recency
     svgCache.delete(key)
     svgCache.set(key, hit)
-    return Promise.resolve(hit)
+    return Promise.resolve(reid(hit))
   }
   const run = queue.then(async () => {
     if (isCancelled?.()) return ''
     const cached = svgCache.get(key)
-    if (cached !== undefined) return cached
+    if (cached !== undefined) return reid(cached)
     const mermaid = await load()
     if (isCancelled?.()) return ''
     mermaid.initialize({ ...natural, startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'neutral', fontFamily: 'var(--font-sans)' })
@@ -40,7 +44,7 @@ export function renderMermaid(source: string, dark: boolean, isCancelled?: () =>
     try {
       const svg = (await mermaid.render(id, source)).svg
       if (svgCache.size >= MAX_CACHE) svgCache.delete(svgCache.keys().next().value!)
-      svgCache.set(key, svg)
+      svgCache.set(key, { id, svg })
       return svg
     } finally {
       // A failed render leaves its scratch element in the body

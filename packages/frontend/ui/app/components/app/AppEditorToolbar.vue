@@ -1,7 +1,9 @@
 <script lang="ts">
 import type { Editor } from '@tiptap/vue-3'
 
-const SAFE_LINK = /^(?:https?:|mailto:|\/(?!\/)|#)/i
+const SAFE_LINK = /^(?:https?:|mailto:|tel:|\/(?![\\/])|#)/i
+// A bare domain (example.com) gets https://, as typed into a browser
+const withScheme = (href: string) => /^(?:[a-z][a-z\d+.-]*:|[/#])/i.test(href) ? href : `https://${href}`
 </script>
 
 <script setup lang="ts">
@@ -38,7 +40,8 @@ function toggleLink() {
     props.editor.chain().focus().unsetLink().run()
     return
   }
-  const href = window.prompt('Link URL')?.trim()
+  const typed = window.prompt('Link URL')?.trim()
+  const href = typed && withScheme(typed)
   if (href && SAFE_LINK.test(href)) props.editor.chain().focus().setLink({ href }).run()
 }
 </script>

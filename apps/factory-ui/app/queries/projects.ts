@@ -40,7 +40,7 @@ export const createProject = defineMutation<Project, CreateProjectInput>({
 })
 export const setProjectThumbnail = defineMutation<Project, { slug: string, image: File | null }>({
   mutationFn: ({ slug, image }) => image ? api.projects.setThumbnail(slug, image) : api.projects.clearThumbnail(slug),
-  invalidates: [keys.projects.list()]
+  invalidates: (_, { slug }) => [keys.projects.list(), keys.projects.detail(slug)]
 })
 export const removeProject = defineMutation<unknown, { id: string, slug: string, confirm: string }>({
   mutationFn: ({ slug, confirm }) => api.projects.remove(slug, confirm),
@@ -49,5 +49,6 @@ export const removeProject = defineMutation<unknown, { id: string, slug: string,
 })
 export const patchProject = defineMutation<Project, { slug: string, input: PatchProjectInput }>({
   mutationFn: ({ slug, input }) => api.projects.patch(slug, input),
-  invalidates: [keys.projects.list()]
+  // detail(slug) prefixes flow and pull requests, which settings like requiredChecks change
+  invalidates: (_, { slug }) => [keys.projects.list(), keys.projects.detail(slug)]
 })

@@ -3,6 +3,7 @@ import type { Epic, EpicReviewActionInput, PatchEpicInput } from '@corral/contra
 import { api } from '#layers/factory/app/queries/api'
 import { defineMutation } from './dependencies'
 import { keys } from './keys'
+import { POLL_STALE_MS } from '#layers/ui/app/lib/query-client'
 
 export const epicsQuery = (slug: string) => queryOptions({ queryKey: keys.epics.list(slug), queryFn: () => api.epics.list(slug) })
 export const epicQuery = (id: string) => queryOptions({ queryKey: keys.epics.detail(id), queryFn: () => api.epics.get(id) })
@@ -29,5 +30,5 @@ export const retryEpicSync = defineMutation<{ ok: boolean }, { id: string }>({
   invalidates: (_, { id }) => [keys.inbox(), keys.epics.lists(), keys.epics.detail(id)]
 })
 
-export const epicReviewQuery = (id: string) => queryOptions({ queryKey: keys.epics.review(id), queryFn: () => api.epics.getReview(id) })
+export const epicReviewQuery = (id: string) => queryOptions({ queryKey: keys.epics.review(id), queryFn: () => api.epics.getReview(id), staleTime: POLL_STALE_MS })
 export const epicActivityQuery = (id: string) => queryOptions({ queryKey: keys.epics.activity(id), queryFn: () => api.epics.activity(id) })

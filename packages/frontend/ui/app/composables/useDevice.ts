@@ -14,7 +14,9 @@ interface DeviceStore {
   setOverride: (next: DeviceOverride) => void
 }
 
-const stores = new WeakMap<Ref<DeviceOverride>, DeviceStore>()
+// One store per app. Keyed on the app, not the useState ref: useState hands
+// back a fresh ref on every call, so a ref key would never hit
+const stores = new WeakMap<object, DeviceStore>()
 
 function readOverride(): DeviceOverride {
   try {
@@ -26,10 +28,11 @@ function readOverride(): DeviceOverride {
 }
 
 export function useDevice(): DeviceStore {
-  const override = useState<DeviceOverride>('device.override', () => import.meta.client ? readOverride() : 'auto')
-  const cached = stores.get(override)
+  const app = useNuxtApp()
+  const cached = stores.get(app)
   if (cached) return cached
 
+  const override = useState<DeviceOverride>('device.override', () => import.meta.client ? readOverride() : 'auto')
   const media = useState('device.media', () => ({ narrowTouch: false, standalone: false }))
 
   if (import.meta.client) {
@@ -65,6 +68,6 @@ export function useDevice(): DeviceStore {
     return { mode, isMobile, override: readonlyOverride, setOverride }
   })!
 
-  stores.set(override, store)
+  stores.set(app, store)
   return store
 }

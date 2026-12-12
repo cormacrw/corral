@@ -35,7 +35,7 @@ defineExpose({ focus: () => composer.value?.focus() })
         ref="composer"
         v-model="text"
         :placeholder="placeholder"
-        :disabled="props.cantSend"
+        :disabled="offline || Boolean(props.session?.activeRunId)"
         :busy="props.busy"
         :allow-empty="taskRef !== null"
         :project="props.project?.slug"

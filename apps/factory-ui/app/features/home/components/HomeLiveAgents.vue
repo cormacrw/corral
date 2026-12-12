@@ -2,7 +2,7 @@
 import { isActiveRun, ROLE_LABELS } from '@corral/core'
 import { agentPath } from '#layers/factory/app/utils/routes'
 import type { Agent, Project, Run } from '@corral/contracts'
-import { liveRunTitle } from '#layers/factory/app/features/home/utils/figures'
+import { elapsed, liveRunTitle } from '#layers/factory/app/features/home/utils/figures'
 import { agentStatus, runtimeLabel } from '#layers/factory/app/utils/labels'
 import { useNow } from '#layers/ui/app/composables/useNow'
 
@@ -80,7 +80,7 @@ const rows = computed(() => props.agents
             class="relative z-10 shrink-0 font-mono"
           />
           <span class="truncate">{{ liveRunTitle(run, null) }}</span>
-          <span class="ms-auto shrink-0 tabular-nums"><ElapsedTime :from="run.startedAt ?? run.queuedAt" /></span>
+          <span class="ms-auto shrink-0 tabular-nums">{{ elapsed(run.startedAt ?? run.queuedAt, now) }}</span>
         </p>
       </div>
       <NuxtLink
