@@ -1,10 +1,10 @@
-import type { Agent, Epic, HumanTransitionInput, Run, Task } from '@corral/contracts'
+import type { Agent, Delivery, HumanTransitionInput, Run, Task } from '@corral/contracts'
 import type { AgentRole, ParentStage, ResolveTarget, TaskPriority, TaskStatus } from '@corral/core'
 import { availableEvents, completedAt, RESOLVE_TARGETS, deliveryInProgress, DONE_STATUS, isActiveRun, isNotStarted, isOnBoard, isTaskDone, parentStage, TASK_PRIORITIES } from '@corral/core'
 import { PRIORITY } from '#layers/factory/app/utils/labels'
 
 // How long a completed task stays in the Board's Complete column. Older ones are
-// still on the Backlog, epic and task pages.
+// still on the Backlog, delivery and task pages.
 export const COMPLETE_WINDOW_DAYS = 3
 const COMPLETE_WINDOW_MS = COMPLETE_WINDOW_DAYS * 24 * 60 * 60 * 1000
 
@@ -33,19 +33,19 @@ export type BoardView = 'top' | 'all'
 export const BOARD_VIEW_ITEMS = [{ label: 'Top-level', value: 'top' }, { label: 'All subtasks', value: 'all' }]
 
 // The view from ?view=, falling back to the one last used. Links from before
-// parent tasks say `epics` for cards per parent and `tasks` for every task.
+// parent tasks say `deliveries` for cards per parent and `tasks` for every task.
 export function boardView(value: unknown, fallback: BoardView): BoardView {
   const first = Array.isArray(value) ? value[0] : value
-  if (first === 'top' || first === 'epics') return 'top'
+  if (first === 'top' || first === 'deliveries') return 'top'
   return first === 'all' || first === 'tasks' ? 'all' : fallback
 }
 
 export const parentColumn = (stage: ParentStage): string => stage === 'done' ? 'complete' : stage
 
-export function columnEntries<C extends { epic: Pick<Epic, 'mergedAt' | 'createdAt'> }, T extends Pick<Task, 'ref' | 'type' | 'status' | 'mergedAt' | 'updatedAt'>>(key: string, tasks: T[], cards: C[]) {
+export function columnEntries<C extends { delivery: Pick<Delivery, 'mergedAt' | 'createdAt'> }, T extends Pick<Task, 'ref' | 'type' | 'status' | 'mergedAt' | 'updatedAt'>>(key: string, tasks: T[], cards: C[]) {
   const sorted = sortColumn(key, tasks)
   const entries: { card?: C, task?: T, at: number }[] = [
-    ...cards.map(card => ({ card, at: new Date(card.epic.mergedAt ?? card.epic.createdAt).getTime() })),
+    ...cards.map(card => ({ card, at: new Date(card.delivery.mergedAt ?? card.delivery.createdAt).getTime() })),
     ...sorted.map(task => ({ task, at: new Date(completedAt(task) ?? 0).getTime() }))
   ]
   return { tasks: sorted, cards, entries: key === 'complete' ? entries.sort((a, b) => b.at - a.at) : entries }
@@ -53,34 +53,34 @@ export function columnEntries<C extends { epic: Pick<Epic, 'mergedAt' | 'created
 
 export const isTopLevel = (task: Pick<Task, 'parentTask'>): boolean => task.parentTask === null
 
-type StageEpic = Pick<Epic, 'reviewMode' | 'branch' | 'reviewState' | 'taskCount' | 'mergedCount'>
+type StageDelivery = Pick<Delivery, 'reviewMode' | 'branch' | 'reviewState' | 'taskCount' | 'mergedCount'>
 
-// Overview filters overlap deliberately: started, unfinished epics are also Open.
-// Pass epicWithLiveCounts so task events can move an epic between filters.
-type OverviewEpicFilter = 'open' | 'in-progress' | 'closed'
+// Overview filters overlap deliberately: started, unfinished deliveries are also Open.
+// Pass deliveryWithLiveCounts so task events can move a delivery between filters.
+type OverviewDeliveryFilter = 'open' | 'in-progress' | 'closed'
 
-export function matchesOverviewEpicFilter(epic: StageEpic, tasks: Pick<Task, 'status'>[], filter: OverviewEpicFilter): boolean {
-  const finished = parentStage(epic, tasks) === 'done'
+export function matchesOverviewDeliveryFilter(delivery: StageDelivery, tasks: Pick<Task, 'status'>[], filter: OverviewDeliveryFilter): boolean {
+  const finished = parentStage(delivery, tasks) === 'done'
   if (filter === 'closed') return finished
   if (finished) return false
   return filter === 'open' || tasks.some(task => !isNotStarted(task.status))
 }
 
-// Whether an epic belongs on the Board: it has work left or tasks on the Board.
-// A finished epic stays while one of its done tasks is still in Complete, and
+// Whether a delivery belongs on the Board: it has work left or tasks on the Board.
+// A finished delivery stays while one of its done tasks is still in Complete, and
 // mergedAt covers a PR that merged after the tasks' window closed.
-export function epicOnBoard(epic: StageEpic & Pick<Epic, 'mergedAt'>, tasks: Pick<Task, 'type' | 'status' | 'mergedAt' | 'updatedAt'>[], now = Date.now()): boolean {
-  if (deliveryInProgress(epic)) return true
-  if (epic.taskCount === 0) return false
-  const finished = epic.mergedAt !== null && now - new Date(epic.mergedAt).getTime() <= COMPLETE_WINDOW_MS
+export function deliveryOnBoard(delivery: StageDelivery & Pick<Delivery, 'mergedAt'>, tasks: Pick<Task, 'type' | 'status' | 'mergedAt' | 'updatedAt'>[], now = Date.now()): boolean {
+  if (deliveryInProgress(delivery)) return true
+  if (delivery.taskCount === 0) return false
+  const finished = delivery.mergedAt !== null && now - new Date(delivery.mergedAt).getTime() <= COMPLETE_WINDOW_MS
   return finished || tasks.some(t => isTaskDone(t) && onBoard(t, now))
 }
 
-// The prerequisite epics still unfinished, for the blocked icon: the same rule
-// that holds back their dependents' tasks (holdsEpicOpen on the server). Pass
-// epics with live counts.
-export function unfinishedPrerequisites<E extends Pick<Epic, 'id' | 'title'> & StageEpic>(epic: Pick<Epic, 'dependsOn'>, epics: E[]): E[] {
-  return epics.filter(e => epic.dependsOn.includes(e.id) && deliveryInProgress(e))
+// The prerequisite deliveries still unfinished, for the blocked icon: the same rule
+// that holds back their dependents' tasks (holdsDeliveryOpen on the server). Pass
+// deliveries with live counts.
+export function unfinishedPrerequisites<E extends Pick<Delivery, 'id' | 'title'> & StageDelivery>(delivery: Pick<Delivery, 'dependsOn'>, deliveries: E[]): E[] {
+  return deliveries.filter(e => delivery.dependsOn.includes(e.id) && deliveryInProgress(e))
 }
 
 // How far a finger must travel sideways, in px, to count as a swipe
@@ -111,7 +111,7 @@ export function boardColumnKey<T>(key: T): T | 'complete' {
 // empty list means no filter. They combine with AND.
 export interface BoardFilters {
   search: string
-  epics: string[]
+  deliveries: string[]
   // Column keys from BOARD_COLUMNS
   statuses: string[]
   priorities: TaskPriority[]
@@ -119,7 +119,7 @@ export interface BoardFilters {
   agents: string[]
 }
 
-export const NO_FILTERS: BoardFilters = { search: '', epics: [], statuses: [], priorities: [], agents: [] }
+export const NO_FILTERS: BoardFilters = { search: '', deliveries: [], statuses: [], priorities: [], agents: [] }
 
 // Which role's turn it is in a column. Tasks aren't assigned ahead of time
 // (D15): a task belongs to the agent of its latest run of that role, and to
@@ -141,18 +141,18 @@ export function columnKey(status: TaskStatus): string | undefined {
   return BOARD_COLUMNS.find(c => c.statuses.includes(status))?.key
 }
 
-export function matchesFilter(task: Pick<Task, 'ref' | 'title' | 'epicId' | 'status' | 'priority'>, filters: BoardFilters, agentIds: string[] = []): boolean {
-  const { epics, statuses, priorities, agents, search } = filters
-  if (epics.length > 0 && (!task.epicId || !epics.includes(task.epicId))) return false
+export function matchesFilter(task: Pick<Task, 'ref' | 'title' | 'parentId' | 'status' | 'priority'>, filters: BoardFilters, agentIds: string[] = []): boolean {
+  const { deliveries, statuses, priorities, agents, search } = filters
+  if (deliveries.length > 0 && (!task.parentId || !deliveries.includes(task.parentId))) return false
   if (statuses.length > 0 && !statuses.includes(columnKey(task.status) ?? '')) return false
   if (priorities.length > 0 && !priorities.includes(task.priority)) return false
   if (agents.length > 0 && !agentIds.some(id => agents.includes(id))) return false
   return !search || `${task.ref} ${task.title}`.toLowerCase().includes(search.toLowerCase())
 }
 
-export function matchesEpicFilter(epic: Pick<Epic, 'id' | 'title'>, filters: Pick<BoardFilters, 'search' | 'epics'>): boolean {
-  if (filters.epics.length > 0 && !filters.epics.includes(epic.id)) return false
-  return !filters.search || epic.title.toLowerCase().includes(filters.search.toLowerCase())
+export function matchesDeliveryFilter(delivery: Pick<Delivery, 'id' | 'title'>, filters: Pick<BoardFilters, 'search' | 'deliveries'>): boolean {
+  if (filters.deliveries.length > 0 && !filters.deliveries.includes(delivery.id)) return false
+  return !filters.search || delivery.title.toLowerCase().includes(filters.search.toLowerCase())
 }
 
 export function matchesParentFilter(card: { workingAgents: Pick<Agent, 'id'>[] }, parent: Pick<Task, 'priority'> | undefined, filters: Pick<BoardFilters, 'priorities' | 'agents'>): boolean {
@@ -161,12 +161,12 @@ export function matchesParentFilter(card: { workingAgents: Pick<Agent, 'id'>[] }
 }
 
 export function hasFilters(filters: BoardFilters): boolean {
-  return Boolean(filters.search) || filters.epics.length + filters.statuses.length + filters.priorities.length + filters.agents.length > 0
+  return Boolean(filters.search) || filters.deliveries.length + filters.statuses.length + filters.priorities.length + filters.agents.length > 0
 }
 
-export function boardFilterGroups(epics: { id: string, label: string }[], agents: { id: string, name: string }[]) {
+export function boardFilterGroups(deliveries: { id: string, label: string }[], agents: { id: string, name: string }[]) {
   return [
-    { key: 'epics', name: 'Task with subtasks', plural: 'tasks with subtasks', icon: 'i-hugeicons-hierarchy', items: epics.map(e => ({ value: e.id, label: e.label })) },
+    { key: 'deliveries', name: 'Task with subtasks', plural: 'tasks with subtasks', icon: 'i-hugeicons-hierarchy', items: deliveries.map(e => ({ value: e.id, label: e.label })) },
     { key: 'statuses', name: 'Status', plural: 'statuses', icon: 'i-hugeicons-layout-2-column', items: BOARD_COLUMNS.map(c => ({ value: c.key, label: c.label })) },
     { key: 'priorities', name: 'Priority', plural: 'priorities', icon: 'i-hugeicons-wifi-01', items: Object.entries(PRIORITY).map(([value, p]) => ({ value, label: p.label })) },
     { key: 'agents', name: 'Agent', plural: 'agents', icon: 'i-hugeicons-robot-01', items: agents.map(a => ({ value: a.id, label: a.name })) }
@@ -174,13 +174,13 @@ export function boardFilterGroups(epics: { id: string, label: string }[], agents
 }
 
 export function activeFilterCount(filters: BoardFilters): number {
-  return [filters.epics, filters.statuses, filters.priorities, filters.agents].filter(values => values.length > 0).length
+  return [filters.deliveries, filters.statuses, filters.priorities, filters.agents].filter(values => values.length > 0).length
 }
 
 // The filters live in the URL query so a filtered Board can be reloaded and
-// shared: ?q=, and comma-separated ?epics=, ?status=, ?priority= and ?agent=.
-// (?epic= is the epic flyout's, and ?view= the Top-level / All subtasks toggle's.)
-const QUERY = { epics: 'epics', statuses: 'status', priorities: 'priority', agents: 'agent' } as const
+// shared: ?q=, and comma-separated ?deliveries=, ?status=, ?priority= and ?agent=.
+// (?delivery= is the delivery flyout's, and ?view= the Top-level / All subtasks toggle's.)
+const QUERY = { deliveries: 'deliveries', statuses: 'status', priorities: 'priority', agents: 'agent' } as const
 
 type Query = Record<string, string | null | (string | null)[] | undefined>
 
@@ -189,7 +189,7 @@ export function filtersFromQuery(query: Query): BoardFilters {
   const list = (key: string) => first(query[key]).split(',').filter(Boolean)
   return {
     search: first(query.q),
-    epics: list(QUERY.epics),
+    deliveries: list(QUERY.deliveries),
     statuses: [...new Set(list(QUERY.statuses).map(boardColumnKey))].filter(key => BOARD_COLUMNS.some(c => c.key === key)),
     priorities: list(QUERY.priorities).filter((p): p is TaskPriority => (TASK_PRIORITIES as readonly string[]).includes(p)),
     agents: list(QUERY.agents)
@@ -225,12 +225,12 @@ export function boardMove(task: Pick<Task, 'status' | 'type'>, status: TaskStatu
   return null
 }
 
-// Task leases and taskless epic runs are independent sources of working agents.
+// Task leases and taskless delivery runs are independent sources of working agents.
 // Keep shell order stable as leases/runs arrive, and deduplicate by identity.
-export function epicWorkingAgents(epicId: string, tasks: Pick<Task, 'epicId' | 'lease'>[], runs: Pick<Run, 'epicId' | 'agentId' | 'state'>[], agents: Agent[]): Agent[] {
-  const ids = new Set(tasks.filter(task => task.epicId === epicId && task.lease).map(task => task.lease!.agentId))
+export function deliveryWorkingAgents(parentId: string, tasks: Pick<Task, 'parentId' | 'lease'>[], runs: Pick<Run, 'parentId' | 'agentId' | 'state'>[], agents: Agent[]): Agent[] {
+  const ids = new Set(tasks.filter(task => task.parentId === parentId && task.lease).map(task => task.lease!.agentId))
   for (const run of runs) {
-    if (run.epicId === epicId && isActiveRun(run.state)) ids.add(run.agentId)
+    if (run.parentId === parentId && isActiveRun(run.state)) ids.add(run.agentId)
   }
   return agents.filter(agent => ids.has(agent.id))
 }

@@ -2,10 +2,10 @@
 // retrying isn't safe"). A new head starts again.
 export const MAX_MERGE_ATTEMPTS = 3
 
-// Fixes in a row that CI still failed before it needs a human, on a task or an epic
+// Fixes in a row that CI still failed before it needs a human, on a task or a delivery
 export const MAX_CI_FIXES = 3
 
-// Merge attempts per task or epic, counted per head: refusals on one commit
+// Merge attempts per task or delivery, counted per head: refusals on one commit
 // say nothing about the next
 export class HeadAttempts {
   #counts = new Map<string, { headSha: string, attempts: number }>()
@@ -22,7 +22,7 @@ export class HeadAttempts {
   }
 }
 
-// The longest a task's CI wait or an epic's merge, sync or closed-PR pass waits
+// The longest a task's CI wait or a delivery's merge, sync or closed-PR pass waits
 // between looks at GitHub. Tests and the demo move their clock past it to make
 // every pass look.
 export const LONGEST_POLL_MS = 120_000

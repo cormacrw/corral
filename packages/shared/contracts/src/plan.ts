@@ -1,6 +1,6 @@
 import { requiresHumanReview, TASK_PRIORITIES, TASK_REF_PATTERN, TASK_TYPES, type ProposedPlan } from '@corral/core'
 import { z } from 'zod'
-import { advertisedPlanReviewMode, planReviewModeInput } from './wire-compat.ts'
+import { reviewModeInput } from './review-mode.ts'
 
 const proposedTask = z.object({
   key: z.string().trim().min(1).describe('A short handle used by dependsOn, e.g. t1'),
@@ -34,14 +34,14 @@ const parentFields = {
 export const proposedPlanInput = z.object({
   title: z.string().trim().min(1),
   summary: z.string().trim().default(''),
-  parents: z.array(z.object({ ...parentFields, reviewMode: planReviewModeInput.describe(REVIEW_MODE_HELP) })).default([]),
+  parents: z.array(z.object({ ...parentFields, reviewMode: reviewModeInput.describe(REVIEW_MODE_HELP) })).default([]),
   tasks: z.array(proposedTask)
 })
 
 // What the PM is offered: the same plan, with review modes before they're stored
 export const advertisedPlanInput = {
   ...proposedPlanInput.omit({ parents: true }).shape,
-  parents: z.array(z.object({ ...parentFields, reviewMode: advertisedPlanReviewMode.describe(REVIEW_MODE_HELP) })).default([])
+  parents: z.array(z.object({ ...parentFields, reviewMode: reviewModeInput.describe(REVIEW_MODE_HELP) })).default([])
 }
 
 // Keep wire compatibility and normalization at the boundary, outside core.
@@ -64,10 +64,10 @@ export function normalizeProposedPlan(input: ProposedPlanInput): ProposedPlan {
   const subTasks = (key: string) => plan.tasks.filter(t => parentOf(t) === key).map(t => t.key)
   return {
     ...plan,
-    epics: allParents.map(p => ({ ...p, asParent: true })),
+    deliveries: allParents.map(p => ({ ...p, asParent: true })),
     tasks: plan.tasks.map(({ parent, ...t }) => ({
       ...t,
-      epic: parentOf({ parent }),
+      delivery: parentOf({ parent }),
       humanReview: requiresHumanReview(t.type, t.humanReview ?? false),
       dependsOn: t.dependsOn.flatMap(dep => parentKeys.has(dep) ? subTasks(dep) : [dependency(dep)])
     }))

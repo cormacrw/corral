@@ -1,9 +1,9 @@
 import type { Task, TaskAgent, TaskDesignPin, TaskSubmissionSummary } from '@corral/contracts'
 import { authorRoleFor, isDesignPinStale, ROLES_TAKING_MESSAGES, taskRef, upgradePlainMarkdown } from '@corral/core'
 import { schema, type Executor, type ProjectRow, type TaskRow } from '@corral/db'
-import { and, asc, desc, eq, inArray, isNull, ne } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
-import { holdsAcrossEpics, holdsEpicOpen, parentHolds } from './delivery-sql.ts'
+import { holdsAcrossDeliveriesSql, holdsDeliveryOpenSql, parentHolds } from './delivery-sql.ts'
 import { designPins } from './designs.ts'
 import { notFound } from './errors.ts'
 import { commitUrl } from './github.ts'
@@ -15,21 +15,24 @@ import { CRITERIA_ORDER } from './criteria.ts'
 
 // The API's view of tasks, built from their rows
 
-const { acceptanceCriteria, agents, epicDependencies, epics, projects, reviews, runs, taskDependencies, taskSubmissions, tasks } = schema
+const { acceptanceCriteria, agents, deliveryDependencies, deliveries, projects, reviews, runs, taskDependencies, taskSubmissions, tasks } = schema
 
 type TaskView = 'board' | 'backlog' | 'all'
 
-// Builds API tasks for rows of one project, loading criteria and dependencies in bulk
-export async function toTasks(db: Executor, project: ProjectRow, rows: TaskRow[]): Promise<Task[]> {
+// Builds API tasks for rows of one project, loading criteria and dependencies
+// in bulk. An unlisted parent is never a task people see (D31): its one
+// subtask stands alone, so it's left out here whatever the caller read.
+export async function toTasks(db: Executor, project: ProjectRow, allRows: TaskRow[]): Promise<Task[]> {
+  const rows = allRows.filter(r => r.number !== null)
   if (rows.length === 0) return []
   const ids = rows.map(r => r.id)
   const leaseRunIds = rows.flatMap(r => r.leaseRunId ? [r.leaseRunId] : [])
-  const epicIds = [...new Set(rows.flatMap(r => r.epicId ? [r.epicId] : []))]
+  const parentIds = [...new Set(rows.flatMap(r => r.parentId ? [r.parentId] : []))]
   const drafts = rows.filter(r => r.status === 'draft').map(r => r.id)
-  // A Merged dependency still holds its dependents until its epic is done (the
+  // A Merged dependency still holds its dependents until its delivery is done (the
   // claim's rule). One that isn't Merged is its own, more exact, reason to wait.
   const dependency = alias(tasks, 'dependency')
-  const [parents, leasedRuns, criteriaRows, dependencies, waitingEpics, dependencyEpics, waitingParents, latestReviews, latestSubmissions, pinned, owners, runAgents] = await Promise.all([
+  const [parents, leasedRuns, criteriaRows, dependencies, waitingDeliveries, dependencyDeliveries, waitingParents, latestReviews, latestSubmissions, pinned, owners, runAgents] = await Promise.all([
     parentFacts(db, project, rows),
     leaseRunIds.length > 0
       ? db.select({ id: runs.id, agentId: runs.agentId }).from(runs).where(inArray(runs.id, leaseRunIds))
@@ -42,28 +45,28 @@ export async function toTasks(db: Executor, project: ProjectRow, rows: TaskRow[]
       .innerJoin(tasks, eq(tasks.id, taskDependencies.dependsOnId))
       .where(inArray(taskDependencies.taskId, ids))
       .orderBy(asc(tasks.number)),
-    epicIds.length > 0
-      ? db.selectDistinct({ epicId: epicDependencies.epicId, id: epics.id, title: epics.title })
-          .from(epicDependencies)
-          .innerJoin(epics, eq(epics.id, epicDependencies.dependsOnEpicId))
-          .innerJoin(tasks, eq(tasks.epicId, epics.id))
-          .where(and(inArray(epicDependencies.epicId, epicIds), eq(epics.projectId, project.id), holdsEpicOpen(tasks, epics)))
-          .orderBy(asc(epics.title), asc(epics.id))
+    parentIds.length > 0
+      ? db.selectDistinct({ parentId: deliveryDependencies.parentId, id: deliveries.id, title: deliveries.title })
+          .from(deliveryDependencies)
+          .innerJoin(deliveries, eq(deliveries.id, deliveryDependencies.dependsOnParentId))
+          .innerJoin(tasks, eq(tasks.parentId, deliveries.id))
+          .where(and(inArray(deliveryDependencies.parentId, parentIds), eq(deliveries.projectId, project.id), holdsDeliveryOpenSql(tasks, deliveries)))
+          .orderBy(asc(deliveries.title), asc(deliveries.id))
       : [],
-    db.selectDistinct({ taskId: taskDependencies.taskId, id: epics.id, title: epics.title })
+    db.selectDistinct({ taskId: taskDependencies.taskId, id: deliveries.id, title: deliveries.title })
       .from(taskDependencies)
       .innerJoin(tasks, eq(tasks.id, taskDependencies.taskId))
       .innerJoin(dependency, eq(dependency.id, taskDependencies.dependsOnId))
-      .innerJoin(epics, eq(epics.id, dependency.epicId))
-      .where(and(inArray(taskDependencies.taskId, ids), eq(dependency.status, 'merged'), holdsAcrossEpics(dependency, epics, tasks.epicId)))
-      .orderBy(asc(epics.title), asc(epics.id)),
+      .innerJoin(deliveries, eq(deliveries.id, dependency.parentId))
+      .where(and(inArray(taskDependencies.taskId, ids), eq(dependency.status, 'merged'), holdsAcrossDeliveriesSql(dependency, deliveries, tasks.parentId)))
+      .orderBy(asc(deliveries.title), asc(deliveries.id)),
     // A dependency on a parent waits for the parent's work to land
-    db.selectDistinct({ taskId: taskDependencies.taskId, id: epics.id, title: epics.title })
+    db.selectDistinct({ taskId: taskDependencies.taskId, id: deliveries.id, title: deliveries.title })
       .from(taskDependencies)
       .innerJoin(dependency, eq(dependency.id, taskDependencies.dependsOnId))
-      .innerJoin(epics, eq(epics.taskId, dependency.id))
+      .innerJoin(deliveries, eq(deliveries.id, dependency.id))
       .where(and(inArray(taskDependencies.taskId, ids), parentHolds(db, dependency)))
-      .orderBy(asc(epics.title), asc(epics.id)),
+      .orderBy(asc(deliveries.title), asc(deliveries.id)),
     db.selectDistinctOn([reviews.taskId]).from(reviews).where(inArray(reviews.taskId, ids)).orderBy(reviews.taskId, desc(reviews.createdAt), desc(reviews.id)),
     db.selectDistinctOn([taskSubmissions.taskId]).from(taskSubmissions).where(inArray(taskSubmissions.taskId, ids)).orderBy(taskSubmissions.taskId, desc(taskSubmissions.sequence)),
     designPins(db, ids),
@@ -79,10 +82,10 @@ export async function toTasks(db: Executor, project: ProjectRow, rows: TaskRow[]
   const leaseAgents = new Map(leasedRuns.map(r => [r.id, r.agentId]))
   const criteria = Map.groupBy(criteriaRows, c => c.taskId)
   const dependenciesOf = Map.groupBy(dependencies, d => d.taskId)
-  const epicWaits = Map.groupBy(waitingEpics, e => e.epicId)
-  const dependencyWaits = Map.groupBy([...dependencyEpics, ...waitingParents], e => e.taskId)
+  const deliveryWaits = Map.groupBy(waitingDeliveries, e => e.parentId)
+  const dependencyWaits = Map.groupBy([...dependencyDeliveries, ...waitingParents], e => e.taskId)
   const waitingOn = (row: TaskRow) => [...new Map([
-    ...(row.epicId ? epicWaits.get(row.epicId) ?? [] : []),
+    ...(row.parentId ? deliveryWaits.get(row.parentId) ?? [] : []),
     ...dependencyWaits.get(row.id) ?? []
   ].map(({ id, title }) => [id, { id, title }])).values()].sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id))
   const reviewOf = new Map(latestReviews.map(r => [r.taskId, r]))
@@ -105,9 +108,9 @@ export async function toTasks(db: Executor, project: ProjectRow, rows: TaskRow[]
     return {
       ...toTask(project, row, criteria.get(row.id) ?? [], dependenciesOf.get(row.id) ?? [], latest, current, design, owners.get(row.id) ?? null, row.leaseRunId ? leaseAgents.get(row.leaseRunId) ?? null : null, submissionSummary(project, submissionOf.get(row.id))),
       ...parents.delivery.get(row.id),
-      parentTask: row.epicId ? parents.parents.get(row.epicId) ?? null : null,
+      parentTask: row.parentId ? parents.parents.get(row.parentId) ?? null : null,
       rollup: parents.rollups.get(row.id) ?? null,
-      waitingOnEpics: waitingOn(row),
+      waitingOnDeliveries: waitingOn(row),
       developer: agentOf(row.id, authorRoleFor(row.type)),
       reviewer: agentOf(row.id, 'reviewer')
     }
@@ -115,7 +118,7 @@ export async function toTasks(db: Executor, project: ProjectRow, rows: TaskRow[]
 }
 
 type OmitFromUnion<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
-type TaskWithoutAgents = OmitFromUnion<Task, 'developer' | 'reviewer' | 'waitingOnEpics' | 'parentTask' | 'rollup'>
+type TaskWithoutAgents = OmitFromUnion<Task, 'developer' | 'reviewer' | 'waitingOnDeliveries' | 'parentTask' | 'rollup'>
 
 function taskStatus(row: TaskRow, session: { id: string, title: string } | null) {
   const state = toTaskState(row)
@@ -141,7 +144,7 @@ function toTask(
   project: ProjectRow,
   row: TaskRow,
   criteria: (typeof acceptanceCriteria.$inferSelect)[],
-  dependencies: { taskId: string, number: number }[],
+  dependencies: { taskId: string, number: number | null }[],
   latest: typeof reviews.$inferSelect | null,
   current: typeof reviews.$inferSelect | null,
   design: TaskDesignPin | null,
@@ -153,7 +156,7 @@ function toTask(
     id: row.id,
     projectId: row.projectId,
     ref: taskRef(project.prefix, row.number),
-    number: row.number,
+    number: row.number!,
     title: row.title,
     description: upgradePlainMarkdown(row.description),
     implementationPlan: row.implementationPlan ?? null,
@@ -161,7 +164,7 @@ function toTask(
     priority: row.priority,
     type: row.type,
     kind: row.kind,
-    epicId: row.epicId,
+    parentId: row.parentId,
     humanReview: row.humanReview,
     reviewRounds: row.reviewRounds,
     failedRuns: row.failedRuns,
@@ -202,7 +205,7 @@ export async function loadTasks(db: Executor, taskIds: string[]): Promise<Task[]
   const found = await db.select({ task: tasks, project: projects })
     .from(tasks)
     .innerJoin(projects, eq(projects.id, tasks.projectId))
-    .where(and(inArray(tasks.id, taskIds), isNull(tasks.deletedAt)))
+    .where(and(inArray(tasks.id, taskIds), isNull(tasks.deletedAt), isNotNull(tasks.number)))
   const groups = [...Map.groupBy(found, f => f.project.id).values()]
   const loaded = await Promise.all(groups.map(group => toTasks(db, group[0]!.project, group.map(f => f.task))))
   const byId = new Map(loaded.flat().map(t => [t.id, t]))
@@ -214,6 +217,7 @@ export async function listTasks(db: Executor, project: ProjectRow, view: TaskVie
     .where(and(
       eq(tasks.projectId, project.id),
       isNull(tasks.deletedAt),
+      isNotNull(tasks.number),
       // Drafts are seen only in the plan that proposed them
       ne(tasks.status, 'draft'),
       view === 'board' ? ne(tasks.status, 'backlog') : view === 'backlog' ? inArray(tasks.status, ['backlog', 'parent']) : undefined

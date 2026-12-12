@@ -70,6 +70,9 @@ export interface GitHubClient {
   // the failure lines the runner found in the whole of it. Throws when GitHub
   // has neither step nor log to give.
   ciFailure(repository: string, check: GateCheck): Promise<{ step: string | null, log: string, failureLines?: string[] }>
+  // Starts the failed jobs of the check's GitHub Actions run again. False
+  // when the check isn't an Actions job, so there's nothing to rerun.
+  rerunFailedJobs(repository: string, check: GateCheck): Promise<boolean>
   // How many commits on `base` the commit `head` doesn't have
   behindBy(repository: string, base: string, head: string): Promise<number>
   // Three-dot compare: the changes from the merge base of the two commits to

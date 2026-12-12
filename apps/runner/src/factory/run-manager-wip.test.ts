@@ -150,10 +150,10 @@ describe('a stopped run keeps its work', () => {
     expect(await onOrigin(BRANCH)).toBeNull()
   })
 
-  it('pushes a submitted commit and reports it with where it forked from its epic branch', async () => {
+  it('pushes a submitted commit and reports it with where it forked from its delivery branch', async () => {
     const base = await onOrigin('main')
-    await git(['branch', 'corral/epic-feature'], { cwd: origin })
-    await start(developer({ baseBranch: 'corral/epic-feature' }))
+    await git(['branch', 'corral/delivery-feature'], { cwd: origin })
+    await start(developer({ baseBranch: 'corral/delivery-feature' }))
     const worktree = worktreePath(dataDir, 'task-1', 'developer')
     await git(['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '--allow-empty', '-m', 'The change'], { cwd: worktree })
     const head = (await git(['rev-parse', 'HEAD'], { cwd: worktree })).stdout.trim()
@@ -162,7 +162,7 @@ describe('a stopped run keeps its work', () => {
     await expect.poll(() => sent.some(m => m.type === 'tool.call')).toBe(true)
     expect(sent.find(m => m.type === 'tool.call')).toMatchObject({ tool: 'report_outcome', input: { outcome: 'commit_submitted', headSha: head, baseSha: base } })
     expect(await onOrigin(BRANCH)).toBe(head)
-    expect(await onOrigin('corral/epic-feature')).toBe(base)
+    expect(await onOrigin('corral/delivery-feature')).toBe(base)
   })
 
   it('reports the actual failed head without pushing or trusting an agent-supplied head', async () => {

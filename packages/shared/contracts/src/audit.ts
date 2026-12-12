@@ -1,4 +1,4 @@
-import type { Actor, EpicFixKind, RebaseReview, ReviewVerdict, TaskStatus } from '@corral/core'
+import type { Actor, DeliveryFixKind, RebaseReview, ReviewVerdict, TaskStatus } from '@corral/core'
 import type { SetupJobResult } from './runner.ts'
 import type { HumanTransitionInput } from './tasks.ts'
 
@@ -24,9 +24,9 @@ export type TransitionDetail =
   | { event: 'human_approve', headSha: string | null }
   | { event: 'head_moved', headSha: string }
   | { event: 'merged', pr: number, mergeCommitSha: string | null, outside?: true }
-  // An epic rebase task with nothing left to merge
+  // A delivery rebase task with nothing left to merge
   | { event: 'merged', headSha: string | null }
-  // A PR-free task, confirmed on the epic branch (D27)
+  // A PR-free task, confirmed on the delivery branch (D27)
   | { event: 'integrated', submissionId: string, integratedCommitSha: string }
   | { event: 'require_human_check' | 'answer' }
   | { event: 'ci_failed', checks: string[] }
@@ -41,8 +41,8 @@ export type TransitionDetail =
 // input type, or the name other producers wrote
 export type TransitionEventName = Exclude<TransitionDetail['event'], HumanTransitionInput> | HumanTransitionInput['type']
 
-// Why an epic's approval did or didn't survive a rebase, with every commit
-// involved: the epic's history has to answer that on its own (COR-291)
+// Why a delivery's approval did or didn't survive a rebase, with every commit
+// involved: the delivery's history has to answer that on its own (COR-291)
 export interface ApprovalChange {
   event: 'approval_retained' | 'approval_invalidated'
   approvedHeadSha: string | null
@@ -56,8 +56,8 @@ export interface ApprovalChange {
   summary: string
 }
 
-// The epic PR events that go with a review state change
-export type EpicPrDetail =
+// The delivery PR events that go with a review state change
+export type DeliveryPrDetail =
   | { event: 'opened' | 'review_started', prNumber: number }
   | { event: 'approved' | 'changes_requested' | 'human_approved' | 'human_changes_requested' | 'review_failed', headSha: string | null, summary: string, confirmedCriteria?: string[], confirmedTasks?: string[], fixTasks?: { id: string, ref: string, title: string }[] }
   | { event: 'closed' }
@@ -68,12 +68,12 @@ export type EpicPrDetail =
   | { event: 'rebase_failed', summary: string }
   | { event: 'conflict_deferred', summary: string, files: string[] }
   // `fix` names the CI or review fix this stopped, when it wasn't a rebase
-  | { event: 'sync_failed', summary: string, fix?: EpicFixKind }
-  | { event: 'sync_retried', fix?: EpicFixKind }
-  | { event: 'fix_started', fix: EpicFixKind, operationId: string, summary: string, files?: string[] }
-  | { event: 'fix_reported', fix: EpicFixKind, operationId: string, runId: string, headSha: string, behaviourChanged: boolean, files: string[], summary: string }
-  | { event: 'fix_refused', fix: EpicFixKind, operationId: string, summary: string }
-  | { event: 'fix_published', fix: EpicFixKind, operationId: string, from: string, to: string }
+  | { event: 'sync_failed', summary: string, fix?: DeliveryFixKind }
+  | { event: 'sync_retried', fix?: DeliveryFixKind }
+  | { event: 'fix_started', fix: DeliveryFixKind, operationId: string, summary: string, files?: string[] }
+  | { event: 'fix_reported', fix: DeliveryFixKind, operationId: string, runId: string, headSha: string, behaviourChanged: boolean, files: string[], summary: string }
+  | { event: 'fix_refused', fix: DeliveryFixKind, operationId: string, summary: string }
+  | { event: 'fix_published', fix: DeliveryFixKind, operationId: string, from: string, to: string }
   | ApprovalChange
   | { event: 'decision_requested', operationId: string, decisionId: string, summary: string, bindingDecision: string | null, alternatives: string[], affectedChanges: string[] }
   | { event: 'decision_answered', operationId: string, decisionId: string, summary: string, changesBehaviour: boolean }
@@ -97,11 +97,11 @@ export interface AuditDetails {
   'corral.stopped': Record<string, never>
   'design.approved': { version: number }
   'design.submitted': { runId: string, version: number, headSha: string, screenshots: number }
-  'epic.pr': { epicId: string } & (EpicPrDetail | { event: 'rebase_requested' | 'rebase_handed_off', headSha: string | null } | { event: 'ci_failed', summary: string } | { event: 'merged', pr: number, mergeCommitSha: string | null })
-  'epic.updated': Changed & { epicId: string, dependsOn?: string[] }
+  'delivery.pr': { parentId: string } & (DeliveryPrDetail | { event: 'rebase_requested' | 'rebase_handed_off', headSha: string | null } | { event: 'ci_failed', summary: string } | { event: 'merged', pr: number, mergeCommitSha: string | null })
+  'delivery.updated': Changed & { parentId: string, dependsOn?: string[] }
   'integration.operation': { operationId: string, submissionId: string, event: 'started' | 'succeeded' | 'failed' | 'checks_deferred', expectedTargetSha: string, leaseEpoch: number, commitSha?: string, error?: string }
   'merge.gates_failed': { pr: number, headSha: string, gates: string[] }
-  'merge.refused': { pr: number, message: string, attempt: number, epicId?: string }
+  'merge.refused': { pr: number, message: string, attempt: number, parentId?: string }
   'plan.approved': { planId: string, version: number, to: string, viaPmRun?: string }
   'plan.discarded': { planId: string, version: number, deleted: number }
   'plan.message': PlanMessage

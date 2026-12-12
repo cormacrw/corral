@@ -12,10 +12,9 @@ import {
   uuid,
   type AnyPgColumn
 } from 'drizzle-orm/pg-core'
-import { ACTIVE_RUN_STATES, DEFAULT_AGENT_RUNTIME, DESIGNER_RUN_OUTCOMES, DEVELOPER_RUN_OUTCOMES, EPIC_RUN_ROLES, PM_RUN_OUTCOMES, REVIEWER_RUN_OUTCOMES, TERMINAL_RUN_STATES, type EpicFixKind, type RebaseReview, type RetryContext, type RunSessionStart, type RunTimings } from '@corral/core'
+import { ACTIVE_RUN_STATES, DEFAULT_AGENT_RUNTIME, DESIGNER_RUN_OUTCOMES, DEVELOPER_RUN_OUTCOMES, DELIVERY_RUN_ROLES, PM_RUN_OUTCOMES, REVIEWER_RUN_OUTCOMES, TERMINAL_RUN_STATES, type DeliveryFixKind, type RebaseReview, type RetryContext, type RunSessionStart, type RunTimings } from '@corral/core'
 import { createdAt, sqlList, updatedAt } from './columns.ts'
 import { agentRole, runOutcome, runState } from './enums.ts'
-import { epics } from './epics.ts'
 // A historical PM run belongs to a Reins conversation (D36)
 import { conversations } from './reins.ts'
 import { projects } from './projects.ts'
@@ -61,8 +60,8 @@ export const runs = factory.table('runs', {
   agentId: uuid().notNull().references(() => agents.id),
   projectId: uuid().references(() => projects.id, { onDelete: 'cascade' }),
   taskId: uuid(),
-  // Integration reviews belong to an epic, independently of task reviews.
-  epicId: uuid().references(() => epics.id, { onDelete: 'cascade' }),
+  // Integration reviews belong to a delivery, independently of task reviews.
+  parentId: uuid().references((): AnyPgColumn => tasks.id, { onDelete: 'cascade' }),
   leaseExpiresAt: timestamp({ withTimezone: true }),
   role: agentRole().notNull(),
   state: runState().notNull().default('queued'),
@@ -80,10 +79,10 @@ export const runs = factory.table('runs', {
   retryContext: jsonb().$type<RetryContext>(),
   review: text().$type<RebaseReview>(),
   conflictedFiles: jsonb().$type<string[]>(),
-  // A round keeping a PR healthy (D29): what started it, on a task or an epic,
-  // the operation of a developer run on an epic, what the developer reported
+  // A round keeping a PR healthy (D29): what started it, on a task or a delivery,
+  // the operation of a developer run on a delivery, what the developer reported
   // and whether that work was reviewed again
-  fixKind: text().$type<EpicFixKind>(),
+  fixKind: text().$type<DeliveryFixKind>(),
   operationId: uuid(),
   behaviourChanged: boolean(),
   reReviewed: boolean(),
@@ -109,7 +108,7 @@ export const runs = factory.table('runs', {
 }, t => [
   foreignKey({ name: 'runs_task_same_project_fk', columns: [t.projectId, t.taskId], foreignColumns: [tasks.projectId, tasks.id] }).onDelete('cascade'),
   index().on(t.taskId),
-  index().on(t.epicId),
+  index().on(t.parentId),
   index().on(t.agentId, t.state),
   index().on(t.agentId, t.queuedAt),
   index().on(t.planSessionId),
@@ -117,15 +116,15 @@ export const runs = factory.table('runs', {
   // The few live runs among many finished ones
   index('runs_active_number_index').on(t.number)
     .where(sql`${t.state} in ${sqlList(ACTIVE_RUN_STATES)}`),
-  check('runs_task_unless_pm', sql`${t.taskId} is not null or ${t.role} = 'pm' or (${t.epicId} is not null and ${t.role} in ${sqlList(EPIC_RUN_ROLES)})`),
-  // A PM turn may link to its recovery task, but never an epic; a designer never
-  // to an epic, and a reviewer or developer to one or the other. planSessionId isn't checked: it
+  check('runs_task_unless_pm', sql`${t.taskId} is not null or ${t.role} = 'pm' or (${t.parentId} is not null and ${t.role} in ${sqlList(DELIVERY_RUN_ROLES)})`),
+  // A PM turn may link to its recovery task, but never a delivery; a designer never
+  // to a delivery, and a reviewer or developer to one or the other. planSessionId isn't checked: it
   // goes null when its session is deleted.
   // Roles as text too: designer is added in the same migration batch on a new database
   check('runs_role_context', sql`case ${t.role}::text
-    when 'pm' then ${t.epicId} is null
-    when 'designer' then ${t.epicId} is null
-    else ${t.taskId} is null or ${t.epicId} is null
+    when 'pm' then ${t.parentId} is null
+    when 'designer' then ${t.parentId} is null
+    else ${t.taskId} is null or ${t.parentId} is null
   end`),
   check('runs_ended_at_matches_state', sql`(${t.state} in ${terminalStates}) = (${t.endedAt} is not null)`),
   check('runs_outcome_only_when_ended', sql`${t.outcome} is null or ${t.state} in ${terminalStates}`),

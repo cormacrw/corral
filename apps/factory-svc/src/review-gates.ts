@@ -1,31 +1,31 @@
-import { requiresHumanReview, type EpicReviewMode, type TaskType } from '@corral/core'
+import { requiresHumanReview, type ReviewMode, type TaskType } from '@corral/core'
 
 // What counts as lowering a gate (D30), shared by the PM's edits and plan
 // revisions so neither can take a route the other refuses. Each lowered gate
 // comes back in the words a confirm card and a refusal both use.
 
-// Most human review first: epic sends its epic PR to the human, and direct
+// Most human review first: parent sends the parent task's PR to the human, and direct
 // leaves it to each task's flag. A stored each_task, which also sent every task
 // to the human, is retired and ranks above both, so leaving one still lowers.
-const REVIEW_MODE_RANK: Record<EpicReviewMode, number> = { each_task: 2, epic: 1, direct: 0 }
+const REVIEW_MODE_RANK: Record<ReviewMode, number> = { each_task: 2, parent: 1, direct: 0 }
 // A task whose own flag or type sends it to the human
 const OWN_HUMAN_REVIEW = 2
 
-export function lowersMode(from: EpicReviewMode, to: EpicReviewMode | undefined): boolean {
+export function lowersMode(from: ReviewMode, to: ReviewMode | undefined): boolean {
   return to !== undefined && REVIEW_MODE_RANK[to] < REVIEW_MODE_RANK[from]
 }
 
-// How much human review a task gets from its own flag and its epic
-export function taskReview(task: { type: TaskType, humanReview: boolean }, mode: EpicReviewMode | null): number {
+// How much human review a task gets from its own flag and its delivery
+export function taskReview(task: { type: TaskType, humanReview: boolean }, mode: ReviewMode | null): number {
   return requiresHumanReview(task.type, task.humanReview) ? OWN_HUMAN_REVIEW : REVIEW_MODE_RANK[mode ?? 'direct']
 }
 
 interface HeldCriterion { id: string, text: string, checkedByHuman: boolean }
 interface NextCriterion { id?: string | undefined, text: string, checkedByHuman?: boolean | undefined }
 
-// The stored mode `epic` is review at the level of the task with subtasks
-export function reviewModeName(mode: EpicReviewMode | undefined): string | undefined {
-  return mode === 'epic' ? 'task' : mode
+// The mode `parent` is review at the level of the task with subtasks
+export function reviewModeName(mode: ReviewMode | undefined): string | undefined {
+  return mode === 'parent' ? 'task' : mode
 }
 
 interface TaskGates {
@@ -33,7 +33,7 @@ interface TaskGates {
   humanReview: boolean
   paused: boolean
   // The review mode of the task it's a subtask of
-  mode: EpicReviewMode | null
+  mode: ReviewMode | null
   criteria: readonly HeldCriterion[]
 }
 
@@ -42,7 +42,7 @@ interface TaskGateChange {
   humanReview?: boolean | undefined
   paused?: boolean | undefined
   // Set when it moves: the review mode of where it goes
-  movesTo?: { mode: EpicReviewMode | null }
+  movesTo?: { mode: ReviewMode | null }
   acceptanceCriteria?: readonly NextCriterion[] | undefined
 }
 
@@ -73,7 +73,7 @@ export function newTaskLowersReview(project: { humanReviewDefault: boolean }, ta
 interface ProjectGates {
   requiredChecks: string[]
   humanReviewDefault: boolean
-  epicReviewModeDefault: EpicReviewMode
+  defaultReviewMode: ReviewMode
   reviewRoundCap: number
   failedRunCap: number
   paused: boolean
@@ -84,7 +84,7 @@ export function projectGatesLowered(project: ProjectGates, change: { [K in keyof
   const removed = change.requiredChecks ? project.requiredChecks.filter(check => !change.requiredChecks!.includes(check)) : []
   if (removed.length) lowered.push(`stop requiring ${removed.join(', ')}`)
   if (change.humanReviewDefault === false && project.humanReviewDefault) lowered.push('turn off human review by default')
-  if (lowersMode(project.epicReviewModeDefault, change.epicReviewModeDefault)) lowered.push(`change the default task review mode from ${reviewModeName(project.epicReviewModeDefault)} to ${reviewModeName(change.epicReviewModeDefault)}`)
+  if (lowersMode(project.defaultReviewMode, change.defaultReviewMode)) lowered.push(`change the default task review mode from ${reviewModeName(project.defaultReviewMode)} to ${reviewModeName(change.defaultReviewMode)}`)
   if (change.reviewRoundCap !== undefined && change.reviewRoundCap > project.reviewRoundCap) lowered.push(`raise the review round cap from ${project.reviewRoundCap} to ${change.reviewRoundCap}`)
   if (change.failedRunCap !== undefined && change.failedRunCap > project.failedRunCap) lowered.push(`raise the failed run cap from ${project.failedRunCap} to ${change.failedRunCap}`)
   if (change.paused === false && project.paused) lowered.push('resume the paused project, which restarts its runs and merges')
@@ -92,7 +92,7 @@ export function projectGatesLowered(project: ProjectGates, change: { [K in keyof
 }
 
 // The project settings the gates above cover
-export const PROJECT_GATES = ['requiredChecks', 'humanReviewDefault', 'epicReviewModeDefault', 'reviewRoundCap', 'failedRunCap', 'paused'] as const
+export const PROJECT_GATES = ['requiredChecks', 'humanReviewDefault', 'defaultReviewMode', 'reviewRoundCap', 'failedRunCap', 'paused'] as const
 
 // A task's new criteria, each with the ID of an existing one that has the same
 // text, so evidence and verdicts stay attached to it. A human check whose text

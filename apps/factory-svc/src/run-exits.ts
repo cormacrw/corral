@@ -2,8 +2,8 @@ import type { RunEvent, RunExit, RunnerMessage } from '@corral/contracts'
 import { isActiveRun, isUuid } from '@corral/core'
 import { schema, type Database, type RunRow } from '@corral/db'
 import { and, eq, isNull, lt, or } from 'drizzle-orm'
-import type { EpicPullRequests } from './epic-prs.ts'
-import type { EpicReviewRuns } from './epic-review-runs.ts'
+import type { DeliveryPullRequests } from './delivery-prs.ts'
+import type { DeliveryReviewRuns } from './delivery-review-runs.ts'
 import type { EventBus } from './events.ts'
 import type { LeaseReconcile } from './lease-reconcile.ts'
 import type { RunContext, RunContexts } from './run-context.ts'
@@ -47,8 +47,8 @@ interface RunExitsDeps {
   runs: Pick<RunContexts, 'load' | 'fenced'>
   ending: Pick<RunEnding, 'endRun' | 'failRun' | 'publish'>
   leases: Pick<LeaseReconcile, 'confirmLease'>
-  epicPrs?: Pick<EpicPullRequests, 'publish'>
-  epicReviews?: Pick<EpicReviewRuns, 'reviewFailed'>
+  deliveryPrs?: Pick<DeliveryPullRequests, 'publish'>
+  deliveryReviews?: Pick<DeliveryReviewRuns, 'reviewFailed'>
   wake(): void
 }
 
@@ -147,7 +147,7 @@ export class RunExits {
       await db.update(runs).set({ error }).where(and(eq(runs.id, ctx.run.id), eq(runs.state, 'interrupted')))
       return
     }
-    // An epic fix spent its attempt when the reconnect interrupted it.
+    // A delivery fix spent its attempt when the reconnect interrupted it.
     // Restore the exit facts without charging the replay a second time.
     let reviewHandedOver = false
     await db.transaction(async (tx) => {
@@ -156,12 +156,12 @@ export class RunExits {
       if (locked && !locked.task.leaseRunId && locked.task.leaseEpoch === ctx.run.leaseEpoch) {
         await failAttempt(tx, locked, { ...ctx, run: { ...ctx.run, retryContext: null } }, error, null)
       }
-      if (ctx.kind === 'epic_review' && this.#d.epicReviews) {
-        reviewHandedOver = await this.#d.epicReviews.reviewFailed(tx, ctx.run, error)
+      if (ctx.kind === 'delivery_review' && this.#d.deliveryReviews) {
+        reviewHandedOver = await this.#d.deliveryReviews.reviewFailed(tx, ctx.run, error)
       }
       await restoreRunEnd(tx, ctx.run.id, { state: 'failed', outcome: 'failed', error }, ended, { retryContext: null })
     })
-    if (reviewHandedOver && ctx.run.epicId) await this.#d.epicPrs?.publish(ctx.run.epicId)
+    if (reviewHandedOver && ctx.run.parentId) await this.#d.deliveryPrs?.publish(ctx.run.parentId)
   }
 
   // D3: a usage limit is a pause, not a failure. The run completes and its
@@ -199,7 +199,7 @@ export class RunExits {
       default:
         // An ordinary exit without an outcome is still a failed attempt, and
         // its local head is what repetition compares.
-        // Epic review caps continue to count against their claimed head.
+        // Delivery review caps continue to count against their claimed head.
         await this.#d.ending.failRun(ctx, runExitError(exit, lastActivityAt), { headSha: wipSha ?? head ?? ctx.run.headSha })
     }
   }

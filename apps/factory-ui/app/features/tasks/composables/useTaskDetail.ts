@@ -11,13 +11,14 @@ export function useTaskDetail(taskRef: () => string) {
   const task = computed(() => taskResult.data.value ?? null)
   const project = computed(() => shell.projects.find(p => p.id === task.value?.projectId) ?? null)
   const slug = computed(() => project.value?.slug ?? '')
-  const { tasks: listed, epics } = useProjectLists(slug)
+  const { tasks: listed, deliveries } = useProjectLists(slug)
   const projectTasks = computed(() => project.value ? listed.value : [])
   const address = computed((): TaskAddress => ({ slug: slug.value, number: task.value?.number ?? 0, ref: taskRef() }))
-  const taskEpic = computed(() => epics.value.find(e => e.id === task.value?.epicId) ?? null)
-  // A task in a collapsed one-task epic is top-level, so it shows no parent
-  const epic = computed(() => task.value?.parentTask ? taskEpic.value : null)
-  const delivery = computed(() => task.value?.parentTask ? null : taskEpic.value)
+  const taskDelivery = computed(() => deliveries.value.find(e => e.id === task.value?.parentId) ?? null)
+  // A task delivering alone is top-level, so it shows no parent, and its delivery is its own
+  // The parent's delivery a subtask is part of
+  const parentDelivery = computed(() => task.value?.parentTask ? taskDelivery.value : null)
+  const delivery = computed(() => task.value?.parentTask ? null : taskDelivery.value)
 
   // Each part of the task is its own query, so an event refetches only its part.
   // Drafts have no activity, comments, history, evidence or reviews yet.
@@ -40,7 +41,7 @@ export function useTaskDetail(taskRef: () => string) {
     project,
     slug,
     address,
-    epic,
+    parentDelivery,
     delivery,
     projectTasks,
     pending: taskResult.isPending,

@@ -1,8 +1,8 @@
 import { isTaskDone } from '@corral/core'
-import type { Epic, Task } from '@corral/contracts'
-import { epicTitle } from '#layers/factory/app/utils/labels'
+import type { Delivery, Task } from '@corral/contracts'
+import { deliveryTitle } from '#layers/factory/app/utils/labels'
 
-// The Backlog's epic groups (design/backlog.md)
+// The Backlog's delivery groups (design/backlog.md)
 export interface BacklogGroup {
   id: string
   title: string
@@ -14,8 +14,8 @@ export interface BacklogGroup {
 
 type Row = Pick<Task, 'ref' | 'title' | 'status' | 'type' | 'mergedAt' | 'updatedAt'>
 
-export const backlogGroupOf = (task: Pick<Task, 'parentTask' | 'epicId'>): string =>
-  task.parentTask ? task.epicId! : 'none'
+export const backlogGroupOf = (task: Pick<Task, 'parentTask' | 'parentId'>): string =>
+  task.parentTask ? task.parentId! : 'none'
 
 export function matchesBacklog(task: Row, search: string, showCompleted: boolean): boolean {
   return (task.status === 'backlog' || (showCompleted && isTaskDone(task))) && (!search || `${task.ref} ${task.title}`.toLowerCase().includes(search.toLowerCase()))
@@ -23,7 +23,7 @@ export function matchesBacklog(task: Row, search: string, showCompleted: boolean
 
 // Every group that has a row to show. Its progress counts the group's whole
 // task list, not only the rows.
-export function backlogGroups(tasks: Task[], rows: Task[], epics: Pick<Epic, 'id' | 'title'>[]): BacklogGroup[] {
+export function backlogGroups(tasks: Task[], rows: Task[], deliveries: Pick<Delivery, 'id' | 'title'>[]): BacklogGroup[] {
   const counts = new Map<string, { merged: number, total: number }>()
   for (const task of tasks) {
     const id = backlogGroupOf(task)
@@ -55,7 +55,7 @@ export function backlogGroups(tasks: Task[], rows: Task[], epics: Pick<Epic, 'id
     if (groupRows && groupRows.rows.length > 0) {
       groups.push({
         id,
-        title: id === 'none' ? 'On their own' : epicTitle(epics, id, index),
+        title: id === 'none' ? 'On their own' : deliveryTitle(deliveries, id, index),
         rows: groupRows.rows,
         merged,
         total,

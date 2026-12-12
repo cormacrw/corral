@@ -6,7 +6,7 @@ export const PAGE_PATTERNS = [
   '/', '/home', '/projects', '/setup', '/chat', '/chat/[sessionId]', '/library', '/library/doc/[...path]', '/library/projects/[project]', '/library/projects/[project]/[...path]', '/library/sources', '/library/dashboard',
   '/projects/[slug]', '/projects/[slug]/board', '/projects/[slug]/backlog',
   '/projects/[slug]/settings', '/projects/[slug]/pull-requests',
-  '/tasks/[ref]', '/epics/[id]', '/designs/[versionId]',
+  '/tasks/[ref]', '/deliveries/[id]', '/designs/[versionId]',
   '/inbox', '/inbox/[itemId]',
   '/settings', '/settings/[section]', '/settings/profile', '/settings/agents',
   '/settings/runner', '/settings/performance', '/settings/mcp', '/settings/appearance',

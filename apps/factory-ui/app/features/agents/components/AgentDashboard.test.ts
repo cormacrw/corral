@@ -12,7 +12,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 const run = (extra: Partial<Run>): Run => ({
   id: 'r', number: 1, agentId: 'a-dev', agentName: 'Victor', agentRuntime: 'claude', role: 'developer', projectId: 'p-1',
-  planSessionId: null, taskId: 't-1', taskRef: 'COR-1', taskTitle: 'Fix the login', epicId: null, epicTitle: null, state: 'completed', outcome: 'pr_opened', summary: null,
+  planSessionId: null, taskId: 't-1', taskRef: 'COR-1', taskTitle: 'Fix the login', parentId: null, deliveryTitle: null, state: 'completed', outcome: 'pr_opened', summary: null,
   error: null, headSha: null, inputTokens: null, cacheReadTokens: null, outputTokens: null, rateLimitResetAt: null,
   queuedAt: '2026-11-04T10:00:00Z', startedAt: '2026-11-04T10:01:00Z', endedAt: '2026-11-04T10:30:00Z', timings: null, ...extra
 } as Run)

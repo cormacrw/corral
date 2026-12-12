@@ -4,6 +4,7 @@ import { and, eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createTestApp, type TestApp } from './test-app.ts'
 import { FakeRunner, type TurnJob } from './fake-runner.ts'
+import { insertDeliveries } from './test-deliveries.ts'
 
 const { acceptanceCriteria, auditLog, comments, designVersions, tasks } = schema
 
@@ -151,14 +152,14 @@ describe('PM tools for the Inbox, designs and agents', () => {
       expect(await statusOf(paused.id)).toMatchObject({ paused: false })
     })
 
-    it('takes a card for less review on an epic, not more', async () => {
+    it('takes a card for less review on a delivery, not more', async () => {
       const { id: projectId } = await (await t.request('GET', `/api/projects/${slug}`)).json() as { id: string }
-      const [epic] = await t.db.insert(schema.epics).values({ projectId, title: 'Gated', reviewMode: 'epic', createdBy: t.actor }).returning()
-      await lowered('update_parent', { parentId: epic!.id, reviewMode: 'direct' }, 'direct')
+      const [delivery] = await insertDeliveries(t.db, { projectId, title: 'Gated', reviewMode: 'parent', createdBy: t.actor }).returning()
+      await lowered('update_parent', { parentId: delivery!.id, reviewMode: 'direct' }, 'direct')
       // each_task is retired: nothing accepts it
-      expect(await call('update_parent', { parentId: epic!.id, reviewMode: 'each_task' })).toMatchObject({ ok: false })
-      await t.db.update(schema.epics).set({ reviewMode: 'direct' }).where(eq(schema.epics.id, epic!.id))
-      expect(await call('update_parent', { parentId: epic!.id, reviewMode: 'parent' })).toMatchObject({ ok: true, result: { reviewMode: 'epic' } })
+      expect(await call('update_parent', { parentId: delivery!.id, reviewMode: 'each_task' })).toMatchObject({ ok: false })
+      await t.db.update(schema.deliveries).set({ reviewMode: 'direct' }).where(eq(schema.deliveries.id, delivery!.id))
+      expect(await call('update_parent', { parentId: delivery!.id, reviewMode: 'parent' })).toMatchObject({ ok: true, result: { reviewMode: 'parent' } })
     })
 
     it('takes a card to lower a project\'s gates, and applies them on Confirm', async () => {
@@ -188,16 +189,16 @@ describe('PM tools for the Inbox, designs and agents', () => {
 
     it('takes a card to move a task somewhere with less human review', async () => {
       const { id: projectId } = await (await t.request('GET', `/api/projects/${slug}`)).json() as { id: string }
-      const epicOf = async (reviewMode: 'epic' | 'direct') => (await t.db.insert(schema.epics).values({ projectId, title: reviewMode, reviewMode, createdBy: t.actor }).returning())[0]!
-      const [strict, plain, direct] = [await epicOf('epic'), await epicOf('epic'), await epicOf('direct')]
-      const inStrict = await task({ humanReview: false, epicId: strict.id })
+      const deliveryOf = async (reviewMode: 'parent' | 'direct') => (await insertDeliveries(t.db, { projectId, title: reviewMode, reviewMode, createdBy: t.actor }).returning())[0]!
+      const [strict, plain, direct] = [await deliveryOf('parent'), await deliveryOf('parent'), await deliveryOf('direct')]
+      const inStrict = await task({ humanReview: false, parentId: strict.id })
       await lowered('update_task', { taskRef: inStrict.ref, parentId: null }, /human review/i)
       await lowered('update_task', { taskRef: inStrict.ref, parentId: direct.id }, /human review/i)
-      expect(await statusOf(inStrict.id)).toMatchObject({ epicId: strict.id })
-      const loose = await task({ humanReview: false, epicId: direct.id })
+      expect(await statusOf(inStrict.id)).toMatchObject({ parentId: strict.id })
+      const loose = await task({ humanReview: false, parentId: direct.id })
       expect(await call('update_task', { taskRef: loose.ref, parentId: plain.id })).toMatchObject({ ok: true, result: { ref: loose.ref } })
       // Its own flag keeps a human on it wherever it goes
-      const flagged = await task({ humanReview: true, epicId: strict.id })
+      const flagged = await task({ humanReview: true, parentId: strict.id })
       expect(await call('update_task', { taskRef: flagged.ref, parentId: null })).toMatchObject({ ok: true, result: { ref: flagged.ref } })
     })
 

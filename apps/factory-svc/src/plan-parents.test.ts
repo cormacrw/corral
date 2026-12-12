@@ -1,11 +1,11 @@
 import type { PlanSessionDetail, Task } from '@corral/contracts'
 import { schema } from '@corral/db'
-import { eq, ne } from 'drizzle-orm'
+import { and, eq, ne, isNotNull } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createTestApp, type TestApp } from './test-app.ts'
 import { FakeRunner } from './fake-runner.ts'
 
-const { agents, epics, tasks } = schema
+const { agents, deliveries, tasks } = schema
 
 // Parents in plans (D31), over the runner protocol with a fake runner as the PM
 describe('plans with tasks with subtasks', () => {
@@ -92,7 +92,7 @@ describe('plans with tasks with subtasks', () => {
     await propose({ parents: [{ key: 'p', ref: big.ref }], tasks: [item('a', { parent: 'p' }), item('b', { parent: 'p' })] })
     expect((await t.request('POST', `/api/reins/plans/${(await plans()).at(-1)!.id}/discard`)).status).toBe(200)
     expect((await t.db.select().from(tasks).where(eq(tasks.id, big.id)))[0]).toMatchObject({ status: 'backlog', deletedAt: null })
-    expect(await t.db.select().from(epics).where(eq(epics.projectId, project.id))).toEqual([])
+    expect(await t.db.select().from(deliveries).where(and(eq(deliveries.projectId, project.id), isNotNull(deliveries.reviewMode)))).toEqual([])
   })
 
   it('refuses to promote a task with a run', async () => {

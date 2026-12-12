@@ -49,7 +49,7 @@ test('runs all workspace gates at the shared cap', async () => {
   ])
 })
 
-test('runs nothing on an epic rebase run and says CI covers it', async () => {
+test('runs nothing on a delivery rebase run and says CI covers it', async () => {
   const { cwd, run } = await fixture()
   const { stdout } = await run([], { CORRAL_CHECK_SCOPE: 'none' })
   expect(stdout).toMatch(/\bCI\b/)

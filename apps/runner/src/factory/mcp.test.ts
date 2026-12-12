@@ -253,7 +253,7 @@ describe('ToolServer', () => {
     await client.close()
   })
 
-  it('takes an optional review mode per epic in propose_plan and names the allowed values for an unknown one (D27)', async () => {
+  it('takes an optional review mode per delivery in propose_plan and names the allowed values for an unknown one (D27)', async () => {
     const { client, calls } = await connect('pm')
     const propose = (await client.listTools()).tools.find(t => t.name === 'propose_plan')!
     expect(propose.inputSchema).toMatchObject({ properties: { parents: { items: { properties: { reviewMode: { enum: ['parent', 'direct'] } } } } } })
@@ -457,7 +457,7 @@ describe('outcomesFor', () => {
   })
 })
 
-it('gives a developer on an epic no task tools', () => {
+it('gives a developer on a delivery no task tools', () => {
   expect(toolsForJob({ role: 'developer', taskId: null })).toEqual(['get_task', 'report_outcome'])
   expect(toolsForJob({ role: 'developer', taskId: 'task' })).toContain('attach_evidence')
 })

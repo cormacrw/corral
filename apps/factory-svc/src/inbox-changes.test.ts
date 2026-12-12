@@ -1,13 +1,14 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { EpicReviewItem, Inbox, TaskInboxItem } from '@corral/contracts'
+import type { DeliveryReviewItem, Inbox, TaskInboxItem } from '@corral/contracts'
 import { schema } from '@corral/db'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createFixTask } from './tasks.ts'
 import { createTestApp, type TestApp } from './test-app.ts'
+import { insertDeliveries } from './test-deliveries.ts'
 
-const { agents, auditLog, comments, designVersions, epics, evidence, projects, runs, tasks } = schema
+const { agents, auditLog, comments, designVersions, deliveries, evidence, projects, runs, tasks } = schema
 
 // What changed since the human last acted (design/inbox.md), through the real
 // API. Run rows are inserted, because no agent works here: `earlier` is before
@@ -139,8 +140,8 @@ describe('inbox changes since the last review', () => {
     await capture('normal-kind.json', { request: { method: 'GET', path: normalPath }, status: read.status, response: readTask })
 
     const [projectRow] = await t.db.select().from(projects).where(eq(projects.id, project.id))
-    const [epic] = await t.db.insert(epics).values({ projectId: project.id, title: 'Conflict fixture', createdBy: t.actor, branch: 'corral/epic-conflict', prNumber: 1, prHeadSha: 'reviewed-head', reviewState: 'ready_to_merge' }).returning()
-    const fixId = await t.db.transaction(tx => createFixTask(tx, projectRow!, epic!.id, 'Align the API and UI', { kind: 'agent', role: 'reviewer', runId: run }))
+    const [delivery] = await insertDeliveries(t.db, { projectId: project.id, title: 'Conflict fixture', createdBy: t.actor, branch: 'corral/delivery-conflict', prNumber: 1, prHeadSha: 'reviewed-head', reviewState: 'ready_to_merge' }).returning()
+    const fixId = await t.db.transaction(tx => createFixTask(tx, projectRow!, delivery!.id, 'Align the API and UI', { kind: 'agent', role: 'reviewer', runId: run }))
     const fix = (await t.db.select().from(tasks).where(eq(tasks.id, fixId)))[0]!
     const fixPath = `/api/projects/${project.slug}/tasks/${fix.number}`
     const fixResponse = await t.request('GET', fixPath)
@@ -149,56 +150,56 @@ describe('inbox changes since the last review', () => {
     await capture('reviewer-fix-kind.json', { setup: 'createFixTask called with reviewer feedback in isolated PGlite fixture', request: { method: 'GET', path: fixPath }, status: fixResponse.status, response: fixBody })
   })
 
-  it('carries an epic\'s feedback and fix tasks, and labels new files with their task', async () => {
-    const branch = `corral/epic-${project.id}`
+  it('carries a delivery\'s feedback and fix tasks, and labels new files with their task', async () => {
+    const branch = `corral/delivery-${project.id}`
     t.github.setBranch(project.repository, branch, 'head-1')
     const pr = await t.github.openPullRequest(project.repository, { head: branch, base: project.defaultBranch, title: 'Search', body: '' })
-    const [epic] = await t.db.insert(epics).values({ projectId: project.id, createdBy: t.actor, title: 'Search', reviewMode: 'epic', branch, prNumber: pr.number, prHeadSha: 'head-1', reviewState: 'human_review' }).returning()
-    const member = await task('Search API', { status: 'merged', epicId: epic!.id })
-    await t.db.insert(runs).values({ agentId: (await t.db.select().from(agents).where(eq(agents.role, 'reviewer')))[0]!.id, projectId: project.id, epicId: epic!.id, role: 'reviewer', state: 'completed', outcome: 'approved', summary: 'Fine', endedAt: earlier })
+    const [delivery] = await insertDeliveries(t.db, { projectId: project.id, createdBy: t.actor, title: 'Search', reviewMode: 'parent', branch, prNumber: pr.number, prHeadSha: 'head-1', reviewState: 'human_review' }).returning()
+    const member = await task('Search API', { status: 'merged', parentId: delivery!.id })
+    await t.db.insert(runs).values({ agentId: (await t.db.select().from(agents).where(eq(agents.role, 'reviewer')))[0]!.id, projectId: project.id, parentId: delivery!.id, role: 'reviewer', state: 'completed', outcome: 'approved', summary: 'Fine', endedAt: earlier })
     await file(member.id, 'api-before.png', earlier)
     await note(member.id, later)
 
-    const epicItem = async () => (await inbox()).needsYou.find(i => i.id === epic!.id) as EpicReviewItem
-    const first = await epicItem()
+    const deliveryItem = async () => (await inbox()).needsYou.find(i => i.id === delivery!.id) as DeliveryReviewItem
+    const first = await deliveryItem()
     expect(first.since).toBeNull()
     expect(first.newArtifacts).toMatchObject([{ name: 'api-before.png', taskRef: member.ref }])
 
     const body = { action: 'request_changes', headSha: 'head-1', text: 'The empty state is wrong' }
-    const path = `/api/epics/${epic!.id}/review`
+    const path = `/api/deliveries/${delivery!.id}/review`
     const requested = await t.request('POST', path, body)
     expect(requested.status).toBe(200)
     const response = await requested.json()
-    const [fix] = await t.db.select().from(tasks).where(eq(tasks.epicId, epic!.id)).then(rows => rows.filter(r => r.kind === 'fix'))
+    const [fix] = await t.db.select().from(tasks).where(eq(tasks.parentId, delivery!.id)).then(rows => rows.filter(r => r.kind === 'fix'))
     expect(fix!.kind).toBe('fix')
-    const feedback = (await t.db.select().from(auditLog).where(eq(auditLog.action, 'epic.pr'))).find(row => (row.detail as { epicId?: string }).epicId === epic!.id)
+    const feedback = (await t.db.select().from(auditLog).where(eq(auditLog.action, 'delivery.pr'))).find(row => (row.detail as { parentId?: string }).parentId === delivery!.id)
     expect(feedback!.detail).toMatchObject({ event: 'human_changes_requested', headSha: 'head-1', summary: body.text, fixTasks: [{ id: fix!.id, ref: `${project.prefix}-${fix!.number}`, title: fix!.title }] })
     expect(feedback!.createdAt).toBeInstanceOf(Date)
     await capture('human-feedback-record.json', { environment: 'Isolated PGlite API fixture; GitHub simulated; no remote writes', request: { method: 'POST', path, body }, status: requested.status, response, persistedAuditRecord: feedback })
     // Links describe this request, even after a rename, and exclude unrelated
     // tasks whose titles happen to look like generated fix tasks.
     await t.db.update(tasks).set({ status: 'merged', title: 'Empty state corrected' }).where(eq(tasks.id, fix!.id))
-    await task('Fix integration: unrelated work', { status: 'merged', epicId: epic!.id })
-    await t.db.update(epics).set({ reviewState: 'human_review' }).where(eq(epics.id, epic!.id))
+    await task('Fix integration: unrelated work', { status: 'merged', parentId: delivery!.id })
+    await t.db.update(deliveries).set({ reviewState: 'human_review' }).where(eq(deliveries.id, delivery!.id))
     await file(fix!.id, 'fix-after.png', later)
     await t.db.insert(comments).values({ taskId: fix!.id, author: developer, body: 'Fixed the empty state', createdAt: later })
 
-    const item = await epicItem()
+    const item = await deliveryItem()
     const ref = `${project.prefix}-${fix!.number}`
-    await capture('epic.json', { environment: 'Isolated PGlite API fixture; GitHub simulated; no remote writes', request: { method: 'GET', path: '/api/inbox' }, status: 200, response: item })
+    await capture('delivery.json', { environment: 'Isolated PGlite API fixture; GitHub simulated; no remote writes', request: { method: 'GET', path: '/api/inbox' }, status: 200, response: item })
     expect(item.since).toMatchObject({ text: 'The empty state is wrong', notes: [{ text: 'Fixed the empty state', taskRef: ref }], fixTasks: [{ id: fix!.id, ref, title: fix!.title }] })
     expect(item.newArtifacts).toMatchObject([{ name: 'fix-after.png', taskRef: ref, kind: 'screenshot' }])
     expect(item.newArtifacts).toHaveLength(1)
-    await t.db.update(auditLog).set({ detail: { epicId: epic!.id, event: 'human_changes_requested', headSha: 'head-1', summary: body.text } }).where(eq(auditLog.id, feedback!.id))
-    expect((await epicItem()).since!.fixTasks).toEqual([])
+    await t.db.update(auditLog).set({ detail: { parentId: delivery!.id, event: 'human_changes_requested', headSha: 'head-1', summary: body.text } }).where(eq(auditLog.id, feedback!.id))
+    expect((await deliveryItem()).since!.fixTasks).toEqual([])
     const stale = await t.request('POST', path, { ...body, headSha: 'stale-head' })
     expect(stale.status).toBe(409)
-    expect((await t.db.select().from(auditLog).where(eq(auditLog.action, 'epic.pr'))).filter(row => (row.detail as { epicId?: string }).epicId === epic!.id)).toHaveLength(1)
+    expect((await t.db.select().from(auditLog).where(eq(auditLog.action, 'delivery.pr'))).filter(row => (row.detail as { parentId?: string }).parentId === delivery!.id)).toHaveLength(1)
     const secondBody = { ...body, text: 'Now fix the loading state' }
     expect((await t.request('POST', path, secondBody)).status).toBe(200)
-    const secondFix = (await t.db.select().from(tasks).where(eq(tasks.epicId, epic!.id))).find(row => row.kind === 'fix' && row.id !== fix!.id)!
+    const secondFix = (await t.db.select().from(tasks).where(eq(tasks.parentId, delivery!.id))).find(row => row.kind === 'fix' && row.id !== fix!.id)!
     await t.db.update(tasks).set({ status: 'merged', deletedAt: new Date() }).where(eq(tasks.id, secondFix.id))
-    await t.db.update(epics).set({ reviewState: 'human_review' }).where(eq(epics.id, epic!.id))
-    expect((await epicItem()).since).toMatchObject({ text: secondBody.text, fixTasks: [{ id: secondFix.id, ref: `${project.prefix}-${secondFix.number}`, title: secondFix.title }] })
+    await t.db.update(deliveries).set({ reviewState: 'human_review' }).where(eq(deliveries.id, delivery!.id))
+    expect((await deliveryItem()).since).toMatchObject({ text: secondBody.text, fixTasks: [{ id: secondFix.id, ref: `${project.prefix}-${secondFix.number}`, title: secondFix.title }] })
   })
 })

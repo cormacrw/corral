@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The docked flyout wrapper: resizable 360–960px, remembered width. Shows a
-// task, an epic, or what the page puts in its slot for ?plan.
+// task, a delivery, or what the page puts in its slot for ?plan.
 const flyout = useTaskFlyout()
 const saved = useLocalStorage('corral.flyout.width', 420)
 // Follows the pointer while dragging; saved when it lets go
@@ -34,9 +34,9 @@ function onKey(event: KeyboardEvent) {
 
 <template>
   <aside
-    v-if="flyout.ref.value || flyout.epic.value || (flyout.plan.value && $slots.plan)"
+    v-if="flyout.ref.value || flyout.delivery.value || (flyout.plan.value && $slots.plan)"
     role="complementary"
-    :aria-label="flyout.ref.value ? `Task ${flyout.ref.value}` : flyout.epic.value ? 'Task' : 'Plan'"
+    :aria-label="flyout.ref.value ? `Task ${flyout.ref.value}` : flyout.delivery.value ? 'Task' : 'Plan'"
     class="relative flex h-full max-w-[calc(100%-20rem)] shrink-0 flex-col border-s border-border bg-background max-[1100px]:h-1/2 max-[1100px]:w-full max-[1100px]:max-w-full max-[1100px]:border-s-0 max-[1100px]:border-t min-[1101px]:w-(--flyout-width)"
     :style="{ '--flyout-width': `${width}px` }"
   >
@@ -60,9 +60,9 @@ function onKey(event: KeyboardEvent) {
       mode="flyout"
       @close="flyout.close()"
     />
-    <AsyncEpicDetail
-      v-else-if="flyout.epic.value"
-      :epic-id="flyout.epic.value"
+    <AsyncDeliveryDetail
+      v-else-if="flyout.delivery.value"
+      :parent-id="flyout.delivery.value"
       mode="flyout"
       @close="flyout.close()"
     />

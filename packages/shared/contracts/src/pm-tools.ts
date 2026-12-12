@@ -2,10 +2,10 @@ import { AGENT_ROLES, INBOX_ACTIONS, RESOLVE_TARGETS, RUN_STATES, TASK_STATUSES 
 import { z } from 'zod'
 import { agentRuntime } from './agent-runtimes.ts'
 import { createAgentInput, patchAgentInput, runMessageInput } from './agents.ts'
-import { patchEpicInput } from './epics.ts'
+import { patchDeliveryInput } from './deliveries.ts'
 import { createProjectInput, patchProjectInput } from './projects.ts'
 import { createTaskInput, humanTransitionInput, patchTaskInput } from './tasks.ts'
-import { wireReviewModeInput } from './wire-compat.ts'
+import { reviewModeInput } from './review-mode.ts'
 
 // What every agent tool declares. `pm` offers a tool to the PM, and
 // `projectScoped` gives the PM's call the optional `project` input: every other
@@ -51,14 +51,11 @@ export const askQuestionInput = z.object({
 export const listTasksInput = z.object({
   status: z.union([z.enum(TASK_STATUSES), z.array(z.enum(TASK_STATUSES)).min(1)]).optional().describe('Only tasks in this status, or in any of these. Naming merged returns Merged tasks without includeMerged.'),
   parent: z.string().trim().min(1).optional().describe('Only the subtasks of this task, by its ref'),
-  // Runners from before parent tasks (D31)
-  epic: z.string().trim().min(1).optional(),
   query: z.string().trim().min(1).optional().describe('Only tasks whose ref or title contains this, ignoring case'),
   includeMerged: z.boolean().default(false).describe('Also return Merged tasks; they are left out by default')
 })
 
-// `parentId` and `parent` are what the PM sees; see wire-compat.ts
-const parentFields = { ...patchEpicInput.omit({ description: true, reviewMode: true }).shape, reviewMode: wireReviewModeInput }
+const parentFields = { ...patchDeliveryInput.omit({ description: true, reviewMode: true }).shape, reviewMode: reviewModeInput }
 function without<T extends object, K extends keyof T>(shape: T, key: K): Omit<T, K> {
   const fields = { ...shape }
   delete fields[key]
@@ -66,12 +63,12 @@ function without<T extends object, K extends keyof T>(shape: T, key: K): Omit<T,
 }
 // The PM writes the implementation plan as markdown; the server stores rich text
 const implementationPlan = z.string().trim().nullable().optional().describe('Markdown for the agent that builds it: approach, file pointers, edge cases and test notes. Keep the description to a short summary for people; an empty string or null clears the plan')
-function taskFields<T extends { epicId: unknown, implementationPlan: unknown }>(shape: T) {
-  return { ...without(shape, 'epicId'), implementationPlan, parentId: z.uuid().nullable().optional() }
+function taskFields<T extends { parentId: unknown, implementationPlan: unknown }>(shape: T) {
+  return { ...without(shape, 'parentId'), implementationPlan, parentId: z.uuid().nullable().optional() }
 }
 
-function projectFields<T extends { epicReviewModeDefault: unknown }>(shape: T) {
-  return { ...without(shape, 'epicReviewModeDefault'), defaultReviewMode: wireReviewModeInput }
+function projectFields<T extends { defaultReviewMode: unknown }>(shape: T) {
+  return { ...without(shape, 'defaultReviewMode'), defaultReviewMode: reviewModeInput }
 }
 
 // `confirmRequired` is shared, authoritative policy: the runner's definition

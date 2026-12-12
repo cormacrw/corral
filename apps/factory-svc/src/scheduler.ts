@@ -3,9 +3,9 @@ import { errorText } from '@corral/core'
 import { schema, type Database, type AgentRow } from '@corral/db'
 import { and, asc, desc, eq, inArray, isNotNull, ne } from 'drizzle-orm'
 import { claimable, claimNextTask, type BatchPlace, type Claim } from './claim.ts'
-import type { EpicFixes } from './epic-fix-runs.ts'
-import type { EpicPullRequests } from './epic-prs.ts'
-import type { EpicReviewRuns } from './epic-review-runs.ts'
+import type { DeliveryFixes } from './delivery-fix-runs.ts'
+import type { DeliveryPullRequests } from './delivery-prs.ts'
+import type { DeliveryReviewRuns } from './delivery-review-runs.ts'
 import type { GitHubClient } from './github.ts'
 import type { Placement } from './placement.ts'
 import type { RecoveryPass } from './recovery-pass.ts'
@@ -19,7 +19,7 @@ import { STOP } from './run-stops.ts'
 import { RunnerDisconnected, type RunnerHub } from './runner-hub.ts'
 import { ApiFailure } from './errors.ts'
 import { GitHubError, isTransient } from './github.ts'
-import { EpicBranchError } from './task-base.ts'
+import { DeliveryBranchError } from './task-base.ts'
 
 const { agents, projects, runs, tasks } = schema
 
@@ -35,16 +35,16 @@ interface SchedulerDeps {
   ending: Pick<RunEnding, 'endRun' | 'failRun' | 'publish'>
   placement: Placement
   jobs: Pick<RunJobs, 'developerJob' | 'designerJob' | 'reviewerJob' | 'previousAuthorRun'>
-  epicPrs: Pick<EpicPullRequests, 'reconcile' | 'publish'>
-  epicReviews: Pick<EpicReviewRuns, 'claim' | 'addCiResult'>
-  fixes: Pick<EpicFixes, 'claim' | 'job'>
+  deliveryPrs: Pick<DeliveryPullRequests, 'reconcile' | 'publish'>
+  deliveryReviews: Pick<DeliveryReviewRuns, 'claim' | 'addCiResult' | 'refreshCi'>
+  fixes: Pick<DeliveryFixes, 'claim' | 'job'>
   recovery: Pick<RecoveryPass, 'run'>
 }
 
 // Whether a run that couldn't start was let down by GitHub or a runner, which
 // says nothing about its work. Anything else is the run's own failure.
 function notStartedYet(error: unknown): boolean {
-  if (error instanceof EpicBranchError || error instanceof GitHubError) return isTransient(error)
+  if (error instanceof DeliveryBranchError || error instanceof GitHubError) return isTransient(error)
   return error instanceof RunnerDisconnected || (error instanceof ApiFailure && error.body.code === 'runner_offline')
 }
 
@@ -113,7 +113,7 @@ export class Scheduler {
     await this.#d.recovery.run()
     if (!runner.online) return
     if (gate.updating) return
-    await this.#d.epicPrs.reconcile()
+    await this.#d.deliveryPrs.reconcile()
     if (gate.halted) return
     const workers = await db.select().from(agents).where(ne(agents.role, 'pm')).orderBy(asc(agents.createdAt))
     // Tasks whose run couldn't start wait for the next pass rather than
@@ -136,9 +136,10 @@ export class Scheduler {
     // choosing per interval, counted from its last run however that one
     // started. Tasks an event is about start regardless.
     if (agent.role === 'reviewer' && (agent.wakeIntervalSeconds === null || await this.#awake(agent))) {
-      const claimEpic = () => placement.exclusive(() => this.#d.epicReviews.claim(agent.id, tx => placement.pickRunner(tx, 'reviewer', agent.runtime)))
-      for (let job = await claimEpic(); job; job = await claimEpic()) {
-        if (!await this.#assignEpicReview(job)) break
+      await this.#d.deliveryReviews.refreshCi()
+      const claimDelivery = () => placement.exclusive(() => this.#d.deliveryReviews.claim(agent.id, tx => placement.pickRunner(tx, 'reviewer', agent.runtime)))
+      for (let job = await claimDelivery(); job; job = await claimDelivery()) {
+        if (!await this.#assignDeliveryReview(job)) break
         if (this.#d.gate.halted) return
         if (agent.wakeIntervalSeconds !== null) break
       }
@@ -192,16 +193,16 @@ export class Scheduler {
     return !last || this.#d.now().getTime() - last.queuedAt.getTime() >= agent.wakeIntervalSeconds! * 1000
   }
 
-  async #assignEpicReview(job: Awaited<ReturnType<EpicReviewRuns['claim']>> & object): Promise<boolean> {
+  async #assignDeliveryReview(job: Awaited<ReturnType<DeliveryReviewRuns['claim']>> & object): Promise<boolean> {
     const { db, placement } = this.#d
     const ctx = await this.#d.runs.load(job.runId)
     if (!ctx) return false
     await placement.recordRunner(db, job.runId, ctx.run.runnerId)
     try {
-      const fullJob = await this.#d.epicReviews.addCiResult(job, ctx.project!.requiredChecks)
+      const fullJob = await this.#d.deliveryReviews.addCiResult(job, ctx.project!.requiredChecks)
       return await placement.dispatch(ctx, fullJob, STOP.runnerOffline)
     } catch (error) {
-      console.error(`Assigning epic review run ${job.runId} failed`, error)
+      console.error(`Assigning delivery review run ${job.runId} failed`, error)
       if (notStartedYet(error)) await this.#d.ending.endRun(ctx, { state: 'interrupted', error: errorText(error) })
       else await this.#d.ending.failRun(ctx, errorText(error))
       await this.#d.ending.publish(ctx)
@@ -209,8 +210,8 @@ export class Scheduler {
     }
   }
 
-  // A developer run on an epic (D29). If it can't start for a reason that says
-  // nothing about the fix, the epic waits for a later pass, as a task does.
+  // A developer run on a delivery (D29). If it can't start for a reason that says
+  // nothing about the fix, the delivery waits for a later pass, as a task does.
   // Otherwise it fails with the cause, counting towards the fix's bound, rather
   // than pinning its agent until the lease expires.
   async #assignFix(runId: string, skip: string[]): Promise<void> {
@@ -218,23 +219,23 @@ export class Scheduler {
     const ctx = await this.#d.runs.load(runId)
     if (!ctx) return
     await this.#d.placement.recordRunner(db, runId, ctx.run.runnerId)
-    const epicId = ctx.run.epicId!
+    const parentId = ctx.run.parentId!
     try {
-      if (await this.#d.placement.dispatch(ctx, await this.#d.fixes.job(ctx), STOP.runnerOffline)) this.#assignRetry.clear(epicId)
+      if (await this.#d.placement.dispatch(ctx, await this.#d.fixes.job(ctx), STOP.runnerOffline)) this.#assignRetry.clear(parentId)
       else {
-        this.#assignRetry.later(epicId)
-        skip.push(epicId)
+        this.#assignRetry.later(parentId)
+        skip.push(parentId)
       }
     } catch (error) {
       console.error(`Assigning run ${runId} failed`, error)
-      skip.push(epicId)
+      skip.push(parentId)
       if (notStartedYet(error)) {
-        this.#assignRetry.later(epicId)
+        this.#assignRetry.later(parentId)
         await this.#d.ending.endRun(ctx, { state: 'interrupted', error: STOP.fixNotStarted })
       } else await this.#d.ending.failRun(ctx, errorText(error))
       await this.#d.ending.publish(ctx)
     }
-    await this.#d.epicPrs.publish(epicId)
+    await this.#d.deliveryPrs.publish(parentId)
   }
 
   // Whether the run was handed to the runner

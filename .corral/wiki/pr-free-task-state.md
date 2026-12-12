@@ -65,9 +65,9 @@ merge. Approval or pending integration never means done.
 `applyTransition` clears the in-memory flag for a PR-free task (core
 `humanReviewFlag`), so
 `review_approved` always lands in Ready to merge; the row keeps `humanReview`
-and the criteria keep `checkedByHuman`. `humanObligations` in `epic-review.ts` turns
+and the criteria keep `checkedByHuman`. `humanObligations` in `delivery-review.ts` turns
 those into the task approval's obligations, for PR-free tasks only. The Inbox gets
-them as `humanReview` and `humanChecks` on each `EpicReviewTask`. Approve must send
+them as `humanReview` and `humanChecks` on each `DeliveryReviewTask`. Approve must send
 `confirmedCriteria` and `confirmedTasks` covering the board read under the task
 lock, or it's a 409 `human_checks_unconfirmed`, and the audit entry records them.
 `met` stays null: confirming is the human's approval, not a verdict.
@@ -85,7 +85,7 @@ never touched. Any available runner gets these jobs (`RunnerHub.jobRunner`): one
 that's online, not draining and on the server's tool contract.
 
 Each task has at most one active operation, enforced by the partial unique index
-`task_integration_one_active_per_epic`, and tasks go oldest first. Each tick
+`task_integration_one_active_per_delivery`, and tasks go oldest first. Each tick
 rebuilds the position from the journal and the remote, so a restart loses nothing:
 
 1. `pending`: the operation is written with the task's head it expects and a new
@@ -115,7 +115,7 @@ first, so a retry after a lost answer, or a stale push landing behind a newer
 operation, records the commit that's there instead of adding another. It survives
 the task's branch being rebased, which a SHA wouldn't.
 
-A moved branch ends the operation (`The epic branch moved`) and the next takes a
+A moved branch ends the operation (`The task's branch moved`) and the next takes a
 fresh head, up to five per pass. A conflict ends it and starts a D24 rebase-only
 round: the developer reports `commit_submitted`, which is a new submission, and the
 rebase review carries approval over. A clean three-way onto a moved task is a
@@ -146,14 +146,14 @@ sent. An operation left `running` resumes through reconcile on the next pass, wh
 re-enters the gate with the same candidate.
 
 Dependents: `claim.ts` treats a dependency on a build task in another task as met
-only when that task is done, and `publishEpicDependents` wakes those tasks when the
+only when that task is done, and `publishDeliveryDependents` wakes those tasks when the
 task's PR merges. Same-task dependents wake on Merged through `publishDependents`.
 
 ## Wait reasons and activity (COR-356)
 
-`holdsAcrossEpics` in `delivery-sql.ts` shares the claim rule with task
+`holdsAcrossDeliveries` in `delivery-sql.ts` shares the claim rule with task
 serialization. A Merged task/bug dependency in another unfinished task adds that
-task to `Task.waitingOnEpics`, including for standalone dependents. Same-task
+task to `Task.waitingOnDeliveries`, including for standalone dependents. Same-task
 dependencies, spikes, deleted tasks and finished tasks with subtasks do not add a wait. An
 unmerged dependency keeps its task-level wait reason. Task names are deduplicated
 with explicit task dependencies. Board notes, task properties and the overview

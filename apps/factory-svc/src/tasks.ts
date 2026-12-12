@@ -33,9 +33,9 @@ import { isDeepStrictEqual } from 'node:util'
 import { appendAudit, auditEvent } from './audit.ts'
 import { addComment, addCommentWithTransition } from './comments.ts'
 import { sendBackDesignVersion } from './designs.ts'
-import { invalidateEpicReview, type InvalidatedEpics } from './epic-review-state.ts'
+import { invalidateDeliveryReview, type InvalidatedDeliveries } from './delivery-review-state.ts'
 import { ApiFailure } from './errors.ts'
-import { checkParentCycles, createDelivery, deliveredAt, ensureParent, isParent, parentDeletion, promoteToParent, promotionRefusal, refuseOnParent, syncDeliveryContent } from './parents.ts'
+import { checkParentCycles, createDelivery, deliveredAt, ensureParent, isParent, parentDeletion, promoteToParent, promotionRefusal, refuseOnParent } from './parents.ts'
 import { handDraftToSubtask, joinDraftPlan } from './plan-items.ts'
 import { allocateTaskNumber } from './projects.ts'
 import { lockTask, toTaskState } from './task-rows.ts'
@@ -43,11 +43,11 @@ import { lockTask, toTaskState } from './task-rows.ts'
 // Every write to a task: creating, editing, moving it through D10's statuses
 // and deleting it
 
-const { acceptanceCriteria, epics, projects, taskDependencies, tasks } = schema
+const { acceptanceCriteria, deliveries, projects, taskDependencies, tasks } = schema
 
-async function checkEpic(tx: Executor, project: ProjectRow, epicId: string): Promise<void> {
-  const [epic] = await tx.select({ id: epics.id }).from(epics).where(and(eq(epics.id, epicId), eq(epics.projectId, project.id)))
-  if (!epic) throw new ApiFailure(400, { code: 'invalid_input', issues: [{ path: ['epicId'], message: 'Unknown task' }] })
+async function checkDelivery(tx: Executor, project: ProjectRow, parentId: string): Promise<void> {
+  const [delivery] = await tx.select({ id: deliveries.id }).from(deliveries).where(and(eq(deliveries.id, parentId), eq(deliveries.projectId, project.id)))
+  if (!delivery) throw new ApiFailure(400, { code: 'invalid_input', issues: [{ path: ['parentId'], message: 'Unknown task' }] })
 }
 
 // The live tasks these numbers name, or the refusal naming those that don't exist
@@ -61,34 +61,35 @@ async function findDependencies(tx: Executor, project: ProjectRow, numbers: numb
   if (unknown.length > 0) {
     throw new ApiFailure(400, { code: 'invalid_dependencies', problems: unknown.map(n => ({ code: 'unknown_dependency', dependsOn: taskRef(project.prefix, n) })) })
   }
-  return found
+  // Matched by number, so every one has one
+  return found.map(d => ({ id: d.id, number: d.number! }))
 }
 
 // New tasks start in Backlog, or as Drafts for the PM's plans (D10).
 // Returns the new task's ID.
-export async function createTask(db: Executor, project: ProjectRow, rawInput: CreateTaskInput, actor: Actor, options: { draft?: boolean, invalidatedEpics?: InvalidatedEpics } = {}): Promise<string> {
+export async function createTask(db: Executor, project: ProjectRow, rawInput: CreateTaskInput, actor: Actor, options: { draft?: boolean, invalidatedDeliveries?: InvalidatedDeliveries } = {}): Promise<string> {
   const input = createTaskInput.parse(rawInput)
   const created = createTaskState(actor, requiresHumanReview(input.type, input.humanReview ?? project.humanReviewDefault), options.draft, input.type)
-  return insertTask(db, project, input, created, actor, { invalidatedEpics: options.invalidatedEpics })
+  return insertTask(db, project, input, created, actor, { invalidatedDeliveries: options.invalidatedDeliveries })
 }
 
 // A human's change request on a task's PR: new work with its own criteria,
 // Ready at once (D27, D29)
-export async function createFixTask(db: Executor, project: ProjectRow, epicId: string, feedback: string, actor: Actor, options: { invalidatedEpics?: InvalidatedEpics } = {}): Promise<string> {
-  const input = createTaskInput.parse({ type: 'task', title: feedbackFixTitle(feedback), description: markdownToRichText(feedback), epicId, acceptanceCriteria: feedbackPoints(feedback) })
-  return insertTask(db, project, input, createFixTaskState(input.humanReview ?? project.humanReviewDefault, input.type), actor, { kind: 'fix', invalidatedEpics: options.invalidatedEpics })
+export async function createFixTask(db: Executor, project: ProjectRow, parentId: string, feedback: string, actor: Actor, options: { invalidatedDeliveries?: InvalidatedDeliveries } = {}): Promise<string> {
+  const input = createTaskInput.parse({ type: 'task', title: feedbackFixTitle(feedback), description: markdownToRichText(feedback), parentId, acceptanceCriteria: feedbackPoints(feedback) })
+  return insertTask(db, project, input, createFixTaskState(input.humanReview ?? project.humanReviewDefault, input.type), actor, { kind: 'fix', invalidatedDeliveries: options.invalidatedDeliveries })
 }
 
-async function insertTask(db: Executor, project: ProjectRow, input: ReturnType<typeof createTaskInput.parse>, created: TransitionResult, actor: Actor, options: { kind?: TaskKind, invalidatedEpics?: InvalidatedEpics | undefined }): Promise<string> {
+async function insertTask(db: Executor, project: ProjectRow, input: ReturnType<typeof createTaskInput.parse>, created: TransitionResult, actor: Actor, options: { kind?: TaskKind, invalidatedDeliveries?: InvalidatedDeliveries | undefined }): Promise<string> {
   if (!created.ok) throw new ApiFailure(409, { code: 'transition_rejected', reason: created.error })
   return db.transaction(async (tx) => {
     const number = await allocateTaskNumber(tx, project.id)
-    if (input.epicId) await checkEpic(tx, project, input.epicId)
+    if (input.parentId) await checkDelivery(tx, project, input.parentId)
     // A brand-new task has no dependents, so it can't close a cycle; it can
     // only point at tasks that don't exist
     const dependencies = await findDependencies(tx, project, input.dependsOn)
     const state = created.task
-    if (isOnBoard(state.status)) await invalidateEpicReview(tx, input.epicId ?? null, options.invalidatedEpics)
+    if (isOnBoard(state.status)) await invalidateDeliveryReview(tx, input.parentId ?? null, options.invalidatedDeliveries)
     const [row] = await tx.insert(tasks).values({
       projectId: project.id,
       number,
@@ -98,7 +99,7 @@ async function insertTask(db: Executor, project: ProjectRow, input: ReturnType<t
       type: input.type,
       kind: options.kind,
       priority: input.priority,
-      epicId: input.epicId,
+      parentId: input.parentId,
       status: state.status,
       humanReview: state.humanReview,
       createdBy: actor
@@ -113,33 +114,32 @@ async function insertTask(db: Executor, project: ProjectRow, input: ReturnType<t
     if (dependencies.length > 0) {
       await tx.insert(taskDependencies).values(dependencies.map(d => ({ projectId: project.id, taskId, dependsOnId: d.id })))
     }
-    await appendAudit(tx, { projectId: project.id, taskId, actor }, auditEvent('task.created', { number: row!.number }))
-    if (input.epicId) await ensureParent(tx, input.epicId, actor)
-    if (input.epicId && dependencies.length > 0) await checkParentCycles(tx, project)
+    await appendAudit(tx, { projectId: project.id, taskId, actor }, auditEvent('task.created', { number: row!.number! }))
+    if (input.parentId) await ensureParent(tx, input.parentId, actor)
+    if (input.parentId && dependencies.length > 0) await checkParentCycles(tx, project)
     return taskId
   })
 }
 
 // Adds a sub-task, making a parent of the task if it isn't one yet
-export async function addSubtask(db: Executor, project: ProjectRow, taskId: string, input: CreateTaskInput, actor: Actor, options: { invalidatedEpics?: InvalidatedEpics } = {}): Promise<string> {
+export async function addSubtask(db: Executor, project: ProjectRow, taskId: string, input: CreateTaskInput, actor: Actor, options: { invalidatedDeliveries?: InvalidatedDeliveries } = {}): Promise<string> {
   return db.transaction(async (tx) => {
     const { task } = await lockTask(tx, taskId)
     if (isParent(task)) {
-      const [delivery] = await tx.select().from(epics).where(eq(epics.taskId, taskId))
+      const [delivery] = await tx.select().from(deliveries).where(eq(deliveries.id, taskId))
       if (deliveredAt(delivery!)) throw new ApiFailure(409, { code: 'invalid_input', issues: [{ message: 'This task has delivered. Add a separate follow-up task instead.' }] })
-      const live = await tx.select({ id: tasks.id, status: tasks.status }).from(tasks).where(and(eq(tasks.epicId, delivery!.id), isNull(tasks.deletedAt)))
-      const subId = await createTask(tx, project, { ...input, epicId: delivery!.id }, actor, options)
+      const live = await tx.select({ id: tasks.id, status: tasks.status }).from(tasks).where(and(eq(tasks.parentId, delivery!.id), isNull(tasks.deletedAt)))
+      const subId = await createTask(tx, project, { ...input, parentId: delivery!.id }, actor, options)
       const drafted = live[0] && live.every(t => t.status === 'draft')
       if (drafted && await joinDraftPlan(tx, delivery!.id, subId, live[0]!.id)) await tx.update(tasks).set({ status: 'draft' }).where(eq(tasks.id, subId))
       return subId
     }
     const refusal = await promotionRefusal(tx, task)
     if (refusal) throw new ApiFailure(409, { code: 'invalid_input', issues: [{ message: refusal }] })
-    const [claimed] = await tx.select({ id: epics.id }).from(epics).where(eq(epics.taskId, taskId))
-    if (claimed) throw new ApiFailure(409, { code: 'invalid_input', issues: [{ message: 'A plan waiting for approval already gives this task subtasks.' }] })
+    if (task.deliveryReviewMode !== null) throw new ApiFailure(409, { code: 'invalid_input', issues: [{ message: 'A plan waiting for approval already gives this task subtasks.' }] })
     const deliveryId = await createDelivery(tx, project, { taskId, title: task.title, description: richTextToMarkdown(task.description), priority: task.priority }, actor)
     // Ready needs a description, and the work it describes moves to this sub-task
-    const subId = await createTask(tx, project, { ...input, description: input.description ?? task.description as CreateTaskInput['description'], implementationPlan: input.implementationPlan ?? task.implementationPlan as CreateTaskInput['implementationPlan'], epicId: deliveryId }, actor, options)
+    const subId = await createTask(tx, project, { ...input, description: input.description ?? task.description as CreateTaskInput['description'], implementationPlan: input.implementationPlan ?? task.implementationPlan as CreateTaskInput['implementationPlan'], parentId: deliveryId }, actor, options)
     await promoteToParent(tx, project, task, subId, actor)
     if (task.status === 'draft') {
       await tx.update(tasks).set({ status: 'draft' }).where(eq(tasks.id, subId))
@@ -155,10 +155,10 @@ export async function addSubtask(db: Executor, project: ProjectRow, taskId: stri
 // A pinned `comment` is the human's answer: it stands or falls with the
 // transition, stamped with the transaction's time like the audit entry, which
 // is how the Inbox finds it again.
-export async function transitionTask(db: Executor, taskId: string, input: HumanTransitionInput, actor: Actor, options: { comment?: string | undefined, invalidatedEpics?: InvalidatedEpics } = {}): Promise<void> {
+export async function transitionTask(db: Executor, taskId: string, input: HumanTransitionInput, actor: Actor, options: { comment?: string | undefined, invalidatedDeliveries?: InvalidatedDeliveries } = {}): Promise<void> {
   await db.transaction(async (tx) => {
     const { task, project } = await lockTask(tx, taskId)
-    await applyTransition(tx, task, project, await humanEvent(tx, task, input), actor, { event: input }, options.invalidatedEpics)
+    await applyTransition(tx, task, project, await humanEvent(tx, task, input), actor, { event: input }, options.invalidatedDeliveries)
     if (options.comment) await addCommentWithTransition(tx, taskId, { body: options.comment, pinned: true }, actor)
   })
 }
@@ -183,7 +183,7 @@ export async function applyTransition(
   event: TaskEvent,
   actor: Actor,
   detail: TransitionDetail,
-  invalidatedEpics?: InvalidatedEpics
+  invalidatedDeliveries?: InvalidatedDeliveries
 ): Promise<TaskState> {
   const state = toTaskState(task)
   if (event.type === 'review_approved') {
@@ -191,8 +191,8 @@ export async function applyTransition(
       .where(and(eq(acceptanceCriteria.taskId, task.id), eq(acceptanceCriteria.checkedByHuman, true))).limit(1)
     if (humanCriteria.length) state.humanReview = true
   }
-  // PR-free epic work integrates on agent approval: its flag and human checks
-  // become obligations of the epic's human approval, and the row keeps them
+  // PR-free delivery work integrates on agent approval: its flag and human checks
+  // become obligations of the delivery's human approval, and the row keeps them
   state.humanReview = humanReviewFlag({ ...task, humanReview: state.humanReview })
   const result = transition(state, event, actor, {
     reviewRoundCap: project.reviewRoundCap,
@@ -202,7 +202,7 @@ export async function applyTransition(
 
   const next = result.task
   if (!isOnBoard(task.status) && isOnBoard(next.status)) {
-    await invalidateEpicReview(tx, task.epicId, invalidatedEpics)
+    await invalidateDeliveryReview(tx, task.parentId, invalidatedDeliveries)
   }
   await tx.update(tasks).set({
     status: next.status,
@@ -245,15 +245,15 @@ export interface TaskContentEdit {
 // evidence and verdicts) when passed back with the same ID. `check` refuses
 // the edit once the task is locked, and `paused` pauses or resumes claims on
 // it in the same write.
-export async function patchTask(db: Executor, project: ProjectRow, taskId: string, input: PatchTaskInput, actor: Actor, options: { invalidatedEpics?: InvalidatedEpics | undefined, check?: ((task: TaskRow) => void) | undefined, paused?: boolean | undefined, now?: Date } = {}): Promise<TaskContentEdit | null> {
-  const { invalidatedEpics } = options
+export async function patchTask(db: Executor, project: ProjectRow, taskId: string, input: PatchTaskInput, actor: Actor, options: { invalidatedDeliveries?: InvalidatedDeliveries | undefined, check?: ((task: TaskRow) => void) | undefined, paused?: boolean | undefined, now?: Date } = {}): Promise<TaskContentEdit | null> {
+  const { invalidatedDeliveries } = options
   return db.transaction(async (tx) => {
-    // Serializes dependency and epic-membership edits, so concurrent patches
+    // Serializes dependency and delivery-membership edits, so concurrent patches
     // can't each pass the cycle check against the old graph or deadlock with
     // ensureParent. Taken before the task, the order createTask needs. FOR UPDATE
     // here would deadlock with any transaction holding the task, as its audit
     // insert takes KEY SHARE on the project.
-    if (input.dependsOn !== undefined || input.epicId !== undefined) {
+    if (input.dependsOn !== undefined || input.parentId !== undefined) {
       await tx.select({ id: projects.id }).from(projects).where(eq(projects.id, project.id)).for('no key update')
     }
     const { task } = await lockTask(tx, taskId)
@@ -262,25 +262,25 @@ export async function patchTask(db: Executor, project: ProjectRow, taskId: strin
     if (task.status === 'merged') throw new ApiFailure(409, { code: 'conflict', constraint: 'task_merged' })
     if (input.acceptanceCriteria) refuseOnParent(task, 'criteria')
     if (input.dependsOn) refuseOnParent(task, 'dependencies')
-    if (input.type !== undefined || input.epicId !== undefined || input.humanReview !== undefined) refuseOnParent(task, 'delivery')
+    if (input.type !== undefined || input.parentId !== undefined || input.humanReview !== undefined) refuseOnParent(task, 'delivery')
     if (input.type && !canChangeType(task, input.type)) throw new ApiFailure(409, { code: 'conflict', constraint: 'task_type_locked' })
-    // D27: PM metadata edits must not remove the work that locks epic review mode.
-    if (isViaPm(actor) && input.epicId !== undefined && input.epicId !== task.epicId && (task.prNumber !== null || isPrFree(task))) {
-      throw new ApiFailure(409, { code: 'conflict', constraint: 'task_epic_locked' })
+    // D27: PM metadata edits must not remove the work that locks delivery review mode.
+    if (isViaPm(actor) && input.parentId !== undefined && input.parentId !== task.parentId && (task.prNumber !== null || isPrFree(task))) {
+      throw new ApiFailure(409, { code: 'conflict', constraint: 'task_delivery_locked' })
     }
     const { acceptanceCriteria: criteriaInput, dependsOn, ...fields } = input
     // D20: a design task's flag can't be turned off, by the human or a plan
     if ((fields.type ?? task.type) === 'design') fields.humanReview = true
-    if (fields.epicId) await checkEpic(tx, project, fields.epicId)
-    // A selected task's submissions target this epic's branch and it can't take another path
-    if (isPrFree(task) && ((fields.epicId !== undefined && fields.epicId !== task.epicId) || (fields.type !== undefined && fields.type !== task.type))) {
+    if (fields.parentId) await checkDelivery(tx, project, fields.parentId)
+    // A selected task's submissions target this delivery's branch and it can't take another path
+    if (isPrFree(task) && ((fields.parentId !== undefined && fields.parentId !== task.parentId) || (fields.type !== undefined && fields.type !== task.type))) {
       throw new ApiFailure(409, { code: 'invalid_input', issues: [{ message: 'A subtask submitting commits to the task\'s branch can\'t change membership or type' }] })
     }
     const descriptionChanged = fields.description !== undefined && !isDeepStrictEqual(fields.description, task.description)
     let criteriaChange: TaskContentEdit['criteria'] = null
-    if (fields.epicId !== undefined && fields.epicId !== task.epicId && isOnBoard(task.status)) {
-      for (const epicId of [task.epicId, fields.epicId]) {
-        await invalidateEpicReview(tx, epicId, invalidatedEpics)
+    if (fields.parentId !== undefined && fields.parentId !== task.parentId && isOnBoard(task.status)) {
+      for (const parentId of [task.parentId, fields.parentId]) {
+        await invalidateDeliveryReview(tx, parentId, invalidatedDeliveries)
       }
     }
     let currentTask = task
@@ -288,9 +288,8 @@ export async function patchTask(db: Executor, project: ProjectRow, taskId: strin
       const [updated] = await tx.update(tasks).set({ ...fields, updatedAt: new Date() }).where(eq(tasks.id, taskId)).returning()
       if (updated) currentTask = updated
     }
-    await syncDeliveryContent(tx, currentTask, fields)
-    if (fields.epicId) {
-      await ensureParent(tx, fields.epicId, actor)
+    if (fields.parentId) {
+      await ensureParent(tx, fields.parentId, actor)
       await checkParentCycles(tx, project)
     }
     let newHumanCheck = false
@@ -323,7 +322,7 @@ export async function patchTask(db: Executor, project: ProjectRow, taskId: strin
       // Without it the merge gate would wait for evidence nothing will produce.
       await applyTransition(tx, currentTask, project, { type: 'human_request_changes' }, actor, { event: { type: 'human_request_changes' } })
       await addComment(tx, taskId, { body: `A criterion that needs evidence was added after approval. Attach evidence for it, then report ${isPrFree(currentTask) ? 'commit_submitted' : 'pr_updated'}.`, pinned: true }, SERVER_ACTOR)
-    // A PR-free task's new check goes to the epic review instead
+    // A PR-free task's new check goes to the delivery review instead
     } else if (currentTask.status === 'ready_to_merge' && newHumanCheck && !isPrFree(currentTask)) {
       await applyTransition(tx, currentTask, project, { type: 'require_human_check' }, SERVER_ACTOR, { event: 'require_human_check' })
     }
@@ -383,8 +382,7 @@ export async function deleteTaskRows(db: Executor, taskId: string, actor: Actor,
       if (!transition(toTaskState(dependent), { type: 'block', reason: DEPENDENCY_DELETED_REASON }, SERVER_ACTOR).ok) continue
       await applyTransition(tx, dependent, project, { type: 'block', reason: DEPENDENCY_DELETED_REASON }, SERVER_ACTOR, { event: 'dependency_deleted', dependency: taskRef(project.prefix, task.number) })
     }
-    await appendAudit(tx, { projectId: project.id, taskId, actor }, auditEvent('task.deleted', { mode, number: task.number, title: task.title, reason }))
-    await parent?.release()
+    await appendAudit(tx, { projectId: project.id, taskId, actor }, auditEvent('task.deleted', { mode, number: task.number!, title: task.title, reason }))
     if (mode === 'hard') await tx.delete(tasks).where(eq(tasks.id, taskId))
     // No run keeps a lease on a hidden task: it would pass every fence
     else await tx.update(tasks).set({ deletedAt: new Date(), updatedAt: new Date(), leaseRunId: null, leaseRole: null, leaseExpiresAt: null, leaseHeartbeatAt: null }).where(eq(tasks.id, taskId))

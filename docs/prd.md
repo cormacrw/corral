@@ -1,6 +1,6 @@
 # Corral — MVP Product Requirements Document
 
-> **D31:** where this document says task, read task with subtasks. A task is the only work item a human sees, and `epics` is a task's delivery record.
+> **D31:** where this document says task, read task with subtasks. A task is the only work item a human sees, and a parent task's row carries its delivery (the task's branch and PR).
 
 > **For agents:** This is the PRD as written. Decisions made afterwards are in [decisions.md](decisions.md) and **override this document** where they conflict. Most importantly, the POC is local-only (D1) and uses the user's own locally authenticated agent CLI (D2).
 
@@ -125,7 +125,7 @@ Fields:
 
 ### 4.2 Task with subtasks
 
-> **D31:** written as "Epic". A task with subtasks is an ordinary task row with status `parent`; its delivery record (branch, PR, review mode) is internally an `epic`.
+> **D31:** a task with subtasks is an ordinary task row with status `parent`; its subtasks point at it through `parent_id`, and its own row carries its delivery (branch, PR, review mode).
 
 A task with subtasks groups related subtasks around a feature or product outcome.
 

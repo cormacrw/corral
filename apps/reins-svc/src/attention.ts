@@ -4,7 +4,7 @@ import { and, count, eq, inArray, isNull, ne } from 'drizzle-orm'
 import { ensureAgent } from './agent.ts'
 import { conversationStates, type ConversationAttention } from './state.ts'
 
-const { conversations, planEpics, planTasks, projects } = schema
+const { conversations, planDeliveries, planTasks, projects } = schema
 
 // Only open conversations waiting on a human decision belong in the Inbox: a
 // question, a plan needing approval or a turn that failed with nothing left
@@ -22,10 +22,10 @@ export async function attention(db: Executor): Promise<PlanThreadItem[]> {
   if (waiting.length === 0) return []
   const planIds = waiting.flatMap(w => w.attention.status === 'needs_approval' ? [w.attention.plan.id] : [])
   // Factory's plan items, read from the same database (D35)
-  const [agent, epicCounts, taskCounts] = await Promise.all([
+  const [agent, deliveryCounts, taskCounts] = await Promise.all([
     ensureAgent(db),
     planIds.length > 0
-      ? db.select({ planId: planEpics.planId, count: count(planEpics.epicId) }).from(planEpics).where(inArray(planEpics.planId, planIds)).groupBy(planEpics.planId)
+      ? db.select({ planId: planDeliveries.planId, count: count(planDeliveries.parentId) }).from(planDeliveries).where(inArray(planDeliveries.planId, planIds)).groupBy(planDeliveries.planId)
       : [],
     // Tasks dropped in a revision keep a 'removed' row and aren't part of the plan
     planIds.length > 0
@@ -33,10 +33,10 @@ export async function attention(db: Executor): Promise<PlanThreadItem[]> {
       : []
   ])
   const sender = { name: agent.name, role: 'pm' as const }
-  const epicsOf = new Map(epicCounts.map(e => [e.planId, e.count]))
+  const deliveriesOf = new Map(deliveryCounts.map(e => [e.planId, e.count]))
   const tasksOf = new Map(taskCounts.map(t => [t.planId, t.count]))
   return waiting.map(({ session, attention, project }) => {
-    const { since, ...state } = threadAttention(attention as Exclude<ConversationAttention, { status: 'none' }>, epicsOf, tasksOf)
+    const { since, ...state } = threadAttention(attention as Exclude<ConversationAttention, { status: 'none' }>, deliveriesOf, tasksOf)
     return {
       ...state,
       id: session.id,
@@ -64,7 +64,7 @@ function thumbnailUrl(project: { slug: string, thumbnailBlob: string | null }): 
 }
 
 // What a conversation waits on, with the data its status needs
-function threadAttention(attention: Exclude<ConversationAttention, { status: 'none' }>, epicsOf: Map<string, number>, tasksOf: Map<string, number>): PlanThreadAttention & { since: Date } {
+function threadAttention(attention: Exclude<ConversationAttention, { status: 'none' }>, deliveriesOf: Map<string, number>, tasksOf: Map<string, number>): PlanThreadAttention & { since: Date } {
   switch (attention.status) {
     case 'question': {
       const { text, recommendation, options, createdAt } = attention.question
@@ -72,9 +72,9 @@ function threadAttention(attention: Exclude<ConversationAttention, { status: 'no
     }
     case 'needs_approval': {
       const { plan } = attention
-      // Plans saved before plan_epics existed have no epic rows, only
-      // plans.epicId, so count that as one epic.
-      const summary = { id: plan.id, version: plan.version, title: plan.title, summary: plan.summary, epicCount: epicsOf.get(plan.id) ?? (plan.epicId ? 1 : 0), taskCount: tasksOf.get(plan.id) ?? 0 }
+      // Plans saved before plan_deliveries existed have no delivery rows, only
+      // plans.parentId, so count that as one delivery.
+      const summary = { id: plan.id, version: plan.version, title: plan.title, summary: plan.summary, deliveryCount: deliveriesOf.get(plan.id) ?? (plan.parentId ? 1 : 0), taskCount: tasksOf.get(plan.id) ?? 0 }
       return { status: 'needs_approval', question: null, plan: summary, planId: plan.id, failure: null, since: plan.createdAt }
     }
     case 'failed':

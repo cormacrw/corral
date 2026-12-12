@@ -3,9 +3,9 @@ import { ACTIVE_RUN_STATES, SERVER_ACTOR, TRANSITION_RULES } from '@corral/core'
 import { schema, type Database, type Executor, type ProjectRow, type TaskRow } from '@corral/db'
 import { and, count, eq, inArray, isNotNull } from 'drizzle-orm'
 import { publishDependents } from './dependent-tasks.ts'
-import { countFixFailure, lockFixOperation } from './epic-fixes.ts'
-import type { EpicPullRequests } from './epic-prs.ts'
-import type { EpicReviewRuns } from './epic-review-runs.ts'
+import { countFixFailure, lockFixOperation } from './delivery-fixes.ts'
+import type { DeliveryPullRequests } from './delivery-prs.ts'
+import type { DeliveryReviewRuns } from './delivery-review-runs.ts'
 import type { EventBus } from './events.ts'
 import type { GitHubClient } from './github.ts'
 import { retryContext, stopRepeated } from './retry-recovery.ts'
@@ -40,8 +40,8 @@ interface RunEndingDeps {
   github: GitHubClient
   now(): Date
   runs: RunContexts
-  epicPrs: Pick<EpicPullRequests, 'publish'>
-  epicReviews: Pick<EpicReviewRuns, 'reviewFailed'>
+  deliveryPrs: Pick<DeliveryPullRequests, 'publish'>
+  deliveryReviews: Pick<DeliveryReviewRuns, 'reviewFailed'>
   // Asks for a scheduling pass, for these tasks first
   wake(taskIds?: readonly string[]): void
 }
@@ -75,12 +75,12 @@ export class RunEnding {
     }
     let reviewHandedOver = false
     const comment = await this.#d.db.transaction(async (tx) => {
-      // Lock task/epic before ending the run so lock ordering matches report() and stop(),
+      // Lock task/delivery before ending the run so lock ordering matches report() and stop(),
       // and check endRunIn result before counting failures or posting notes.
       const locked = ctx.task ? await lockLiveTask(tx, ctx.task.id) : null
       const hadLease = locked?.task.leaseRunId === ctx.run.id
-      if (ctx.kind === 'epic_review') {
-        reviewHandedOver = await this.#d.epicReviews.reviewFailed(tx, ctx.run, error)
+      if (ctx.kind === 'delivery_review') {
+        reviewHandedOver = await this.#d.deliveryReviews.reviewFailed(tx, ctx.run, error)
       }
       const ended = await this.endRunIn(tx, ctx, { ...patch, state: 'failed', outcome: 'failed', error })
       if (!ended) {
@@ -91,7 +91,7 @@ export class RunEnding {
       return note && locked ? await this.postNote(tx, ctx, note) : null
     })
     if (comment) this.#d.events.publish({ type: 'comment.created', comment })
-    if (reviewHandedOver) await this.#d.epicPrs.publish(ctx.run.epicId!)
+    if (reviewHandedOver) await this.#d.deliveryPrs.publish(ctx.run.parentId!)
   }
 
   // The developer's work note: what this run did, as a comment by its agent,
@@ -108,9 +108,9 @@ export class RunEnding {
   // ended it: an outcome accepted since `ctx` was read stands, and isn't
   // overwritten or audited twice.
   async endRunIn(tx: Executor, ctx: RunContext, end: RunEnd): Promise<boolean> {
-    if (ctx.kind === 'epic_fix') await lockFixOperation(tx, ctx.run)
+    if (ctx.kind === 'delivery_fix') await lockFixOperation(tx, ctx.run)
     const ended = await endRunIn(tx, ctx.run, end, this.#d.now())
-    if (ended && ctx.kind === 'epic_fix' && (end.state === 'failed' || (end.state === 'interrupted' && !keepsWork(end.error) && !neverStarted(end.error)))) {
+    if (ended && ctx.kind === 'delivery_fix' && (end.state === 'failed' || (end.state === 'interrupted' && !keepsWork(end.error) && !neverStarted(end.error)))) {
       await countFixFailure(tx, ctx.run, end.error, this.#d.now())
     }
     return ended
@@ -158,7 +158,7 @@ export class RunEnding {
     const { db, events } = this.#d
     events.publish({ type: 'run.updated', run: await getRun(db, ctx.run.id) })
     await this.refreshLoad()
-    if (ctx.kind === 'epic_fix') await this.#d.epicPrs.publish(ctx.run.epicId!)
+    if (ctx.kind === 'delivery_fix') await this.#d.deliveryPrs.publish(ctx.run.parentId!)
     // A soft-deleted task has nothing left to show
     const [task] = ctx.task ? await loadTasks(db, [ctx.task.id]) : []
     if (task) events.publish({ type: 'task.updated', task })

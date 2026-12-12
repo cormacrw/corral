@@ -5,13 +5,13 @@ import { boardFilterGroups } from '#layers/factory/app/features/board/utils/boar
 // The mobile Board's filters (design/board.md): Task with subtasks, Status, Priority and
 // Agent multi-selects
 const props = defineProps<{
-  epics: { id: string, label: string }[]
+  deliveries: { id: string, label: string }[]
   agents: { id: string, name: string }[]
   itemClass?: string
 }>()
 const filters = defineModel<BoardFilters>({ required: true })
 
-const groups = computed(() => boardFilterGroups(props.epics, props.agents))
+const groups = computed(() => boardFilterGroups(props.deliveries, props.agents))
 </script>
 
 <template>

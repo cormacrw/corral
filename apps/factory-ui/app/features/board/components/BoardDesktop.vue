@@ -5,7 +5,7 @@ import { BOARD_VIEW_ITEMS } from '#layers/factory/app/features/board/utils/board
 // The Board on the web (design/board.md): every column side by side, with
 // tasks dragged between them
 const props = defineProps<{ board: Board }>()
-const { slug, all, filters, view, search, columns, single, epicLabel, epicOptions, taskAgents, loading, error, refetch } = props.board
+const { slug, all, filters, view, search, columns, single, deliveryLabel, deliveryOptions, taskAgents, loading, error, refetch } = props.board
 const flyout = useTaskFlyout()
 const prefetch = useTaskPrefetch()
 const { moving, dragged, canDrag, canDrop, startDrag, allowDrop, dropTask } = useBoardDrag()
@@ -27,14 +27,14 @@ const { moving, dragged, canDrag, canDrop, startDrag, allowDrop, dropTask } = us
         size="xs"
         variant="outline"
         color="neutral"
-        :aria-pressed="flyout.epic.value === single"
-        @click="flyout.toggleEpic(single)"
+        :aria-pressed="flyout.delivery.value === single"
+        @click="flyout.toggleDelivery(single)"
       />
       <div class="ms-auto flex items-center gap-2">
         <BoardSearch v-model="search" />
         <BoardFiltersMenu
           v-model="filters"
-          :epics="epicOptions"
+          :deliveries="deliveryOptions"
           :agents="taskAgents"
         />
       </div>
@@ -83,11 +83,11 @@ const { moving, dragged, canDrag, canDrop, startDrag, allowDrop, dropTask } = us
         <div class="flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain p-2">
           <template
             v-for="entry in column.entries"
-            :key="entry.card?.epic.id ?? entry.task!.id"
+            :key="entry.card?.delivery.id ?? entry.task!.id"
           >
-            <BoardEpicCard
+            <BoardDeliveryCard
               v-if="entry.card"
-              :epic="entry.card.epic"
+              :delivery="entry.card.delivery"
               :waiting-on="entry.card.waitingOn"
               :working-agents="entry.card.workingAgents"
             />
@@ -102,7 +102,7 @@ const { moving, dragged, canDrag, canDrop, startDrag, allowDrop, dropTask } = us
               <TaskCard
                 :task="entry.task"
                 :tasks="all"
-                :epic="entry.task.parentTask ? epicLabel(entry.task.epicId!) : null"
+                :delivery="entry.task.parentTask ? deliveryLabel(entry.task.parentId!) : null"
                 :pressed="flyout.ref.value === entry.task.ref"
                 @open="flyout.toggle(entry.task!.ref)"
               />

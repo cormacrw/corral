@@ -24,6 +24,12 @@ import { taskCriteria } from './criteria.ts'
 
 const { designVersions, reviews, taskSubmissions, tasks } = schema
 
+// A conflict fix says how the developer resolved it, for the server's check and the reviewer
+function requireRebaseReport(report: OutcomeReport): void {
+  if (!report.review) throw new ToolError('Not submitted. Add review: trivial or needs_review.')
+  if (!report.conflictedFiles?.length) throw new ToolError('Not submitted. Add conflictedFiles: every file in which you resolved a conflict.')
+}
+
 // What the runner sends for submit_design (D20)
 const designSchema = z.object({
   headSha: z.string().min(1),
@@ -82,6 +88,7 @@ export class RunOutcomes {
       switch (report.outcome) {
         case 'commit_submitted':
           if (!prFree) throw new ToolError(`Not submitted. Only a subtask without a PR submits a commit; this task reports ${ctx.task!.rebaseOnly ? 'pr_rebased' : expected}.`)
+          if (ctx.task!.rebaseOnly) requireRebaseReport(report)
           this.#requireBehaviour(ctx, report)
           return this.#submitCommit(ctx, { ...report, outcome: report.outcome })
         case 'pr_opened':
@@ -92,10 +99,7 @@ export class RunOutcomes {
           if (!ctx.task!.rebaseOnly && report.outcome === 'pr_rebased') throw new ToolError('Not submitted. This round expects pr_opened or pr_updated, not pr_rebased.')
           if (spike) throw new ToolError(`Not submitted. ${SPIKE_OPENS_NO_PR}`)
           if (design) throw new ToolError(`Not submitted. A design task opens no PR: call ${toolName('submit_design')}, then report ${outcomeName('design_submitted')}.`)
-          if (report.outcome === 'pr_rebased') {
-            if (!report.review) throw new ToolError('Not submitted. Add review: trivial or needs_review.')
-            if (!report.conflictedFiles?.length) throw new ToolError('Not submitted. Add conflictedFiles: every file in which you resolved a conflict.')
-          }
+          if (report.outcome === 'pr_rebased') requireRebaseReport(report)
           this.#requireBehaviour(ctx, report)
           return this.#submit(ctx, { ...report, outcome: report.outcome })
         case 'findings_reported':
@@ -121,7 +125,7 @@ export class RunOutcomes {
   // D29: the developer says what a round keeping a PR healthy did
   #requireBehaviour(ctx: RunContext, report: OutcomeReport) {
     if (report.behaviourChanged !== undefined || report.outcome === 'pr_opened') return
-    if (ctx.task!.ciFix || report.outcome === 'pr_rebased') throw new ToolError('Not submitted. Add behaviourChanged: true if this changes what the code does, false if approved behaviour is unchanged.')
+    if (ctx.task!.ciFix || ctx.task!.rebaseOnly) throw new ToolError('Not submitted. Add behaviourChanged: true if this changes what the code does, false if approved behaviour is unchanged.')
   }
 
   // The developer's report, in the task's activity. Only a round with a
@@ -176,7 +180,7 @@ export class RunOutcomes {
       await appendAudit(tx, { projectId: ctx.run.projectId, taskId: task.id, actor: runActor(ctx) }, auditEvent('review.recorded', { runId: ctx.run.id, verdict, headSha, round: locked.task.reviewRounds, met: kept.filter(v => v.met).length, of: kept.length, ...(similarity !== undefined && { similarity }) }))
       // Changes requested → the developer; approved → Human review when
       // flagged, otherwise Ready to merge (D10). PR-free work always takes
-      // Ready to merge: the human sees it at the epic review (D27)
+      // Ready to merge: the human sees it at the delivery review (D27)
       const state = await applyTransition(tx, locked.task, locked.project, verdict === 'approved' ? { type: 'review_approved' } : { type: 'changes_requested', similarity }, SERVER_ACTOR, { event: verdict === 'approved' ? 'review_approved' : 'changes_requested', runId: ctx.run.id, headSha, ...(similarity !== undefined && { similarity }) })
       // The review-round cap and repeated feedback get the PM's diagnosis first (D11)
       if (state.status === 'blocked') await triageBlocked(tx, ctx.run, locked.task)
@@ -301,25 +305,41 @@ export class RunOutcomes {
   }
 
   // D27: the pushed commit is the submission. It goes to Agent review with its
-  // own record, and nothing touches a PR or the shared epic branch.
+  // own record, and nothing touches a PR or the shared delivery branch.
   async #submitCommit(ctx: RunContext, report: OutcomeReport & { outcome: 'commit_submitted' }) {
     const { db } = this.#d
     const task = ctx.task!
     const { headSha, baseSha } = report
     if (!headSha || !baseSha || headSha === baseSha) throw new ToolError('There is no commit to submit. Commit your work on this branch, then report again.')
     await this.#checkSubmission(ctx, headSha)
+    // D24, D27: a conflict fix the developer calls trivial keeps its approval
+    // when the server confirms it against the task's branch, as on a PR
+    const rebaseCheck = task.rebaseOnly && report.review === 'trivial' && report.behaviourChanged === false && task.approvedHeadSha
+      ? await checkTrivialRebase(this.#d.github, ctx.project!.repository, {
+          baseBranch: await taskBase(db, task, ctx.project!),
+          approvedHeadSha: task.approvedHeadSha,
+          newHeadSha: headSha,
+          conflictedFiles: report.conflictedFiles!
+        })
+      : null
 
-    const posted = await db.transaction(async (tx) => {
+    const { posted, verified } = await db.transaction(async (tx) => {
       const locked = await this.#d.runs.lockHeld(tx, ctx, 'This run lost its lease while submitting. Stop working.')
-      const ciFix = locked.task.ciFix !== null
+      const ciFix = locked.task.ciFix !== null && !locked.task.rebaseOnly
+      const newHead = { task: { ...locked.task, headSha }, project: locked.project }
+      const rebase = rebaseCheck && !rebaseCheck.error && rebaseCheck.failures.length === 0
+        ? await this.#carryVerifiedRebase(tx, ctx, newHead, report)
+        : null
       // D29: a CI fix that changes nothing keeps its approval on the new commit
-      const carried = ciFix && report.behaviourChanged === false && locked.task.approvedHeadSha
-        ? await this.#carryCiFix(tx, ctx, { task: { ...locked.task, headSha }, project: locked.project }, report)
-        : false
+      const carried = Boolean(rebase?.comment) || (ciFix && report.behaviourChanged === false && locked.task.approvedHeadSha
+        ? await this.#carryCiFix(tx, ctx, newHead, report)
+        : false)
       if (!carried) {
+        const checkError = rebase?.problem ?? rebaseCheck?.error
+        const checkResult = rebaseCheck && { checkFailures: rebaseCheck.failures, ...(checkError && { checkError }) }
         await applyTransition(tx, locked.task, locked.project, {
           type: 'submit', branchAtExpectedCommit: true, evidenceComplete: true
-        }, SERVER_ACTOR, { event: 'commit_submitted', runId: ctx.run.id, headSha, pr: null })
+        }, SERVER_ACTOR, { event: 'commit_submitted', runId: ctx.run.id, headSha, pr: null, ...checkResult })
       }
       const submission = await recordTaskSubmission(tx, { taskId: task.id, submittedHeadSha: headSha, baseSha }).catch((error: unknown) => {
         throw new ToolError(`Not submitted. ${errorText(error)}`)
@@ -328,11 +348,12 @@ export class RunOutcomes {
       await tx.update(tasks).set({ ciFix: null, ...(carried && { headSha }) }).where(eq(tasks.id, task.id))
       const comment = await this.#d.ending.postNote(tx, ctx, report.note!)
       const said = await this.#behaviourComment(tx, ctx, report, !carried)
-      await this.#d.ending.endRunIn(tx, ctx, { state: 'completed', outcome: 'commit_submitted', summary: report.summary, headSha, behaviourChanged: report.behaviourChanged, ...(ciFix && { fixKind: 'ci' as const, reReviewed: !carried }), ...(locked.task.rebaseOnly && { fixKind: 'conflict' as const, reReviewed: true }) })
-      return said ? [comment, said] : [comment]
+      await this.#d.ending.endRunIn(tx, ctx, { state: 'completed', outcome: 'commit_submitted', summary: report.summary, headSha, behaviourChanged: report.behaviourChanged, ...(ciFix && { fixKind: 'ci' as const, reReviewed: !carried }), ...(locked.task.rebaseOnly && { review: report.review, conflictedFiles: report.conflictedFiles, fixKind: 'conflict' as const, reReviewed: !carried }) })
+      return { posted: [comment, ...said ? [said] : [], ...rebase?.comment ? [rebase.comment] : []], verified: Boolean(rebase?.comment) }
     })
     for (const comment of posted) this.#d.events.publish({ type: 'comment.created', comment })
     this.#d.ending.finished(ctx, 'Outcome accepted', { handoff: true })
+    if (verified) return { ok: true, commit: headSha, message: 'The server verified your trivial rebase, so the approval carried over. Corral integrates it from here. You can stop now.' }
     return { ok: true, commit: headSha, message: `Commit ${shortSha(headSha)} on ${task.branch} is ready for review. You can stop now.` }
   }
 

@@ -22,7 +22,7 @@ const MOBILE_TABS = [
   { section: 'home', icon: 'i-hugeicons-dashboard-square-02', also: ['/'] },
   { section: 'chat', icon: 'i-hugeicons-bubble-chat', also: [] },
   { section: 'inbox', icon: 'i-hugeicons-inbox', also: [] },
-  { section: 'projects', icon: 'i-hugeicons-folder-01', also: ['/tasks', '/epics'] },
+  { section: 'projects', icon: 'i-hugeicons-folder-01', also: ['/tasks', '/deliveries'] },
   { section: 'settings', icon: 'i-hugeicons-settings-01', also: [] }
 ] as const satisfies { section: Section, icon: string, also: string[] }[]
 
@@ -56,7 +56,7 @@ export const planPath = (projectId?: string | null) => projectId ? `/chat?projec
 export const planThreadPath = (sessionId: string) => `/chat/${sessionId}`
 export const inboxPath = (itemId?: string | null) => itemId ? `/inbox/${itemId}` : '/inbox'
 export const taskPath = (ref: string) => `/tasks/${ref}`
-export const epicPath = (id: string) => `/epics/${id}`
+export const deliveryPath = (id: string) => `/deliveries/${id}`
 export const SETUP_PATH = '/setup'
 // Setup's repository step, adding another project
 export const ADD_PROJECT_PATH = `${SETUP_PATH}?step=repo&add=1`
@@ -86,7 +86,7 @@ export function shellTitle(path: string, projects: Pick<Project, 'slug' | 'name'
   }
   if (section === 'agents' && id) return agentName(agents, id)
   if (section === 'tasks' && id) return id
-  if (section === 'epics') return 'Task'
+  if (section === 'deliveries') return 'Task'
   return SECTIONS[section as Section]?.label ?? 'Corral'
 }
 
@@ -96,7 +96,7 @@ export function mobileTitle(path: string, agents: Pick<Agent, 'name'>[]): string
   switch (section) {
     case 'settings': return settingsSection(id)?.label ?? 'Settings'
     case 'tasks': return id ?? 'Task'
-    case 'epics': return 'Task'
+    case 'deliveries': return 'Task'
     case 'projects': return id ? 'Overview' : 'Projects'
     case 'agents': return id ? agentName(agents, id) : 'Agents'
     default: return SECTIONS[section as Section]?.label ?? 'Corral'
@@ -113,7 +113,7 @@ export function mobileChrome(path: string) {
     // A tab's first screen, which starts below the status bar
     tabRoot: MOBILE_TABS.some(tab => SECTIONS[tab.section].to === path),
     // Task pages draw their own header
-    ownHeader: under('/tasks') || under('/epics'),
+    ownHeader: under('/tasks') || under('/deliveries'),
     // An agent's run fills the screen
     fullScreen: parts[0] === 'agents' && parts.length >= 3,
     // A conversation or Inbox item keeps its own composer or action bar in place of the tab bar

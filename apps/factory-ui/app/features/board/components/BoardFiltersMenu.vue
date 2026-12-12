@@ -6,7 +6,7 @@ import { activeFilterCount, boardFilterGroups, NO_FILTERS } from '#layers/factor
 // Apply; closing the dropdown drops them. Reset takes effect at once. The search
 // has its own control, so neither touches it.
 const props = defineProps<{
-  epics: { id: string, label: string }[]
+  deliveries: { id: string, label: string }[]
   agents: { id: string, name: string }[]
 }>()
 const filters = defineModel<BoardFilters>({ required: true })
@@ -17,11 +17,11 @@ watch(open, (isOpen) => {
   if (isOpen) draft.value = { ...filters.value }
 })
 
-const groups = computed(() => boardFilterGroups(props.epics, props.agents).filter(group => group.items.length > 0))
+const groups = computed(() => boardFilterGroups(props.deliveries, props.agents).filter(group => group.items.length > 0))
 const activeCount = computed(() => activeFilterCount(filters.value))
 const canReset = computed(() => activeCount.value + activeFilterCount(draft.value) > 0)
 
-function toggle(key: 'epics' | 'statuses' | 'priorities' | 'agents', value: string, on: boolean | 'indeterminate') {
+function toggle(key: 'deliveries' | 'statuses' | 'priorities' | 'agents', value: string, on: boolean | 'indeterminate') {
   const values: string[] = draft.value[key]
   draft.value = { ...draft.value, [key]: on === true ? [...values, value] : values.filter(v => v !== value) }
 }

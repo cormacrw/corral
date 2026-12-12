@@ -7,7 +7,7 @@ export type ReviewVerdict = typeof REVIEW_VERDICTS[number]
 export const EVIDENCE_KINDS = ['screenshot', 'video', 'test_output', 'log', 'request', 'text', 'other', 'note'] as const
 export type EvidenceKind = typeof EVIDENCE_KINDS[number]
 
-// The reviewer's judgment of an epic rebase's conflict resolution, bound to the
+// The reviewer's judgment of a delivery rebase's conflict resolution, bound to the
 // commit it read. Only `preserved` on the published commit can carry approval.
 export interface ResolutionReview {
   runId: string
@@ -19,9 +19,9 @@ export interface ResolutionReview {
   checkError?: string | null
 }
 
-// What a developer run on an epic is fixing, with no task (D29)
-export const EPIC_FIX_KINDS = ['conflict', 'ci', 'review'] as const
-export type EpicFixKind = typeof EPIC_FIX_KINDS[number]
+// What a developer run on a delivery is fixing, with no task (D29)
+export const DELIVERY_FIX_KINDS = ['conflict', 'ci', 'review'] as const
+export type DeliveryFixKind = typeof DELIVERY_FIX_KINDS[number]
 
 // A required check, as GitHub named it
 export interface GateCheck {
@@ -39,7 +39,7 @@ export interface CriterionVerdict {
 // An integration review's finding, with the task refs it concerns (D23)
 export const FINDING_LEVELS = ['blocking', 'non_blocking'] as const
 type FindingLevel = typeof FINDING_LEVELS[number]
-export interface EpicReviewFinding {
+export interface DeliveryReviewFinding {
   level: FindingLevel
   text: string
   taskRefs: string[]
@@ -48,7 +48,7 @@ export interface EpicReviewFinding {
 // What the developer reported for a candidate, bound to that commit. Only the
 // server's compare, stored here before publishing, lets a conflict fix keep
 // approval.
-export interface EpicFixReport {
+export interface DeliveryFixReport {
   runId: string
   headSha: string
   behaviourChanged: boolean
@@ -67,21 +67,21 @@ export interface TargetFileChange {
 }
 
 // A choice of product behaviour that a resolution can't make for itself
-interface EpicDecisionAlternative {
+interface DeliveryDecisionAlternative {
   label: string
   effect: string
   // Taking this option changes what was approved, so review starts over
   changesBehaviour: boolean
 }
 
-export interface EpicDecisionRequest {
+export interface DeliveryDecisionRequest {
   question: string
   bindingDecision?: string | undefined
-  alternatives: EpicDecisionAlternative[]
+  alternatives: DeliveryDecisionAlternative[]
   affectedChanges: string[]
 }
 
-export interface EpicDecisionAnswer {
+export interface DeliveryDecisionAnswer {
   alternative: number | null
   label: string
   text: string | null
@@ -90,9 +90,9 @@ export interface EpicDecisionAnswer {
   at: string
 }
 
-export interface EpicRebaseDecision extends EpicDecisionRequest {
+export interface DeliveryRebaseDecision extends DeliveryDecisionRequest {
   id: string
   runId: string
   raisedAt: string
-  answer: EpicDecisionAnswer | null
+  answer: DeliveryDecisionAnswer | null
 }

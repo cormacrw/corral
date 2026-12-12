@@ -14,7 +14,7 @@ const props = defineProps<{ taskRef: string, mode: DetailMode }>()
 const emit = defineEmits<{ close: [] }>()
 
 const detail = useTaskDetail(() => props.taskRef)
-const { task, project, slug, epic, delivery, projectTasks, pending, error, retry, comments, history, evidence, reviews, runs } = detail
+const { task, project, slug, parentDelivery, delivery, projectTasks, pending, error, retry, comments, history, evidence, reviews, runs } = detail
 const { saved, resuming, placing, confirmDelete, removing, fail, patch, changeStatus, resume, place, remove } = useTaskActions(detail, () => emit('close'))
 const { draft, send } = useTaskCommentDraft(detail, fail)
 
@@ -50,9 +50,9 @@ const composerHint = computed(() => running.value
 
 <template>
   <!-- A parent's page is its delivery page with its comments (D31) -->
-  <AsyncEpicDetail
+  <AsyncDeliveryDetail
     v-if="task?.rollup"
-    :epic-id="task.rollup.epicId"
+    :parent-id="task.rollup.parentId"
     :mode="props.mode"
     @close="emit('close')"
   />
@@ -65,7 +65,7 @@ const composerHint = computed(() => running.value
       :task-ref="props.taskRef"
       :mode="props.mode"
       :project="project"
-      :epic="epic"
+      :delivery="parentDelivery"
       :saved="saved"
       @close="emit('close')"
       @delete="confirmDelete = true"
@@ -129,7 +129,7 @@ const composerHint = computed(() => running.value
         />
         <TaskDelivery
           v-if="delivery && shows('details')"
-          :epic="delivery"
+          :delivery="delivery"
         />
 
         <dl
@@ -189,7 +189,7 @@ const composerHint = computed(() => running.value
           v-show="shows('criteria')"
           :key="props.taskRef"
           :task="task"
-          :epic="epic"
+          :delivery="parentDelivery"
           :readonly="readonly"
           :save="patch"
         />

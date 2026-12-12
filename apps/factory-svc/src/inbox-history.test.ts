@@ -4,8 +4,9 @@ import { asc, eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { readAudit } from './audit.ts'
 import { createTestApp, type TestApp } from './test-app.ts'
+import { insertDeliveries } from './test-deliveries.ts'
 
-const { auditLog, tasks, epics, deployments } = schema
+const { auditLog, tasks, deployments } = schema
 
 // Audit rows as past versions stored them, inserted raw on purpose: the Inbox
 // has to keep reading them the same way, and reading must leave them alone.
@@ -120,12 +121,12 @@ describe('inbox over stored audit rows', () => {
   it('reads every task\'s PR event without borrowing a task, preserving mixed history and live conflicts', async () => {
     const project = await t.createProject({ name: 'Task history', prefix: 'EPH', repository: 'cormacrw/test-app', defaultBranch: 'main' })
     await t.request('PATCH', `/api/projects/${project.slug}`, { paused: true })
-    const [epic] = await t.db.insert(epics).values({ projectId: project.id, title: 'Task without tasks', createdBy: t.actor, prNumber: 12, prHeadSha: 'head', reviewState: 'ready_to_merge', syncError: 'Rebasing failed 3 times' }).returning()
+    const [delivery] = await insertDeliveries(t.db, { projectId: project.id, title: 'Task without tasks', createdBy: t.actor, prNumber: 12, prHeadSha: 'head', reviewState: 'ready_to_merge', syncError: 'Rebasing failed 3 times' }).returning()
     const events = ['opened', 'review_started', 'approved', 'changes_requested', 'rebase_requested', 'rebased', 'conflict', 'ci_failed', 'merge_refused', 'closed', 'merged', 'future_event']
     const actions = ['human_approved', 'human_changes_requested', 'rebase_handed_off']
     const inserted = await t.db.insert(auditLog).values([
-      ...events.map((event, i) => ({ projectId: project.id, actor: system, action: 'epic.pr', detail: { epicId: epic!.id, event, summary: `Details for ${event}` }, createdAt: at(30 - i) })),
-      ...actions.map((event, i) => ({ projectId: project.id, actor: t.actor, action: 'epic.pr', detail: { epicId: epic!.id, event, summary: `Human note for ${event}` }, createdAt: at(10 - i) }))
+      ...events.map((event, i) => ({ projectId: project.id, actor: system, action: 'delivery.pr', detail: { parentId: delivery!.id, event, summary: `Details for ${event}` }, createdAt: at(30 - i) })),
+      ...actions.map((event, i) => ({ projectId: project.id, actor: t.actor, action: 'delivery.pr', detail: { parentId: delivery!.id, event, summary: `Human note for ${event}` }, createdAt: at(10 - i) }))
     ]).returning()
     const task = await t.createTask(project.slug, { title: 'Old task history' })
     const oldRows = await t.db.insert(auditLog).values([
@@ -137,16 +138,16 @@ describe('inbox over stored audit rows', () => {
     const result = await inbox()
     const activity = result.activity.filter(i => i.project.id === project.id)
     const resolved = result.resolved.filter(i => i.project.id === project.id)
-    const history = [...activity, ...resolved].filter(i => i.type === 'epic_activity')
+    const history = [...activity, ...resolved].filter(i => i.type === 'delivery_activity')
     expect(history).toHaveLength(events.length + actions.length)
     for (const item of history) {
-      const entry = inserted.find(e => `epic-${e.id}` === item.id)!
+      const entry = inserted.find(e => `delivery-${e.id}` === item.id)!
       const detail = readAudit(entry.detail)
-      expect(item).toMatchObject({ epicId: epic!.id, event: detail.event, taskId: null, taskRef: null, subject: epic!.title, at: entry.createdAt.toISOString(), prUrl: 'https://github.com/cormacrw/test-app/pull/12' })
+      expect(item).toMatchObject({ parentId: delivery!.id, event: detail.event, taskId: null, taskRef: null, subject: delivery!.title, at: entry.createdAt.toISOString(), prUrl: 'https://github.com/cormacrw/test-app/pull/12' })
       expect(item.body).toContain(detail.summary)
       expect(item.resolution).toBe(entry.actor.kind === 'human' ? item.body : null)
     }
-    expect(resolved.filter(i => i.type === 'epic_activity').map(i => i.resolution)).toEqual(
+    expect(resolved.filter(i => i.type === 'delivery_activity').map(i => i.resolution)).toEqual(
       ['rebase_handed_off', 'human_changes_requested', 'human_approved'].map(event => expect.stringContaining(`Human note for ${event}`))
     )
     // Object-form events from old rows are read like their string form
@@ -156,12 +157,12 @@ describe('inbox over stored audit rows', () => {
     expect(resolved.find(i => i.id === String(oldRows[1]!.id))).toMatchObject({ type: 'activity', taskId: task.id, resolution: expect.stringContaining('approved') })
     expect(resolved.some(i => i.type === 'release_notes' && i.notes === 'Old release notes')).toBe(true)
     for (const list of [activity, resolved]) expect(list.map(i => i.at)).toEqual(list.map(i => i.at).sort().reverse())
-    expect(result.needsYou.find(i => 'epicId' in i && i.epicId === epic!.id)).toMatchObject({ type: 'epic_conflict', taskId: null, taskRef: null, stopped: { error: 'Rebasing failed 3 times' } })
+    expect(result.needsYou.find(i => 'parentId' in i && i.parentId === delivery!.id)).toMatchObject({ type: 'delivery_conflict', taskId: null, taskRef: null, stopped: { error: 'Rebasing failed 3 times' } })
     expect(await t.db.select().from(auditLog).orderBy(asc(auditLog.id))).toEqual(stored)
 
-    // Deleting the last task cannot hide the epic's history either.
-    await t.db.update(tasks).set({ epicId: epic!.id, deletedAt: at(0) }).where(eq(tasks.id, task.id))
+    // Deleting the last task cannot hide the delivery's history either.
+    await t.db.update(tasks).set({ parentId: delivery!.id, deletedAt: at(0) }).where(eq(tasks.id, task.id))
     const again = await inbox()
-    expect([...again.activity, ...again.resolved].filter(i => i.type === 'epic_activity' && i.epicId === epic!.id)).toEqual(history)
+    expect([...again.activity, ...again.resolved].filter(i => i.type === 'delivery_activity' && i.parentId === delivery!.id)).toEqual(history)
   })
 })

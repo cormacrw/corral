@@ -3,9 +3,9 @@ import type { BoardView } from '#layers/factory/app/features/board/utils/board'
 import { boardColumnKey, swipeStep } from '#layers/factory/app/features/board/utils/board'
 
 // The mobile Board's one open column, picked from a row of tabs or by swiping.
-// Resolve against the current view's columns, so a task-only or epic-only
+// Resolve against the current view's columns, so a task-only or delivery-only
 // key (or an unknown key) always falls back to its first visible column.
-// ?column= survives navigation to task and epic pages and Back.
+// ?column= survives navigation to task and delivery pages and Back.
 export function useBoardColumnTabs<C extends { key: string }>(columns: Ref<C[]>, view: Ref<BoardView>) {
   const route = useRoute()
   const router = useRouter()

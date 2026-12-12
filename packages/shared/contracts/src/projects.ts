@@ -1,4 +1,4 @@
-import { MERGE_METHODS, REVIEW_MODE_CHOICES, PROJECT_PREFIX_HINT, PROJECT_PREFIX_PATTERN, type EpicReviewMode, type MergeMethod } from '@corral/core'
+import { MERGE_METHODS, REVIEW_MODE_CHOICES, PROJECT_PREFIX_HINT, PROJECT_PREFIX_PATTERN, type ReviewMode, type MergeMethod } from '@corral/core'
 import { z } from 'zod'
 
 // A GitHub repository, owner/name
@@ -13,7 +13,7 @@ export const createProjectInput = z.object({
   defaultBranch: z.string().trim().min(1),
   mergeMethod: z.enum(MERGE_METHODS).optional(),
   humanReviewDefault: z.boolean().optional(),
-  epicReviewModeDefault: z.enum(REVIEW_MODE_CHOICES).optional()
+  defaultReviewMode: z.enum(REVIEW_MODE_CHOICES).optional()
 })
 export type CreateProjectInput = z.infer<typeof createProjectInput>
 
@@ -27,7 +27,7 @@ export const patchProjectInput = z.object({
   requiredChecks: z.array(z.string().trim().min(1)).optional(),
   paused: z.boolean().optional(),
   humanReviewDefault: z.boolean().optional(),
-  epicReviewModeDefault: z.enum(REVIEW_MODE_CHOICES).optional(),
+  defaultReviewMode: z.enum(REVIEW_MODE_CHOICES).optional(),
   reviewRoundCap: z.number().int().positive().optional(),
   failedRunCap: z.number().int().positive().optional()
 })
@@ -50,8 +50,8 @@ export interface Project {
   requiredChecks: string[]
   paused: boolean
   humanReviewDefault: boolean
-  // The review mode of new epics a plan doesn't give one (D27)
-  epicReviewModeDefault: EpicReviewMode
+  // The review mode of new deliveries a plan doesn't give one (D27)
+  defaultReviewMode: ReviewMode
   reviewRoundCap: number
   failedRunCap: number
   createdAt: string

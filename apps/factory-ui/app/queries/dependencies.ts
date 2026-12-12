@@ -1,7 +1,7 @@
 import type { Query, QueryClient, QueryKey } from '@tanstack/vue-query'
 import { partialMatchKey } from '@tanstack/vue-query'
 import { ACTIVE_RUN_STATES } from '@corral/core'
-import type { Agent, Comment, Epic, EpicDetail, Inbox, Project, Run, RunEvent, ServerEvent, ServerEventType, Task } from '@corral/contracts'
+import type { Agent, Comment, Delivery, DeliveryDetail, Inbox, Project, Run, RunEvent, ServerEvent, ServerEventType, Task } from '@corral/contracts'
 import { runnerItemId, runnerUpdateProblem } from '@corral/contracts/client'
 import { defineMutation, invalidateKeys, merge, upsert, writeQuery, type Update } from '#layers/ui/app/lib/query'
 import { isPendingId, keys, projectData, type RunFilter } from './keys'
@@ -19,8 +19,8 @@ interface EventCache {
   get: <T>(key: QueryKey) => T | undefined
   slug: (projectId: string) => string | undefined
   taskRef: (taskId: string) => string | undefined
-  // The cached epics listing a task, so it can leave one as well as join one
-  epicsWith: (taskId: string) => string[]
+  // The cached deliveries listing a task, so it can leave one as well as join one
+  deliveriesWith: (taskId: string) => string[]
   runLists: () => QueryKey[]
   commentQueries: () => QueryKey[]
   clearProject: (projectId: string) => void
@@ -66,16 +66,16 @@ const placeRun = (run: Run, filter: RunFilter): Update<Run[]> => (runs) => {
   return runs.some(r => r.id === run.id) ? upsert(runs, run) : [run, ...runs].slice(0, filter.since ? RUN_HISTORY_LIMIT : RUN_LIST_LIMIT)
 }
 
-const taskEpics = (task: Task, cache: EventCache): string[] =>
-  [...new Set([...(task.epicId ? [task.epicId] : []), ...cache.epicsWith(task.id)])]
+const taskDeliveries = (task: Task, cache: EventCache): string[] =>
+  [...new Set([...(task.parentId ? [task.parentId] : []), ...cache.deliveriesWith(task.id)])]
 
 // Drafts live only in their plan, not in the project's task list
 export const inTaskList = (task: Pick<Task, 'status'>): boolean => task.status !== 'draft'
 
 function writeTask(task: Task, cache: EventCache): void {
   cache.set<Task>(keys.tasks.detail(task.ref), current => current && task)
-  for (const id of taskEpics(task, cache)) {
-    cache.set<EpicDetail>(keys.epics.detail(id), epic => epic && { ...epic, tasks: task.epicId === id ? upsert(epic.tasks, task) : epic.tasks.filter(t => t.id !== task.id) })
+  for (const id of taskDeliveries(task, cache)) {
+    cache.set<DeliveryDetail>(keys.deliveries.detail(id), delivery => delivery && { ...delivery, tasks: task.parentId === id ? upsert(delivery.tasks, task) : delivery.tasks.filter(t => t.id !== task.id) })
   }
   const slug = cache.slug(task.projectId)
   if (!slug) return
@@ -84,7 +84,7 @@ function writeTask(task: Task, cache: EventCache): void {
 
 // Reading changes one row, so it needs no refetch. It never changes what's
 // listed or the count: a thread in Needs you still waits on a decision (D11).
-// Item IDs don't repeat across types: tasks, epics, sessions and deployments
+// Item IDs don't repeat across types: tasks, deliveries, sessions and deployments
 // are UUIDs, and audit-entry items are numbered or prefixed.
 export function inboxWithRead(current: Inbox, id: string): Inbox {
   const read = <T extends { id: string, unread: boolean }>(i: T): T => i.id === id && i.unread ? { ...i, unread: false } : i
@@ -110,7 +110,7 @@ function taskStale(task: Task, cache: EventCache): QueryKey[] {
     keys.tasks.evidence(task.ref),
     keys.tasks.reviews(task.ref),
     keys.tasks.designs(task.ref),
-    ...taskEpics(task, cache).map(keys.epics.detail),
+    ...taskDeliveries(task, cache).map(keys.deliveries.detail),
     ...(cache.slug(task.projectId) ? [] : [keys.tasks.lists()]),
     ...projectStale(task.projectId, cache)
   ]
@@ -153,8 +153,8 @@ export const eventDependencies: EventDependencies = {
       const ref = cache.taskRef(taskId)
       return [
         keys.inbox(),
-        // Every epic's detail, review and history can list the task, cached or not
-        keys.epics.details(),
+        // Every delivery's detail, review and history can list the task, cached or not
+        keys.deliveries.details(),
         ...(ref ? [keys.tasks.detail(ref)] : []),
         ...(cache.slug(projectId) ? [] : [keys.tasks.lists()]),
         ...projectStale(projectId, cache)
@@ -170,14 +170,14 @@ export const eventDependencies: EventDependencies = {
     // on a cache miss only cached comment lists need to check, never PRs or details.
     invalidates: ({ comment }, cache) => cache.taskRef(comment.taskId) ? [] : cache.commentQueries()
   },
-  'epic.updated': {
-    write: ({ epic }, cache) => {
-      cache.set<EpicDetail>(keys.epics.detail(epic.id), merge<EpicDetail>(epic))
-      const slug = cache.slug(epic.projectId)
-      if (slug) cache.set<Epic[]>(keys.epics.list(slug), upsertInto(epic))
+  'delivery.updated': {
+    write: ({ delivery }, cache) => {
+      cache.set<DeliveryDetail>(keys.deliveries.detail(delivery.id), merge<DeliveryDetail>(delivery))
+      const slug = cache.slug(delivery.projectId)
+      if (slug) cache.set<Delivery[]>(keys.deliveries.list(slug), upsertInto(delivery))
     },
-    // Epic events reach its history through the audit log, not this payload
-    invalidates: ({ epic }, cache) => [keys.inbox(), keys.epics.history(epic.id), keys.epics.activity(epic.id), keys.epics.review(epic.id), ...(cache.slug(epic.projectId) ? [] : [keys.epics.lists()])]
+    // Delivery events reach its history through the audit log, not this payload
+    invalidates: ({ delivery }, cache) => [keys.inbox(), keys.deliveries.history(delivery.id), keys.deliveries.activity(delivery.id), keys.deliveries.review(delivery.id), ...(cache.slug(delivery.projectId) ? [] : [keys.deliveries.lists()])]
   },
   'agent.updated': {
     write: ({ agent }, cache) => cache.set<Agent[]>(keys.agents.list(), upsertInto(agent)),
@@ -288,9 +288,9 @@ function eventCache(client: QueryClient): EventCache {
     get: key => client.getQueryData(key),
     slug: projectId => client.getQueryData<Project[]>(keys.projects.list())?.find(p => p.id === projectId)?.slug,
     taskRef: taskId => cachedTasks(client).find(t => t.id === taskId)?.ref,
-    epicsWith: taskId => client.getQueriesData<EpicDetail>({ queryKey: keys.epics.details(), predicate: query => query.queryKey.length === keys.epics.detail('').length })
-      .filter(([, epic]) => epic?.tasks.some(t => t.id === taskId))
-      .map(([, epic]) => epic!.id),
+    deliveriesWith: taskId => client.getQueriesData<DeliveryDetail>({ queryKey: keys.deliveries.details(), predicate: query => query.queryKey.length === keys.deliveries.detail('').length })
+      .filter(([, delivery]) => delivery?.tasks.some(t => t.id === taskId))
+      .map(([, delivery]) => delivery!.id),
     runLists: () => client.getQueriesData({ queryKey: keys.runs.lists() }).map(([key]) => key),
     commentQueries: () => client.getQueriesData({
       queryKey: keys.tasks.details(),

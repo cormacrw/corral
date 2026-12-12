@@ -62,7 +62,7 @@ const generalTools = {
     pm: true,
     projectScoped: true,
     description: 'The live board: one compact row per task (ref, title, status, type, priority, parent ref, parentId, dependsOn refs). A task with subtasks shows its computed stage and how many subtasks are done. The `parents` field lists each with its parentId, ref, review mode and dependencies. Merged tasks are left out unless you set includeMerged or ask for that status. Filters combine. Read a task’s description and acceptance criteria with get_task.',
-    input: listTasksInput.omit({ epic: true }).shape
+    input: listTasksInput.shape
   },
   get_task: {
     pm: true,

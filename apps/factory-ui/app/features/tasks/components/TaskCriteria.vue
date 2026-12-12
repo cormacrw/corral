@@ -1,18 +1,18 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import type { Epic, PatchTaskInput, Task } from '@corral/contracts'
+import type { Delivery, PatchTaskInput, Task } from '@corral/contracts'
 import { deliversCode } from '@corral/core'
 import CriterionMetIcon from '#layers/factory/app/features/evidence/components/CriterionMetIcon.vue'
 import { wantsEdit } from '#layers/factory/app/features/tasks/utils/taskDetail'
 
-const props = defineProps<{ task: Task, epic: Epic | null, readonly: boolean, save: (input: PatchTaskInput) => Promise<boolean> }>()
+const props = defineProps<{ task: Task, delivery: Delivery | null, readonly: boolean, save: (input: PatchTaskInput) => Promise<boolean> }>()
 
 const newCriterion = ref('')
 const editingCriterion = ref<string | null>(null)
 const metCount = computed(() => props.task.acceptanceCriteria.filter(c => c.met).length)
 const note = computed(() => {
   if (!props.task.acceptanceCriteria.some(c => c.checkedByHuman)) return 'The reviewer marks criteria met from evidence.'
-  return props.epic?.reviewMode === 'epic' && !props.task.pr && deliversCode(props.task.type)
+  return props.delivery?.reviewMode === 'parent' && !props.task.pr && deliversCode(props.task.type)
     ? 'The reviewer checks other criteria from evidence. Human checks are completed on the task\'s review, once every subtask is ready.'
     : 'The reviewer checks other criteria from evidence. Human checks are completed in the Inbox.'
 })

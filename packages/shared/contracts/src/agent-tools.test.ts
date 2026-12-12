@@ -28,10 +28,9 @@ describe('the agent tool contract', () => {
 describe('what the PM is told', () => {
   const pm = JSON.stringify(agentToolManifest().pm)
 
-  it('names parents, not the older epic names', () => {
+  it('names parents, not the server\'s delivery names', () => {
     expect(pm).toContain('update_parent')
     expect(pm).toContain('parentId')
-    expect(pm).not.toMatch(/\bupdate_epic\b|\bepicId\b|"epics"|epicReviewModeDefault/)
-    expect(pm.replaceAll('corral/epic-', '')).not.toMatch(/\b[Ee]pics?\b/)
+    expect(pm).not.toMatch(/\bupdate_delivery\b|"deliveries"|\bdelivery_review\b/)
   })
 })

@@ -13,7 +13,7 @@ import { testQueryClient } from '#layers/ui/app/lib/mount-with-query'
 import AppLoadError from '#layers/ui/app/components/app/AppLoadError.vue'
 import PromptComposer from '#layers/factory/app/components/shared/PromptComposer.vue'
 import InboxItemPane from '#layers/factory/app/features/inbox/components/InboxItemPane.vue'
-import InboxEpicPanel from '#layers/factory/app/features/inbox/components/InboxEpicPanel.vue'
+import InboxDeliveryPanel from '#layers/factory/app/features/inbox/components/InboxDeliveryPanel.vue'
 import InboxMobileItem from '#layers/factory/app/features/inbox/components/InboxMobileItem.vue'
 import InboxPanel from '#layers/factory/app/features/inbox/components/InboxPanel.vue'
 import InboxPanelActions from '#layers/factory/app/features/inbox/components/InboxPanelActions.vue'
@@ -73,7 +73,7 @@ async function mountInbox({ selected, mobile = false }: { selected: string, mobi
   vi.stubGlobal('useMobileHeader', () => vue.ref(null))
   vi.stubGlobal('useTaskPrefetch', () => () => undefined)
   vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
-  vi.stubGlobal('useTaskFlyout', () => ({ ref: vue.ref(null), epic: vue.ref(null), open: vi.fn(), close: vi.fn().mockResolvedValue(undefined) }))
+  vi.stubGlobal('useTaskFlyout', () => ({ ref: vue.ref(null), delivery: vue.ref(null), open: vi.fn(), close: vi.fn().mockResolvedValue(undefined) }))
   vi.stubGlobal('useShell', () => ({ agents: [], projects: [], loaded: true, runner: { online: true } }))
   vi.stubGlobal('URL', { createObjectURL: () => 'blob:preview', revokeObjectURL: vi.fn() })
   const data = inboxOf([review(), failed()])
@@ -91,14 +91,14 @@ async function mountInbox({ selected, mobile = false }: { selected: string, mobi
   const wrapper = mount(InboxPage, { attachTo: document.body, global: {
     plugins: [[VueQueryPlugin, { queryClient: testQueryClient() }]],
     components: {
-      NuxtPage, InboxItemPane, InboxPanelFooter, InboxEpicPanel, InboxPanel, InboxPanelThumbBar, InboxPanelActions, InboxPanelArtifacts, InboxPanelDetails, InboxPanelDiff, InboxPanelMeta, InboxPanelTray, InboxPanelVerdict, InboxReleaseNotes,
+      NuxtPage, InboxItemPane, InboxPanelFooter, InboxDeliveryPanel, InboxPanel, InboxPanelThumbBar, InboxPanelActions, InboxPanelArtifacts, InboxPanelDetails, InboxPanelDiff, InboxPanelMeta, InboxPanelTray, InboxPanelVerdict, InboxReleaseNotes,
       ...(mobile && { InboxMobileItem, MobilePageHeader: plain }),
       PromptComposer, AppLoadError, AppButton, AppTabs, AppPanel: plain
     },
     stubs: {
       AppAlert: true, AppModal: true, EvidenceList: true, EvidenceViewer: true, InboxMessage: true, InboxDesignReviewLink: true, AppBadge: true, AppInput: true, Icon: true, UiSkeleton: true, AppSelectMenu: true,
       MarkdownText: true, TaskFlyout: true, AgentAvatar: true, ProjectThumbnail: true, NuxtLink: true, InboxMobile: true,
-      InboxEmpty: true, InboxRunnerUpdate: true, InboxPanelEpicContext: true, InboxEpicDecision: true, TaskLink: true, TaskRefText: true, ...(!mobile && { InboxMobileItem: true })
+      InboxEmpty: true, InboxRunnerUpdate: true, InboxPanelDeliveryContext: true, InboxDeliveryDecision: true, TaskLink: true, TaskRefText: true, ...(!mobile && { InboxMobileItem: true })
     }
   } })
   wrappers.push(wrapper)

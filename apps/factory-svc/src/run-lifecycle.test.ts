@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { endRunIn } from './run-lifecycle.ts'
 import { getRun, listRuns } from './runs.ts'
 import { createTestApp, type TestApp } from './test-app.ts'
+import { insertDeliveries } from './test-deliveries.ts'
 
 describe('run lifecycle', () => {
   let t: TestApp
@@ -36,13 +37,13 @@ describe('run lifecycle', () => {
   it('returns the complete active snapshot while keeping history and explicit limits bounded', async () => {
     const project = await t.createProject()
     const [agent] = await t.db.select().from(schema.agents).where(eq(schema.agents.role, 'reviewer')).limit(1)
-    const [epic] = await t.db.insert(schema.epics).values({ projectId: project.id, title: 'Integration review', createdBy: t.actor }).returning()
+    const [delivery] = await insertDeliveries(t.db, { projectId: project.id, title: 'Integration review', createdBy: t.actor }).returning()
     await t.db.insert(schema.runs).values(Array.from({ length: 51 }, () => ({
-      agentId: agent!.id, projectId: project.id, epicId: epic!.id, role: 'reviewer' as const, state: 'running' as const
+      agentId: agent!.id, projectId: project.id, parentId: delivery!.id, role: 'reviewer' as const, state: 'running' as const
     })))
     const active = await listRuns(t.db, { projectId: project.id, active: true })
     expect(active).toHaveLength(51)
-    expect(active.every(run => run.epicId === epic!.id && run.taskId === null)).toBe(true)
+    expect(active.every(run => run.parentId === delivery!.id && run.taskId === null)).toBe(true)
     expect(await listRuns(t.db, { projectId: project.id })).toHaveLength(50)
     expect(await listRuns(t.db, { projectId: project.id, active: true }, 3)).toHaveLength(3)
   })
@@ -50,9 +51,9 @@ describe('run lifecycle', () => {
   it('publishes an interrupted task run when its lease expires without a runner response', async () => {
     const project = await t.createProject()
     const [agent] = await t.db.select().from(schema.agents).where(eq(schema.agents.role, 'reviewer')).limit(1)
-    const [epic] = await t.db.insert(schema.epics).values({ projectId: project.id, title: 'Expired review', createdBy: t.actor }).returning()
+    const [delivery] = await insertDeliveries(t.db, { projectId: project.id, title: 'Expired review', createdBy: t.actor }).returning()
     const [run] = await t.db.insert(schema.runs).values({
-      agentId: agent!.id, projectId: project.id, epicId: epic!.id, role: 'reviewer', state: 'running',
+      agentId: agent!.id, projectId: project.id, parentId: delivery!.id, role: 'reviewer', state: 'running',
       leaseExpiresAt: new Date(t.clock.now.getTime() - 1)
     }).returning()
     const before = t.events.length
@@ -63,7 +64,7 @@ describe('run lifecycle', () => {
     expect(t.events.slice(before)).toContainEqual({
       type: 'run.updated',
       run: expect.objectContaining({
-        id: run!.id, epicId: epic!.id, taskId: null, state: 'interrupted',
+        id: run!.id, parentId: delivery!.id, taskId: null, state: 'interrupted',
         endedAt: t.clock.now.toISOString(), outcome: null, error: expect.any(String)
       })
     })

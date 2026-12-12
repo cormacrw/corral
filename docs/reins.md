@@ -51,7 +51,7 @@ Factory serves `/api/reins-link/**` (app token) for standalone Reins: a conversa
 ## 3. Factory keeps its data, offers tools
 
 - Factory publishes its PM tools at `/api/agent-tools` (`@corral/app-tools`): the handlers of `pm-board-tools`, `pm-direct-tools`, `pm-calls`, `pm-decisions`, reading `{ conversationId, projectId, actor }` instead of a plan session row. Their confirm and gate policies become the tool's `confirm`/summary.
-- **Proposals stay Factory's** (`plans`, `plan_tasks`, `plan_epics`, keyed by conversation id). `propose_plan` returns the plan; Reins stores it on the message as `attachment: { app: 'factory', kind: 'plan', id }`, and the Reins UI renders Factory's plan card, approving through Factory's API.
+- **Proposals stay Factory's** (`plans`, `plan_tasks`, `plan_deliveries`, keyed by conversation id). `propose_plan` returns the plan; Reins stores it on the message as `attachment: { app: 'factory', kind: 'plan', id }`, and the Reins UI renders Factory's plan card, approving through Factory's API.
 - Factory stops running PM turns: `PmDispatch`, plan sessions, PM cards, the `pm` run role path and `/api/plan/**` went. Recovery triage and a design's build ask Reins to start a conversation, with an id derived from the stop or the design version, so asking twice starts one. `approve_plan` checks Reins' messages for the human's reply. The Inbox lists Factory's items; the web merges in Reins' `/attention`. Factory's agents page keeps its PM entry working: its row stays (historical runs need it), but it shows and edits Reins' agent (name, runtime, pause) and counts its live turns.
 
 ## 4. Web

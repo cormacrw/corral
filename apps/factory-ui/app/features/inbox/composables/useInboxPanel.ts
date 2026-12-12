@@ -12,7 +12,7 @@ import { inboxKind, RESOLVED_KIND, type InboxItemKind } from '#layers/factory/ap
 type Action = InboxActionInput['action']
 export type ResolveTo = ResolveTarget
 export type InboxPanelTab = 'overview' | 'criteria' | 'review' | 'pr' | 'diff' | 'message'
-// What the actions and the composer need, for a task item or an epic
+// What the actions and the composer need, for a task item or a delivery
 export interface InboxComposerContext {
   item: { type: InboxItem['type'], project: { slug: string } }
   taskLoading: boolean

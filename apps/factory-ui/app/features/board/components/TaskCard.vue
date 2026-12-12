@@ -9,7 +9,7 @@ import { PRIORITY, cardTypeIcon, priorityText } from '#layers/factory/app/utils/
 const props = defineProps<{
   task: Task
   tasks: Task[]
-  epic?: string | null
+  delivery?: string | null
   to?: string
   pressed?: boolean
 }>()
@@ -59,9 +59,9 @@ function onClick(event: MouseEvent) {
         {{ task.title }}
       </button>
       <span
-        v-if="epic"
+        v-if="delivery"
         class="truncate text-xs text-muted-foreground"
-      >{{ epic }}</span>
+      >{{ delivery }}</span>
       <TaskCardMeta
         :task-ref="task.ref"
         :pr-number="task.pr?.number ?? null"

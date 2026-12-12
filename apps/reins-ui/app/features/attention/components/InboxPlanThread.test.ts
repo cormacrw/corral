@@ -34,9 +34,9 @@ afterEach(() => {
 
 const at = '2026-11-01T00:00:00.000Z'
 const plan = {
-  id: 'plan-1', sessionId: 's-1', projectId: 'p-1', epicId: null, version: 1, title: 'Push plan', summary: 'Deliver notifications',
-  status: 'proposed', approvedAt: null, epics: [], createdAt: at,
-  tasks: [{ key: 'T1', change: 'added', revises: false, taskId: 't-1', epicId: null, ref: 'COR-13', title: 'Send push', description: '', implementationPlan: '', status: 'draft', priority: 'medium', humanReview: false, dependsOn: [] }]
+  id: 'plan-1', sessionId: 's-1', projectId: 'p-1', parentId: null, version: 1, title: 'Push plan', summary: 'Deliver notifications',
+  status: 'proposed', approvedAt: null, deliveries: [], createdAt: at,
+  tasks: [{ key: 'T1', change: 'added', revises: false, taskId: 't-1', parentId: null, ref: 'COR-13', title: 'Send push', description: '', implementationPlan: '', status: 'draft', priority: 'medium', humanReview: false, dependsOn: [] }]
 } as unknown as Plan
 const session = (id: string): PlanSession => ({
   id, projectId: 'p-1', title: `Thread ${id}`, runtime: 'claude-code', preview: '', unread: false, closed: false,
@@ -44,7 +44,7 @@ const session = (id: string): PlanSession => ({
 }) as PlanSession
 // A plan waiting on approval, then a question
 const inbox = () => inboxOf([
-  planThread('s-1', { sender: { name: 'Pam', role: 'pm' }, status: 'needs_approval', question: null, planId: plan.id, plan: { id: plan.id, version: 1, title: plan.title, summary: plan.summary, epicCount: 0, taskCount: 1 } }),
+  planThread('s-1', { sender: { name: 'Pam', role: 'pm' }, status: 'needs_approval', question: null, planId: plan.id, plan: { id: plan.id, version: 1, title: plan.title, summary: plan.summary, deliveryCount: 0, taskCount: 1 } }),
   planThread('s-3', { sender: { name: 'Pam', role: 'pm' } })
 ])
 const shown = (wrapper: { get: (selector: string) => { text: () => string } }) => wrapper.get('[data-testid="inbox-plan-thread"]').text()
@@ -66,7 +66,7 @@ async function mountInbox(sessionPlans = [plan]) {
   vi.stubGlobal('useToast', () => ({ add: (t: typeof toasts[number]) => (toasts.push(t), { id: toasts.length }), remove: toastRemove }))
   vi.stubGlobal('usePlanThreads', () => ({ add: vi.fn(), remove }))
   vi.stubGlobal('usePlanThreadDelete', usePlanThreadDelete)
-  vi.stubGlobal('useTaskFlyout', () => ({ ref: vue.ref(null), epic: vue.ref(null), plan: vue.ref(false), close: vi.fn().mockResolvedValue(undefined) }))
+  vi.stubGlobal('useTaskFlyout', () => ({ ref: vue.ref(null), delivery: vue.ref(null), plan: vue.ref(false), close: vi.fn().mockResolvedValue(undefined) }))
   vi.stubGlobal('useShell', () => ({ agents: [], projects: [], loaded: true, runner: { online: true } }))
   let data = inbox()
   vi.mocked(api.inbox.get).mockImplementation(async () => structuredClone(data))

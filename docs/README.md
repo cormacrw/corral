@@ -1,9 +1,10 @@
 # Corral docs
 
 People see **tasks** and **subtasks**. A task can have subtasks, one level deep.
-`epic`, `epics`, the `parent` status and related API/tool identifiers are internal
-names kept for compatibility. “Parent” describes only the task a subtask belongs
-to. Delivery prose says “the task's PR” and “the task's branch” (D31, COR-520).
+Both are rows in one `tasks` table; a subtask points at its parent task, whose
+row also carries the task's branch and PR. “Parent” describes only the task a
+subtask belongs to. Delivery prose says “the task's PR” and “the task's branch”
+(D31, COR-520).
 
 People see **Chat** where they talk to Juno. **Reins** is its internal name, kept in
 packages, the `reins` schema, `/api/reins` and configuration (D36).
@@ -24,7 +25,7 @@ Reference material for agents building Corral. Read this file first.
 | [open-recommendations.md](open-recommendations.md) | Review feedback on the PRD that hasn't been accepted or rejected yet, including known inconsistencies. | **No.** Raise these with Cormac before acting on them |
 | [decisions-history.md](decisions-history.md) | When each decision was made, its earlier wordings and amendments, and the mechanisms and migrations that were replaced or removed. | **No.** History only |
 
-[Reins](reins.md) is the design of the agent app and its break-out from Factory (D36). [Library](library.md) is the design of the living documentation store (D38). [The Corral MCP](mcp.md) is the design of how every app's tools reach agents inside and outside Corral (D37). [Stable](stable.md) is the guide to the runner network every app shares: adding machines, updating them, and building another app on it (D34). [Runner-only deployment on WSL2](runner-wsl2.md) is the operator guide for a remote gaming-PC runner (D25). [Connecting agents outside Corral](operations/mcp-clients.md) sets up the MCP gateway's hostname, Access policy and clients (D37). [Operating PR-free subtasks](operations/epic-rollout.md) covers activation, runner compatibility, waiting and failed operations, and telling task PRs from integrated tasks (D27).
+[Reins](reins.md) is the design of the agent app and its break-out from Factory (D36). [Library](library.md) is the design of the living documentation store (D38). [The Corral MCP](mcp.md) is the design of how every app's tools reach agents inside and outside Corral (D37). [Stable](stable.md) is the guide to the runner network every app shares: adding machines, updating them, and building another app on it (D34). [Runner-only deployment on WSL2](runner-wsl2.md) is the operator guide for a remote gaming-PC runner (D25). [Connecting agents outside Corral](operations/mcp-clients.md) sets up the MCP gateway's hostname, Access policy and clients (D37). [Operating PR-free subtasks](operations/pr-free-subtasks.md) covers activation, runner compatibility, waiting and failed operations, and telling task PRs from integrated tasks (D27).
 
 [`.corral/wiki/`](../.corral/wiki/README.md) holds short implementation notes written while building: why the code is the way it is. Not binding; read the page for the area you're changing.
 

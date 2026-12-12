@@ -37,8 +37,8 @@ const verb = (run: Run) => ROLE_VERB[run.role] ?? 'building'
                 :task-ref="run.taskRef"
                 class="relative z-10"
               /><template v-else>
-                {{ run.epicId ? 'task' : '' }}
-              </template> {{ taskOf(run)?.title ?? run.epicTitle ?? '' }}
+                {{ run.parentId ? 'task' : '' }}
+              </template> {{ taskOf(run)?.title ?? run.deliveryTitle ?? '' }}
             </p>
             <p class="text-xs text-muted-foreground">
               Run #{{ run.number }} · <ElapsedTime :from="run.startedAt ?? run.queuedAt" /> · {{ run.state.replace('_', ' ') }}

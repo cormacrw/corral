@@ -1,7 +1,7 @@
 import { deliveryInProgress, type TaskStatus } from '@corral/core'
 import { cliLoginCommand } from '@corral/contracts/client'
 import { describe, expect, it } from 'vitest'
-import { agentStatus, detectedRuntimes, epicHistoryText, epicReviewStatus, epicWithLiveCounts, inboxItemLink, plural, runRef, runTitle, runTokens, statusCounts, taskCounts } from './labels.ts'
+import { agentStatus, detectedRuntimes, deliveryHistoryText, deliveryReviewStatus, deliveryWithLiveCounts, inboxItemLink, plural, runRef, runTitle, runTokens, statusCounts, taskCounts } from './labels.ts'
 
 const tasks = (...statuses: TaskStatus[]) => statuses.map(status => ({ status }))
 
@@ -14,10 +14,10 @@ describe('statusCounts', () => {
   })
 })
 
-describe('epicHistoryText', () => {
+describe('deliveryHistoryText', () => {
   it('never shows a raw code for an event or action it has no words for', () => {
-    expect(epicHistoryText({ action: 'epic.pr', detail: { epicId: 'e', event: 'something_new' } })).not.toContain('something_new')
-    expect(epicHistoryText({ action: 'epic.other', detail: { epicId: 'e' } })).not.toContain('epic.other')
+    expect(deliveryHistoryText({ action: 'delivery.pr', detail: { parentId: 'e', event: 'something_new' } })).not.toContain('something_new')
+    expect(deliveryHistoryText({ action: 'delivery.other', detail: { parentId: 'e' } })).not.toContain('delivery.other')
   })
 })
 
@@ -91,41 +91,41 @@ describe('agentStatus', () => {
   })
 })
 
-describe('epic review status', () => {
-  const epic = { reviewMode: 'epic' as const, branch: 'corral/epic-1', reviewState: null, taskCount: 2, mergedCount: 2 }
+describe('delivery review status', () => {
+  const delivery = { reviewMode: 'parent' as const, branch: 'corral/delivery-1', reviewState: null, taskCount: 2, mergedCount: 2 }
 
   it('has nothing to say while tasks are going in, or in direct mode', () => {
-    expect(epicReviewStatus({ ...epic, mergedCount: 1 })).toBeNull()
-    expect(epicReviewStatus({ ...epic, reviewMode: 'direct' })).toBeNull()
-    expect(epicReviewStatus({ ...epic, reviewMode: 'direct', reviewState: 'ready_to_merge', sync: { state: 'failed', error: 'x' } })).toBeNull()
+    expect(deliveryReviewStatus({ ...delivery, mergedCount: 1 })).toBeNull()
+    expect(deliveryReviewStatus({ ...delivery, reviewMode: 'direct' })).toBeNull()
+    expect(deliveryReviewStatus({ ...delivery, reviewMode: 'direct', reviewState: 'ready_to_merge', sync: { state: 'failed', error: 'x' } })).toBeNull()
   })
 
   it('reports a stopped fix apart from a stopped rebase', () => {
-    const stopped = (fix?: 'ci') => epicReviewStatus({ ...epic, reviewState: 'ready_to_merge', sync: { state: 'failed', error: 'x', ...fix && { fix } } })?.label
+    const stopped = (fix?: 'ci') => deliveryReviewStatus({ ...delivery, reviewState: 'ready_to_merge', sync: { state: 'failed', error: 'x', ...fix && { fix } } })?.label
     expect(stopped('ci')).not.toBe(stopped())
   })
 
   it('keeps a parent task in progress until its PR merges, and a direct one until its tasks do', () => {
-    expect(deliveryInProgress({ ...epic, reviewState: 'human_review' })).toBe(true)
-    expect(deliveryInProgress({ ...epic, reviewState: 'merged' })).toBe(false)
-    expect(deliveryInProgress({ ...epic, reviewMode: 'direct' })).toBe(false)
-    expect(deliveryInProgress({ ...epic, branch: null })).toBe(false)
-    expect(deliveryInProgress({ ...epic, taskCount: 0, mergedCount: 0 })).toBe(false)
+    expect(deliveryInProgress({ ...delivery, reviewState: 'human_review' })).toBe(true)
+    expect(deliveryInProgress({ ...delivery, reviewState: 'merged' })).toBe(false)
+    expect(deliveryInProgress({ ...delivery, reviewMode: 'direct' })).toBe(false)
+    expect(deliveryInProgress({ ...delivery, branch: null })).toBe(false)
+    expect(deliveryInProgress({ ...delivery, taskCount: 0, mergedCount: 0 })).toBe(false)
   })
 
   it('counts live board tasks, leaving out Drafts and Backlog', () => {
-    const counted = epicWithLiveCounts({ id: 'e', taskCount: 0, mergedCount: 0 } as Parameters<typeof epicWithLiveCounts>[0], [
-      { type: 'task', epicId: 'e', status: 'merged' }, { type: 'task', epicId: 'e', status: 'ready' }, { type: 'design', epicId: 'e', status: 'approved' }, { type: 'design', epicId: 'e', status: 'merged' }, { type: 'task', epicId: 'e', status: 'backlog' }, { type: 'task', epicId: 'e', status: 'draft' }, { type: 'task', epicId: 'other', status: 'merged' }
+    const counted = deliveryWithLiveCounts({ id: 'e', taskCount: 0, mergedCount: 0 } as Parameters<typeof deliveryWithLiveCounts>[0], [
+      { type: 'task', parentId: 'e', status: 'merged' }, { type: 'task', parentId: 'e', status: 'ready' }, { type: 'design', parentId: 'e', status: 'approved' }, { type: 'design', parentId: 'e', status: 'merged' }, { type: 'task', parentId: 'e', status: 'backlog' }, { type: 'task', parentId: 'e', status: 'draft' }, { type: 'task', parentId: 'other', status: 'merged' }
     ])
     expect(counted).toMatchObject({ taskCount: 4, mergedCount: 2 })
   })
 })
 
 describe('runRef and runTitle', () => {
-  const run = { taskRef: null, taskTitle: null, epicId: null, epicTitle: null, summary: null, role: 'pm' as const }
+  const run = { taskRef: null, taskTitle: null, parentId: null, deliveryTitle: null, summary: null, role: 'pm' as const }
 
   it('names a parent task review after its parent, live or finished', () => {
-    const live = { ...run, role: 'reviewer' as const, epicId: 'e-1', epicTitle: 'Saved searches' }
+    const live = { ...run, role: 'reviewer' as const, parentId: 'e-1', deliveryTitle: 'Saved searches' }
     expect(runRef(live)).not.toBe(runRef(run))
     expect(runTitle(live)).toBe('Saved searches')
     expect(runTitle({ ...live, summary: 'Works together.' })).toBe('Saved searches')
@@ -144,7 +144,7 @@ describe('runRef and runTitle', () => {
 
 describe('inboxItemLink', () => {
   it('opens the parent for a parent task\'s item, not the task the server named for it', () => {
-    expect(inboxItemLink({ taskRef: 'COR-3', epicId: 'e-1' })?.to).toBe('/epics/e-1')
+    expect(inboxItemLink({ taskRef: 'COR-3', parentId: 'e-1' })?.to).toBe('/deliveries/e-1')
   })
   it('opens the task otherwise, and nothing without one', () => {
     expect(inboxItemLink({ taskRef: 'COR-3' })?.to).toBe('/tasks/COR-3')

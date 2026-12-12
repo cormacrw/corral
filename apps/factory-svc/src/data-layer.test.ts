@@ -4,7 +4,7 @@ import { databaseFixture, requireDatabase } from '@corral/db/testing'
 import { eq, sql } from 'drizzle-orm'
 import { afterAll, describe, expect, it } from 'vitest'
 import { appendAudit, auditEvent } from './audit.ts'
-import { loadEpic } from './epics.ts'
+import { loadDelivery } from './deliveries.ts'
 import { loadInbox, unclaimedTaskItems } from './inbox.ts'
 import { createAgent } from './runs.ts'
 import { createTestApp, type TestApp } from './test-app.ts'
@@ -12,9 +12,10 @@ import { developerPrompt, developerRevisionPrompt, designerPrompt, designerRevis
 import { actorLabel } from '@corral/core'
 import { deleteTaskRows } from './tasks.ts'
 import { loadTask, loadTasks } from './task-views.ts'
-import { epicInboxItems, unclaimedEpicItems } from './inbox-epics.ts'
+import { deliveryInboxItems, unclaimedDeliveryItems } from './inbox-deliveries.ts'
+import { insertDeliveries } from './test-deliveries.ts'
 
-const { agents, auditLog, comments, epics, inboxMessages, messages: conversationMessages, conversations, reviews, runs, tasks } = schema
+const { agents, auditLog, comments, deliveries, inboxMessages, messages: conversationMessages, conversations, reviews, runs, tasks } = schema
 const system = { kind: 'system', component: 'server' } as const
 
 describe.each(['pglite', 'postgres'] as const)('the data layer on %s', (driver) => {
@@ -133,13 +134,13 @@ describe.each(['pglite', 'postgres'] as const)('the data layer on %s', (driver) 
   })
 
   it('keeps the task arrival key, and counts Needs you as the Inbox lists it', async () => {
-    const [conflict] = await t.db.insert(epics).values({ projectId: project.id, title: 'Conflicted', description: '', createdBy: t.actor, reviewState: 'ready_to_merge', syncError: 'Rebasing failed 3 times', prNumber: 3, prHeadSha: 'abc' }).returning()
+    const [conflict] = await insertDeliveries(t.db, { projectId: project.id, title: 'Conflicted', description: '', createdBy: t.actor, reviewState: 'ready_to_merge', syncError: 'Rebasing failed 3 times', prNumber: 3, prHeadSha: 'abc' }).returning()
     // Waiting for its reviewer's approval, so not listed
-    await t.db.insert(epics).values({ projectId: project.id, title: 'Unreviewed', description: '', createdBy: t.actor, reviewState: 'human_review', prNumber: 4, prHeadSha: 'abc' })
-    await appendAudit(t.db, { projectId: project.id, actor: system }, auditEvent('epic.pr', { epicId: conflict!.id, event: 'sync_failed', summary: 'Rebasing failed 3 times' }))
-    const [entry] = await t.db.select({ id: auditLog.id }).from(auditLog).where(eq(auditLog.action, 'epic.pr')).orderBy(sql`${auditLog.id} desc`).limit(1)
-    expect((await unclaimedEpicItems(t.db, conflict!.id)).map(p => p.arrival)).toEqual([`${conflict!.id}:epic_conflict:audit-${entry!.id}`])
-    expect((await epicInboxItems(t.db)).map(i => i.subject)).toEqual(['Conflicted'])
+    await insertDeliveries(t.db, { projectId: project.id, title: 'Unreviewed', description: '', createdBy: t.actor, reviewState: 'human_review', prNumber: 4, prHeadSha: 'abc' })
+    await appendAudit(t.db, { projectId: project.id, actor: system }, auditEvent('delivery.pr', { parentId: conflict!.id, event: 'sync_failed', summary: 'Rebasing failed 3 times' }))
+    const [entry] = await t.db.select({ id: auditLog.id }).from(auditLog).where(eq(auditLog.action, 'delivery.pr')).orderBy(sql`${auditLog.id} desc`).limit(1)
+    expect((await unclaimedDeliveryItems(t.db, conflict!.id)).map(p => p.arrival)).toEqual([`${conflict!.id}:delivery_conflict:audit-${entry!.id}`])
+    expect((await deliveryInboxItems(t.db)).map(i => i.subject)).toEqual(['Conflicted'])
 
     const [session] = await t.db.insert(conversations).values({ projectId: project.id, title: 'Reply', createdBy: t.actor, unread: true }).returning()
     await t.db.insert(conversationMessages).values({ sessionId: session!.id, role: 'pm', text: 'Done' })
@@ -151,25 +152,25 @@ describe.each(['pglite', 'postgres'] as const)('the data layer on %s', (driver) 
     const listed = await loadInbox(t.db, t.runner, t.orchestrator.reins)
     expect(listed.needsYou.some(i => i.type === 'plan_thread' && i.subject === 'Quiet')).toBe(false)
     expect(listed.needsYou.some(i => i.type === 'plan_thread' && i.subject === 'Reply')).toBe(false)
-    expect(listed.needsYou.some(i => i.type === 'epic_conflict')).toBe(true)
+    expect(listed.needsYou.some(i => i.type === 'delivery_conflict')).toBe(true)
     expect(listed.count).toBe(listed.needsYou.length)
-    await t.db.update(epics).set({ reviewState: 'merged' }).where(eq(epics.id, conflict!.id))
+    await t.db.update(deliveries).set({ reviewState: 'merged' }).where(eq(deliveries.id, conflict!.id))
     await t.db.update(tasks).set({ status: 'merged', statusReason: null }).where(eq(tasks.id, task.id))
   })
 
   it('lists a task with subtasks\'s activity as its own, with no task', async () => {
-    const [epic] = await t.db.insert(epics).values({ projectId: project.id, title: 'Linked', description: '', createdBy: t.actor }).returning()
-    await t.createTask(project.slug, { epicId: epic!.id })
-    await appendAudit(t.db, { projectId: project.id, actor: system }, auditEvent('epic.pr', { epicId: epic!.id, event: 'opened', prNumber: 1 }))
-    const item = (await inbox()).activity.find(i => i.epicId === epic!.id)
-    expect(item).toMatchObject({ type: 'epic_activity', event: 'opened', taskId: null, taskRef: null })
+    const [delivery] = await insertDeliveries(t.db, { projectId: project.id, title: 'Linked', description: '', createdBy: t.actor }).returning()
+    await t.createTask(project.slug, { parentId: delivery!.id })
+    await appendAudit(t.db, { projectId: project.id, actor: system }, auditEvent('delivery.pr', { parentId: delivery!.id, event: 'opened', prNumber: 1 }))
+    const item = (await inbox()).activity.find(i => i.parentId === delivery!.id)
+    expect(item).toMatchObject({ type: 'delivery_activity', event: 'opened', taskId: null, taskRef: null })
   })
 
   it('publishes a task with subtasks without its tasks', async () => {
-    const [epic] = await t.db.insert(epics).values({ projectId: project.id, title: 'Light', description: '', createdBy: t.actor }).returning()
-    await t.createTask(project.slug, { epicId: epic!.id })
-    expect(await loadEpic(t.db, epic!.id)).not.toHaveProperty('tasks')
-    const res = await t.request('PATCH', `/api/epics/${epic!.id}`, { title: 'Lighter' })
+    const [delivery] = await insertDeliveries(t.db, { projectId: project.id, title: 'Light', description: '', createdBy: t.actor }).returning()
+    await t.createTask(project.slug, { parentId: delivery!.id })
+    expect(await loadDelivery(t.db, delivery!.id)).not.toHaveProperty('tasks')
+    const res = await t.request('PATCH', `/api/deliveries/${delivery!.id}`, { title: 'Lighter' })
     expect(await res.json()).toMatchObject({ title: 'Lighter', taskCount: 0 })
   })
 

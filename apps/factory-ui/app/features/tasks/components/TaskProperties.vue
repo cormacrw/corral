@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { epicPath, taskPath } from '#layers/factory/app/utils/routes'
+import { deliveryPath, taskPath } from '#layers/factory/app/utils/routes'
 import type { PatchTaskInput, Project, Task } from '@corral/contracts'
 import { DEFAULT_LIMITS, authorRoleFor, canChangeType, type TaskPriority, type TaskStatus } from '@corral/core'
 import { statusOptions as humanStatusOptions } from '#layers/factory/app/features/tasks/utils/taskDetail'
@@ -39,7 +39,7 @@ const DRAFT_HIDDEN = ['status', 'branch', 'pr', 'round']
 const rows = computed(() => ([
   { key: 'project', label: 'Project' },
   { key: 'parent', label: 'Parent' },
-  { key: 'waitingEpics', label: 'Waiting on:' },
+  { key: 'waitingDeliveries', label: 'Waiting on:' },
   { key: 'design', label: 'Design' },
   { key: 'status', label: 'Status' },
   { key: 'reason', label: 'Reason' },
@@ -54,7 +54,7 @@ const rows = computed(() => ([
 ] as const).filter((row) => {
   if (props.task.status === 'draft' && DRAFT_HIDDEN.includes(row.key)) return false
   if (row.key === 'design') return Boolean(props.task.design)
-  if (row.key === 'waitingEpics') return props.task.status === 'ready' && props.task.waitingOnEpics.length > 0
+  if (row.key === 'waitingDeliveries') return props.task.status === 'ready' && props.task.waitingOnDeliveries.length > 0
   if (row.key === 'reason') return hasReason.value
   return true
 }))
@@ -84,13 +84,13 @@ const rows = computed(() => ([
       </template>
 
       <span
-        v-else-if="row.key === 'waitingEpics'"
+        v-else-if="row.key === 'waitingDeliveries'"
         class="space-y-1"
       >
         <NuxtLink
-          v-for="dependency in task.waitingOnEpics"
+          v-for="dependency in task.waitingOnDeliveries"
           :key="dependency.id"
-          :to="epicPath(dependency.id)"
+          :to="deliveryPath(dependency.id)"
           class="block text-brand hover:underline"
         >{{ dependency.title }}</NuxtLink>
       </span>

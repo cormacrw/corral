@@ -23,7 +23,7 @@ closes it), so an old link on a wide window opens the page with the card. At a
 mid width the flyout plan can itself narrow the column below the threshold;
 then the card never shows and `?plan` stays, which is the flyout fallback.
 With the card shown, the chat's "Open plan" link focuses the card instead.
-Task rows open `flyout.open(ref)` and parent headers `flyout.openEpic`. A
+Task rows open `flyout.open(ref)` and parent headers `flyout.openDelivery`. A
 plan's new tasks are Draft tasks with refs from the moment it is proposed, so
 they open in the normal task flyout with their criteria, dependencies and
 implementation plan; no separate plan-task view is needed. A row whose ref is

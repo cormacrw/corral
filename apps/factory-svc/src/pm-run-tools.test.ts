@@ -5,8 +5,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { transcriptExcerpt } from './pm-direct-tools.ts'
 import { createTestApp, type TestApp } from './test-app.ts'
 import { FakeRunner, type TurnJob } from './fake-runner.ts'
+import { insertDeliveries } from './test-deliveries.ts'
 
-const { agents, auditLog, epics, runs, tasks } = schema
+const { agents, auditLog, runs, tasks } = schema
 
 const transcriptOf = (events: RunEvent[]) => new TextEncoder().encode(events.map(e => JSON.stringify(e)).join('\n') + '\n')
 
@@ -41,12 +42,12 @@ describe('list_runs and get_run', () => {
     runner.send({ type: 'run.started', runId: pm.runId, leaseEpoch: pm.leaseEpoch, agentSessionId: 'sess' })
     await vi.waitFor(async () => expect((await t.db.select().from(schema.turns).where(eq(schema.turns.id, pm.runId)))[0]?.startedAt).not.toBeNull(), { timeout: 5000 })
 
-    // A failed epic review in another project: it has no task to search from
+    // A failed delivery review in another project: it has no task to search from
     const other = await t.createProject({ name: 'Another project' })
     const task = await t.createTask(other.slug)
-    const [epic] = await t.db.insert(epics).values({ projectId: other.id, title: 'Saved searches', createdBy: t.actor }).returning()
+    const [delivery] = await insertDeliveries(t.db, { projectId: other.id, title: 'Saved searches', createdBy: t.actor }).returning()
     const ended = { state: 'failed' as const, startedAt: new Date(), endedAt: new Date() }
-    const [review] = await t.db.insert(runs).values({ agentId: reviewer.id, projectId: other.id, epicId: epic!.id, role: 'reviewer', runnerName: 'home-server', error: 'spawn E2BIG', ...ended }).returning()
+    const [review] = await t.db.insert(runs).values({ agentId: reviewer.id, projectId: other.id, parentId: delivery!.id, role: 'reviewer', runnerName: 'home-server', error: 'spawn E2BIG', ...ended }).returning()
     const [onTask] = await t.db.insert(runs).values({ agentId: reviewer.id, projectId: other.id, taskId: task.id, role: 'reviewer', error: 'e'.repeat(5000), transcriptBlob: await t.blobs.put(transcriptOf([{ type: 'message', text: 'x'.repeat(500) }, { type: 'message', text: 'the end' }])), ...ended }).returning()
     await t.db.insert(runs).values({ agentId: developer.id, projectId: other.id, taskId: task.id, role: 'developer', ...ended })
     failedReview = review!
@@ -58,13 +59,13 @@ describe('list_runs and get_run', () => {
     await t?.close()
   })
 
-  it('retrieves a failed epic review by its displayed number, with no task reference', async () => {
+  it('retrieves a failed delivery review by its displayed number, with no task reference', async () => {
     expect(await result('get_run', { runNumber: failedReview.number })).toMatchObject({
       id: failedReview.id,
       number: failedReview.number,
       taskRef: null,
-      epicId: failedReview.epicId,
-      epicTitle: 'Saved searches',
+      parentId: failedReview.parentId,
+      deliveryTitle: 'Saved searches',
       agentName: reviewer.name,
       agentRuntime: 'claude-code',
       runnerName: 'home-server',
@@ -111,10 +112,10 @@ describe('list_runs and get_run', () => {
     expect(await call('get_run', { runNumber: taskReview.number, transcriptLimit: 20_001 })).toMatchObject({ ok: false })
   })
 
-  it('lists failed reviewer runs across projects, epic reviews included', async () => {
+  it('lists failed reviewer runs across projects, delivery reviews included', async () => {
     const { runs: listed } = await result('list_runs', { role: 'reviewer', status: 'failed' })
     expect(listed.map((r: { number: number }) => r.number)).toEqual([taskReview.number, failedReview.number])
-    expect(listed[1]).toMatchObject({ epicTitle: 'Saved searches', taskRef: null, error: 'spawn E2BIG', agentRuntime: 'claude-code' })
+    expect(listed[1]).toMatchObject({ deliveryTitle: 'Saved searches', taskRef: null, error: 'spawn E2BIG', agentRuntime: 'claude-code' })
   })
 
   it('caps the list, with a note when there is more', async () => {

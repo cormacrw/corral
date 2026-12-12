@@ -1,16 +1,17 @@
-import type { EpicConflictItem, EpicReviewItem, Inbox, TaskInboxItem } from '@corral/contracts'
+import type { DeliveryConflictItem, DeliveryReviewItem, Inbox, TaskInboxItem } from '@corral/contracts'
 import { schema } from '@corral/db'
 import { eq } from 'drizzle-orm'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { cleanMessage } from './inbox-message.ts'
-import { getEpic } from './epics.ts'
+import { getDelivery } from './deliveries.ts'
 import { createTestApp, type TestApp } from './test-app.ts'
 import { FakeRunner } from './fake-runner.ts'
 import { loadTask } from './task-views.ts'
+import { insertDeliveries } from './test-deliveries.ts'
 
-const { tasks, epics, auditLog, agents, reviews, runs, comments, inboxMessages } = schema
+const { tasks, deliveries, auditLog, agents, reviews, runs, comments, inboxMessages } = schema
 const developer = { kind: 'agent', runId: '00000000-0000-0000-0000-000000000001', role: 'developer' } as const
 const long = 'Detailed facts about the work and its remaining problems. '.repeat(100)
 
@@ -18,7 +19,7 @@ describe('stored conversational Inbox messages', () => {
   let t: TestApp
   let runner: FakeRunner | undefined
   let project: Awaited<ReturnType<TestApp['createProject']>>
-  let epicId: string
+  let parentId: string
   let reviewerId: string
   let tick = Date.now()
   const at = () => new Date(tick += 1000)
@@ -28,8 +29,8 @@ describe('stored conversational Inbox messages', () => {
     t = await createTestApp('pglite', { listen: true })
     project = await t.createProject({ name: 'Test app', prefix: 'TA', repository: 'cormacrw/test-app', defaultBranch: 'main' })
     await t.request('PATCH', `/api/projects/${project.slug}`, { paused: true })
-    const [epic] = await t.db.insert(epics).values({ projectId: project.id, title: 'Reliable sign-in', description: 'Help people access their account reliably.', createdBy: t.actor }).returning()
-    epicId = epic!.id
+    const [delivery] = await insertDeliveries(t.db, { projectId: project.id, title: 'Reliable sign-in', description: 'Help people access their account reliably.', createdBy: t.actor }).returning()
+    parentId = delivery!.id
     reviewerId = (await t.db.select().from(agents).where(eq(agents.role, 'reviewer')))[0]!.id
   })
 
@@ -61,8 +62,8 @@ describe('stored conversational Inbox messages', () => {
   const nextJob = (text = '') => runner!.next('job.request', m => m.job.kind === 'inbox_message' && m.job.prompt.includes(text))
   const reply = (jobId: string, message: string) => runner!.send({ type: 'job.result', jobId, ok: true, result: { kind: 'inbox_message', message } })
 
-  it('appears immediately without a runner, with problem and epic, keeping the full body', async () => {
-    const task = await t.createTask(project.slug, { title: 'Stop password reset links expiring early', epicId })
+  it('appears immediately without a runner, with problem and delivery, keeping the full body', async () => {
+    const task = await t.createTask(project.slug, { title: 'Stop password reset links expiring early', parentId })
     await enter(task.id, 'human_review')
     const first = await item(task.id, 'First review, no runner available')
     expect(first.message).toContain('Stop password reset links expiring early')
@@ -80,8 +81,8 @@ describe('stored conversational Inbox messages', () => {
     const task = await t.createTask(project.slug, { title: 'Keep reset links usable' })
     await enter(task.id, 'human_review')
     const firstJob = await nextJob()
-    expect(firstJob.job.kind === 'inbox_message' && firstJob.job.prompt).toContain('"epic":null')
-    const first = await item(task.id, 'First review while model is pending; no epic')
+    expect(firstJob.job.kind === 'inbox_message' && firstJob.job.prompt).toContain('"delivery":null')
+    const first = await item(task.id, 'First review while model is pending; no delivery')
     // The fallback shows while the model's message is pending
     expect(first.message).toContain('Keep reset links usable')
     const count = jobs().length
@@ -118,7 +119,7 @@ describe('stored conversational Inbox messages', () => {
     captures.push({ scenario: 'Runner dispatches', requests: [firstJob, secondJob], modelReplies: ['Old review of reset links. Please approve the work.', generated], repeatedReadsDispatchedJobs: 0 })
   })
 
-  it('bounds spike, failed, blocked, question and epic messages independently of body length', async () => {
+  it('bounds spike, failed, blocked, question and delivery messages independently of body length', async () => {
     // Failed model jobs retain the same fallback as pending jobs.
     const answer = (job: Parameters<FakeRunner['onJob']>[0]) => job.kind === 'detect_clis'
       ? { kind: 'detect_clis' as const, clis: [] }
@@ -141,25 +142,25 @@ describe('stored conversational Inbox messages', () => {
       expect(value.type).toBe(kind === 'spike' ? 'human_review' : kind)
       expect(value.preview).toBe(value.message!.slice(0, 200))
     }
-    const member = await t.createTask(project.slug, { title: 'Sign-in integration', epicId })
+    const member = await t.createTask(project.slug, { title: 'Sign-in integration', parentId })
     await t.db.update(tasks).set({ status: 'merged' }).where(eq(tasks.id, member.id))
-    // This epic also holds the earlier review task: finish it for the board.
-    await t.db.update(tasks).set({ status: 'merged' }).where(eq(tasks.epicId, epicId))
-    await t.db.update(epics).set({ reviewState: 'human_review', prNumber: 1, prHeadSha: 'combined', updatedAt: at() }).where(eq(epics.id, epicId))
-    await t.db.insert(runs).values({ projectId: project.id, epicId, agentId: reviewerId, role: 'reviewer', state: 'completed', endedAt: at(), outcome: 'approved', summary: long })
-    await t.db.insert(auditLog).values({ projectId: project.id, actor: developer, action: 'epic.pr', detail: { epicId, event: 'approved', summary: long }, createdAt: at() })
-    t.bus.publish({ type: 'epic.updated', epic: await getEpic(t.db, epicId) })
-    const review = (await inbox('Epic review with long integration summary')).needsYou.find(i => i.id === epicId) as EpicReviewItem
+    // This delivery also holds the earlier review task: finish it for the board.
+    await t.db.update(tasks).set({ status: 'merged' }).where(eq(tasks.parentId, parentId))
+    await t.db.update(deliveries).set({ reviewState: 'human_review', prNumber: 1, prHeadSha: 'combined', updatedAt: at() }).where(eq(deliveries.id, parentId))
+    await t.db.insert(runs).values({ projectId: project.id, parentId, agentId: reviewerId, role: 'reviewer', state: 'completed', endedAt: at(), outcome: 'approved', summary: long })
+    await t.db.insert(auditLog).values({ projectId: project.id, actor: developer, action: 'delivery.pr', detail: { parentId, event: 'approved', summary: long }, createdAt: at() })
+    t.bus.publish({ type: 'delivery.updated', delivery: await getDelivery(t.db, parentId) })
+    const review = (await inbox('Delivery review with long integration summary')).needsYou.find(i => i.id === parentId) as DeliveryReviewItem
     expect(review.body).toBe(long)
     expect(review.message!.split(/\s+/).length).toBeLessThanOrEqual(80)
     const oldAt = review.at
-    await t.db.update(epics).set({ updatedAt: at() }).where(eq(epics.id, epicId))
-    const edited = (await inbox('Editing a waiting epic preserves its arrival')).needsYou.find(i => i.id === epicId)!
+    await t.db.update(deliveries).set({ updatedAt: at() }).where(eq(deliveries.id, parentId))
+    const edited = (await inbox('Editing a waiting delivery preserves its arrival')).needsYou.find(i => i.id === parentId)!
     expect(edited.at).toBe(oldAt)
-    await t.db.update(epics).set({ syncError: `Rebasing failed in ${Array.from({ length: 200 }, (_, i) => `file-${i}.ts`).join(', ')}`, updatedAt: at() }).where(eq(epics.id, epicId))
-    await t.db.insert(auditLog).values({ projectId: project.id, actor: developer, action: 'epic.pr', detail: { epicId, event: 'sync_failed' }, createdAt: at() })
-    t.bus.publish({ type: 'epic.updated', epic: await getEpic(t.db, epicId) })
-    const conflict = (await inbox('Epic stopped with a long failure')).needsYou.find(i => i.id === epicId) as EpicConflictItem
+    await t.db.update(deliveries).set({ syncError: `Rebasing failed in ${Array.from({ length: 200 }, (_, i) => `file-${i}.ts`).join(', ')}`, updatedAt: at() }).where(eq(deliveries.id, parentId))
+    await t.db.insert(auditLog).values({ projectId: project.id, actor: developer, action: 'delivery.pr', detail: { parentId, event: 'sync_failed' }, createdAt: at() })
+    t.bus.publish({ type: 'delivery.updated', delivery: await getDelivery(t.db, parentId) })
+    const conflict = (await inbox('Delivery stopped with a long failure')).needsYou.find(i => i.id === parentId) as DeliveryConflictItem
     expect(conflict.body.length).toBeGreaterThan(1000)
     expect(conflict.message!.split(/\s+/).length).toBeLessThanOrEqual(80)
   })

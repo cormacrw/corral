@@ -87,9 +87,9 @@ export type TaskEvent =
   | { type: 'head_moved' }
   // Ready to merge → Merged: Corral merged and GitHub confirmed it
   | { type: 'merged', gates: MergeGateFacts }
-  // Ready to merge → Merged: a PR-free task, once the remote epic branch was
+  // Ready to merge → Merged: a PR-free task, once the remote delivery branch was
   // read back and contains its integrated commit (D27)
-  | { type: 'integrated', confirmedOnEpicBranch: boolean }
+  | { type: 'integrated', confirmedOnDeliveryBranch: boolean }
   // → Merged: GitHub shows the PR merged outside Corral. A fact, not a request.
   | { type: 'merged_outside' }
   // Human review, Ready to merge or Approved → In progress. A design keeps the
@@ -280,7 +280,7 @@ export function transition(
     }
 
     case 'integrated':
-      if (!event.confirmedOnEpicBranch) return fail({ code: 'integration_unconfirmed' })
+      if (!event.confirmedOnDeliveryBranch) return fail({ code: 'integration_unconfirmed' })
       return ok({ ...task, status: 'merged' })
 
     case 'merged_outside':

@@ -4,11 +4,11 @@ import type { Backlog } from '#layers/factory/app/features/board/composables/use
 import { moveGroupLabel } from '#layers/factory/app/features/board/utils/backlog'
 import { PRIORITY, priorityText } from '#layers/factory/app/utils/labels'
 
-// The Backlog on a phone (design/backlog.md, design/mobile.md): the same epic
+// The Backlog on a phone (design/backlog.md, design/mobile.md): the same delivery
 // groups as the web page, stacked, with rows that open the task's page.
 // useBacklog owns the data and the moves, so both layouts behave the same.
 const props = defineProps<{ backlog: Backlog }>()
-const { search, showCompleted, collapsed, groups, summary, planTo, pmName, inPlan, toggle, moving, moveToBoard, moveEpic, creating, newTask, loading, error, refetch } = props.backlog
+const { search, showCompleted, collapsed, groups, summary, planTo, pmName, inPlan, toggle, moving, moveToBoard, moveDelivery, creating, newTask, loading, error, refetch } = props.backlog
 </script>
 
 <template>
@@ -95,7 +95,7 @@ const { search, showCompleted, collapsed, groups, summary, planTo, pmName, inPla
               color="neutral"
               block
               :loading="group.rows.some(t => moving.has(t.id))"
-              @click="moveEpic(group)"
+              @click="moveDelivery(group)"
             />
           </div>
         </header>

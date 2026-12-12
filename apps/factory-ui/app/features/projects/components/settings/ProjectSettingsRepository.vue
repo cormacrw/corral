@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import type { Project } from '@corral/contracts'
 import type { ProjectSettings } from '#layers/factory/app/features/projects/composables/useProjectSettings'
-import { EPIC_REVIEW_MODE, MERGE_METHOD, REVIEW_MODE_OPTIONS } from '#layers/factory/app/utils/labels'
+import { DELIVERY_REVIEW_MODE, MERGE_METHOD, REVIEW_MODE_OPTIONS } from '#layers/factory/app/utils/labels'
 
 const props = defineProps<{ project: Project, settings: ProjectSettings }>()
 const { form } = props.settings
-const epicReviewModes = REVIEW_MODE_OPTIONS
+const taskReviewModes = REVIEW_MODE_OPTIONS
 const mergeMethods = Object.entries(MERGE_METHOD).map(([value, label]) => ({ label, value }))
 const CHECK_CHOICES = ['lint', 'typecheck', 'test', 'build']
 
@@ -44,13 +44,13 @@ function addCustomCheck() {
     </ProjectSettingsRow>
     <ProjectSettingsRow
       label="Subtask review mode"
-      :hint="`For new tasks with subtasks a plan doesn't set a mode for. ${EPIC_REVIEW_MODE[form.epicReviewModeDefault].description}.`"
-      for="epic-review-mode"
+      :hint="`For new tasks with subtasks a plan doesn't set a mode for. ${DELIVERY_REVIEW_MODE[form.defaultReviewMode].description}.`"
+      for="delivery-review-mode"
     >
       <AppSelectMenu
-        id="epic-review-mode"
-        v-model="form.epicReviewModeDefault"
-        :items="epicReviewModes"
+        id="delivery-review-mode"
+        v-model="form.defaultReviewMode"
+        :items="taskReviewModes"
       />
     </ProjectSettingsRow>
     <ProjectSettingsRow label="Merge method">

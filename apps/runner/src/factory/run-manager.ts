@@ -91,7 +91,7 @@ export class RunManager {
       } else if (folder.kind === 'task') {
         if (job.taskId === folder.taskId && (job.role === 'reviewer') === folder.review) return true
       } else {
-        if (job.taskId === null && job.epicId === folder.epicId && (job.role === 'reviewer') === folder.review) return true
+        if (job.taskId === null && job.parentId === folder.parentId && (job.role === 'reviewer') === folder.review) return true
       }
     }
     return false
@@ -264,7 +264,7 @@ export class RunManager {
       this.#end(run, { kind: 'error', message: `This runner has no agent runtime "${job.runtime}". It knows: ${[...this.#runtimes.keys()].join(', ')}` })
       return
     }
-    // The worktree is shared: any earlier authoring run on this task/epic finishes first
+    // The worktree is shared: any earlier authoring run on this task/delivery finishes first
     const key = workspaceKey(job)
     if (key) {
       await Promise.all([...this.#runs.values()].filter(other => other !== run && isAuthoringRole(other.job.role) && workspaceKey(other.job) === key).map(other => other.closed.promise))

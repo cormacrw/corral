@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { epicPath } from '#layers/factory/app/utils/routes'
+import { deliveryPath } from '#layers/factory/app/utils/routes'
 import type { Task } from '@corral/contracts'
 import { taskBlockers } from '#layers/factory/app/features/board/utils/taskBlockers'
 import { STATUS } from '#layers/factory/app/utils/labels'
 
 const props = defineProps<{ task: Task, tasks: Task[] }>()
 const blockers = computed(() => taskBlockers(props.task, props.tasks))
-const hasBlockers = computed(() => blockers.value.tasks.length > 0 || blockers.value.unlisted.length > 0 || blockers.value.epics.length > 0)
+const hasBlockers = computed(() => blockers.value.tasks.length > 0 || blockers.value.unlisted.length > 0 || blockers.value.deliveries.length > 0)
 const open = ref(false)
 watch(hasBlockers, (value) => {
   if (!value) open.value = false
@@ -71,15 +71,15 @@ function openTask(ref: string) {
             </button>
           </li>
           <li
-            v-for="epic in blockers.epics"
-            :key="epic.id"
+            v-for="delivery in blockers.deliveries"
+            :key="delivery.id"
           >
             <NuxtLink
-              :to="epicPath(epic.id)"
+              :to="deliveryPath(delivery.id)"
               :class="['flex flex-col gap-0.5', rowClass]"
               @click="open = false"
             >
-              <span class="wrap-anywhere font-medium text-foreground">{{ epic.title }}</span>
+              <span class="wrap-anywhere font-medium text-foreground">{{ delivery.title }}</span>
               <span class="text-xs text-muted-foreground">Task</span>
             </NuxtLink>
           </li>

@@ -97,7 +97,7 @@ export class RunnerGitHub implements GitHubClient {
     try {
       await this.#call('POST', `/repos/${repository}/git/refs`, { ref: `refs/heads/${branch}`, sha })
     } catch (error) {
-      // Another claim may have created the same epic branch first.
+      // Another claim may have created the same delivery branch first.
       if (!(error instanceof GitHubError) || error.status !== 422 || !await this.branchHead(repository, branch)) throw error
     }
   }
@@ -187,6 +187,13 @@ export class RunnerGitHub implements GitHubClient {
         url: status.target_url
       }))
     ]
+  }
+
+  async rerunFailedJobs(repository: string, check: GateCheck) {
+    const runId = /\/actions\/runs\/(\d+)\/job\//.exec(check.url ?? '')?.[1]
+    if (!runId) return false
+    await this.#call('POST', `/repos/${repository}/actions/runs/${runId}/rerun-failed-jobs`, undefined, [201])
+    return true
   }
 
   // Only a GitHub Actions check run links to its job

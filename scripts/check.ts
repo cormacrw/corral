@@ -13,7 +13,7 @@ const isReview = review.length === 1
 // Set by the Corral runner for agent runs. Absent, or on a review, runs everything.
 const scope = isReview ? undefined : process.env.CORRAL_CHECK_SCOPE
 if (scope === 'none') {
-  console.log('Skipped: this is an epic rebase run. Required CI covers it, and anything it finds comes back as an epic CI failure.')
+  console.log('Skipped: this is a delivery rebase run. Required CI covers it, and anything it finds comes back as a delivery CI failure.')
   process.exit(0)
 }
 const env: NodeJS.ProcessEnv = {

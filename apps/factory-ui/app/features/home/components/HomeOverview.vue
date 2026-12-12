@@ -5,7 +5,7 @@ import { inboxPath, SECTIONS } from '#layers/factory/app/utils/routes'
 // On a phone (`mobile`, design/home.md#mobile) the same sections stack in
 // the same order: no title row, the runner line on top, Needs you full width
 const props = defineProps<{ mobile?: boolean }>()
-const { loading, projects, kpis, throughput, openWork, epics, runs, runsLoading, runsFailed, runsError, retryRuns } = useHomeOverview()
+const { loading, projects, kpis, throughput, openWork, deliveries, runs, runsLoading, runsFailed, runsError, retryRuns } = useHomeOverview()
 const shell = useShell()
 const runner = computed(() => {
   const runners = shell.runner?.runners ?? []
@@ -132,9 +132,9 @@ const runsHint = computed(() => !props.mobile ? kpis.value.runsHint : runsFailed
               class="h-10 w-full"
             />
           </div>
-          <HomeRecentEpics
+          <HomeRecentDeliveries
             v-else
-            :epics="props.mobile ? epics.slice(0, 4) : epics"
+            :deliveries="props.mobile ? deliveries.slice(0, 4) : deliveries"
             :mobile="props.mobile"
           />
         </DashboardCard>

@@ -20,7 +20,7 @@ const flyout = useTaskFlyout()
         <span class="min-w-0 truncate font-medium"><TaskLink
           v-if="selected.taskRef"
           :task-ref="selected.taskRef"
-        /><template v-else>{{ runRef(selected) }}</template> {{ selected.taskTitle ?? selected.epicTitle ?? '' }}</span>
+        /><template v-else>{{ runRef(selected) }}</template> {{ selected.taskTitle ?? selected.deliveryTitle ?? '' }}</span>
         <AppBadge
           v-if="!isActiveRun(selected.state) && badge"
           class="shrink-0"

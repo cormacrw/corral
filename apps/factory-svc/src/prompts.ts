@@ -1,6 +1,6 @@
 import { CACHED_RESULT_IS_NOT_VERIFICATION, CRITERION_NOTES, EVIDENCE_RULE, MAX_NOTE_LENGTH, outcomeName as outcome, STUCK_RULE, toolName as tool, type CheckScope, type RebaseCheckFailure } from '@corral/contracts'
 import { HUMAN_DECISIONS_NOTE, richTextToMarkdown } from '@corral/core'
-import type { EpicFixKind, EpicReviewFinding, TargetFileChange } from '@corral/core'
+import type { DeliveryFixKind, DeliveryReviewFinding, TargetFileChange } from '@corral/core'
 import type { CiFailure } from './ci-output.ts'
 import { WORK_NOTE_RULE } from './outcome-text.ts'
 
@@ -295,7 +295,7 @@ function ciFixSection(task: PromptTask): string {
   return section('CI failure', `A required check failed on your last commit. Fix the cause. Developers never run \`gh\`: this is what CI said, so start from it rather than reproducing the whole run.\n\n${ciFailuresBody(task.ciFailures)}\n\n${CI_REPORT}`)
 }
 
-export interface EpicReviewCi {
+export interface DeliveryReviewCi {
   // False when GitHub didn't answer
   read: boolean
   passed: string[]
@@ -304,7 +304,7 @@ export interface EpicReviewCi {
 }
 
 // What required CI says about the head under review, read for the reviewer
-export function epicReviewCiSection(ci: EpicReviewCi): string {
+export function deliveryReviewCiSection(ci: DeliveryReviewCi): string {
   if (!ci.read) return section('CI on this commit', 'Corral could not read the checks for this commit. They still gate the merge.')
   return section('CI on this commit', [
     ci.passed.length ? `Passed: ${ci.passed.join(', ')}.` : '',
@@ -313,7 +313,7 @@ export function epicReviewCiSection(ci: EpicReviewCi): string {
   ].filter(Boolean).join('\n'))
 }
 
-export interface EpicReviewInput {
+export interface DeliveryReviewInput {
   agentName: string
   title: string
   context: unknown
@@ -322,17 +322,17 @@ export interface EpicReviewInput {
   requiredChecks: string[]
   // What fixes since the last approval changed in files only the target changed
   targetFiles: TargetFileChange[]
-  // The last verdict on this epic, which makes this a repeat review
-  lastReview: { headSha: string, summary: string, outcome: string, fixes: string[], findings?: EpicReviewFinding[] } | null
+  // The last verdict on this delivery, which makes this a repeat review
+  lastReview: { headSha: string, summary: string, outcome: string, fixes: string[], findings?: DeliveryReviewFinding[] } | null
 }
 
 // An integration review's findings, for whoever acts on them next
-export const findingsText = (findings: EpicReviewFinding[]) => findings
+export const findingsText = (findings: DeliveryReviewFinding[]) => findings
   .map(f => `- ${f.level === 'blocking' ? 'Blocking' : 'Non-blocking'}: ${f.text}${f.taskRefs.length ? ` (${f.taskRefs.join(', ')})` : ''}`).join('\n')
 
 // An integration review judges the combined change. A repeat one has already
 // done that, so it looks at what moved since (D29).
-export function epicReviewPrompt(input: EpicReviewInput): string {
+export function deliveryReviewPrompt(input: DeliveryReviewInput): string {
   const { lastReview: last, target, headSha } = input
   const scope = last
     ? `This is a repeat review. The last integration review (${last.outcome}) was of commit ${last.headSha}. Its summary:\n\n${last.summary || '(none recorded)'}${last.findings?.length ? `\n\nIts findings:\n${findingsText(last.findings)}` : ''}\n\nReview what changed since that commit, plus anything those changes could affect, and don't review the rest of the task again: \`git diff ${last.headSha}..HEAD\`, at commit ${headSha}. If a rebase rewrote that commit, compare with \`git range-diff\` against \`origin/${target}\`, or read \`git log origin/${target}..HEAD\`, and say so in your summary.${last.fixes.length ? `\n\nThe developer's recent fixes:\n${last.fixes.map(f => `- ${f}`).join('\n')}` : ''}`
@@ -344,14 +344,14 @@ export function epicReviewPrompt(input: EpicReviewInput): string {
     '',
     section('Scope', scope),
     gatesSection({ requiredChecks: input.requiredChecks, prFree: false }),
-    epicTargetFilesSection(input.targetFiles, target),
+    deliveryTargetFilesSection(input.targetFiles, target),
     section('How to review', `This is a read-only checkout: do not edit, commit or push. The evidence is context; do not re-judge individual task evidence. Criteria checked by a human and tasks flagged humanReview wait for the human at this task's approval: do not attempt them, produce evidence or verdicts for them, or request changes over them. Use ${tool('get_task')} for the whole task and ${tool('get_evidence')} to fetch any listed evidence ID. Report outcome ${outcome('approved')} or ${outcome('changes_requested')}, with specific reasoning in summary, and any integration problems in findings, each with level blocking or non_blocking, its text and the taskRefs it concerns. No per-task criteria verdicts are required. Changes requested go to a developer as a brief, with no separate subtask, and the task comes back to you; approval sends the task's PR to human review. ${ALWAYS_REPORT}`)
   ].join('\n')
 }
 
 // However narrow the scope above, these need a verdict: Corral let them through
 // a guard that refuses them on any commit no reviewer sees (COR-434)
-function epicTargetFilesSection(files: TargetFileChange[], target: string): string {
+function deliveryTargetFilesSection(files: TargetFileChange[], target: string): string {
   if (files.length === 0) return ''
   return section('Files only the target changed', `The task never touched these files, yet a fix since the last approval changed them:
 ${files.map(f => `- \`${f.path}\``).join('\n')}
@@ -361,14 +361,14 @@ Whatever your scope above, check each hunk against the \`${target}\` commit that
 ${targetFileDiffs(files, `origin/${target}`)}`)
 }
 
-export interface EpicFixInput {
+export interface DeliveryFixInput {
   agentName: string
-  epicTitle: string
+  deliveryTitle: string
   goal: string
-  fix: EpicFixKind
+  fix: DeliveryFixKind
   brief: string
   branch: string
-  epicBranch: string
+  deliveryBranch: string
   target: string
   ontoSha: string
   files: string[]
@@ -384,10 +384,10 @@ export function refusedBrief(brief: string, reason: string): string {
   return `${brief}\n\n${REFUSED}, and the task's branch didn't move: ${reason}`
 }
 
-// A developer run on an epic, with no task (D29)
-export function epicFixPrompt(input: EpicFixInput): string {
+// A developer run on a delivery, with no task (D29)
+export function deliveryFixPrompt(input: DeliveryFixInput): string {
   const { fix, branch, target, ontoSha, files } = input
-  const scope = epicFixCheckScope(fix, input.requiredChecks)
+  const scope = deliveryFixCheckScope(fix, input.requiredChecks)
   const gates = `${checksInstruction(scope, fix === 'ci')}${scope ? '' : BUILD_TOO}`
   const refusedAt = input.brief.indexOf(REFUSED)
   const cleanBrief = refusedAt >= 0 ? input.brief.slice(0, refusedAt).trimEnd() : input.brief
@@ -406,14 +406,14 @@ If the two sides can't both be kept, or the target changed a binding decision th
       ? `Report \`${outcome('pr_updated')}\` with \`behaviourChanged\`. ${CI_REPORT}`
       : `Report \`${outcome('pr_updated')}\` with \`behaviourChanged\`. Either way the task goes back to integration review.`
   return [
-    `You are ${input.agentName}, the developer agent in Corral, keeping task "${input.epicTitle}" healthy. There is no separate subtask for this: your brief is below.`,
+    `You are ${input.agentName}, the developer agent in Corral, keeping task "${input.deliveryTitle}" healthy. There is no separate subtask for this: your brief is below.`,
     '',
     section('Task goal', input.goal || '(no description)'),
     job,
     input.decisions.length ? section('The human already decided', input.decisions.map(d => `- ${d.question} ${d.answer}`).join('\n')) : '',
     input.brief.includes(REFUSED) ? section('Refused', input.brief.slice(input.brief.indexOf(REFUSED))) : '',
     section('How to work', `
-- You are in a git worktree on \`${branch}\`, a private candidate holding the task's commits. The task's branch \`${input.epicBranch}\` stays untouched until Corral publishes your commit with a compare-and-swap, and it refuses merge commits or changes to files only the target touched. If the task's changes force an edit to such a file, such as a test following a type the task changed, make the smallest edit and report \`behaviourChanged: true\`, so the task is reviewed again; with \`false\` it's refused. ${NO_PUSH}
+- You are in a git worktree on \`${branch}\`, a private candidate holding the task's commits. The task's branch \`${input.deliveryBranch}\` stays untouched until Corral publishes your commit with a compare-and-swap, and it refuses merge commits or changes to files only the target touched. If the task's changes force an edit to such a file, such as a test following a type the task changed, make the smallest edit and report \`behaviourChanged: true\`, so the task is reviewed again; with \`false\` it's refused. ${NO_PUSH}
 - ${fix === 'conflict' ? 'Commit nothing but the rebase.' : 'Add commits on top. Don\'t rebase, and keep the change as small as the fix allows.'}
 - ${gates}
 - ${report}
@@ -674,9 +674,7 @@ function rebaseDeveloperPrompt(task: PromptTask, agentName: string): string {
 - ${NO_PUSH} Corral pushes with --force-with-lease.
 ${WORK_NOTE}
 - ${HUMAN_DECISIONS_NOTE}
-- ${task.prFree
-  ? `Report \`${outcome('commit_submitted')}\`.`
-  : `Report \`${outcome('pr_rebased')}\` with \`conflictedFiles\`: a non-empty list of every file in which you resolved a conflict, \`behaviourChanged\`: \`true\` if the resolution changes what the code does, otherwise \`false\`, and \`review\`: \`trivial\` only if the resolution just combines both sides with no new logic, renames or behaviour changes; otherwise choose \`needs_review\`. The server checks a \`trivial\` choice with \`behaviourChanged: false\`: if only the conflicted files changed and no project doc moved on the base, the approval carries over without a review. Anything else goes to Agent review.`}
+- Report \`${outcome(task.prFree ? 'commit_submitted' : 'pr_rebased')}\` with \`conflictedFiles\`: a non-empty list of every file in which you resolved a conflict, \`behaviourChanged\`: \`true\` if the resolution changes what the code does, otherwise \`false\`, and \`review\`: \`trivial\` only if the resolution just combines both sides with no new logic, renames or behaviour changes; otherwise choose \`needs_review\`. The server checks a \`trivial\` choice with \`behaviourChanged: false\`: if only the conflicted files changed and no project doc moved on the base, the approval carries over without a review. Anything else goes to Agent review.
 - Include a summary naming every conflicted file and how each was resolved, and a one-line note naming the conflicted files and their resolutions.
 - ${STUCK_RULE}
 - ${ALWAYS_REPORT}`),
@@ -685,7 +683,7 @@ ${WORK_NOTE}
 }
 
 // The role instructions say to run the gates, so this has to overrule them
-const EPIC_REBASE_NO_GATES = 'Required CI runs on the task\'s PR and enforces the gates before merge, so run no lint, typecheck, tests, build or check scripts, whatever your general instructions say. Report straight away, and don\'t fetch or rebase again once the conflicts are resolved, even if the target moved: Corral\'s task merge pass handles a moved target, and anything CI finds comes back as a task CI failure.'
+const DELIVERY_REBASE_NO_GATES = 'Required CI runs on the task\'s PR and enforces the gates before merge, so run no lint, typecheck, tests, build or check scripts, whatever your general instructions say. Report straight away, and don\'t fetch or rebase again once the conflicts are resolved, even if the target moved: Corral\'s task merge pass handles a moved target, and anything CI finds comes back as a task CI failure.'
 
 // The project's required CI decides how much a developer checks locally: it
 // covers the full gates when there is any, and nothing else does when there's none
@@ -694,7 +692,7 @@ export function developerCheckScope(requiredChecks: string[]): CheckScope | null
 }
 
 // A conflict fix is a rebase, which leaves the gates to CI
-export function epicFixCheckScope(fix: EpicFixInput['fix'], requiredChecks: string[]): CheckScope | null {
+export function deliveryFixCheckScope(fix: DeliveryFixInput['fix'], requiredChecks: string[]): CheckScope | null {
   if (requiredChecks.length === 0) return null
   return fix === 'conflict' ? 'none' : 'targeted'
 }
@@ -704,7 +702,7 @@ const BUILD_TOO = ' Then run the project\'s build.'
 
 // `failing`: a CI failure brought this run, so it starts from what failed
 function checksInstruction(scope: CheckScope | null | undefined, failing = false): string {
-  if (scope === 'none') return EPIC_REBASE_NO_GATES
+  if (scope === 'none') return DELIVERY_REBASE_NO_GATES
   if (scope === 'targeted') {
     const start = failing ? ', starting from any test or gate that failed' : ''
     return `This project's required checks must pass before this work merges, so run only the fast checks and tests relevant to this change, with the project's own commands${start}. Don't run the full suite, whatever your general instructions say.`

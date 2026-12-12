@@ -140,7 +140,7 @@ export async function flowMetrics(db: Executor, project: Pick<typeof schema.proj
     if (queue.length || duration.length) byRole.push({ role, queueWait: percentiles(queue), duration: percentiles(duration) })
   }
   const period = and(eq(schema.runs.projectId, project.id), gte(schema.runs.endedAt, since), lte(schema.runs.endedAt, now))
-  const ended = await db.select({ taskId: schema.runs.taskId, epicId: schema.runs.epicId, number: schema.runs.number, role: schema.runs.role, outcome: schema.runs.outcome, reReviewed: schema.runs.reReviewed, sessionStart: schema.runs.sessionStart, agentRuntime: schema.agents.runtime, cacheWriteTokens: schema.runs.cacheWriteTokens, inputTokens: schema.runs.inputTokens, cacheReadTokens: schema.runs.cacheReadTokens, outputTokens: schema.runs.outputTokens }).from(schema.runs)
+  const ended = await db.select({ taskId: schema.runs.taskId, parentId: schema.runs.parentId, number: schema.runs.number, role: schema.runs.role, outcome: schema.runs.outcome, reReviewed: schema.runs.reReviewed, sessionStart: schema.runs.sessionStart, agentRuntime: schema.agents.runtime, cacheWriteTokens: schema.runs.cacheWriteTokens, inputTokens: schema.runs.inputTokens, cacheReadTokens: schema.runs.cacheReadTokens, outputTokens: schema.runs.outputTokens }).from(schema.runs)
     .innerJoin(schema.agents, eq(schema.agents.id, schema.runs.agentId))
     .where(and(period, inArray(schema.runs.role, ['developer', 'reviewer'])))
   const touched = [...new Set(ended.flatMap(run => run.role === 'developer' && run.taskId ? [run.taskId] : []))]
@@ -172,15 +172,15 @@ export async function flowMetrics(db: Executor, project: Pick<typeof schema.proj
       cacheReadTokens: sum(run => run.cacheReadTokens), outputTokens: sum(run => run.outputTokens), costedRuns: costs.length, weightedCost: costs.reduce((total, cost) => total + cost, 0)
     })
   }
-  const epicReviews = ended.filter(run => run.role === 'reviewer' && run.epicId && REVIEW_VERDICTS.some(verdict => verdict === run.outcome))
-  const reviewedEpics = new Set(epicReviews.map(run => run.epicId)).size
+  const deliveryReviews = ended.filter(run => run.role === 'reviewer' && run.parentId && REVIEW_VERDICTS.some(verdict => verdict === run.outcome))
+  const reviewedDeliveries = new Set(deliveryReviews.map(run => run.parentId)).size
   return {
     fixes: {
       reReviewed: ended.filter(run => run.reReviewed === true).length,
       skippedReview: ended.filter(run => run.reReviewed === false).length,
-      epicDeveloperRuns: ended.filter(run => run.role === 'developer' && run.epicId).length
+      deliveryDeveloperRuns: ended.filter(run => run.role === 'developer' && run.parentId).length
     },
-    epicReviews: { reviews: epicReviews.length, epics: reviewedEpics, perEpic: reviewedEpics ? epicReviews.length / reviewedEpics : 0 },
+    deliveryReviews: { reviews: deliveryReviews.length, deliveries: reviewedDeliveries, perDelivery: reviewedDeliveries ? deliveryReviews.length / reviewedDeliveries : 0 },
     tokens,
     sessions,
     window, mergedTaskCount: tasks.length,

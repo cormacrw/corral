@@ -1,7 +1,6 @@
-import { toWireReviewMode } from '@corral/contracts'
 import { approvedPlanSummary, markdownToRichText, richBlockIssues, richTextToMarkdown, taskRef, type Actor } from '@corral/core'
 import { schema, type Database } from '@corral/db'
-import { and, asc, desc, eq, inArray, isNull, ne } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm'
 import { agentActivity, UnknownAgent } from './agent-activity.ts'
 import { getAttachment, getDesign } from './agent-files.ts'
 import { createMediaAttachment, listTaskAttachments } from './attachments.ts'
@@ -17,7 +16,7 @@ import { loadTask } from './task-views.ts'
 // The PM's board tools (flows.md §1): reading the board, commenting,
 // questions and plans. None of them approve, merge or change status.
 
-const { agents, comments, epicDependencies, epics, messages, plans, runs, taskDependencies, tasks } = schema
+const { agents, comments, deliveryDependencies, deliveries, messages, plans, runs, taskDependencies, tasks } = schema
 
 interface PmBoardToolsDeps {
   db: Database
@@ -35,57 +34,47 @@ export function pmBoardTools(deps: PmBoardToolsDeps): Pick<PmToolHandlers, Board
   const { db, blobs, proposals, commands } = deps
   return {
     list_tasks: {
-      async run({ input: { status, epic, parent, query, includeMerged }, project }) {
+      async run({ input: { status, parent, query, includeMerged }, project }) {
         const statuses = status === undefined ? [] : [status].flat()
-        const [rows, deps, epicRows, epicDeps] = await Promise.all([
-          db.select({ id: tasks.id, number: tasks.number, title: tasks.title, status: tasks.status, type: tasks.type, priority: tasks.priority, epicId: tasks.epicId, humanReview: tasks.humanReview, statusReason: tasks.statusReason, prUrl: tasks.prUrl }).from(tasks)
+        const [rows, deps, deliveryRows, deliveryDeps] = await Promise.all([
+          db.select({ id: tasks.id, number: tasks.number, title: tasks.title, status: tasks.status, type: tasks.type, priority: tasks.priority, parentId: tasks.parentId, humanReview: tasks.humanReview, statusReason: tasks.statusReason, prUrl: tasks.prUrl }).from(tasks)
             .where(and(
               eq(tasks.projectId, project.id),
               isNull(tasks.deletedAt),
+              // An unlisted parent is only its one subtask to people
+              isNotNull(tasks.number),
               statuses.length > 0 ? inArray(tasks.status, statuses) : includeMerged ? undefined : ne(tasks.status, 'merged')
             ))
             .orderBy(asc(tasks.number)),
           db.select({ taskId: taskDependencies.taskId, number: tasks.number }).from(taskDependencies)
             .innerJoin(tasks, eq(tasks.id, taskDependencies.dependsOnId))
             .where(eq(tasks.projectId, project.id)),
-          db.select().from(epics).where(eq(epics.projectId, project.id)),
-          db.select().from(epicDependencies).innerJoin(epics, eq(epics.id, epicDependencies.epicId)).where(eq(epics.projectId, project.id))
+          db.select().from(deliveries).where(and(eq(deliveries.projectId, project.id), isNotNull(deliveries.reviewMode))),
+          db.select().from(deliveryDependencies).innerJoin(deliveries, eq(deliveries.id, deliveryDependencies.parentId)).where(eq(deliveries.projectId, project.id))
         ])
-        const parentTaskIds = epicRows.flatMap(e => e.taskId ? [e.taskId] : [])
-        const [facts, parentTaskRows] = await Promise.all([
-          parentFacts(db, project, rows),
-          parentTaskIds.length > 0
-            ? db.select({ id: tasks.id, number: tasks.number, status: tasks.status }).from(tasks).where(and(inArray(tasks.id, parentTaskIds), isNull(tasks.deletedAt)))
-            : []
-        ])
-        const parentTaskById = new Map(parentTaskRows.map(t => [t.id, t]))
+        const facts = await parentFacts(db, project, rows)
         const depsByTask = Map.groupBy(deps, d => d.taskId)
-        const epicDepsByEpic = Map.groupBy(epicDeps, d => d.epic_dependencies.epicId)
+        const deliveryDepsByDelivery = Map.groupBy(deliveryDeps, d => d.delivery_dependencies.parentId)
         const needle = query?.toLowerCase()
-        const parentOf = (t: { epicId: string | null }) => t.epicId ? facts.parents.get(t.epicId) ?? null : null
+        const parentOf = (t: { parentId: string | null }) => t.parentId ? facts.parents.get(t.parentId) ?? null : null
         const matches = rows
           .map(t => ({ ...t, ref: taskRef(project.prefix, t.number) }))
-          // In memory: an epic id that isn't a UUID finds nothing here, where Postgres would reject it
-          .filter(t => (!epic || t.epicId === epic) && (!parent || parentOf(t)?.ref === parent.toUpperCase()) && (!needle || t.ref.toLowerCase().includes(needle) || t.title.toLowerCase().includes(needle)))
+          // In memory: a delivery id that isn't a UUID finds nothing here, where Postgres would reject it
+          .filter(t => (!parent || parentOf(t)?.ref === parent.toUpperCase()) && (!needle || t.ref.toLowerCase().includes(needle) || t.title.toLowerCase().includes(needle)))
           .filter(t => !facts.rollups.get(t.id)?.drafting)
         return {
           result: {
-            project: { name: project.name, prefix: project.prefix, defaultBranch: project.defaultBranch, epicReviewModeDefault: project.epicReviewModeDefault },
-            epics: epicRows.map(e => ({ id: e.id, title: e.title, reviewMode: e.reviewMode, dependsOn: (epicDepsByEpic.get(e.id) ?? []).map(d => d.epic_dependencies.dependsOnEpicId) })),
-            // `epics` and `epicId` are for runners from before D31
-            parents: epicRows.flatMap((e) => {
-              const parentTask = e.taskId ? parentTaskById.get(e.taskId) : undefined
-              if (!parentTask || parentTask.status !== 'parent') return []
-              return [{ parentId: e.id, ref: taskRef(project.prefix, parentTask.number), title: e.title, reviewMode: toWireReviewMode(e.reviewMode), dependsOn: (epicDepsByEpic.get(e.id) ?? []).map(d => d.epic_dependencies.dependsOnEpicId) }]
-            }),
+            project: { name: project.name, prefix: project.prefix, defaultBranch: project.defaultBranch, defaultReviewMode: project.defaultReviewMode },
+            parents: deliveryRows.flatMap(e => e.status !== 'parent' || e.number === null || e.deletedAt ? [] : [{ parentId: e.id, ref: taskRef(project.prefix, e.number), title: e.title, reviewMode: e.reviewMode, dependsOn: (deliveryDepsByDelivery.get(e.id) ?? []).map(d => d.delivery_dependencies.dependsOnParentId) }]),
             tasks: matches.map(t => ({
               ref: t.ref,
               title: t.title,
               status: t.status,
               type: t.type,
               priority: t.priority,
-              epicId: t.epicId,
-              ...(t.epicId && { parentId: t.epicId }),
+              // Also on a task delivering alone, whose parent people don't see:
+              // update_parent reaches its delivery by it
+              parentId: t.parentId,
               ...(t.humanReview && { humanReview: true }),
               ...(t.statusReason && { statusReason: t.statusReason }),
               ...(t.prUrl && { pr: t.prUrl }),
@@ -102,13 +91,13 @@ export function pmBoardTools(deps: PmBoardToolsDeps): Pick<PmToolHandlers, Board
       async run({ input: { taskRef: ref }, project }) {
         const task = await loadTask(db, (await findTaskByRef(db, project, ref)).id)
         const notes = await db.select().from(comments).where(eq(comments.taskId, task.id)).orderBy(asc(comments.createdAt))
-        const [epic] = task.epicId ? await db.select({ id: epics.id, title: epics.title }).from(epics).where(eq(epics.id, task.epicId)) : []
+        const [delivery] = task.parentId ? await db.select({ id: deliveries.id, title: deliveries.title }).from(deliveries).where(eq(deliveries.id, task.parentId)) : []
         return {
           result: {
             ...task,
             description: richTextToMarkdown(task.description),
             implementationPlan: richTextToMarkdown(task.implementationPlan),
-            epic: epic ?? null,
+            delivery: delivery ?? null,
             comments: notes.map(c => ({ author: c.author.kind, body: c.body, pinned: c.pinned, at: c.createdAt.toISOString() })),
             attachments: await listTaskAttachments(db, project.id, task, notes.map(c => ({ author: c.author.kind, body: c.body, createdAt: c.createdAt })))
           }

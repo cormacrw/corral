@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { epicPath, projectPath, taskPath } from '#layers/factory/app/utils/routes'
+import { deliveryPath, projectPath, taskPath } from '#layers/factory/app/utils/routes'
 import type { DetailMode } from '#layers/factory/app/composables/useTaskFlyout'
 import { computed } from 'vue'
-import type { Epic, Project, Task } from '@corral/contracts'
+import type { Delivery, Project, Task } from '@corral/contracts'
 import DetailHeader from '#layers/factory/app/components/shared/DetailHeader.vue'
 
 // The task's header: what names it differs by mode (design/task.md)
-const props = defineProps<{ task: Task | null, taskRef: string, mode: DetailMode, project: Project | null, epic: Epic | null, saved: boolean }>()
+const props = defineProps<{ task: Task | null, taskRef: string, mode: DetailMode, project: Project | null, delivery: Delivery | null, saved: boolean }>()
 const emit = defineEmits<{ close: [], delete: [] }>()
 
 const flyout = useTaskFlyout()
@@ -28,14 +28,14 @@ const menu = [{ label: 'Delete task', icon: 'i-hugeicons-delete-02', color: 'err
       aria-label="Breadcrumb"
       class="flex min-w-0 items-center gap-1 text-sm text-muted-foreground"
     >
-      <template v-if="epic">
+      <template v-if="delivery">
         <button
           type="button"
           class="max-w-48 min-w-0 truncate hover:text-foreground hover:underline"
-          :title="epic.title"
-          @click="flyout.openEpic(epic.id)"
+          :title="delivery.title"
+          @click="flyout.openDelivery(delivery.id)"
         >
-          {{ epic.title }}
+          {{ delivery.title }}
         </button>
         <Icon
           name="i-hugeicons-arrow-right-01"
@@ -50,10 +50,10 @@ const menu = [{ label: 'Delete task', icon: 'i-hugeicons-delete-02', color: 'err
     </nav>
     <template v-else-if="mode === 'mobile'">
       <NuxtLink
-        v-if="epic"
-        :to="epicPath(epic.id)"
+        v-if="delivery"
+        :to="deliveryPath(delivery.id)"
         class="block truncate text-xs text-muted-foreground underline"
-      >{{ epic.title }} ›</NuxtLink>
+      >{{ delivery.title }} ›</NuxtLink>
       <h1 class="flex items-center gap-2 text-base font-semibold text-foreground">
         {{ taskRef }}
         <AppBadge

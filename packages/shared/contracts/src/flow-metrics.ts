@@ -26,13 +26,13 @@ export interface FlowMetrics {
   slowestTasks: { ref: string, leadTimeMs: number, dominantStatus: TaskStatus }[]
   // Rounds keeping a PR healthy that ended in the window (D29): those where the
   // work was reviewed again, and those where it kept its approval
-  fixes: { reReviewed: number, skippedReview: number, epicDeveloperRuns: number }
-  // Integration reviews that ended in the window, and the epics they covered
-  epicReviews: { reviews: number, epics: number, perEpic: number }
+  fixes: { reReviewed: number, skippedReview: number, deliveryDeveloperRuns: number }
+  // Integration reviews that ended in the window, and the deliveries they covered
+  deliveryReviews: { reviews: number, deliveries: number, perDelivery: number }
   // Developer tokens in the window: up to a task's first submission, and after it
   tokens: { firstBuild: number, followUp: number }
   // Developer runs in the window by round and how their session began. A
-  // revision follows the task's first submission; first builds and epic fixes
+  // revision follows the task's first submission; first builds and delivery fixes
   // are `other`. `weightedCost` covers only the `costedRuns` with a known cost.
   sessions: { round: 'revision' | 'other', sessionStart: RunSessionStart, runs: number, inputTokens: number, cacheWriteTokens: number, cacheReadTokens: number, outputTokens: number, costedRuns: number, weightedCost: number }[]
 }

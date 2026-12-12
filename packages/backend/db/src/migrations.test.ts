@@ -9,7 +9,7 @@ import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import pg from 'pg'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { openDatabase, type DatabaseLocation } from './client.ts'
 import { SEARCH_PATH } from './schema/schemas.ts'
 
@@ -18,6 +18,9 @@ const SET_PATH = `SET search_path TO ${SEARCH_PATH}`
 import { requireDatabase } from './testing.ts'
 
 const migrationsFolder = join(import.meta.dirname, '..', 'migrations')
+// The migration that folds the old delivery table into tasks (D31). Tests of
+// earlier migrations read the old tables afterwards, so they stop before it.
+const ONE_TASKS_TABLE_MIGRATION = '0075_one_tasks_table'
 
 // Both drivers return `rows` from execute; only this type says so
 type RowsDatabase = ReturnType<typeof drizzle>
@@ -50,6 +53,13 @@ const PARENT_MIGRATION = '0063_fresh_red_wolf'
 // The first of the two that recreate run_state and epic_review_state
 const STATE_TYPES_MIGRATION = '0067_nice_chronomancer'
 
+// Every migration before ONE_TASKS_TABLE_MIGRATION, for the tests of earlier ones
+let beforeOneTable: string
+beforeAll(async () => {
+  beforeOneTable = await migrationsBefore(ONE_TASKS_TABLE_MIGRATION)
+})
+afterAll(() => rm(beforeOneTable, { recursive: true, force: true }))
+
 describe('migrations', () => {
   const cleanup: (() => Promise<unknown>)[] = []
   afterEach(async () => {
@@ -64,7 +74,8 @@ describe('migrations', () => {
     const before = await migrationsBefore(PARENT_MIGRATION)
     cleanup.push(() => rm(before, { recursive: true, force: true }))
     const human = '{"kind":"human","userId":"u"}'
-    const untouched = sql`select number, status::text, epic_id, branch, pr_number, updated_at from tasks where status::text <> 'parent' order by number`
+    // Read after every later migration too, so in the shape both share
+    const untouched = sql`select number, status::text, branch, pr_number, updated_at from tasks where status::text <> 'parent' order by number`
     let tasksBefore: unknown[] = []
     const { db, warnings } = await startServerOn(driver, before, async (seeded) => {
       await seeded.execute(sql`insert into projects (name, slug, prefix, repository, default_branch, next_task_number) values ('Test app', 'test-app', 'TA', 'cormacrw/test-app', 'main', 9)`)
@@ -93,9 +104,10 @@ describe('migrations', () => {
       tasksBefore = (await seeded.execute(untouched)).rows
     })
     expect((await db.execute(untouched)).rows).toEqual(tasksBefore)
-    const parents = (await db.execute(sql`select t.number, t.title, t.description, t.status, t.priority, t.type, t.epic_id, t.created_at, e.title as epic, e.merged_at
-      from tasks t join epics e on e.task_id = t.id order by t.number`)).rows as Record<string, unknown>[]
-    expect(parents.map(p => [p.number, p.epic, p.status, p.priority, p.type, p.epic_id])).toEqual([
+    // Since 0075 the parent's row carries its delivery
+    const parents = (await db.execute(sql`select t.number, t.title, t.description, t.status, t.priority, t.type, t.parent_id, t.created_at, t.delivery_merged_at as merged_at
+      from tasks t where t.status::text = 'parent' and t.number is not null order by t.number`)).rows as Record<string, unknown>[]
+    expect(parents.map(p => [p.number, p.title, p.status, p.priority, p.type, p.parent_id])).toEqual([
       [9, 'Merged', 'parent', 'low', 'task', null],
       [10, 'Two', 'parent', 'urgent', 'task', null]
     ])
@@ -112,7 +124,7 @@ describe('migrations', () => {
     expect((await db.execute(sql`select count(*)::int as n from audit_log where action = 'task.created'`)).rows).toEqual([{ n: 2 }])
     expect(warnings).toEqual(['Database warning: Parent tasks: 2 created, 2 one-task epics collapsed, 2 empty epics skipped'])
     // A parent can't take on work of its own
-    await expect(db.execute(sql`update tasks set epic_id = (select id from epics limit 1) where status::text = 'parent'`)).rejects.toThrow()
+    await expect(db.execute(sql`update tasks set parent_id = (select id from tasks where number = 9) where number = 10`)).rejects.toThrow()
   })
 
   it.for([
@@ -138,7 +150,7 @@ describe('migrations', () => {
         (5, 'CI failed: lint', true, null),
         (6, 'Fix integration: not in an epic', false, null)
       ) as v(n, t, e, b)`)
-    await migrate(migrationsFolder)
+    await migrate(beforeOneTable)
     expect((await db.execute(sql`select number, kind from tasks where status::text <> 'parent' order by number`)).rows).toEqual([
       { number: 1, kind: 'normal' }, { number: 2, kind: 'conflict' }, { number: 3, kind: 'conflict' },
       { number: 4, kind: 'fix' }, { number: 5, kind: 'fix' }, { number: 6, kind: 'normal' }, { number: 7, kind: 'normal' }
@@ -162,14 +174,14 @@ describe('migrations', () => {
         select p.id, a.id, e.id, 'reviewer', s.state::run_state, case when s.state = 'completed' then now() end
         from projects p, agents a, epics e, (values ('queued'), ('running'), ('completed')) s(state)`)
     })
-    expect((await db.execute(sql`select review_state::text from epics`)).rows).toEqual([{ review_state: 'ready_to_merge' }])
+    expect((await db.execute(sql`select delivery_review_state::text as review_state from tasks where status::text = 'parent'`)).rows).toEqual([{ review_state: 'ready_to_merge' }])
     expect((await db.execute(sql`select state::text from runs order by number`)).rows).toEqual([{ state: 'queued' }, { state: 'running' }, { state: 'completed' }])
-    await expect(db.execute(sql`update epics set review_state = 'conflict'`)).rejects.toThrow()
+    await expect(db.execute(sql`update tasks set delivery_review_state = 'conflict' where status::text = 'parent'`)).rejects.toThrow()
     await expect(db.execute(sql`update runs set state = 'stopping' where state = 'running'`)).rejects.toThrow()
     // A finished run still needs its end time, and only a finished run has one
     await expect(db.execute(sql`update runs set state = 'completed' where state = 'running'`)).rejects.toThrow()
     await expect(db.execute(sql`update runs set ended_at = now() where state = 'queued'`)).rejects.toThrow()
-    expect((await db.execute(sql`select column_name from information_schema.columns where table_name = 'epics' and column_name in ('conflict_files', 'rebase_requested')`)).rows).toEqual([])
+    expect((await db.execute(sql`select column_name from information_schema.columns where table_name = 'tasks' and column_name in ('conflict_files', 'rebase_requested')`)).rows).toEqual([])
   })
 
   it.for([
@@ -222,7 +234,7 @@ describe('migrations', () => {
     await db.execute(sql`insert into evidence (criterion_id, run_id, round, kind, note, size) select c.id, r.id, 0, 'note', 'Null owner', 0 from acceptance_criteria c, runs r`)
     const snapshot = async () => (await db.execute(sql`select jsonb_build_object('runs', (select jsonb_agg(to_jsonb(r) - 'retry_context' - 'fix_kind' - 'operation_id' - 'behaviour_changed' - 're_reviewed' - 'cache_write_tokens' - 'session_start' - 'pm_job' order by r.id) from runs r), 'plans', (select jsonb_agg(p order by p.id) from plans p), 'evidence', (select jsonb_agg(e order by e.id) from evidence e)) as records`)).rows
     const old = await snapshot()
-    const error = await migrate(migrationsFolder).then(() => null, (e: unknown) => e)
+    const error = await migrate(beforeOneTable).then(() => null, (e: unknown) => e)
     expect(error).not.toBeNull()
     const cause = (error as { cause?: Error }).cause ?? error
     expect(String(cause)).toContain('Ownership violations must be fixed by hand')
@@ -237,7 +249,7 @@ describe('migrations', () => {
     await db.execute(sql`update plans set project_id = (select project_id from plan_sessions where plan_sessions.id = plans.session_id)`)
     await db.execute(sql`update evidence set criterion_id = null`)
     const repaired = await snapshot()
-    await migrate(migrationsFolder)
+    await migrate(beforeOneTable)
     expect(await snapshot()).toEqual(repaired)
   })
 
@@ -282,7 +294,7 @@ describe('migrations', () => {
     const agentId = '00000000-0000-4000-8000-000000000002'
     await db.execute(sql`insert into users (id, name, avatar_blob) values (${userId}, 'Human', 'keep-image')`)
     await db.execute(sql`insert into agents (id, name, role, avatar_content_type) values (${agentId}, 'Agent', 'developer', 'image/png')`)
-    const error = await migrate(migrationsFolder).then(() => null, (e: unknown) => e)
+    const error = await migrate(beforeOneTable).then(() => null, (e: unknown) => e)
     expect(error).not.toBeNull()
     const cause = (error as { cause?: Error }).cause ?? error
     expect(String(cause)).toContain('Inconsistent avatars:')
@@ -294,7 +306,7 @@ describe('migrations', () => {
       .toEqual([{ avatar_blob: null, avatar_content_type: 'image/png' }])
     await db.execute(sql`update users set avatar_content_type = 'image/png' where id = ${userId}`)
     await db.execute(sql`update agents set avatar_blob = 'restored-image' where id = ${agentId}`)
-    await migrate(migrationsFolder)
+    await migrate(beforeOneTable)
     expect((await db.execute(sql`select conname from pg_constraint where conname in ('users_avatar_paired', 'agents_avatar_paired') order by conname`)).rows)
       .toEqual([{ conname: 'agents_avatar_paired' }, { conname: 'users_avatar_paired' }])
   })
@@ -308,20 +320,20 @@ describe('migrations', () => {
     cleanup.push(() => rm(before, { recursive: true, force: true }))
     const { db, migrate } = await open(driver)
     await migrate(before)
-    const journal = JSON.parse(await readFile(join(migrationsFolder, 'meta', '_journal.json'), 'utf8')) as { entries: { tag: string, when: number }[] }
+    const journal = JSON.parse(await readFile(join(beforeOneTable, 'meta', '_journal.json'), 'utf8')) as { entries: { tag: string, when: number }[] }
     const index = journal.entries.findIndex(entry => entry.tag === '0057_easy_iron_monger')
     const previous = journal.entries[index - 1]!.when
     const added = journal.entries[index]!.when
     expect(added).toBeGreaterThan(previous)
     expect(Number((await db.execute(sql`select max(created_at) as latest from drizzle.__drizzle_migrations`)).rows[0]!.latest)).toBe(previous)
     expect((await db.execute(sql`select table_name from information_schema.tables where table_name = 'perf_samples'`)).rows).toEqual([])
-    await migrate(migrationsFolder)
+    await migrate(beforeOneTable)
     await db.execute(sql`insert into perf_samples (kind, name, duration_ms, metric, session_id, query_count, db_time_ms)
       values ('page', '/tasks/[ref]', 120, 'navigation', '00000000-0000-4000-8000-000000000001', 3, 12.5)`)
     expect((await db.execute(sql`select metric, session_id, query_count, db_time_ms from perf_samples`)).rows)
       .toEqual([{ metric: 'navigation', session_id: '00000000-0000-4000-8000-000000000001', query_count: 3, db_time_ms: 12.5 }])
     expect(Number((await db.execute(sql`select max(created_at) as latest from drizzle.__drizzle_migrations`)).rows[0]!.latest)).toBe(journal.entries.at(-1)!.when)
-    await migrate(migrationsFolder)
+    await migrate(beforeOneTable)
     expect((await db.execute(sql`select count(*)::int as count from perf_samples`)).rows).toEqual([{ count: 1 }])
   })
 
@@ -340,7 +352,7 @@ describe('migrations', () => {
     await db.execute(sql`insert into runs (project_id, agent_id, task_id, role, state, ended_at) select p.id, a.id, t.id, a.role, 'completed', now() from projects p, agents a, tasks t where a.role <> 'pm'`)
     const agents = (await db.execute(sql`select * from agents order by name`)).rows
     const runs = (await db.execute(sql`select * from runs order by id`)).rows
-    await migrate(migrationsFolder)
+    await migrate(beforeOneTable)
     expect((await db.execute(sql`select * from agents order by name`)).rows).toEqual(agents)
     expect((await db.execute(sql`select * from runs order by id`)).rows).toEqual(runs.map(run => ({ ...withoutPmJob(run), timings: null, review: null, conflicted_files: null, retry_context: null, cache_write_tokens: null, session_start: null, fix_kind: null, operation_id: null, behaviour_changed: null, re_reviewed: null })))
     await db.execute(sql`insert into agents (name, role) values ('Iris', 'designer')`)
@@ -356,7 +368,7 @@ describe('migrations', () => {
     cleanup.push(() => rm(before, { recursive: true, force: true }))
     const { db, migrate } = await open(driver)
     await migrate(before)
-    const journal = JSON.parse(await readFile(join(migrationsFolder, 'meta', '_journal.json'), 'utf8')) as { entries: { tag: string, when: number }[] }
+    const journal = JSON.parse(await readFile(join(beforeOneTable, 'meta', '_journal.json'), 'utf8')) as { entries: { tag: string, when: number }[] }
     const main = journal.entries.find(e => e.tag === '0030_lumpy_wiccan')!
     const added = journal.entries.find(e => e.tag === '0031_omniscient_firedrake')!
     expect(added.when).toBeGreaterThan(main.when)
@@ -368,7 +380,7 @@ describe('migrations', () => {
     await db.execute(sql`insert into runs (project_id, agent_id, task_id, role, state, ended_at)
       select p.id, a.id, t.id, 'developer', 'completed', now() from projects p, agents a, tasks t`)
 
-    await migrate(migrationsFolder)
+    await migrate(beforeOneTable)
     expect((await db.execute(sql`select data_type, is_nullable from information_schema.columns where table_name = 'runs' and column_name = 'runner_name'`)).rows).toEqual([{ data_type: 'text', is_nullable: 'YES' }])
     expect((await db.execute(sql`select state, runner_name from runs`)).rows).toEqual([{ state: 'completed', runner_name: null }])
     await db.execute(sql`update runs set runner_name = 'home-server'`)
@@ -379,7 +391,7 @@ describe('migrations', () => {
     expect((await db.execute(sql`select outcome from runs`)).rows).toEqual([{ outcome: 'pr_rebased' }])
     expect((await db.execute(sql`select rebase_only, approved_head_sha from tasks`)).rows).toEqual([{ rebase_only: true, approved_head_sha: 'approved-head' }])
     expect(Number((await db.execute(sql`select max(created_at) as latest from drizzle.__drizzle_migrations`)).rows[0]!.latest)).toBe(journal.entries.at(-1)!.when)
-    await migrate(migrationsFolder)
+    await migrate(beforeOneTable)
     expect((await db.execute(sql`select runner_name from runs`)).rows).toEqual([{ runner_name: 'home-server' }])
   })
 
@@ -395,10 +407,10 @@ describe('migrations', () => {
     await db.execute(sql`insert into projects (name, slug, prefix, repository, default_branch) values ('Test app', 'test-app', 'TA', 'cormacrw/test-app', 'main')`)
     await db.execute(sql`insert into deployments (project_id, to_sha, notes, notes_status, read_at)
       select id, 'abc1234', 'Existing release notes', 'ready', '2026-10-01T12:00:00Z' from projects`)
-    await migrate(migrationsFolder)
+    await migrate(beforeOneTable)
     expect((await db.execute(sql`select notes, notes_status, read_at is not null as read, dismissed_at from deployments`)).rows)
       .toEqual([{ notes: 'Existing release notes', notes_status: 'ready', read: true, dismissed_at: null }])
-    await migrate(migrationsFolder)
+    await migrate(beforeOneTable)
     expect((await db.execute(sql`select count(*)::int as count from deployments`)).rows).toEqual([{ count: 1 }])
   })
 
@@ -432,7 +444,7 @@ describe('migrations', () => {
       await db.execute(sql`insert into task_dependencies (task_id, depends_on_id) values (${task('AA', 1)}, ${task('AA', 2)})`)
       await db.execute(sql`insert into epic_dependencies (epic_id, depends_on_epic_id) values (${epic('BB1')}, ${epic('BB2')})`)
 
-      await migrate(migrationsFolder)
+      await migrate(beforeOneTable)
 
       const prefixes = (table: string) => db.execute(sql`select p.prefix from ${sql.raw(table)} d join projects p on p.id = d.project_id`)
       expect((await prefixes('task_dependencies')).rows).toEqual([{ prefix: 'AA' }])
@@ -453,7 +465,7 @@ describe('migrations', () => {
       await db.execute(sql`insert into epic_dependencies (epic_id, depends_on_epic_id) values (${epic('AA2')}, ${epic('BB2')})`)
       await db.execute(sql`insert into epic_dependencies (epic_id, depends_on_epic_id) values (${epic('AA1')}, ${epic('AA2')})`)
 
-      const error = await migrate(migrationsFolder).then(() => null, (e: unknown) => e as Error & { cause?: Error })
+      const error = await migrate(beforeOneTable).then(() => null, (e: unknown) => e as Error & { cause?: Error })
       const message = error?.cause?.message ?? error?.message
       expect(message).toContain('Cross-project rows must be fixed by hand')
       expect(message).toMatch(/task AA-1 \(.+\) is in epic .+ \(BB1, BB\)/)
@@ -471,7 +483,7 @@ describe('migrations', () => {
       await db.execute(sql`update tasks set epic_id = null`)
       await db.execute(sql`delete from task_dependencies`)
       await db.execute(sql`delete from epic_dependencies where depends_on_epic_id = ${epic('BB2')}`)
-      await migrate(migrationsFolder)
+      await migrate(beforeOneTable)
       expect((await db.execute(sql`select count(*)::int as count from epic_dependencies where project_id is not null`)).rows).toEqual([{ count: 1 }])
     })
   })
@@ -489,13 +501,13 @@ describe('migrations', () => {
     await db.execute(sql`insert into tasks (project_id, number, title, type, status, created_by)
       select id, 1, 'Needs a reason', 'task', 'blocked', '{"kind":"human","userId":"00000000-0000-4000-8000-000000000001"}'::jsonb from projects`)
     const id = (await db.execute(sql`select id from tasks`)).rows[0]!.id
-    const failure = await migrate(migrationsFolder).catch((error: unknown) => error) as { cause?: Error }
+    const failure = await migrate(beforeOneTable).catch((error: unknown) => error) as { cause?: Error }
     expect(failure.cause?.message).toContain(`Task metadata preflight failed. Repair status reasons or PR pairs for task IDs: ${id}`)
     expect((await db.execute(sql`select status_reason from tasks`)).rows).toEqual([{ status_reason: null }])
     await db.execute(sql`update tasks set status_reason = 'Which provider?', pr_number = 123`)
-    await expect(migrate(migrationsFolder)).rejects.toThrow()
+    await expect(migrate(beforeOneTable)).rejects.toThrow()
     await db.execute(sql`update tasks set pr_url = 'https://github.com/cormacrw/test-app/pull/123'`)
-    await migrate(migrationsFolder)
+    await migrate(beforeOneTable)
     expect((await db.execute(sql`select status_reason, pr_number, pr_url from tasks`)).rows).toEqual([
       { status_reason: 'Which provider?', pr_number: 123, pr_url: 'https://github.com/cormacrw/test-app/pull/123' }
     ])
@@ -514,7 +526,7 @@ describe('migrations', () => {
     await db.execute(sql`insert into tasks (project_id, number, title, type, created_by) select id, 1, 'Historical task', 'task', '{"kind":"human","userId":"00000000-0000-4000-8000-000000000001"}'::jsonb from projects`)
     await db.execute(sql`insert into runs (project_id, agent_id, task_id, role, state, ended_at)
       select p.id, a.id, t.id, 'developer', 'completed', now() from projects p, agents a, tasks t`)
-    await migrate(db, { migrationsFolder })
+    await migrate(db, { migrationsFolder: beforeOneTable })
     expect((await db.execute(sql`select state, runner_id from runs`)).rows).toEqual([{ state: 'completed', runner_id: null }])
     await db.execute(sql`insert into runs (project_id, agent_id, task_id, role, runner_id)
       select p.id, a.id, t.id, 'developer', 'runner-B' from projects p, agents a, tasks t`)
@@ -573,7 +585,7 @@ describe('migrations', () => {
         select id, ${i + 1}, ${`Task ${i + 1}`}, ${type}::task_type, ${i === 1}, ${actor} from projects`)
     }
 
-    await migrate(db, { migrationsFolder })
+    await migrate(db, { migrationsFolder: beforeOneTable })
 
     // Existing tasks are untouched
     const existing = await db.execute(sql`select number, type::text as type, human_review from tasks order by number`)
@@ -614,7 +626,7 @@ describe('migrations', () => {
     await db.execute(sql`insert into projects (name, slug, prefix, repository, default_branch) values ('P', 'p', 'PA', 'o/r', 'main')`)
     await db.execute(sql`insert into plan_sessions (project_id, title, unread, created_by) select id, 'S', true, ${actor} from projects`)
 
-    await migrate(db, { migrationsFolder })
+    await migrate(db, { migrationsFolder: beforeOneTable })
 
     // Reins' conversations since 0071
     const sessions = await db.execute(sql`select title, unread, closed_at from conversations`)
@@ -641,7 +653,7 @@ describe('migrations', () => {
     await db.execute(sql`insert into evidence (task_id, run_id, round, kind, note, blob, file_name, content_type, size)
       select t.id, r.id, 0, 'screenshot', 'Login page', 'abc123', 'login.png', 'image/png', 42 from tasks t, runs r`)
 
-    await migrate(migrationsFolder)
+    await migrate(beforeOneTable)
 
     // Existing evidence keeps its file
     const existing = await db.execute(sql`select kind::text as kind, note, blob, file_name, content_type, size from evidence`)
@@ -677,7 +689,7 @@ describe('migrations', () => {
     await db.execute(sql`insert into tasks (project_id, number, epic_id, title, type, status, created_by)
       select e.project_id, 5, e.id, 'T', 'task', 'merged', ${actor} from epics e where e.title = 'inProgress'`)
 
-    await migrate(migrationsFolder)
+    await migrate(beforeOneTable)
 
     const modes = await db.execute(sql`select title, review_mode::text as mode, branch, pr_number, pr_head_sha, review_state from epics order by title`)
     expect(modes.rows).toEqual([
@@ -718,7 +730,7 @@ describe('migrations', () => {
       const rows = () => db.execute(sql`select number, state::text as state, outcome::text as outcome, ended_at is not null as ended from runs order by number`)
       const stored = (await rows()).rows
 
-      const failure = await migrate(migrationsFolder).then(() => null, (error: Error & { cause?: Error }) => error.cause?.message ?? error.message)
+      const failure = await migrate(beforeOneTable).then(() => null, (error: Error & { cause?: Error }) => error.cause?.message ?? error.message)
       expect(failure).toContain('4 check violation(s) in runs')
       expect(failure).toMatch(/run #1 \([0-9a-f-]+\): runs_ended_at_matches_state, role=developer state=running outcome=approved/)
       expect(failure).toMatch(/run #1 .*: runs_outcome_only_when_ended/)
@@ -740,7 +752,7 @@ describe('migrations', () => {
       await db.execute(insertDeveloperRun('interrupted', null, true))
       await db.execute(insertDeveloperRun('running', null, false))
 
-      await migrate(migrationsFolder)
+      await migrate(beforeOneTable)
 
       expect((await db.execute(sql`select count(*)::int as n from runs`)).rows).toEqual([{ n: 4 }])
       await expect(db.execute(insertDeveloperRun('running', null, true))).rejects.toThrow()
@@ -768,9 +780,9 @@ describe('migrations', () => {
     const old = (await db.execute(sql`select * from evidence order by id`)).rows
     // Legacy-invalid evidence must stop the migration without silently rewriting it.
     await db.execute(sql`update evidence set note = E' \t\n' where kind = 'note'`)
-    await expect(migrate(migrationsFolder)).rejects.toMatchObject({ cause: { message: expect.stringContaining('Evidence violates note/file invariant; inspect rows before migrating:') } })
+    await expect(migrate(beforeOneTable)).rejects.toMatchObject({ cause: { message: expect.stringContaining('Evidence violates note/file invariant; inspect rows before migrating:') } })
     await db.execute(sql`update evidence set note = 'Explanation' where kind = 'note'`)
-    await migrate(migrationsFolder)
+    await migrate(beforeOneTable)
     expect((await db.execute(sql`select * from evidence order by id`)).rows).toEqual(old)
     for (const change of [
       sql`note = E' \t\n'`, sql`note = chr(160)`, sql`note = chr(65279)`, sql`blob = 'x'`, sql`file_name = 'x'`, sql`content_type = 'x'`, sql`size = 1`, sql`size = -1`
@@ -814,7 +826,7 @@ describe('migrations', () => {
       evidence: (await db.execute(sql`select * from evidence`)).rows
     })
     const original = await snapshot()
-    await migrate(migrationsFolder)
+    await migrate(beforeOneTable)
     // Later migrations dropped these columns, unused by then
     const kept = (epic: Record<string, unknown>) => Object.fromEntries(Object.entries(epic).filter(([column]) => column !== 'rebase_requested' && column !== 'conflict_files'))
     expect(await snapshot()).toEqual({ ...original, epics: original.epics.map(epic => ({ ...kept(epic), approved_head_sha: null, approved_base_sha: null, sync_error: null, sync_retried_at: null, task_id: null, merged_at: null })) })
@@ -844,7 +856,7 @@ describe('migrations', () => {
       select s.id, 'pm', 'message', 'Done', r.id from plan_sessions s, runs r where r.state = 'completed'`)
     const messages = (await db.execute(sql`select * from plan_messages`)).rows
 
-    await migrate(migrationsFolder)
+    await migrate(beforeOneTable)
 
     expect((await db.execute(sql`select title, agent_session_id from conversations`)).rows).toEqual([{ title: 'Login', agent_session_id: 'agent-1' }])
     expect((await db.execute(sql`select * from messages`)).rows).toEqual(messages)
@@ -861,6 +873,56 @@ describe('migrations', () => {
 
   // A database at `before` holding what `seed` wrote, then opened the way the
   // server opens it at startup. Capture database notices separately from slow-query warnings.
+  it.for([
+    { driver: 'pglite' as const },
+    { driver: 'postgres' as const }
+  ])('0075 folds each delivery into its parent task and rewrites every id that named it, on $driver', { timeout: 60_000 }, async ({ driver }, context) => {
+    requireDatabase(driver, context)
+    const { db, migrate } = await open(driver)
+    await migrate(beforeOneTable)
+    const human = '{"kind":"human","userId":"u"}'
+    const one = (query: ReturnType<typeof sql>) => db.execute(query).then(r => r.rows[0] as Record<string, unknown>)
+    await db.execute(sql`insert into projects (name, slug, prefix, repository, default_branch, next_task_number, epic_review_mode_default) values ('Test app', 'test-app', 'TA', 'cormacrw/test-app', 'main', 9, 'direct')`)
+    await db.execute(sql.raw(`insert into tasks (project_id, number, title, type, status, created_by) select id, 1, 'Saved searches', 'task', 'parent', '${human}' from projects`))
+    // A parent with two subtasks, and one task delivering alone
+    await db.execute(sql.raw(`insert into epics (project_id, task_id, title, description, review_mode, branch, pr_number, pr_head_sha, review_state, created_by)
+      select p.id, t.id, 'Saved searches', 'Search API and UI', 'epic', 'corral/epic-a', 42, 'head-a', 'in_review', '${human}' from projects p join tasks t on t.number = 1`))
+    await db.execute(sql.raw(`insert into epics (project_id, title, description, review_mode, branch, created_by)
+      select id, 'Alone', E'One line\n\n- two', 'epic', 'corral/epic-b', '${human}' from projects`))
+    const epic = async (title: string) => (await one(sql`select id from epics where title = ${title}`)).id as string
+    const [grouped, alone] = [await epic('Saved searches'), await epic('Alone')]
+    await db.execute(sql.raw(`insert into tasks (project_id, number, title, type, status, created_by, epic_id, integration_protocol)
+      select p.id, v.n, v.t, 'task', 'ready', '${human}', v.e::uuid, 1 from projects p, (values (2, 'API', '${grouped}'), (3, 'UI', '${grouped}'), (4, 'Only', '${alone}')) as v(n, t, e)`))
+    await db.execute(sql`insert into epic_dependencies (project_id, epic_id, depends_on_epic_id) select id, ${alone}, ${grouped} from projects`)
+    await db.execute(sql`insert into agents (name, role) values ('Vera', 'reviewer')`)
+    await db.execute(sql`insert into runs (project_id, agent_id, epic_id, role, state, ended_at, outcome) select p.id, a.id, ${grouped}, 'reviewer', 'completed', now(), 'approved' from projects p, agents a`)
+    await db.execute(sql`insert into epic_review_rounds (epic_id, run_id, reviewer_id, round, head_sha, verdict, summary) select ${grouped}, r.id, r.agent_id, 1, 'head-a', 'approved', 'Fits' from runs r`)
+    await db.execute(sql`insert into task_integration_operations (epic_id, kind, state, expected_target_sha, onto_sha, lease_epoch, result_head_sha) values (${alone}, 'rebase', 'succeeded', 'a', 'b', 1, 'c')`)
+    await db.execute(sql.raw(`insert into audit_log (project_id, actor, action, detail) select id, '${human}', 'epic.pr', jsonb_build_object('epicId', '${grouped}', 'event', 'merged') from projects`))
+    await db.execute(sql`insert into inbox_reads (key) values (${`epic_review:${alone}`})`)
+
+    await migrate(migrationsFolder)
+
+    const parent = await one(sql`select id, number, delivery_review_mode::text as mode, delivery_branch, delivery_pr_number, delivery_pr_head_sha, delivery_review_state::text as state from tasks where number = 1`)
+    expect(parent).toMatchObject({ number: 1, mode: 'parent', delivery_branch: 'corral/epic-a', delivery_pr_number: 42, delivery_pr_head_sha: 'head-a', state: 'in_review' })
+    const unlisted = await one(sql`select id, number, title, status::text as status, description, delivery_branch from tasks where title = 'Alone'`)
+    expect(unlisted).toMatchObject({ number: null, status: 'parent', delivery_branch: 'corral/epic-b' })
+    expect(unlisted.description).toEqual({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'One line\n\n- two' }] }] })
+    expect((await db.execute(sql`select number, parent_id from tasks where number in (2, 3, 4) order by number`)).rows).toEqual([
+      { number: 2, parent_id: parent.id }, { number: 3, parent_id: parent.id }, { number: 4, parent_id: unlisted.id }
+    ])
+    expect(await one(sql`select parent_id, depends_on_parent_id from delivery_dependencies`)).toEqual({ parent_id: unlisted.id, depends_on_parent_id: parent.id })
+    expect(await one(sql`select parent_id from runs`)).toEqual({ parent_id: parent.id })
+    expect(await one(sql`select parent_id, summary from delivery_review_rounds`)).toEqual({ parent_id: parent.id, summary: 'Fits' })
+    expect(await one(sql`select parent_id from task_integration_operations`)).toEqual({ parent_id: unlisted.id })
+    expect(await one(sql`select action, detail from audit_log`)).toEqual({ action: 'delivery.pr', detail: { parentId: parent.id, event: 'merged' } })
+    expect(await one(sql`select key from inbox_reads`)).toEqual({ key: `delivery_review:${String(unlisted.id)}` })
+    expect(await one(sql`select default_review_mode::text as mode from projects`)).toEqual({ mode: 'direct' })
+    expect((await db.execute(sql`select table_name from information_schema.tables where table_name like '%epic%'`)).rows).toEqual([])
+    // A parent always has its delivery
+    await expect(db.execute(sql`update tasks set delivery_review_mode = null where number = 1`)).rejects.toThrow()
+  })
+
   async function startServerOn(driver: 'pglite' | 'postgres', before: string, seed: (db: RowsDatabase) => Promise<unknown>) {
     let location: DatabaseLocation
     if (driver === 'pglite') {

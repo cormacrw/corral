@@ -1,10 +1,10 @@
-import { storedProjectFields, toolName } from '@corral/contracts'
+import { toolName } from '@corral/contracts'
 import { canChangeType, clip, isActiveRun, isPrFree, optionalMarkdownToRichText, statusWords, taskRef } from '@corral/core'
 import { schema, type Database, type TaskRow } from '@corral/db'
 import { eq } from 'drizzle-orm'
 import type { Commands } from './commands.ts'
 import type { Controls } from './controls.ts'
-import { getEpic } from './epics.ts'
+import { getDelivery } from './deliveries.ts'
 import { ApiFailure, ToolError } from './errors.ts'
 import type { HumanActions } from './human-actions.ts'
 import { heldHumanChecks, humanApprovalSummary, lostByDeleting } from './pm-approval-summary.ts'
@@ -19,7 +19,7 @@ import { isProjectRef, taskByRef } from './task-rows.ts'
 // confirm card proposes and does once the human agrees, and the gated edits
 // that act directly unless they lower a gate (D30).
 
-const { epics, projects } = schema
+const { deliveries, projects } = schema
 
 // A card shows what will change, so a clipped value still shows its start
 const VALUE_MAX = 80
@@ -54,7 +54,7 @@ export function pmCalls(deps: PmCallsDeps): Pick<PmToolHandlers, CallTool> {
     if (!isProjectRef(project, ref)) throw new ToolError('Use a task ref from this conversation’s project')
     const row = await taskByRef(db, project, ref)
     if (!row) throw new ToolError('Task no longer exists')
-    const fields = { ...edits, ...parentId !== undefined && { epicId: parentId }, ...implementationPlan !== undefined && { implementationPlan: optionalMarkdownToRichText(implementationPlan) } }
+    const fields = { ...edits, ...parentId !== undefined && { parentId: parentId }, ...implementationPlan !== undefined && { implementationPlan: optionalMarkdownToRichText(implementationPlan) } }
     const task = await commands.patchTask(project, row.id, fields, actor, {
       paused,
       check: (locked) => {
@@ -67,21 +67,21 @@ export function pmCalls(deps: PmCallsDeps): Pick<PmToolHandlers, CallTool> {
 
   const createTask = async ({ input, project, actor }: PmToolCall<'create_task'>) => {
     const { parentId, implementationPlan, ...fields } = input
-    const task = await commands.createTask(project, { ...fields, implementationPlan: optionalMarkdownToRichText(implementationPlan), epicId: parentId ?? null }, actor)
+    const task = await commands.createTask(project, { ...fields, implementationPlan: optionalMarkdownToRichText(implementationPlan), parentId: parentId ?? null }, actor)
     return { result: task, projectId: project.id, target: { taskId: task.id, taskRef: task.ref }, summary: `Created ${task.ref}: ${task.title}` }
   }
 
   const updateParent = async ({ input, project, actor }: PmToolCall<'update_parent'>) => {
-    const { parentId: epicId, dependsOn, summary, ...fields } = input
-    const [row] = await db.select({ projectId: epics.projectId }).from(epics).where(eq(epics.id, epicId))
+    const { parentId: parentId, dependsOn, summary, ...fields } = input
+    const [row] = await db.select({ projectId: deliveries.projectId }).from(deliveries).where(eq(deliveries.id, parentId))
     if (!row) throw new ToolError('This task with subtasks no longer exists')
     if (row.projectId !== project.id) throw new ToolError('Use a task with subtasks from this conversation’s project')
-    const epic = await commands.updateParent(epicId, { fields: { ...fields, ...(summary !== undefined && { description: summary }) }, dependsOn }, actor)
-    return { result: epic, projectId: project.id, summary: `Updated task ${epic.title}` }
+    const delivery = await commands.updateParent(parentId, { fields: { ...fields, ...(summary !== undefined && { description: summary }) }, dependsOn }, actor)
+    return { result: delivery, projectId: project.id, summary: `Updated task ${delivery.title}` }
   }
 
   const updateProject = async ({ input: { project: slug, ...neutral }, actor }: PmToolCall<'update_project'>) => {
-    const changes = storedProjectFields(neutral)
+    const changes = neutral
     const fields = Object.entries(changes).filter(([, value]) => value !== undefined)
     if (fields.length === 0) throw new Error('Nothing to change: pass at least one setting')
     const updated = await commands.patchProject(await findProjectBySlug(db, slug), changes, actor)
@@ -118,18 +118,18 @@ export function pmCalls(deps: PmCallsDeps): Pick<PmToolHandlers, CallTool> {
       run: updateTask,
       async lowers({ input, project }) {
         const { taskRef: ref, paused, parentId, ...edits } = input
-        const changes = { ...edits, ...parentId !== undefined && { epicId: parentId } }
+        const changes = { ...edits, ...parentId !== undefined && { parentId: parentId } }
         const task = await taskByRef(db, project, ref)
         // Merged work refuses the edit outright
         if (!task || task.status === 'merged') return null
-        const modeOf = async (id: string | null) => id ? (await db.select({ mode: epics.reviewMode }).from(epics).where(eq(epics.id, id)))[0]?.mode ?? null : null
+        const modeOf = async (id: string | null) => id ? (await db.select({ mode: deliveries.reviewMode }).from(deliveries).where(eq(deliveries.id, id)))[0]?.mode ?? null : null
         // A task with a PR or submitting to its parent's branch can't move: the edit refuses that itself
-        const moves = changes.epicId !== undefined && changes.epicId !== task.epicId && task.prNumber === null && !isPrFree(task)
+        const moves = changes.parentId !== undefined && changes.parentId !== task.parentId && task.prNumber === null && !isPrFree(task)
         const lowered = taskGatesLowered(
-          { ...task, mode: await modeOf(task.epicId), criteria: changes.acceptanceCriteria ? await heldHumanChecks(db, task.id) : [] },
-          { ...changes, paused, ...(moves && { movesTo: { mode: await modeOf(changes.epicId ?? null) } }) }
+          { ...task, mode: await modeOf(task.parentId), criteria: changes.acceptanceCriteria ? await heldHumanChecks(db, task.id) : [] },
+          { ...changes, paused, ...(moves && { movesTo: { mode: await modeOf(changes.parentId ?? null) } }) }
         )
-        return gateCard(`${taskRef(project.prefix, task.number)}: ${task.title}`, lowered, others({ ...changes, paused: paused || undefined }, ['humanReview', 'paused', 'epicId', 'type', 'acceptanceCriteria']), { id: task.id, taskId: task.id, projectId: project.id })
+        return gateCard(`${taskRef(project.prefix, task.number)}: ${task.title}`, lowered, others({ ...changes, paused: paused || undefined }, ['humanReview', 'paused', 'parentId', 'type', 'acceptanceCriteria']), { id: task.id, taskId: task.id, projectId: project.id })
       },
       execute: async call => (await updateTask(call)).summary
     },
@@ -137,14 +137,14 @@ export function pmCalls(deps: PmCallsDeps): Pick<PmToolHandlers, CallTool> {
       goal: 'change a task with subtasks',
       run: updateParent,
       async lowers({ input, project }) {
-        const { parentId: epicId, ...changes } = input
-        const epic = await getEpic(db, epicId).catch((error: unknown) => {
+        const { parentId: parentId, ...changes } = input
+        const delivery = await getDelivery(db, parentId).catch((error: unknown) => {
           if (error instanceof ApiFailure && error.status === 404) return null
           throw error
         })
-        if (epic?.projectId !== project.id) return null
-        const lowered = !epic.reviewModeLocked && lowersMode(epic.reviewMode, changes.reviewMode) ? [`change its review mode from ${reviewModeName(epic.reviewMode)} to ${reviewModeName(changes.reviewMode)}`] : []
-        return gateCard(`task ${epic.title}`, lowered, others(changes, ['reviewMode']), { id: epic.id, taskId: null, projectId: project.id })
+        if (delivery?.projectId !== project.id) return null
+        const lowered = !delivery.reviewModeLocked && lowersMode(delivery.reviewMode, changes.reviewMode) ? [`change its review mode from ${reviewModeName(delivery.reviewMode)} to ${reviewModeName(changes.reviewMode)}`] : []
+        return gateCard(`task ${delivery.title}`, lowered, others(changes, ['reviewMode']), { id: delivery.id, taskId: null, projectId: project.id })
       },
       execute: async call => (await updateParent(call)).summary
     },
@@ -153,7 +153,7 @@ export function pmCalls(deps: PmCallsDeps): Pick<PmToolHandlers, CallTool> {
       run: updateProject,
       async lowers({ input }) {
         const { project: slug, ...neutral } = input
-        const changes = storedProjectFields(neutral)
+        const changes = neutral
         const [project] = await db.select().from(projects).where(eq(projects.slug, slug))
         if (!project) return null
         return gateCard(project.name, projectGatesLowered(project, changes), others(changes, PROJECT_GATES), { id: project.id, taskId: null, projectId: project.id })

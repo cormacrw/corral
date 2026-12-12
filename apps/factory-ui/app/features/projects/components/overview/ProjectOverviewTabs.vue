@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { projectPath } from '#layers/factory/app/utils/routes'
 import type { ProjectOverview } from '#layers/factory/app/features/projects/composables/useProjectOverview'
-import { matchesOverviewEpicFilter } from '#layers/factory/app/features/board/utils/board'
+import { matchesOverviewDeliveryFilter } from '#layers/factory/app/features/board/utils/board'
 
 const props = defineProps<{ overview: ProjectOverview }>()
-const { project, tasks, epics, loading } = props.overview
+const { project, tasks, deliveries, loading } = props.overview
 const route = useRoute()
 const router = useRouter()
 const tabs = [
   { label: 'Needs you', value: 'needs-you', slot: 'needs-you' as const },
-  { label: 'With subtasks', value: 'epics', slot: 'epics' as const },
+  { label: 'With subtasks', value: 'deliveries', slot: 'deliveries' as const },
   { label: 'Flow', value: 'flow', slot: 'flow' as const },
   { label: 'Activity', value: 'activity', slot: 'activity' as const }
 ]
@@ -23,23 +23,23 @@ const tab = computed({
   set: (value) => { void router.push({ query: { ...route.query, tab: value } }) }
 })
 const filter = computed({
-  get: () => filters.find(item => item.value === route.query.epicFilter)?.value ?? 'open',
-  set: (value) => { void router.push({ query: { ...route.query, epicFilter: value } }) }
+  get: () => filters.find(item => item.value === route.query.deliveryFilter)?.value ?? 'open',
+  set: (value) => { void router.push({ query: { ...route.query, deliveryFilter: value } }) }
 })
-const tasksByEpic = computed(() => {
+const tasksByDelivery = computed(() => {
   const map = new Map<string, typeof tasks.value>()
   for (const task of tasks.value) {
-    if (!task.epicId) continue
-    const list = map.get(task.epicId)
+    if (!task.parentId) continue
+    const list = map.get(task.parentId)
     if (list) list.push(task)
-    else map.set(task.epicId, [task])
+    else map.set(task.parentId, [task])
   }
   return map
 })
-const matching = computed(() => epics.value.flatMap((group) => {
-  if (!group.epic) return []
-  const groupTasks = tasksByEpic.value.get(group.id) ?? []
-  return matchesOverviewEpicFilter(group.epic, groupTasks, filter.value) ? [{ group, tasks: groupTasks }] : []
+const matching = computed(() => deliveries.value.flatMap((group) => {
+  if (!group.delivery) return []
+  const groupTasks = tasksByDelivery.value.get(group.id) ?? []
+  return matchesOverviewDeliveryFilter(group.delivery, groupTasks, filter.value) ? [{ group, tasks: groupTasks }] : []
 }))
 </script>
 
@@ -52,7 +52,7 @@ const matching = computed(() => epics.value.flatMap((group) => {
     <template #needs-you>
       <slot name="needs-you" />
     </template>
-    <template #epics>
+    <template #deliveries>
       <section>
         <div class="mb-3 flex flex-wrap items-center gap-2">
           <div
@@ -82,7 +82,7 @@ const matching = computed(() => epics.value.flatMap((group) => {
             v-for="item in matching"
             :key="item.group.id"
           >
-            <OverviewEpicCard
+            <OverviewDeliveryCard
               :group="item.group"
               :tasks="item.tasks"
             />

@@ -9,7 +9,7 @@ import { plural } from '#layers/factory/app/utils/labels'
 import { planPath, taskPath } from '#layers/factory/app/utils/routes'
 
 // The Backlog's data and moves (design/backlog.md): proposed tasks grouped by
-// epic, shared by BacklogDesktop and BacklogMobile so both behave the same
+// delivery, shared by BacklogDesktop and BacklogMobile so both behave the same
 export function useBacklog() {
   const flyout = useTaskFlyout()
   const device = useDevice()
@@ -17,13 +17,13 @@ export function useBacklog() {
   const toast = useToast()
   const transition = useMutation(transitionTask)
   const create = useMutation(createTask)
-  const { slug, project, tasks: all, epics, loading, error, refetch, overview } = useProject()
+  const { slug, project, tasks: all, deliveries, loading, error, refetch, overview } = useProject()
 
   const search = ref('')
   const showCompleted = ref(false)
   const collapsed = useLocalStorage<Record<string, boolean>>('corral.backlog.collapsed', {})
   const rows = computed(() => all.value.filter(t => matchesBacklog(t, search.value, showCompleted.value)))
-  const groups = computed(() => backlogGroups(all.value, rows.value, epics.value))
+  const groups = computed(() => backlogGroups(all.value, rows.value, deliveries.value))
   const summary = computed(() => `${plural(rows.value.length, 'task')} · never scheduled until approved`)
   const planTo = computed(() => planPath(project.value?.id))
   // A plan proposed for this project and waiting on approval, from its Drafts
@@ -38,7 +38,7 @@ export function useBacklog() {
   }
 
   // Backlog → Ready (D10): one task from its row, or every Backlog task in an
-  // epic at once. Tasks missing what Ready needs stay put and are listed.
+  // delivery at once. Tasks missing what Ready needs stay put and are listed.
   const moving = ref(new Set<string>())
   async function moveToBoard(tasks: Task[]) {
     const moved: string[] = []
@@ -63,17 +63,17 @@ export function useBacklog() {
   }
   // Separate from what it holds, which stays through the close animation
   const confirmOpen = ref(false)
-  const confirmEpic = ref<{ title: string, tasks: Task[] } | null>(null)
-  function moveEpic(group: { id: string, title: string }) {
+  const confirmDelivery = ref<{ title: string, tasks: Task[] } | null>(null)
+  function moveDelivery(group: { id: string, title: string }) {
     const tasks = all.value.filter(t => t.status === 'backlog' && backlogGroupOf(t) === group.id)
     if (tasks.length === 1) void moveToBoard(tasks)
     else {
-      confirmEpic.value = { title: group.title, tasks }
+      confirmDelivery.value = { title: group.title, tasks }
       confirmOpen.value = true
     }
   }
   function confirmMove() {
-    void moveToBoard(confirmEpic.value!.tasks)
+    void moveToBoard(confirmDelivery.value!.tasks)
     confirmOpen.value = false
   }
 
@@ -90,7 +90,7 @@ export function useBacklog() {
     }
   }
 
-  return { slug, search, showCompleted, collapsed, groups, summary, planTo, pmName: overview.pmName, inPlan, toggle, setAll, moving, moveToBoard, moveEpic, confirmOpen, confirmEpic, confirmMove, creating, newTask, loading, error, refetch }
+  return { slug, search, showCompleted, collapsed, groups, summary, planTo, pmName: overview.pmName, inPlan, toggle, setAll, moving, moveToBoard, moveDelivery, confirmOpen, confirmDelivery, confirmMove, creating, newTask, loading, error, refetch }
 }
 
 export type Backlog = ReturnType<typeof useBacklog>

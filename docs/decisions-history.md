@@ -8,7 +8,7 @@ Until 2026-11-09, `decisions.md` was written as a log: each decision kept its or
 
 - IDs are assigned in order of acceptance and never reused. Some numbers were taken when a decision was drafted, so the gaps in meaning aren't gaps in sequence.
 - **D18** (Codex) was numbered D18 because D17 was already the mobile layout. **D19** (task types) and **D20** (design tasks) followed for the same reason.
-- **D27 was first numbered D23.** It was renumbered when D23 went to "Designers own design tasks". Migration `0027_epic_review_modes.sql` still cites it as D23, and can't be edited because it has already run. Where an old migration, commit or comment says "D23" about review modes or task branches, it means D27.
+- **D27 was first numbered D23.** It was renumbered when D23 went to "Designers own design tasks". Migration 0027 (review modes) still cites it as D23, and can't be edited because it has already run. Where an old migration, commit or comment says "D23" about review modes or task branches, it means D27.
 - Ticket references (COR-…) are the Corral board tasks that made or amended a decision. Code comments cite them, so `decisions.md` keeps the ones still cited.
 
 ## When each decision was made
@@ -62,7 +62,7 @@ Original wordings and dated changes, by decision. Each entry says what the text 
 
 - **2026-10-28:** a project with no required checks used to force human review on every task. Since then its unflagged tasks merge on the reviewer's approval alone.
 - D20 made design tasks always go to Human review. D19 (COR-65) did the same for spikes.
-- D27 originally sent every subtask in `epic` mode through the flag as usual, merging into the task's branch, with every task's PR going to the human.
+- D27 originally sent every subtask in `parent` mode (the value migration 0075 renamed) through the flag as usual, merging into the task's branch, with every task's PR going to the human.
 - **COR-286** applied the same routing to PR-free submissions, with Ready to merge meaning "integrate into the task's branch".
 - **COR-289** moved a PR-free subtask's flag to the task's final approval: it goes to Ready to merge on agent approval, whatever its flag.
 - **D28 (COR-249)** sent any task with a human-checked criterion to Human review.
@@ -93,7 +93,7 @@ Original wordings and dated changes, by decision. Each entry says what the text 
 - **2026-10-28:** Draft (PM-proposed, not yet confirmed) and Ready to merge were added. Backlog replaced "Needs refinement" and the earlier name "Draft".
 - **2026-10-29:** a Draft belongs to the Plan session of the latest plan that includes it.
 - **2026-10-31 (COR-363):** a Ready card with unfinished dependencies shows an amber blocked icon with a **Waiting on** popover. Previously it said "waiting on #12".
-- D20 added Approved and its transitions. D27 defined Ready to merge and Merged for subtasks in `epic` mode. D28 added `require_human_check`. D30 let the PM create any Backlog task and propose human transitions on a card, and added the PM's `answer` transition (COR-246) and the Merged, membership and type locks (COR-240, COR-298). D31 added the `parent` status.
+- D20 added Approved and its transitions. D27 defined Ready to merge and Merged for subtasks in `parent` mode. D28 added `require_human_check`. D30 let the PM create any Backlog task and propose human transitions on a card, and added the PM's `answer` transition (COR-246) and the Merged, membership and type locks (COR-240, COR-298). D31 added the `parent` status.
 - The Blocked list used to include "Non-trivial merge conflict the developer can't resolve". Conflicts now go through D24's rebase review or D29.
 
 ### D11
@@ -143,7 +143,7 @@ Original wordings and dated changes, by decision. Each entry says what the text 
 
 ### D27
 
-- D27 originally said the project's default review mode "starts at `direct`". The schema and migration `0027_epic_review_modes.sql` have always defaulted to `epic`; the docs were corrected in PR #385.
+- D27 originally said the project's default review mode "starts at `direct`". The schema and migration 0027 have always defaulted to what is now `parent`; the docs were corrected in PR #385.
 - **COR-169** narrowed when a mode can change: before any subtask submitted, opened a PR or merged. Previously, before any had merged.
 - **COR-166:** task PRs always squash, whatever the project's merge method. That part stands.
 - **COR-286, COR-287, COR-288, COR-289** introduced PR-free subtasks in stages (below).
@@ -168,9 +168,9 @@ Original wordings and dated changes, by decision. Each entry says what the text 
 
 ### D31
 
-- **Migration** (`0063_fresh_red_wolf.sql`): forward-only. It adds data and rewrites no branch, PR, review, evidence or status. Each delivery record with two or more live subtasks got a task numbered after the project's highest, with `createdAt` and `priority` from the delivery record, and `epics.merged_at` was backfilled from audit history, or for a `direct` task from its last subtask. The server reports `Parent tasks: N created, N one-task epics collapsed, N empty epics skipped`. A delivery record with one subtask was collapsed: `epics.task_id` stays null and the subtask stays top-level with its `epicId`, because `tasks_integration_protocol` needs it.
+- **Migration** (`0063_fresh_red_wolf.sql`): forward-only. It adds data and rewrites no branch, PR, review, evidence or status. Each delivery record (then a separate table, folded into tasks in migration 0075) with two or more live subtasks got a task numbered after the project's highest, with `createdAt` and `priority` from the delivery record, and the record's merge time was backfilled from audit history, or for a `direct` task from its last subtask. The server reported how many parent tasks it created, how many one-task delivery records it collapsed and how many empty ones it skipped. A delivery record with one subtask was collapsed: it kept no task row and the subtask stayed top-level, still pointing at the record, because `tasks_integration_protocol` needs it. Migration 0075 gave each such record an unlisted parent: a parent row with no number, which people see as that one task.
 - **Rollout boundary:** PM tools run from the runner build, so a runner whose tool contract wasn't the server's took no runs until it updated (COR-435). Existing `list_tasks` fields only gained company.
-- **COR-520** set the vocabulary: people see tasks and subtasks, and `epic` left the UI, Inbox text, PM prompts and tool descriptions.
+- **COR-520** set the vocabulary: people see tasks and subtasks, and the old name for a task with subtasks left the UI, Inbox text, PM prompts and tool descriptions. Migration 0075 removed it from the code and schema too.
 
 ### D32
 
@@ -193,7 +193,7 @@ When a task's PR conflicted on its rebase before merge, Corral raised a Needs-yo
 
 ### COR-290 resolution tasks and COR-291's reviewer-based carry
 
-Before D29, a conflict on the task's branch's rebase created a **resolution task** on the candidate `corral/epic-rebase/<operation>`, with its own criteria and a reviewer. Under COR-291, a reviewed resolution that kept behaviour carried approval once the reviewer approved it. D29 replaced both with a developer run on the task, `behaviourChanged` and the server's compare. PR #383 removed the code. `task_integration_operations.resolution_task_id`, `resolution_review` and history entries that name a resolution task and its review stay readable.
+Before D29, a conflict on the task's branch's rebase created a **resolution task** on the candidate rebase branch (now `corral/delivery-rebase/<operation>`), with its own criteria and a reviewer. Under COR-291, a reviewed resolution that kept behaviour carried approval once the reviewer approved it. D29 replaced both with a developer run on the task, `behaviourChanged` and the server's compare. PR #383 removed the code. `task_integration_operations.resolution_task_id`, `resolution_review` and history entries that name a resolution task and its review stay readable.
 
 ### D27's fix-task loop for reviewer changes and CI
 
@@ -205,7 +205,7 @@ D27 rebased the task's branch before merge with GitHub's `updatePullRequestBranc
 
 ### The `conflict` review state and two columns
 
-A task's PR used to have review state `conflict`, with `epics.conflict_files` and `epics.rebase_requested`, from the COR-166 hand-off. Nothing wrote them after COR-290. Migration `0068_kind_shinobi_shaw.sql` (PR #384) dropped the state and both columns, along with the run states `starting`, `waiting_for_input` and `stopping`, which nothing wrote.
+A task's PR used to have review state `conflict`, with `conflict_files` and `rebase_requested` columns on the task's delivery record (a separate table, folded into tasks in migration 0075), from the COR-166 hand-off. Nothing wrote them after COR-290. Migration `0068_kind_shinobi_shaw.sql` (PR #384) dropped the state and both columns, along with the run states `starting`, `waiting_for_input` and `stopping`, which nothing wrote.
 
 ### Staged rollout and capability negotiation (COR-286 to COR-288)
 
@@ -217,9 +217,9 @@ PR-free subtasks arrived in stages:
 
 **Rollout boundary:** existing subtasks with a task PR finished on the old path, including revisions and rebase rounds, keeping their branch, PR, evidence and approvals. Selection was persisted on the task, nothing was converted in the background, and existing PR records were never migrated into submissions.
 
-**Capability negotiation:** during the rollout a runner advertised what it supported at hello: `taskIntegrationProtocols`, `taskIntegrationExecutor`, `epicRebaseExecutor` and `epicFixExecutor`. A developer run that landed on a runner without protocol 1 stayed on the task-PR path, and integration, rebase and fix jobs only went to runners that advertised them. The server also accepted a list of compatible older tool contracts (`COMPATIBLE_TOOL_CONTRACTS`), PM calls with old names (`update_epic`, `epicId`, `epicReviewModeDefault`, review mode `epic`), the old `propose_plan` input (`epics[]` and a task's `epic`) and a hello with no tool contract. PR #386 removed all of it and bumped the runner protocol to 5: every current runner supports everything, an older one is refused at hello with a readable reason (`legacyRunnerHelloSchema`), and one with a different tool contract gets no work.
+**Capability negotiation:** during the rollout a runner advertised what it supported at hello: `taskIntegrationProtocols`, `taskIntegrationExecutor` and executors for rebasing and fixing the task's branch. A developer run that landed on a runner without protocol 1 stayed on the task-PR path, and integration, rebase and fix jobs only went to runners that advertised them. The server also accepted a list of compatible older tool contracts (`COMPATIBLE_TOOL_CONTRACTS`), PM calls with the pre-COR-520 names for `update_parent`, `parentId`, `defaultReviewMode` and review mode `parent`, the old `propose_plan` input (a separate list of delivery records and a task's link to one) and a hello with no tool contract. PR #386 removed all of it and bumped the runner protocol to 5: every current runner supports everything, an older one is refused at hello with a readable reason (`legacyRunnerHelloSchema`), and one with a different tool contract gets no work.
 
-Protocol 0 itself remains for standalone, `direct` and design tasks and for the `epic`-mode case D27 describes.
+Protocol 0 itself remains for standalone, `direct` and design tasks and for the `parent`-mode case D27 describes.
 
 ### `each_task`
 

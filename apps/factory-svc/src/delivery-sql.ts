@@ -6,7 +6,7 @@ import { alias, type AnyPgColumn } from 'drizzle-orm/pg-core'
 // The SQL forms of core's delivery predicates (parent.ts, completion.ts), for
 // queries that filter on them. delivery-sql.test.ts holds each to its core twin.
 
-const { epics, tasks } = schema
+const { deliveries, tasks } = schema
 
 type TaskColumns = { type: AnyPgColumn, status: AnyPgColumn }
 type LiveTaskColumns = TaskColumns & { deletedAt: AnyPgColumn }
@@ -24,31 +24,31 @@ export function prToLand(delivery: DeliveryColumns): SQL {
   return and(ne(delivery.reviewMode, 'direct'), isNotNull(delivery.branch), or(isNull(delivery.reviewState), ne(delivery.reviewState, 'merged')))!
 }
 
-// holdsDeliveryOpen. Join tasks to epics.
-export function holdsEpicOpen(task: LiveTaskColumns, delivery: DeliveryColumns): SQL {
+// holdsDeliveryOpen. Join tasks to deliveries.
+export function holdsDeliveryOpenSql(task: LiveTaskColumns, delivery: DeliveryColumns): SQL {
   return and(isNull(task.deletedAt), notInArray(task.status, [...PRE_BOARD_STATUSES]), or(unfinishedTask(task), prToLand(delivery)))!
 }
 
-// holdsAcrossDeliveries. Left join epics to the dependency.
-export function holdsAcrossEpics(dependency: LiveTaskColumns & { epicId: AnyPgColumn }, delivery: DeliveryColumns & { id: AnyPgColumn }, dependentEpicId: AnyPgColumn): SQL {
+// holdsAcrossDeliveries. Left join deliveries to the dependency.
+export function holdsAcrossDeliveriesSql(dependency: LiveTaskColumns & { parentId: AnyPgColumn }, delivery: DeliveryColumns & { id: AnyPgColumn }, dependentParentId: AnyPgColumn): SQL {
   return and(
     inArray(dependency.type, [...CODE_TASK_TYPES]),
     isNotNull(delivery.id),
-    sql`${dependency.epicId} is distinct from ${dependentEpicId}`,
-    holdsEpicOpen(dependency, delivery)
+    sql`${dependency.parentId} is distinct from ${dependentParentId}`,
+    holdsDeliveryOpenSql(dependency, delivery)
   )!
 }
 
 // parentHolds, for a dependency that is a task with subtasks
 export function parentHolds(db: Executor, dependency: { id: AnyPgColumn, status: AnyPgColumn }): SQL {
-  const delivery = alias(epics, 'parent_delivery')
+  const delivery = alias(deliveries, 'parent_delivery')
   const sub = alias(tasks, 'parent_sub')
   const holding = db.select({ one: sql`1` }).from(sub).where(and(
-    eq(sub.epicId, delivery.id),
-    or(and(isNull(sub.deletedAt), unfinishedTask(sub)), holdsEpicOpen(sub, delivery))
+    eq(sub.parentId, delivery.id),
+    or(and(isNull(sub.deletedAt), unfinishedTask(sub)), holdsDeliveryOpenSql(sub, delivery))
   ))
   return and(eq(dependency.status, 'parent'), exists(db.select({ one: sql`1` }).from(delivery).where(and(
-    eq(delivery.taskId, dependency.id),
+    eq(delivery.id, dependency.id),
     exists(holding)
   ))))!
 }

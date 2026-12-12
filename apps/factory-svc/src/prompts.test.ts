@@ -1,6 +1,6 @@
 import { HUMAN_DECISIONS_NOTE } from '@corral/core'
 import { describe, expect, it } from 'vitest'
-import { cappedBranchDiff, designerPrompt, designerRevisionPrompt, developerCheckScope, developerPrompt, developerRevisionPrompt, epicFixCheckScope, epicFixPrompt, epicReviewCiSection, epicReviewPrompt, reviewerPrompt, type PromptTask } from './prompts.ts'
+import { cappedBranchDiff, designerPrompt, designerRevisionPrompt, developerCheckScope, developerPrompt, developerRevisionPrompt, deliveryFixCheckScope, deliveryFixPrompt, deliveryReviewCiSection, deliveryReviewPrompt, reviewerPrompt, type PromptTask } from './prompts.ts'
 
 // These tests check what a prompt is built from: the data it carries, and which
 // conditional sections it has. The wording itself is left free to change.
@@ -162,10 +162,10 @@ describe('how much a developer checks locally', () => {
   it('follows the project\'s required checks', () => {
     expect(developerCheckScope([])).toBeNull()
     expect(developerCheckScope(['ci'])).toBe('targeted')
-    expect(epicFixCheckScope('conflict', ['ci'])).toBe('none')
-    expect(epicFixCheckScope('ci', ['ci'])).toBe('targeted')
-    expect(epicFixCheckScope('review', ['ci'])).toBe('targeted')
-    expect(epicFixCheckScope('conflict', [])).toBeNull()
+    expect(deliveryFixCheckScope('conflict', ['ci'])).toBe('none')
+    expect(deliveryFixCheckScope('ci', ['ci'])).toBe('targeted')
+    expect(deliveryFixCheckScope('review', ['ci'])).toBe('targeted')
+    expect(deliveryFixCheckScope('conflict', [])).toBeNull()
   })
 
   it('gives each scope its own instructions, on first attempts and revision rounds', () => {
@@ -188,8 +188,8 @@ describe('how much a developer checks locally', () => {
   })
 
   it('changes a task fix only when the project has required CI', () => {
-    const input = { agentName: 'Tam', epicTitle: 'E', goal: '', brief: '', branch: 'c', epicBranch: 'e', target: 'main', ontoSha: 'abc', files: [], failures: [], decisions: [] }
-    expect(epicFixPrompt({ ...input, fix: 'ci', requiredChecks: [] })).not.toBe(epicFixPrompt({ ...input, fix: 'ci', requiredChecks: ['ci'] }))
+    const input = { agentName: 'Tam', deliveryTitle: 'E', goal: '', brief: '', branch: 'c', deliveryBranch: 'e', target: 'main', ontoSha: 'abc', files: [], failures: [], decisions: [] }
+    expect(deliveryFixPrompt({ ...input, fix: 'ci', requiredChecks: [] })).not.toBe(deliveryFixPrompt({ ...input, fix: 'ci', requiredChecks: ['ci'] }))
   })
 
   it('never names a repository\'s tools', () => {
@@ -203,10 +203,10 @@ describe('how much a developer checks locally', () => {
 
 describe('rebase-only developer prompts', () => {
   it('limits fresh and resumed sessions to the rebase, even after revision rounds', () => {
-    const rebase = { ...task, rebaseOnly: true, approvedHeadSha: 'approved-head', reviewRounds: 3, defaultBranch: 'epic/release' }
+    const rebase = { ...task, rebaseOnly: true, approvedHeadSha: 'approved-head', reviewRounds: 3, defaultBranch: 'delivery/release' }
     for (const prompt of [developerPrompt(rebase, 'Tam'), developerRevisionPrompt(rebase, [])]) {
       expect(prompt).toContain('approved-head')
-      expect(prompt).toContain('origin/epic/release')
+      expect(prompt).toContain('origin/delivery/release')
       expect(prompt).toContain('pr_rebased')
       expect(prompt).toContain('conflictedFiles')
       expect(prompt).toContain('trivial')
@@ -280,34 +280,34 @@ describe('human decisions contract (D11)', () => {
 })
 
 describe('integration review prompts', () => {
-  const input = { agentName: 'Vera', title: 'Saved searches', context: { epicId: 'e' }, target: 'main', headSha: 'abc123', requiredChecks: ['ci'], targetFiles: [], lastReview: null }
+  const input = { agentName: 'Vera', title: 'Saved searches', context: { parentId: 'e' }, target: 'main', headSha: 'abc123', requiredChecks: ['ci'], targetFiles: [], lastReview: null }
 
   it('changes the gates with the project\'s required CI', () => {
-    expect(epicReviewPrompt({ ...input, requiredChecks: [] })).not.toBe(epicReviewPrompt(input))
+    expect(deliveryReviewPrompt({ ...input, requiredChecks: [] })).not.toBe(deliveryReviewPrompt(input))
   })
 
   it('covers the whole task the first time, and what changed since on a repeat', () => {
-    expect(epicReviewPrompt(input)).toContain('git diff origin/main...HEAD')
-    const repeat = epicReviewPrompt({ ...input, lastReview: { headSha: 'old999', summary: 'The UI sends the wrong field', outcome: 'changes_requested', fixes: ['Renamed the field'] } })
+    expect(deliveryReviewPrompt(input)).toContain('git diff origin/main...HEAD')
+    const repeat = deliveryReviewPrompt({ ...input, lastReview: { headSha: 'old999', summary: 'The UI sends the wrong field', outcome: 'changes_requested', fixes: ['Renamed the field'] } })
     expect(repeat).toContain('The UI sends the wrong field')
     expect(repeat).toContain('git diff old999..HEAD')
     expect(repeat).not.toContain('git diff origin/main...HEAD')
   })
 
   it('shows the files only the target changed', () => {
-    const adapted = epicReviewPrompt({ ...input, lastReview: { headSha: 'old999', summary: 'Fine', outcome: 'changes_requested', fixes: [] }, targetFiles: [{ path: 'src/main-only.ts', diff: '+adapted', truncated: true }] })
+    const adapted = deliveryReviewPrompt({ ...input, lastReview: { headSha: 'old999', summary: 'Fine', outcome: 'changes_requested', fixes: [] }, targetFiles: [{ path: 'src/main-only.ts', diff: '+adapted', truncated: true }] })
     expect(adapted).toContain('+adapted')
     expect(adapted).toContain('src/main-only.ts')
-    expect(epicReviewPrompt(input)).not.toContain('src/main-only.ts')
+    expect(deliveryReviewPrompt(input)).not.toContain('src/main-only.ts')
   })
 
   it('fences each target-only diff so the diff can\'t close it', () => {
-    const prompt = epicReviewPrompt({ ...input, targetFiles: [{ path: 'b.md', diff: '+```\n+`````', truncated: true }] })
+    const prompt = deliveryReviewPrompt({ ...input, targetFiles: [{ path: 'b.md', diff: '+```\n+`````', truncated: true }] })
     expect(prompt).toContain('``````diff\n+```\n+`````\n``````')
   })
 
   it('reads CI for the head under review', () => {
-    const section = epicReviewCiSection({ read: true, passed: ['lint'], pending: [], failures: [{ name: 'test', url: 'https://x/job/1', step: 'Run tests', excerpt: 'FAIL a.test.ts' }] })
+    const section = deliveryReviewCiSection({ read: true, passed: ['lint'], pending: [], failures: [{ name: 'test', url: 'https://x/job/1', step: 'Run tests', excerpt: 'FAIL a.test.ts' }] })
     expect(section).toContain('lint')
     expect(section).toContain('Run tests')
   })

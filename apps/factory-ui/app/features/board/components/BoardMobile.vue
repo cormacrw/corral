@@ -6,10 +6,10 @@ import { plural } from '#layers/factory/app/utils/labels'
 
 // The Board on a phone (design/board.md, design/mobile.md): one column at a
 // time, picked from a row of tabs or by swiping sideways. Cards open the
-// task or epic page. useBoard owns the filtering, so it matches the web Board,
+// task or delivery page. useBoard owns the filtering, so it matches the web Board,
 // and the Status filter hides tabs as it hides columns there.
 const props = defineProps<{ board: Board }>()
-const { all, filters, view, search, columns, total, single, epicLabel, epicOptions, taskAgents, loading, error, refetch } = props.board
+const { all, filters, view, search, columns, total, single, deliveryLabel, deliveryOptions, taskAgents, loading, error, refetch } = props.board
 const flyout = useTaskFlyout()
 const { index, column, select, onTouchStart, onTouchEnd, onTabKey } = useBoardColumnTabs(columns, view)
 
@@ -80,7 +80,7 @@ function toggleSearch() {
       >
         <BoardFilters
           v-model="filters"
-          :epics="epicOptions"
+          :deliveries="deliveryOptions"
           :agents="taskAgents"
           item-class="w-[calc(50%-0.25rem)]"
         />
@@ -101,7 +101,7 @@ function toggleSearch() {
           size="sm"
           variant="ghost"
           color="neutral"
-          @click="flyout.openEpic(single)"
+          @click="flyout.openDelivery(single)"
         />
         <span class="ms-auto text-sm text-muted-foreground">{{ plural(total, 'task') }}</span>
       </div>
@@ -170,11 +170,11 @@ function toggleSearch() {
       <div class="flex flex-col gap-2">
         <template
           v-for="entry in column.entries"
-          :key="entry.card?.epic.id ?? entry.task!.id"
+          :key="entry.card?.delivery.id ?? entry.task!.id"
         >
-          <BoardEpicCard
+          <BoardDeliveryCard
             v-if="entry.card"
-            :epic="entry.card.epic"
+            :delivery="entry.card.delivery"
             :waiting-on="entry.card.waitingOn"
             :working-agents="entry.card.workingAgents"
           />
@@ -182,7 +182,7 @@ function toggleSearch() {
             v-else-if="entry.task"
             :task="entry.task"
             :tasks="all"
-            :epic="entry.task.parentTask ? epicLabel(entry.task.epicId!) : null"
+            :delivery="entry.task.parentTask ? deliveryLabel(entry.task.parentId!) : null"
             :to="taskPath(entry.task.ref)"
           />
         </template>

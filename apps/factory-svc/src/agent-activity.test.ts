@@ -5,8 +5,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { agentActivity } from './agent-activity.ts'
 import { createTestApp, type TestApp } from './test-app.ts'
 import { FakeRunner, type TurnJob } from './fake-runner.ts'
+import { insertDeliveries } from './test-deliveries.ts'
 
-const { agents, epics, runs } = schema
+const { agents, runs } = schema
 
 // The PM's view of the team, read through the runner protocol like a real turn
 describe('get_agent_activity', () => {
@@ -63,16 +64,16 @@ describe('get_agent_activity', () => {
     expect(await named(developer.name)).toMatchObject({
       status: 'busy',
       activeRunCount: 1,
-      activeRuns: [{ state: 'running', project: 'Other project', task: { ref: task.ref, title: 'Billing page' }, epic: null, role: 'developer', runner: 'gaming-pc' }]
+      activeRuns: [{ state: 'running', project: 'Other project', task: { ref: task.ref, title: 'Billing page' }, delivery: null, role: 'developer', runner: 'gaming-pc' }]
     })
   })
 
-  it('shows an active epic review with its epic title', async () => {
+  it('shows an active delivery review with its delivery title', async () => {
     const project = await t.createProject()
-    const [epic] = await t.db.insert(epics).values({ projectId: project.id, title: 'Saved searches', createdBy: t.actor }).returning()
-    await t.db.insert(runs).values({ agentId: reviewer.id, projectId: project.id, epicId: epic!.id, role: 'reviewer', state: 'running', startedAt: new Date() })
-    expect(await named(reviewer.name)).toMatchObject({ status: 'busy', activeRuns: [{ task: null, epic: { id: epic!.id, title: 'Saved searches' }, role: 'reviewer' }] })
-    await t.db.delete(runs).where(eq(runs.epicId, epic!.id))
+    const [delivery] = await insertDeliveries(t.db, { projectId: project.id, title: 'Saved searches', createdBy: t.actor }).returning()
+    await t.db.insert(runs).values({ agentId: reviewer.id, projectId: project.id, parentId: delivery!.id, role: 'reviewer', state: 'running', startedAt: new Date() })
+    expect(await named(reviewer.name)).toMatchObject({ status: 'busy', activeRuns: [{ task: null, delivery: { id: delivery!.id, title: 'Saved searches' }, role: 'reviewer' }] })
+    await t.db.delete(runs).where(eq(runs.parentId, delivery!.id))
   })
 
   it('shows a failed or stuck run\'s state, error, runner and times', async () => {

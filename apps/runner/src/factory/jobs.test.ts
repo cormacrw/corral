@@ -99,10 +99,10 @@ describe('cleanup_worktrees', () => {
     await rm(root, { recursive: true, force: true })
   })
 
-  it('cleans an epic\'s checkouts by epicId, and by the taskId an older server sends', async () => {
+  it('cleans a delivery\'s checkouts by parentId, and by the taskId an older server sends', async () => {
     const config = { ...loadConfig({}), dataDir: root }
-    const folders = [join(root, 'worktrees', 'epic-e1'), join(root, 'worktrees', 'epic-e1-review')]
-    for (const ids of [{ epicId: 'e1' }, { taskId: 'epic-e1' }]) {
+    const folders = [join(root, 'worktrees', 'delivery-e1'), join(root, 'worktrees', 'delivery-e1-review')]
+    for (const ids of [{ parentId: 'e1' }, { taskId: 'delivery-e1' }]) {
       expect(await runSetupJob(setup(config), { kind: 'cleanup_worktrees', repository: 'a/b', ...ids })).toEqual({ kind: 'cleanup_worktrees', removed: folders, kept: [] })
     }
   })
@@ -148,6 +148,13 @@ case "$*" in *--allow-escape-sequences*) ;; *)
   exit 1 ;;
 esac
 cat '\${LOG}'`
+
+  it('sends GraphQL to gh as graphql, and refuses other paths without a leading slash', async () => {
+    await fakeGh(`printf 'HTTP/2.0 200 OK\\r\\nContent-Type: application/json\\r\\n\\r\\n'
+printf '{"endpoint":"%s"}' "$(eval echo \\\${$#})"`)
+    expect(await githubRequest('POST', 'graphql', { query: '{ viewer { login } }' })).toEqual({ kind: 'github', status: 200, body: { endpoint: 'graphql' } })
+    await expect(githubRequest('GET', 'repos/a/b')).rejects.toThrow('Invalid GitHub API path')
+  })
 
   it('reads a log that gh refuses to print unless told to, and only a log', async () => {
     const log = join(root, 'log')

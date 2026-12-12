@@ -6,8 +6,9 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { RunJobs } from './run-jobs.ts'
 import { createTestApp, type TestApp } from './test-app.ts'
 import { FakeRunner } from './fake-runner.ts'
+import { insertDeliveries } from './test-deliveries.ts'
 
-const { agents, auditLog, epics, runs, tasks } = schema
+const { agents, auditLog, runs, tasks } = schema
 
 // Stops racing an assignment that's still being prepared (PRD §7.11). An
 // assignment sent after its stop can never be stopped: the runner ignores a
@@ -46,18 +47,18 @@ describe('stopping work that is being claimed', () => {
     await t.db.update(schema.projects).set({ paused: true }).where(eq(schema.projects.id, project.id))
   }
 
-  async function approvedInEpic(): Promise<{ project: Project, task: Task }> {
+  async function approvedInDelivery(): Promise<{ project: Project, task: Task }> {
     const project = await t.createProject()
-    const [epic] = await t.db.insert(epics).values({ projectId: project.id, createdBy: t.actor, title: 'Search', reviewMode: 'epic', branch: `corral/epic-${project.id}` }).returning()
-    t.github.setBranch(project.repository, epic!.branch!, 'epic-head')
-    const task = await t.createTask(project.slug, { epicId: epic!.id })
+    const [delivery] = await insertDeliveries(t.db, { projectId: project.id, createdBy: t.actor, title: 'Search', reviewMode: 'parent', branch: `corral/delivery-${project.id}` }).returning()
+    t.github.setBranch(project.repository, delivery!.branch!, 'delivery-head')
+    const task = await t.createTask(project.slug, { parentId: delivery!.id })
     return { project, task }
   }
 
   const approve = (project: Project, task: Task) => t.request('POST', `/api/projects/${project.slug}/tasks/${task.number}/transitions`, { type: 'approve' })
 
   // Runs `during` while the job is being prepared: its claim has committed,
-  // and preparing it reads the epic branch from GitHub
+  // and preparing it reads the delivery branch from GitHub
   async function whilePreparing(during: (runId: string) => Promise<void>, task: Task) {
     const live = t.github.branchHead.bind(t.github)
     const spy = vi.spyOn(t.github, 'branchHead').mockImplementationOnce(async (...args) => {
@@ -69,7 +70,7 @@ describe('stopping work that is being claimed', () => {
   }
 
   it('sends nothing for a run the kill switch ended while its job was being prepared', async () => {
-    const { project, task } = await approvedInEpic()
+    const { project, task } = await approvedInDelivery()
     let stopped: Promise<Response> | undefined
     const restore = await whilePreparing(async (runId) => {
       stopped = t.request('POST', '/api/stop-all')
@@ -86,7 +87,7 @@ describe('stopping work that is being claimed', () => {
   })
 
   it('stops a run claimed after the kill switch read the live runs', async () => {
-    const { project, task } = await approvedInEpic()
+    const { project, task } = await approvedInDelivery()
     let stopped: Promise<void> | undefined
     // The claim is still open when the switch is thrown, so its run isn't
     // in stopAll's first read. Placing the task is the one step sure to be
@@ -111,7 +112,7 @@ describe('stopping work that is being claimed', () => {
   })
 
   it('sends nothing for a queued run a human stopped while its job was being prepared', async () => {
-    const { project, task } = await approvedInEpic()
+    const { project, task } = await approvedInDelivery()
     const restore = await whilePreparing(runId => t.orchestrator.human.stopRun(runId, t.actor), task)
     await approve(project, task)
     await t.orchestrator.scheduler.schedule()

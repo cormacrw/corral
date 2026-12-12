@@ -7,13 +7,13 @@ import { lockTask } from './task-rows.ts'
 const { agents, projects, runs, tasks } = schema
 
 // What a run works on, which decides where its lease lives and how it ends:
-// a task (developer, designer or reviewer), an epic's integration review, an
-// epic fix (D29), or a PM turn (D9)
-export type RunKind = 'task' | 'epic_review' | 'epic_fix' | 'pm'
+// a task (developer, designer or reviewer), a delivery's integration review, an
+// delivery fix (D29), or a PM turn (D9)
+export type RunKind = 'task' | 'delivery_review' | 'delivery_fix' | 'pm'
 
-function runKind(run: Pick<RunRow, 'role' | 'epicId'>): RunKind {
+function runKind(run: Pick<RunRow, 'role' | 'parentId'>): RunKind {
   if (run.role === 'pm') return 'pm'
-  if (run.epicId) return run.role === 'developer' ? 'epic_fix' : 'epic_review'
+  if (run.parentId) return run.role === 'developer' ? 'delivery_fix' : 'delivery_review'
   return 'task'
 }
 
@@ -44,7 +44,7 @@ export class RunContexts {
       .where(eq(runs.id, runId))
     if (!row) return null
     const kind = runKind(row.run)
-    // Task and epic runs always have a project; only PM turns may be global.
+    // Task and delivery runs always have a project; only PM turns may be global.
     if (kind !== 'pm' && !row.project) return null
     return { ...row, kind }
   }

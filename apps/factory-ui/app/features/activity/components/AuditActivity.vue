@@ -6,8 +6,8 @@ import { actorName, confirmedByYou } from '#layers/factory/app/features/activity
 import { timeAgo } from '#layers/factory/app/utils/labels'
 
 const props = defineProps<{ entry: AuditEntry, text: string }>()
-const fieldLabels: Record<string, string> = { acceptanceCriteria: 'acceptance criteria', implementationPlan: 'implementation plan', humanReview: 'human review', epicId: 'epic', dependsOn: 'dependencies', reviewMode: 'review mode' }
-const displayText = computed(() => props.text.replace(/\b(acceptanceCriteria|implementationPlan|humanReview|epicId|dependsOn|reviewMode)\b/g, field => fieldLabels[field]!))
+const fieldLabels: Record<string, string> = { acceptanceCriteria: 'acceptance criteria', implementationPlan: 'implementation plan', humanReview: 'human review', parentId: 'delivery', dependsOn: 'dependencies', reviewMode: 'review mode' }
+const displayText = computed(() => props.text.replace(/\b(acceptanceCriteria|implementationPlan|humanReview|parentId|dependsOn|reviewMode)\b/g, field => fieldLabels[field]!))
 const sessionId = computed(() => {
   const actor = props.entry.actor
   return actor.kind === 'agent' ? actor.sessionId : actor.kind === 'human' ? actor.viaPm?.sessionId : undefined

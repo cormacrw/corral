@@ -10,7 +10,7 @@ Existing review routing, sensitive flags, D20/D27/D28 obligations, approvals and
 
 `tabs` in `useInboxView.ts` maps the server's lists to the tabs, and anything reading a list for position or next item uses the decisions: `moveToNext`, the phone's "n of m". Deleting a thread away from the default tab goes to `/inbox`, because moving on would open an update and mark it read.
 
-A row can leave Needs you while open, when a question is answered. `openThread` keeps the pane, and the tab only follows an item on arrival, so the list doesn't jump. `InboxEmpty` handles links that outlive their item on both layouts. Its id can be a session, task or subtask, and activity rows carry `taskId`/`epicId`, which is how it finds the source.
+A row can leave Needs you while open, when a question is answered. `openThread` keeps the pane, and the tab only follows an item on arrival, so the list doesn't jump. `InboxEmpty` handles links that outlive their item on both layouts. Its id can be a session, task or subtask, and activity rows carry `taskId`/`parentId`, which is how it finds the source.
 
 ## Derivation (COR-400)
 

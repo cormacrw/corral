@@ -18,7 +18,7 @@ import { taskBase } from './task-base.ts'
 import { listTaskSubmissions, selectPrFreeProtocol } from './task-submissions.ts'
 import { taskCriteria } from './criteria.ts'
 
-const { comments, designVersions, epics, reviews, runs, taskDesignPins, tasks } = schema
+const { comments, designVersions, reviews, runs, taskDesignPins, tasks } = schema
 
 interface RunJobsDeps {
   db: Database
@@ -274,7 +274,7 @@ export class RunJobs {
   // A sub-task's run also reads what a human pinned on its parent (D31)
   async comments(taskId: string) {
     const { db } = this.#d
-    const [parent] = await db.select({ id: epics.taskId }).from(tasks).innerJoin(epics, eq(epics.id, tasks.epicId)).where(eq(tasks.id, taskId))
+    const [parent] = await db.select({ id: tasks.parentId }).from(tasks).where(eq(tasks.id, taskId))
     const rows = await db.select().from(comments).where(or(eq(comments.taskId, taskId), parent?.id ? and(eq(comments.taskId, parent.id), eq(comments.pinned, true)) : undefined)).orderBy(asc(comments.createdAt))
     return rows.map(c => ({ author: actorLabel(c.author), body: c.body, pinned: c.pinned, createdAt: c.createdAt }))
   }

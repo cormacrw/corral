@@ -7,7 +7,7 @@ import { STOP } from './run-stops.ts'
 const { runs, tasks } = schema
 
 // Where a run's lease lives. A task run's is on its task, which it fences
-// against every other run; epic reviews, epic fixes and PM turns hold theirs
+// against every other run; delivery reviews, delivery fixes and PM turns hold theirs
 // on the run. Taking one is part of each claim (core's leaseExpiry);
 // ending the run releases it (run-lifecycle).
 export const Lease = {
@@ -44,8 +44,8 @@ export const Lease = {
     switch (kind) {
       case 'task': return STOP.leaseExpired
       case 'pm': return STOP.pmLeaseExpired
-      case 'epic_fix': return STOP.fixLeaseExpired
-      case 'epic_review': return STOP.reviewLeaseExpired
+      case 'delivery_fix': return STOP.fixLeaseExpired
+      case 'delivery_review': return STOP.reviewLeaseExpired
     }
   }
 }

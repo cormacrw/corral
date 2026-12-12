@@ -67,35 +67,35 @@ describe('prepareWorkspace for PM turns', () => {
   })
 })
 
-describe('epic task workspaces', () => {
-  it('gives a developer on an epic the operation\'s candidate, and a fresh worktree for the next operation', async () => {
+describe('delivery task workspaces', () => {
+  it('gives a developer on a delivery the operation\'s candidate, and a fresh worktree for the next operation', async () => {
     const dataDir = await createTestDataDir()
     const origin = join(dirname(dataDir), 'origin')
     try {
       const sha = (await git(['rev-parse', 'HEAD'], { cwd: origin })).stdout.trim()
-      await git(['branch', 'corral/epic-rebase/one', sha], { cwd: origin })
-      await git(['branch', 'corral/epic-rebase/two', sha], { cwd: origin })
-      const job = { role: 'developer', taskId: null, epicId: 'epic-one', headSha: sha } as const
-      const first = await prepareWorkspace(dataDir, pmJob({ ...job, branch: 'corral/epic-rebase/one' }))
+      await git(['branch', 'corral/delivery-rebase/one', sha], { cwd: origin })
+      await git(['branch', 'corral/delivery-rebase/two', sha], { cwd: origin })
+      const job = { role: 'developer', taskId: null, parentId: 'delivery-one', headSha: sha } as const
+      const first = await prepareWorkspace(dataDir, pmJob({ ...job, branch: 'corral/delivery-rebase/one' }))
       expect(first.error).toBeNull()
-      expect(first.workspace!.path).toBe(join(dataDir, 'worktrees', 'epic-epic-one'))
-      expect((await git(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: first.workspace!.path })).stdout.trim()).toBe('corral/epic-rebase/one')
-      const second = await prepareWorkspace(dataDir, pmJob({ ...job, branch: 'corral/epic-rebase/two' }))
+      expect(first.workspace!.path).toBe(join(dataDir, 'worktrees', 'delivery-delivery-one'))
+      expect((await git(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: first.workspace!.path })).stdout.trim()).toBe('corral/delivery-rebase/one')
+      const second = await prepareWorkspace(dataDir, pmJob({ ...job, branch: 'corral/delivery-rebase/two' }))
       expect(second.error).toBeNull()
-      expect((await git(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: second.workspace!.path })).stdout.trim()).toBe('corral/epic-rebase/two')
+      expect((await git(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: second.workspace!.path })).stdout.trim()).toBe('corral/delivery-rebase/two')
     } finally {
       await rm(dirname(dataDir), { recursive: true, force: true })
     }
   })
 
-  it('checks out an epic integration review at its exact head without a task ID', async () => {
+  it('checks out a delivery integration review at its exact head without a task ID', async () => {
     const dataDir = await createTestDataDir()
     const origin = join(dirname(dataDir), 'origin')
     try {
       const sha = (await git(['rev-parse', 'HEAD'], { cwd: origin })).stdout.trim()
-      const result = await prepareWorkspace(dataDir, pmJob({ role: 'reviewer', taskId: null, epicId: 'epic-one', branch: 'corral/epic-one', headSha: sha }))
+      const result = await prepareWorkspace(dataDir, pmJob({ role: 'reviewer', taskId: null, parentId: 'delivery-one', branch: 'corral/delivery-one', headSha: sha }))
       expect(result.error).toBeNull()
-      expect(result.workspace!.path).toBe(join(dataDir, 'worktrees', 'epic-epic-one-review'))
+      expect(result.workspace!.path).toBe(join(dataDir, 'worktrees', 'delivery-delivery-one-review'))
       expect((await git(['rev-parse', 'HEAD'], { cwd: result.workspace!.path })).stdout.trim()).toBe(sha)
       expect((await git(['symbolic-ref', '-q', 'HEAD'], { cwd: result.workspace!.path })).code).not.toBe(0)
     } finally {
@@ -103,22 +103,22 @@ describe('epic task workspaces', () => {
     }
   })
 
-  it('starts dependent work at the latest epic commit while develop stays unchanged', async () => {
+  it('starts dependent work at the latest delivery commit while develop stays unchanged', async () => {
     const dataDir = await createTestDataDir()
     const origin = join(dirname(dataDir), 'origin')
     try {
       expect((await git(['branch', 'develop'], { cwd: origin })).code).toBe(0)
-      expect((await git(['checkout', '-b', 'corral/epic-feature'], { cwd: origin })).code).toBe(0)
-      await writeFile(join(origin, 'first.txt'), 'First task squashed into the epic\n')
+      expect((await git(['checkout', '-b', 'corral/delivery-feature'], { cwd: origin })).code).toBe(0)
+      await writeFile(join(origin, 'first.txt'), 'First task squashed into the delivery\n')
       await git(['add', '.'], { cwd: origin })
       // Test identity is scoped to this fixture commit, never the worktree config.
       expect((await git(['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-m', 'First task'], { cwd: origin })).code).toBe(0)
       const tip = (await git(['rev-parse', 'HEAD'], { cwd: origin })).stdout.trim()
-      const prepared = await prepareWorkspace(dataDir, pmJob({ role: 'developer', taskId: 'dependent', branch: 'corral/task-two', defaultBranch: 'develop', baseBranch: 'corral/epic-feature' }))
+      const prepared = await prepareWorkspace(dataDir, pmJob({ role: 'developer', taskId: 'dependent', branch: 'corral/task-two', defaultBranch: 'develop', baseBranch: 'corral/delivery-feature' }))
       expect(prepared.error).toBeNull()
       expect((await git(['rev-parse', 'HEAD'], { cwd: prepared.workspace!.path })).stdout.trim()).toBe(tip)
       expect(await readFile(join(prepared.workspace!.path, 'first.txt'), 'utf8')).toContain('First task')
-      expect((await git(['rev-list', '--count', 'develop..corral/epic-feature'], { cwd: origin })).stdout.trim()).toBe('1')
+      expect((await git(['rev-list', '--count', 'develop..corral/delivery-feature'], { cwd: origin })).stdout.trim()).toBe('1')
     } finally {
       await rm(dirname(dataDir), { recursive: true, force: true })
     }
