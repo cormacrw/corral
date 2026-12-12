@@ -1,6 +1,6 @@
 import type { ParentRollup, Task } from '@corral/contracts'
 import {
-  checkEpicDependencies,
+  checkDeliveryDependencies,
   deliveryCounts,
   hasPrToLand,
   isOnBoard,
@@ -12,22 +12,26 @@ import {
   subtaskRefusal,
   taskRef,
   type Actor,
-  type EpicReviewMode
+  type ReviewMode
 } from '@corral/core'
-import { schema, type EpicRow, type Executor, type ProjectRow, type TaskRow } from '@corral/db'
-import { and, asc, eq, inArray, isNull, max, ne, sql } from 'drizzle-orm'
+import { schema, type DeliveryRow, type Executor, type ProjectRow, type TaskRow } from '@corral/db'
+import { and, asc, eq, inArray, isNotNull, isNull, max, ne, sql } from 'drizzle-orm'
 import { appendAudit, auditEvent } from './audit.ts'
 import { ApiFailure } from './errors.ts'
 import { pullRequestUrl } from './github.ts'
 import { allocateTaskNumber } from './projects.ts'
 
-const { acceptanceCriteria, auditLog, comments, epicDependencies, epics, runs, taskDependencies, taskDesignPins, taskSubmissions, tasks } = schema
+const { acceptanceCriteria, auditLog, comments, deliveryDependencies, deliveries, runs, taskDependencies, taskDesignPins, taskSubmissions, tasks } = schema
 
 // A task with sub-tasks (D31) is a `tasks` row with status `parent`, and its
-// delivery record is the `epics` row whose taskId points back at it. Sub-tasks
-// are tasks whose epicId points at that record. A parent never takes a run or
-// a transition, so its stage is worked out here on read. Only this module
-// reads that encoding.
+// sub-tasks point at it through parentId. The parent's row carries its
+// delivery: the branch its sub-tasks land on and that branch's PR, read and
+// written through the `deliveries` mapping. One task delivering alone has an
+// unlisted parent, a parent row with no number, which people see as that
+// task until a second sub-task gives it a number. A task a proposed plan will
+// promote carries its delivery before it becomes a parent. A parent never
+// takes a run or a transition, so its stage is worked out here on read. Only
+// this module reads that encoding.
 
 export const isParent = (task: Pick<TaskRow, 'status'>): boolean => task.status === 'parent'
 
@@ -36,35 +40,41 @@ export function refuseOnParent(task: Pick<TaskRow, 'status'>, what: string): voi
   if (isParent(task)) throw new ApiFailure(409, { code: 'conflict', constraint: `parent_task_${what}` })
 }
 
-// The delivery record for a task about to gain subtasks, or for a plan's new
-// parent. `taskId` is null while the plan's parent has no task row yet.
-export async function createDelivery(tx: Executor, project: ProjectRow, record: { taskId: string | null, title: string, description: string, priority?: TaskRow['priority'], reviewMode?: EpicReviewMode | undefined }, actor: Actor): Promise<string> {
-  const [row] = await tx.insert(epics).values({
-    projectId: project.id, taskId: record.taskId, title: record.title, description: record.description,
-    ...(record.priority && { priority: record.priority }),
-    reviewMode: record.reviewMode ?? project.epicReviewModeDefault, createdBy: actor
-  }).returning({ id: epics.id })
-  return row!.id
-}
+// The task people see for a delivery: its parent, or the task a proposed plan
+// will promote. Null for an unlisted parent, whose one sub-task stands alone.
+export const listedTaskId = (delivery: Pick<DeliveryRow, 'id' | 'number'>): string | null => delivery.number === null ? null : delivery.id
 
-async function createParent(tx: Executor, epic: EpicRow, actor: Actor): Promise<string> {
-  const number = await allocateTaskNumber(tx, epic.projectId)
-  const description = epic.description.trim() ? markdownToRichText(epic.description) : null
+// The delivery for a task about to gain subtasks, which it carries from now
+// on, or an unlisted parent for a plan's new one. Returns the parent's ID.
+export async function createDelivery(tx: Executor, project: ProjectRow, record: { taskId: string | null, title: string, description: string, priority?: TaskRow['priority'], reviewMode?: ReviewMode | undefined }, actor: Actor): Promise<string> {
+  const reviewMode = record.reviewMode ?? project.defaultReviewMode
+  if (record.taskId) {
+    await tx.update(tasks).set({ deliveryReviewMode: reviewMode, deliveryUpdatedAt: new Date() }).where(eq(tasks.id, record.taskId))
+    return record.taskId
+  }
   const [row] = await tx.insert(tasks).values({
-    projectId: epic.projectId, number, title: epic.title, description, status: 'parent', type: 'task', priority: epic.priority, createdBy: actor
+    projectId: project.id, number: null, title: record.title, description: record.description.trim() ? markdownToRichText(record.description) : null,
+    status: 'parent', type: 'task', ...(record.priority && { priority: record.priority }),
+    deliveryReviewMode: reviewMode, deliveryUpdatedAt: new Date(), createdBy: actor
   }).returning({ id: tasks.id })
-  await tx.update(epics).set({ taskId: row!.id }).where(eq(epics.id, epic.id))
-  await appendAudit(tx, { projectId: epic.projectId, taskId: row!.id, actor }, auditEvent('task.created', { number }))
   return row!.id
 }
 
-// A single unit of work stays one task (D31): an epic gets its parent with its
-// second task, so Corral's own fix tasks make a parent of a one-task epic too
-export async function ensureParent(tx: Executor, epicId: string, actor: Actor): Promise<void> {
-  const [epic] = await tx.select().from(epics).where(eq(epics.id, epicId)).for('update')
-  if (!epic || epic.taskId) return
-  const live = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.epicId, epicId), isNull(tasks.deletedAt))).limit(2)
-  if (live.length >= 2) await createParent(tx, epic, actor)
+// An unlisted parent gets its number, and people see it from now on
+async function listParent(tx: Executor, delivery: DeliveryRow, actor: Actor): Promise<void> {
+  const number = await allocateTaskNumber(tx, delivery.projectId)
+  await tx.update(tasks).set({ number, updatedAt: new Date() }).where(eq(tasks.id, delivery.id))
+  await appendAudit(tx, { projectId: delivery.projectId, taskId: delivery.id, actor }, auditEvent('task.created', { number }))
+}
+
+// A single unit of work stays one task (D31): a delivery's parent is listed
+// with its second task, so Corral's own fix tasks list the parent of a
+// one-task delivery too
+export async function ensureParent(tx: Executor, parentId: string, actor: Actor): Promise<void> {
+  const [delivery] = await tx.select().from(deliveries).where(eq(deliveries.id, parentId)).for('update')
+  if (!delivery || listedTaskId(delivery)) return
+  const live = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.parentId, parentId), isNull(tasks.deletedAt))).limit(2)
+  if (live.length >= 2) await listParent(tx, delivery, actor)
 }
 
 // What people wrote on a parent outlives a plan that drops or shrinks it
@@ -80,106 +90,90 @@ async function hasHistory(tx: Executor, taskId: string): Promise<boolean> {
   return Boolean(entry)
 }
 
-// An epic the plan dropped takes its parent with it, unless the parent has a
-// history, which leaves both for people to delete
-export async function deleteEpicWithParent(tx: Executor, epicId: string): Promise<void> {
-  const [epic] = await tx.select({ taskId: epics.taskId }).from(epics).where(eq(epics.id, epicId))
-  const [parent] = epic?.taskId ? await tx.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, epic.taskId)) : []
-  if (epic?.taskId && parent && isParent(parent) && await hasComments(tx, epic.taskId)) return
-  await tx.delete(epics).where(eq(epics.id, epicId))
-  // A task the plan would have promoted stays as it was, unless it was the plan's own Draft
-  if (epic?.taskId) await tx.delete(tasks).where(and(eq(tasks.id, epic.taskId), inArray(tasks.status, ['parent', 'draft'])))
+// A delivery the plan dropped takes its parent with it, unless a listed parent
+// has comments, which leaves it for people to delete. A task the plan would
+// have promoted stays as it was, unless it was the plan's own Draft.
+export async function deleteDeliveryWithParent(tx: Executor, parentId: string): Promise<void> {
+  const [row] = await tx.select({ status: tasks.status, number: tasks.number }).from(tasks).where(eq(tasks.id, parentId))
+  if (!row) return
+  if (isParent(row)) {
+    if (row.number !== null && await hasComments(tx, parentId)) return
+    await tx.delete(tasks).where(eq(tasks.id, parentId))
+  } else if (row.status === 'draft') {
+    await tx.delete(tasks).where(eq(tasks.id, parentId))
+  } else {
+    await tx.update(tasks).set({ deliveryReviewMode: null, deliveryUpdatedAt: null }).where(eq(tasks.id, parentId))
+  }
 }
 
-// A plan that shrinks an unstarted epic to one task has no parent left to show
-export async function collapseUnstartedParent(tx: Executor, epicId: string): Promise<void> {
-  const [epic] = await tx.select().from(epics).where(eq(epics.id, epicId)).for('update')
-  if (!epic?.taskId || epic.branch) return
-  const live = await tx.select({ status: tasks.status }).from(tasks).where(and(eq(tasks.epicId, epicId), isNull(tasks.deletedAt))).limit(2)
-  if (live.length !== 1 || live[0]!.status !== 'draft' || await hasComments(tx, epic.taskId)) return
-  await tx.update(epics).set({ taskId: null }).where(eq(epics.id, epicId))
-  await tx.delete(tasks).where(and(eq(tasks.id, epic.taskId), eq(tasks.status, 'parent')))
+// A plan that shrinks an unstarted delivery to one task has no parent left to show
+export async function collapseUnstartedParent(tx: Executor, parentId: string): Promise<void> {
+  const [delivery] = await tx.select().from(deliveries).where(eq(deliveries.id, parentId)).for('update')
+  if (!delivery || delivery.status !== 'parent' || !listedTaskId(delivery) || delivery.branch) return
+  const live = await tx.select({ status: tasks.status }).from(tasks).where(and(eq(tasks.parentId, parentId), isNull(tasks.deletedAt))).limit(2)
+  if (live.length !== 1 || live[0]!.status !== 'draft' || await hasComments(tx, parentId)) return
+  await tx.update(tasks).set({ number: null, updatedAt: new Date() }).where(eq(tasks.id, parentId))
 }
 
 // Deleting a parent (D10 "Deleting", D31): it goes once it has nothing left,
 // so its sub-tasks are deleted first, and never with unmerged work on its
-// branch. Returns whether its history keeps the row, and what to do with the
-// delivery record once the row goes. Null for any other task.
-export async function parentDeletion(tx: Executor, task: TaskRow): Promise<{ keepRow: boolean, release: () => Promise<void> } | null> {
+// branch. Returns whether the row is kept: for its history, or because a
+// soft-deleted sub-task that submitted commits still belongs to it
+// (tasks_integration_protocol). Null for any other task.
+export async function parentDeletion(tx: Executor, task: TaskRow): Promise<{ keepRow: boolean } | null> {
   if (!isParent(task)) return null
-  const [delivery] = await tx.select().from(epics).where(eq(epics.taskId, task.id)).for('update')
+  const [delivery] = await tx.select().from(deliveries).where(eq(deliveries.id, task.id)).for('update')
   if (!delivery) return null
-  const [sub] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.epicId, delivery.id), isNull(tasks.deletedAt))).limit(1)
+  const [sub] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.parentId, delivery.id), isNull(tasks.deletedAt))).limit(1)
   if (sub) throw new ApiFailure(409, { code: 'conflict', constraint: 'parent_has_subtasks' })
   if (delivery.reviewState === 'merged') throw new ApiFailure(409, { code: 'conflict', constraint: 'parent_delivered' })
   if (delivery.branch) throw new ApiFailure(409, { code: 'invalid_input', issues: [{ message: `${delivery.branch} isn't merged, so deleting this task would lose its work. Close its PR and delete the branch first.` }] })
-  const keepRow = await hasHistory(tx, task.id)
-  // A soft-deleted sub-task that submitted commits keeps its epicId (tasks_integration_protocol)
-  const [kept] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.epicId, delivery.id), sql`${tasks.integrationProtocol} > 0`)).limit(1)
-  return {
-    keepRow,
-    release: async () => {
-      if (kept) await tx.update(epics).set({ taskId: null }).where(eq(epics.id, delivery.id))
-      else await tx.delete(epics).where(eq(epics.id, delivery.id))
-    }
-  }
+  const [kept] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.parentId, delivery.id), sql`${tasks.integrationProtocol} > 0`)).limit(1)
+  return { keepRow: Boolean(kept) || await hasHistory(tx, task.id) }
 }
 
-// The parent shows what the delivery record says, whichever one was edited.
-// Its rich text changes only if the Markdown really does, so a plan repeating
-// it doesn't flatten it, and a task a plan will promote stays as it is.
-export async function syncParentContent(tx: Executor, epicId: string, content: { title?: string | undefined, description?: string | undefined, priority?: TaskRow['priority'] | undefined }): Promise<void> {
-  const [row] = await tx.select({ task: tasks }).from(epics).innerJoin(tasks, eq(tasks.id, epics.taskId)).where(eq(epics.id, epicId))
-  if (!row || !isParent(row.task)) return
+// A plan's title, description and priority for a parent. Its rich text
+// changes only if the Markdown really does, so a plan repeating it doesn't
+// flatten it, and a task a plan will promote stays as it is.
+export async function syncParentContent(tx: Executor, parentId: string, content: { title?: string | undefined, description?: string | undefined, priority?: TaskRow['priority'] | undefined }): Promise<void> {
+  const [task] = await tx.select().from(tasks).where(eq(tasks.id, parentId))
+  if (!task || !isParent(task)) return
   const text = content.description
   const patch = {
-    ...(content.title !== undefined && content.title !== row.task.title && { title: content.title }),
-    ...(text !== undefined && text !== richTextToMarkdown(row.task.description) && { description: text.trim() ? markdownToRichText(text) : null }),
-    ...(content.priority !== undefined && content.priority !== row.task.priority && { priority: content.priority })
+    ...(content.title !== undefined && content.title !== task.title && { title: content.title }),
+    ...(text !== undefined && text !== richTextToMarkdown(task.description) && { description: text.trim() ? markdownToRichText(text) : null }),
+    ...(content.priority !== undefined && content.priority !== task.priority && { priority: content.priority })
   }
   if (Object.keys(patch).length === 0) return
-  await tx.update(tasks).set({ ...patch, updatedAt: new Date() }).where(eq(tasks.id, row.task.id))
-}
-
-// A parent's edits reach its delivery record too
-export async function syncDeliveryContent(tx: Executor, parent: Pick<TaskRow, 'id' | 'status'>, content: { title?: string | undefined, description?: unknown, priority?: TaskRow['priority'] | undefined }): Promise<void> {
-  if (!isParent(parent)) return
-  const patch = {
-    ...(content.title !== undefined && { title: content.title }),
-    ...(content.description !== undefined && { description: richTextToMarkdown(content.description) }),
-    ...(content.priority !== undefined && { priority: content.priority })
-  }
-  if (Object.keys(patch).length === 0) return
-  await tx.update(epics).set({ ...patch, updatedAt: new Date() }).where(eq(epics.taskId, parent.id))
+  await tx.update(tasks).set({ ...patch, updatedAt: new Date() }).where(eq(tasks.id, task.id))
 }
 
 // A cycle can run through a parent, which waits on its sub-tasks and its
 // delivery record: task edges, parent edges and sub-tasks are one graph (D31).
-// `changed` holds task edges this write is about to replace, `changedEpic` a
+// `changed` holds task edges this write is about to replace, `changedDelivery` a
 // parent's, and `promoting` tasks about to become parents.
-export async function checkParentCycles(tx: Executor, project: Pick<ProjectRow, 'id'>, options: { changed?: ReadonlyMap<string, readonly string[]>, changedEpic?: { id: string, dependsOn: readonly string[] }, promoting?: ReadonlySet<string> } = {}): Promise<void> {
-  const { changed = new Map(), changedEpic, promoting = new Set() } = options
-  const [rows, edges, parentEdges, projectEpics] = await Promise.all([
-    tx.select({ id: tasks.id, epicId: tasks.epicId, status: tasks.status, type: tasks.type, deliveryOf: epics.id }).from(tasks)
-      .leftJoin(epics, eq(epics.taskId, tasks.id))
+export async function checkParentCycles(tx: Executor, project: Pick<ProjectRow, 'id'>, options: { changed?: ReadonlyMap<string, readonly string[]>, changedDelivery?: { id: string, dependsOn: readonly string[] }, promoting?: ReadonlySet<string> } = {}): Promise<void> {
+  const { changed = new Map(), changedDelivery, promoting = new Set() } = options
+  const [rows, edges, parentEdges, projectDeliveries] = await Promise.all([
+    tx.select({ id: tasks.id, parentId: tasks.parentId, status: tasks.status, type: tasks.type, mode: tasks.deliveryReviewMode }).from(tasks)
       .where(and(eq(tasks.projectId, project.id), isNull(tasks.deletedAt))),
     tx.select({ taskId: taskDependencies.taskId, dependsOnId: taskDependencies.dependsOnId }).from(taskDependencies).where(eq(taskDependencies.projectId, project.id)),
-    tx.select().from(epicDependencies).where(eq(epicDependencies.projectId, project.id)),
-    tx.select({ id: epics.id, title: epics.title }).from(epics).where(eq(epics.projectId, project.id))
+    tx.select().from(deliveryDependencies).where(eq(deliveryDependencies.projectId, project.id)),
+    tx.select({ id: deliveries.id, title: deliveries.title }).from(deliveries).where(and(eq(deliveries.projectId, project.id), isNotNull(deliveries.reviewMode)))
   ])
   const dependsOn = Map.groupBy(edges, e => e.taskId)
-  const epicGraph = new Map(projectEpics.map(e => [e.id, parentEdges.filter(d => d.epicId === e.id).map(d => d.dependsOnEpicId)]))
-  if (changedEpic) epicGraph.set(changedEpic.id, [...new Set(changedEpic.dependsOn)])
-  const problems = checkEpicDependencies(
-    epicGraph,
-    rows.map(({ deliveryOf, ...t }) => ({
+  const deliveryGraph = new Map(projectDeliveries.map(e => [e.id, parentEdges.filter(d => d.parentId === e.id).map(d => d.dependsOnParentId)]))
+  if (changedDelivery) deliveryGraph.set(changedDelivery.id, [...new Set(changedDelivery.dependsOn)])
+  const problems = checkDeliveryDependencies(
+    deliveryGraph,
+    rows.map(({ mode, ...t }) => ({
       ...t,
-      parentOf: isParent(t) || promoting.has(t.id) ? deliveryOf : null,
+      parentOf: (isParent(t) || promoting.has(t.id)) && mode !== null ? t.id : null,
       dependsOn: changed.get(t.id) ?? (dependsOn.get(t.id) ?? []).map(e => e.dependsOnId)
     })),
-    new Map(projectEpics.map(e => [e.id, e.title]))
+    new Map(projectDeliveries.map(e => [e.id, e.title]))
   )
-  if (problems.length > 0) throw new ApiFailure(400, { code: 'invalid_input', issues: problems.map(p => ({ message: `Dependency cycle or deadlock: ${p.epics.join(' → ') || 'a subtask waits on the task it belongs to'}` })) })
+  if (problems.length > 0) throw new ApiFailure(400, { code: 'invalid_input', issues: problems.map(p => ({ message: `Dependency cycle or deadlock: ${p.deliveries.join(' → ') || 'a subtask waits on the task it belongs to'}` })) })
 }
 
 // Why a task can't gain sub-tasks, or null when it can (D31): nobody has
@@ -214,68 +208,67 @@ export async function promoteToParent(tx: Executor, project: ProjectRow, task: T
 }
 
 // The board of a task with subtasks: its live subtasks past Draft and Backlog
-export async function epicBoard(db: Executor, epicId: string): Promise<TaskRow[]> {
-  const rows = await db.select().from(tasks).where(and(eq(tasks.epicId, epicId), isNull(tasks.deletedAt))).orderBy(asc(tasks.number))
+export async function deliveryBoard(db: Executor, parentId: string): Promise<TaskRow[]> {
+  const rows = await db.select().from(tasks).where(and(eq(tasks.parentId, parentId), isNull(tasks.deletedAt))).orderBy(asc(tasks.number))
   return rows.filter(t => isOnBoard(t.status))
 }
 
 // When a parent landed. updatedAt moves with any edit, so a merged row with no
 // time of its own uses when it began, and sorts the same every time.
-export const deliveredAt = (delivery: Pick<EpicRow, 'mergedAt' | 'reviewState' | 'createdAt'>): Date | null => delivery.mergedAt ?? (delivery.reviewState === 'merged' ? delivery.createdAt : null)
+export const deliveredAt = (delivery: Pick<DeliveryRow, 'mergedAt' | 'reviewState' | 'createdAt'>): Date | null => delivery.mergedAt ?? (delivery.reviewState === 'merged' ? delivery.createdAt : null)
 
 // A parent with no PR to merge is delivered by its last sub-task landing
-export async function markDelivered(db: Executor, epicId: string): Promise<void> {
+export async function markDelivered(db: Executor, parentId: string): Promise<void> {
   await db.transaction(async (tx) => {
-    const [epic] = await tx.select().from(epics).where(eq(epics.id, epicId)).for('update')
-    if (!epic || deliveredAt(epic) || hasPrToLand(epic)) return
-    const live = await tx.select({ status: tasks.status, type: tasks.type }).from(tasks).where(and(eq(tasks.epicId, epicId), isNull(tasks.deletedAt)))
-    if (live.length > 0 && !parentHolds(epic, live)) await tx.update(epics).set({ mergedAt: new Date(), updatedAt: new Date() }).where(eq(epics.id, epicId))
+    const [delivery] = await tx.select().from(deliveries).where(eq(deliveries.id, parentId)).for('update')
+    if (!delivery || deliveredAt(delivery) || hasPrToLand(delivery)) return
+    const live = await tx.select({ status: tasks.status, type: tasks.type }).from(tasks).where(and(eq(tasks.parentId, parentId), isNull(tasks.deletedAt)))
+    if (live.length > 0 && !parentHolds(delivery, live)) await tx.update(deliveries).set({ mergedAt: new Date(), updatedAt: new Date() }).where(eq(deliveries.id, parentId))
   })
 }
 
-// Tasks that wait on a parent, once its delivery record is done
-export async function parentDependents(db: Executor, epicId: string): Promise<string[]> {
+// Tasks that wait on a parent, once its delivery is done
+export async function parentDependents(db: Executor, parentId: string): Promise<string[]> {
   return (await db.select({ id: taskDependencies.taskId }).from(taskDependencies)
-    .innerJoin(epics, eq(epics.taskId, taskDependencies.dependsOnId))
-    .where(eq(epics.id, epicId))).map(t => t.id)
+    .where(eq(taskDependencies.dependsOnId, parentId))).map(t => t.id)
 }
 
-type SubRow = Pick<TaskRow, 'epicId' | 'status' | 'type' | 'deletedAt'>
+type SubRow = Pick<TaskRow, 'parentId' | 'status' | 'type' | 'deletedAt'>
 
 interface ParentFacts {
   // Rollups by parent task ID
   rollups: Map<string, ParentRollup>
-  // What a parent shows of its delivery record
+  // What a parent shows of its delivery
   delivery: Map<string, Pick<Task, 'pr' | 'mergeCommitSha' | 'mergedAt' | 'branch'>>
-  // Parents by delivery record, for their sub-tasks
+  // Listed parents by ID, for their sub-tasks. An unlisted parent's one
+  // sub-task stands alone.
   parents: Map<string, NonNullable<Task['parentTask']>>
 }
 
-export async function parentFacts(db: Executor, project: { prefix: string, repository: string }, rows: Pick<TaskRow, 'id' | 'status' | 'epicId'>[]): Promise<ParentFacts> {
-  const parentIds = rows.filter(isParent).map(r => r.id)
-  const epicIds = [...new Set(rows.flatMap(r => r.epicId ? [r.epicId] : []))]
+export async function parentFacts(db: Executor, project: { prefix: string, repository: string }, rows: Pick<TaskRow, 'id' | 'status' | 'parentId'>[]): Promise<ParentFacts> {
+  const ownIds = rows.filter(isParent).map(r => r.id)
+  const parentIds = [...new Set(rows.flatMap(r => r.parentId ? [r.parentId] : []))]
   const facts: ParentFacts = { rollups: new Map(), delivery: new Map(), parents: new Map() }
-  const [found, deliveries] = await Promise.all([
-    epicIds.length > 0
-      ? db.select({ epicId: epics.id, id: tasks.id, number: tasks.number, title: tasks.title }).from(epics)
-          .innerJoin(tasks, eq(tasks.id, epics.taskId))
-          .where(and(inArray(epics.id, epicIds), isNull(tasks.deletedAt)))
-      : [],
+  const [found, parents] = await Promise.all([
     parentIds.length > 0
-      ? db.select().from(epics).where(inArray(epics.taskId, parentIds))
+      ? db.select({ id: tasks.id, number: tasks.number, title: tasks.title }).from(tasks)
+          .where(and(inArray(tasks.id, parentIds), isNotNull(tasks.number), isNull(tasks.deletedAt)))
+      : [],
+    ownIds.length > 0
+      ? db.select().from(deliveries).where(inArray(deliveries.id, ownIds))
       : []
   ])
-  for (const { epicId, id, number, title } of found) facts.parents.set(epicId, { id, ref: taskRef(project.prefix, number), title })
-  if (deliveries.length === 0) return facts
-  const subs: SubRow[] = await db.select({ epicId: tasks.epicId, status: tasks.status, type: tasks.type, deletedAt: tasks.deletedAt })
-    .from(tasks).where(and(inArray(tasks.epicId, deliveries.map(d => d.id)), isNull(tasks.deletedAt)))
-  const subsOf = Map.groupBy(subs, s => s.epicId!)
-  for (const delivery of deliveries) {
+  for (const { id, number, title } of found) facts.parents.set(id, { id, ref: taskRef(project.prefix, number!), title })
+  if (parents.length === 0) return facts
+  const subs: SubRow[] = await db.select({ parentId: tasks.parentId, status: tasks.status, type: tasks.type, deletedAt: tasks.deletedAt })
+    .from(tasks).where(and(inArray(tasks.parentId, parents.map(d => d.id)), isNull(tasks.deletedAt)))
+  const subsOf = Map.groupBy(subs, s => s.parentId!)
+  for (const delivery of parents) {
     const live = subsOf.get(delivery.id) ?? []
     const counted = live.filter(t => isOnBoard(t.status))
     const counts = { reviewMode: delivery.reviewMode, branch: delivery.branch, reviewState: delivery.reviewState, ...deliveryCounts(live) }
-    facts.rollups.set(delivery.taskId!, {
-      epicId: delivery.id,
+    facts.rollups.set(delivery.id, {
+      parentId: delivery.id,
       stage: parentStage(counts, counted),
       reviewMode: delivery.reviewMode,
       done: live.filter(isTaskDone).length,
@@ -283,7 +276,7 @@ export async function parentFacts(db: Executor, project: { prefix: string, repos
       planned: counted.length > 0,
       drafting: live.length > 0 && live.every(t => t.status === 'draft')
     })
-    facts.delivery.set(delivery.taskId!, {
+    facts.delivery.set(delivery.id, {
       pr: delivery.prNumber ? { number: delivery.prNumber, url: pullRequestUrl(project.repository, delivery.prNumber) } : null,
       mergeCommitSha: delivery.mergeCommitSha,
       mergedAt: deliveredAt(delivery)?.toISOString() ?? null,

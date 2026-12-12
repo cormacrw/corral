@@ -22,7 +22,7 @@ export function useInboxPlanThread(item: () => PlanThreadItem) {
   const previous = computed(() => previousPlan(plans.value, plan.value))
   const counts = computed(() => {
     const p = item().plan
-    return p ? `Plan v${p.version} · ${plural(p.epicCount, 'epic')} · ${plural(p.taskCount, 'task')}` : ''
+    return p ? `Plan v${p.version} · ${plural(p.deliveryCount, 'delivery')} · ${plural(p.taskCount, 'task')}` : ''
   })
 
   // A question is answered in its card: an option, or Other… written there and

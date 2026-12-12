@@ -1,10 +1,10 @@
 import { ACTIVE_OPERATION_STATES, errorText, SERVER_ACTOR, taskRef } from '@corral/core'
-import { schema, type EpicRow, type Executor, type OperationRow, type ProjectRow, type SubmissionRow, type TaskRow } from '@corral/db'
+import { schema, type DeliveryRow, type Executor, type OperationRow, type ProjectRow, type SubmissionRow, type TaskRow } from '@corral/db'
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm'
 import { appendAudit, auditEvent } from './audit.ts'
 import { checkRows } from './checks.ts'
 import { CiReruns } from './ci-reruns.ts'
-import type { EpicSynchronizer } from './epic-sync.ts'
+import type { DeliverySynchronizer } from './delivery-sync.ts'
 import { activeOperation, beginOperation, countsAsFailure, endedBy, endingText, moveOperation, runnerUnavailable, type BranchWriterDeps, type OperationEnding } from './operations.ts'
 import { lockTask } from './task-rows.ts'
 import { applyTransition, recordTaskMerged } from './tasks.ts'
@@ -12,17 +12,17 @@ import { ciFailed, settleTask, type ServerChange } from './task-settle.ts'
 import { Backoff, LONGEST_POLL_MS } from './retries.ts'
 import { addCommentWithTransition } from './comments.ts'
 
-const { epics, projects, taskIntegrationOperations: operations, taskSubmissions: submissions, tasks } = schema
+const { deliveries, projects, taskIntegrationOperations: operations, taskSubmissions: submissions, tasks } = schema
 
 // Endings that say nothing against the submission: these retry at once, and
 // anything else counts towards MAX_FAILED_OPERATIONS
 const RETRIES: OperationEnding[] = ['targetMoved', 'interrupted', 'cancelled']
 const MAX_FAILED_OPERATIONS = 3
-// Fresh operations one epic may go through in a pass, when its branch keeps moving
+// Fresh operations one delivery may go through in a pass, when its branch keeps moving
 const MAX_OPERATIONS_PER_PASS = 5
 
 // A required check that hasn't appeared on the candidate by now doesn't run on
-// such a commit (a PR-only workflow, say), and is left to the epic PR's merge gate
+// such a commit (a PR-only workflow, say), and is left to the delivery PR's merge gate
 const CHECK_APPEAR_MS = 3 * 60_000
 // For checks that didn't appear on the project's last candidates: long enough
 // for GitHub to register a workflow that does run, not three minutes a task
@@ -32,20 +32,20 @@ const CHECK_FINISH_MS = 60 * 60_000
 const CHECK_POLL_MS = 30_000
 
 interface IntegrationDeps extends BranchWriterDeps {
-  // Rebases the epic branch between integrations, at its checkpoint
-  sync: Pick<EpicSynchronizer, 'due' | 'begin' | 'step'>
+  // Rebases the delivery branch between integrations, at its checkpoint
+  sync: Pick<DeliverySynchronizer, 'due' | 'begin' | 'step'>
   // Told about every task whose status this changed
   settled: (taskId: string) => Promise<void>
 }
 
 // Whether the kill switch or the update hold is on right now
 
-// Moves approved PR-free tasks onto their epic branch (D27, flows.md section 4),
-// one at a time per epic. Every step is journaled in task_integration_operations
+// Moves approved PR-free tasks onto their delivery branch (D27, flows.md section 4),
+// one at a time per delivery. Every step is journaled in task_integration_operations
 // first, so each tick can work out where an operation had got to from the
 // database and the remote alone: a restart loses nothing. The runner does the
 // git work and the server decides. The push is a compare-and-swap on the expected
-// epic head, and a task becomes Merged only from a fresh read of the remote.
+// delivery head, and a task becomes Merged only from a fresh read of the remote.
 export class TaskIntegrator {
   #d: IntegrationDeps
   #busy = new Set<string>()
@@ -75,53 +75,53 @@ export class TaskIntegrator {
   async tick(): Promise<void> {
     const { db } = this.#d
     if (!this.#d.runner.jobRunner()) return
-    const active = await db.select({ epicId: operations.epicId }).from(operations).where(inArray(operations.state, [...ACTIVE_OPERATION_STATES]))
-    const waiting = await this.#waiting().then(rows => rows.map(r => ({ epicId: r.task.epicId! })))
-    const due = await this.#d.sync.due().then(ids => ids.map(epicId => ({ epicId })))
-    for (const epicId of new Set([...active, ...waiting, ...due].map(r => r.epicId))) {
+    const active = await db.select({ parentId: operations.parentId }).from(operations).where(inArray(operations.state, [...ACTIVE_OPERATION_STATES]))
+    const waiting = await this.#waiting().then(rows => rows.map(r => ({ parentId: r.task.parentId! })))
+    const due = await this.#d.sync.due().then(ids => ids.map(parentId => ({ parentId })))
+    for (const parentId of new Set([...active, ...waiting, ...due].map(r => r.parentId))) {
       if (this.#d.gate.halted) return
-      if (this.#busy.has(epicId)) continue
-      this.#busy.add(epicId)
+      if (this.#busy.has(parentId)) continue
+      this.#busy.add(parentId)
       try {
-        await this.#advance(epicId)
+        await this.#advance(parentId)
       } catch (error) {
-        console.error(`Integration for epic ${epicId} failed`, error)
+        console.error(`Integration for delivery ${parentId} failed`, error)
       } finally {
-        this.#busy.delete(epicId)
+        this.#busy.delete(parentId)
       }
     }
   }
 
-  // Oldest first, so tasks join the epic branch in the order they became ready
-  #waiting(epicId?: string) {
-    return this.#d.db.select({ task: tasks, project: projects, epic: epics }).from(tasks)
+  // Oldest first, so tasks join the delivery branch in the order they became ready
+  #waiting(parentId?: string) {
+    return this.#d.db.select({ task: tasks, project: projects, delivery: deliveries }).from(tasks)
       .innerJoin(projects, eq(projects.id, tasks.projectId))
-      .innerJoin(epics, eq(epics.id, tasks.epicId))
-      .where(and(eq(tasks.status, 'ready_to_merge'), gt(tasks.integrationProtocol, 0), isNull(tasks.prNumber), isNotNull(tasks.epicId), isNull(tasks.leaseRunId), isNull(tasks.deletedAt), eq(tasks.paused, false), eq(projects.paused, false), epicId ? eq(tasks.epicId, epicId) : undefined))
+      .innerJoin(deliveries, eq(deliveries.id, tasks.parentId))
+      .where(and(eq(tasks.status, 'ready_to_merge'), gt(tasks.integrationProtocol, 0), isNull(tasks.prNumber), isNotNull(tasks.parentId), isNull(tasks.leaseRunId), isNull(tasks.deletedAt), eq(tasks.paused, false), eq(projects.paused, false), parentId ? eq(tasks.parentId, parentId) : undefined))
       .orderBy(asc(tasks.updatedAt), asc(tasks.id))
   }
 
-  async #advance(epicId: string): Promise<void> {
+  async #advance(parentId: string): Promise<void> {
     for (let n = 0; n < MAX_OPERATIONS_PER_PASS && !this.#d.gate.halted; n++) {
-      const active = await activeOperation(this.#d.db, epicId)
-      // Between integrations is the epic's checkpoint: nothing else is writing
-      const rebase = active?.kind === 'rebase' ? active : active ? null : await this.#d.sync.begin(epicId)
+      const active = await activeOperation(this.#d.db, parentId)
+      // Between integrations is the delivery's checkpoint: nothing else is writing
+      const rebase = active?.kind === 'rebase' ? active : active ? null : await this.#d.sync.begin(parentId)
       if (rebase) {
         if (!await this.#d.sync.step(rebase)) return
         continue
       }
-      const operation = active ?? await this.#begin(epicId)
+      const operation = active ?? await this.#begin(parentId)
       if (!operation || !await this.#step(operation)) return
     }
   }
 
-  // Writes the intent, with the epic head it expects, before any git happens
-  async #begin(epicId: string): Promise<OperationRow | null> {
+  // Writes the intent, with the delivery head it expects, before any git happens
+  async #begin(parentId: string): Promise<OperationRow | null> {
     const { db, github } = this.#d
-    for (const { task, project, epic } of await this.#waiting(epicId)) {
-      const expected = epic.branch ? await github.branchHead(project.repository, epic.branch) : null
+    for (const { task, project, delivery } of await this.#waiting(parentId)) {
+      const expected = delivery.branch ? await github.branchHead(project.repository, delivery.branch) : null
       if (!expected) {
-        await this.#settle(task.id, { event: { type: 'block', reason: `The task's branch ${epic.branch ?? '(none)'} doesn't exist, so this task can't be integrated` }, detail: { event: 'merge_failed' } })
+        await this.#settle(task.id, { event: { type: 'block', reason: `The task's branch ${delivery.branch ?? '(none)'} doesn't exist, so this task can't be integrated` }, detail: { event: 'merge_failed' } })
         continue
       }
       let headMoved = false
@@ -135,7 +135,7 @@ export class TaskIntegrator {
           headMoved = true
           return null
         }
-        const created = await beginOperation(tx, { submissionId: submission.id, epicId, kind: 'integrate', expectedTargetSha: expected })
+        const created = await beginOperation(tx, { submissionId: submission.id, parentId, kind: 'integrate', expectedTargetSha: expected })
         if (created) await this.#audit(tx, created, locked.task.id, project.id, 'started')
         return created
       })
@@ -155,15 +155,15 @@ export class TaskIntegrator {
   }
 
   async #context(operation: OperationRow) {
-    const [row] = await this.#d.db.select({ submission: submissions, task: tasks, project: projects, epic: epics }).from(submissions)
+    const [row] = await this.#d.db.select({ submission: submissions, task: tasks, project: projects, delivery: deliveries }).from(submissions)
       .innerJoin(tasks, eq(tasks.id, submissions.taskId))
       .innerJoin(projects, eq(projects.id, tasks.projectId))
-      .innerJoin(epics, eq(epics.id, operation.epicId))
+      .innerJoin(deliveries, eq(deliveries.id, operation.parentId))
       .where(eq(submissions.id, operation.submissionId!))
     return row!
   }
 
-  // One step of the operation. True when the epic should be looked at again now.
+  // One step of the operation. True when the delivery should be looked at again now.
   async #step(operation: OperationRow): Promise<boolean> {
     const ctx = await this.#context(operation)
     if (operation.state === 'pending') return this.#prepare(operation, ctx)
@@ -177,7 +177,7 @@ export class TaskIntegrator {
 
   async #prepare(pending: OperationRow, ctx: Context): Promise<boolean> {
     const { db, runner } = this.#d
-    const { submission, task, project, epic } = ctx
+    const { submission, task, project, delivery } = ctx
     if (this.#d.gate.halted) return false
     if (task.status !== 'ready_to_merge' || task.deletedAt) return this.#fail(pending, ctx, endingText('cancelled'))
     if (task.paused || project.paused) return false
@@ -188,7 +188,7 @@ export class TaskIntegrator {
     let prepared
     try {
       prepared = await runner.requestOn<'integration_prepare'>(runnerId, {
-        kind: 'integration_prepare', repository: project.repository, targetBranch: epic.branch!, expectedTargetSha: operation.expectedTargetSha,
+        kind: 'integration_prepare', repository: project.repository, targetBranch: delivery.branch!, expectedTargetSha: operation.expectedTargetSha,
         submissionId: submission.id, headSha: submission.agentApprovedHeadSha!, baseSha: submission.baseSha,
         message: `${taskRef(project.prefix, task.number)}: ${task.title}\n\nCorral-Submission: ${submission.id}\n`,
         committedAt: operation.createdAt.toISOString(),
@@ -208,12 +208,12 @@ export class TaskIntegrator {
       case 'conflict':
         await this.#fail(operation, ctx, `Conflicts with the task's branch: ${prepared.files.join(', ')}`)
         await this.#settle(task.id, { event: { type: 'base_conflict', approvedHeadSha: task.headSha! }, detail: { event: 'base_conflict' },
-          comment: `The task's branch \`${epic.branch}\` has moved and this work no longer applies to it cleanly${prepared.files.length ? `: ${prepared.files.map(f => `\`${f}\``).join(', ')}` : ''}. Rebase onto \`origin/${epic.branch}\`, resolve the conflicts, and report commit_submitted.` })
+          comment: `The task's branch \`${delivery.branch}\` has moved and this work no longer applies to it cleanly${prepared.files.length ? `: ${prepared.files.map(f => `\`${f}\``).join(', ')}` : ''}. Rebase onto \`origin/${delivery.branch}\`, resolve the conflicts, and report commit_submitted.` })
         return true
       case 'empty':
         await this.#fail(operation, ctx, 'The change is already on the task\'s branch')
         await this.#settle(task.id, { event: { type: 'ci_failed' }, detail: { event: 'ci_failed', checks: [] },
-          comment: `Applied to the task's branch \`${epic.branch}\`, this submission changes nothing, so there is nothing to integrate. Check it against \`origin/${epic.branch}\` and report commit_submitted.` })
+          comment: `Applied to the task's branch \`${delivery.branch}\`, this submission changes nothing, so there is nothing to integrate. Check it against \`origin/${delivery.branch}\` and report commit_submitted.` })
         return true
       case 'prepared': {
         const [ready] = await db.update(operations).set({ resultHeadSha: prepared.commitSha, updatedAt: this.#now() }).where(eq(operations.id, operation.id)).returning()
@@ -225,12 +225,12 @@ export class TaskIntegrator {
 
   // The last look before the shared branch moves: the task is still approved
   // for this submission, and the exact candidate has passed what it can be
-  // checked by. Required checks that only run on the epic PR stay at its merge.
+  // checked by. Required checks that only run on the delivery PR stay at its merge.
   // The kill switch and the update hold are read at each step here, because any
   // wait can outlast them. A stopped operation stays running, to resume as it was.
   async #gate(operation: OperationRow, ctx: Context): Promise<boolean> {
     const { db, runner } = this.#d
-    const { submission, task, project, epic } = ctx
+    const { submission, task, project, delivery } = ctx
     if (this.#d.gate.halted) return false
     if (task.status !== 'ready_to_merge' || task.deletedAt || task.headSha !== submission.agentApprovedHeadSha) return this.#fail(operation, ctx, endingText('cancelled'))
     // Nothing shared moves while paused; the operation carries on afterwards
@@ -276,7 +276,7 @@ export class TaskIntegrator {
     let error: string | null
     try {
       error = (await runner.requestOn<'integration_push'>(operation.runnerId!, {
-        kind: 'integration_push', repository: project.repository, targetBranch: epic.branch!, expectedTargetSha: operation.expectedTargetSha, candidateSha: operation.resultHeadSha!
+        kind: 'integration_push', repository: project.repository, targetBranch: delivery.branch!, expectedTargetSha: operation.expectedTargetSha, candidateSha: operation.resultHeadSha!
       })).error
     } catch (failure) {
       error = runnerUnavailable(errorText(failure))
@@ -317,9 +317,9 @@ export class TaskIntegrator {
     if (!runnerId) return false
     let remote
     try {
-      remote = await runner.requestOn<'integration_inspect'>(runnerId, { kind: 'integration_inspect', repository: ctx.project.repository, targetBranch: ctx.epic.branch!, submissionId: ctx.submission.id })
+      remote = await runner.requestOn<'integration_inspect'>(runnerId, { kind: 'integration_inspect', repository: ctx.project.repository, targetBranch: ctx.delivery.branch!, submissionId: ctx.submission.id })
     } catch (error) {
-      console.error(`Could not read the epic branch for integration ${operation.id}`, error)
+      console.error(`Could not read the delivery branch for integration ${operation.id}`, error)
       return false
     }
     if (remote.integratedSha) {
@@ -345,7 +345,7 @@ export class TaskIntegrator {
       await tx.update(submissions).set({ integratedCommitSha: commitSha, integratedAt: this.#now() }).where(eq(submissions.id, submission.id))
       await this.#audit(tx, operation, task.id, project.id, 'succeeded', { commitSha })
       if (current!.status === 'ready_to_merge' && !current!.deletedAt) {
-        await recordTaskMerged(tx, { task: current!, project }, { type: 'integrated', confirmedOnEpicBranch: true }, { event: 'integrated', submissionId: submission.id, integratedCommitSha: commitSha }, { commitSha, at: this.#now() })
+        await recordTaskMerged(tx, { task: current!, project }, { type: 'integrated', confirmedOnDeliveryBranch: true }, { event: 'integrated', submissionId: submission.id, integratedCommitSha: commitSha }, { commitSha, at: this.#now() })
       } else {
         // Sent back while its push was landing: the commit stands, and the task stays open
         await addCommentWithTransition(tx, task.id, { body: `This submission reached the task's branch as ${commitSha} just as the task left Ready to merge. The task stays open; base any further work on \`origin/${submission.targetBranch}\`.` }, SERVER_ACTOR)
@@ -355,7 +355,7 @@ export class TaskIntegrator {
     await this.#d.settled(task.id)
   }
 
-  // Ends an operation that didn't integrate. True: look at the epic again now,
+  // Ends an operation that didn't integrate. True: look at the delivery again now,
   // for an ending that retries at once. Any other waits for a later pass, so one
   // bad moment can't use up every attempt. A submission that keeps failing for
   // its own reasons goes to a human.
@@ -387,7 +387,7 @@ export class TaskIntegrator {
   }
 }
 
-type Context = { submission: SubmissionRow, task: TaskRow, project: ProjectRow, epic: EpicRow }
+type Context = { submission: SubmissionRow, task: TaskRow, project: ProjectRow, delivery: DeliveryRow }
 
 type CheckVerdict =
   | { state: 'waiting' }

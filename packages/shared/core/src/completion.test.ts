@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { isTaskDone, isTaskImmutable, isUnfinishedBoardTask } from './completion.ts'
 import { deletionFor } from './deletion.ts'
-import { checkEpicDependencies } from './epic-dependencies.ts'
+import { checkDeliveryDependencies } from './delivery-dependencies.ts'
 import { TASK_STATUSES } from './status.ts'
 import { TASK_TYPES } from './task.ts'
 import { transition, type TaskState } from './task-machine.ts'
@@ -45,16 +45,16 @@ describe('type-aware completion (D19/D20)', () => {
     }
   })
 
-  it('removes Approved designs and Merged work from epic completion waits', () => {
+  it('removes Approved designs and Merged work from delivery completion waits', () => {
     const graph = new Map([['a', []], ['b', ['a']]])
     const tasks = [
-      { id: 'design', epicId: 'a', type: 'design' as const, status: 'approved' as const, dependsOn: ['build'] },
-      { id: 'normal', epicId: 'a', type: 'task' as const, status: 'merged' as const, dependsOn: [] },
-      { id: 'build', epicId: 'b', type: 'task' as const, status: 'ready' as const, dependsOn: [] }
+      { id: 'design', parentId: 'a', type: 'design' as const, status: 'approved' as const, dependsOn: ['build'] },
+      { id: 'normal', parentId: 'a', type: 'task' as const, status: 'merged' as const, dependsOn: [] },
+      { id: 'build', parentId: 'b', type: 'task' as const, status: 'ready' as const, dependsOn: [] }
     ]
-    expect(checkEpicDependencies(graph, tasks)).toEqual([])
-    expect(checkEpicDependencies(graph, [{ ...tasks[0]!, status: 'human_review' }, ...tasks.slice(1)]))
-      .toContainEqual(expect.objectContaining({ code: 'epic_task_deadlock' }))
+    expect(checkDeliveryDependencies(graph, tasks)).toEqual([])
+    expect(checkDeliveryDependencies(graph, [{ ...tasks[0]!, status: 'human_review' }, ...tasks.slice(1)]))
+      .toContainEqual(expect.objectContaining({ code: 'delivery_task_deadlock' }))
   })
 
   it('finishes spikes at Merged while normal approval still waits for merging', () => {

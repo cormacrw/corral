@@ -5,14 +5,14 @@ import type { FactoryLink } from '@corral/contracts/app-links'
 import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { appendAudit, auditEvent } from './audit.ts'
 import type { EventBus } from './events.ts'
-import { deleteEpicWithParent } from './parents.ts'
+import { deleteDeliveryWithParent } from './parents.ts'
 import { draftSessions } from './plan-items.ts'
 import type { PlanProposals } from './plan-proposals.ts'
 import { answerRecovery, askRecoveryQuestion } from './retry-recovery.ts'
 import { loadTasks } from './task-views.ts'
 import { deleteTaskRows } from './tasks.ts'
 
-const { conversations, planEpics, planTasks, plans, tasks } = schema
+const { conversations, planDeliveries, planTasks, plans, tasks } = schema
 
 const CLOSE_REFUSED = 'This thread has a proposed plan or owned Drafts. Ask the human to close it using Close thread and confirm the discard; agents cannot discard this work.'
 
@@ -64,15 +64,15 @@ export class FactoryForReins implements FactoryLink {
         .where(and(eq(plans.sessionId, conversationId), eq(plans.status, 'proposed'), isNull(plans.approvedAt)))
         .returning()
       if (discarded.length > 0) {
-        const planEpicRows = await tx.select({ epicId: planEpics.epicId }).from(planEpics)
-          .where(inArray(planEpics.planId, discarded.map(p => p.id)))
-        const epicIds = new Set<string>([
-          ...discarded.flatMap(p => p.epicId ? [p.epicId] : []),
-          ...planEpicRows.flatMap(e => e.epicId ? [e.epicId] : [])
+        const planParentRows = await tx.select({ parentId: planDeliveries.parentId }).from(planDeliveries)
+          .where(inArray(planDeliveries.planId, discarded.map(p => p.id)))
+        const parentIds = new Set<string>([
+          ...discarded.flatMap(p => p.parentId ? [p.parentId] : []),
+          ...planParentRows.flatMap(e => e.parentId ? [e.parentId] : [])
         ])
-        for (const epicId of epicIds) {
-          const [left] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.epicId, epicId), isNull(tasks.deletedAt))).limit(1)
-          if (!left) await deleteEpicWithParent(tx, epicId)
+        for (const parentId of parentIds) {
+          const [left] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.parentId, parentId), isNull(tasks.deletedAt))).limit(1)
+          if (!left) await deleteDeliveryWithParent(tx, parentId)
         }
         for (const plan of discarded) {
           await appendAudit(tx, { projectId: plan.projectId, actor }, auditEvent('plan.discarded', { planId: plan.id, version: plan.version, deleted: owned.filter(t => t.projectId === plan.projectId).length }))

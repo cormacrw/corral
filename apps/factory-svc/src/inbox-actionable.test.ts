@@ -5,8 +5,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { applyTransition } from './tasks.ts'
 import { createTestApp, type TestApp } from './test-app.ts'
 import { lockTask } from './task-rows.ts'
+import { insertDeliveries } from './test-deliveries.ts'
 
-const { auditLog, deployments, epics, messages: conversationMessages, conversations, runs, tasks } = schema
+const { auditLog, deployments, messages: conversationMessages, conversations, runs, tasks } = schema
 const server = { kind: 'system', component: 'server' } as const
 
 // D11: Needs you and every badge hold unresolved decisions, nothing else
@@ -30,9 +31,9 @@ describe('the actionable Inbox', () => {
       await applyTransition(tx, task, project, { type: 'run_failed' }, server, { event: 'run_failed', runId: crypto.randomUUID(), error: 'exit 1' })
     })
   }
-  async function reviewEpic(projectId: string, syncError: string | null = null) {
-    const [epic] = await t.db.insert(epics).values({ projectId, title: 'Feature', createdBy: t.actor, reviewMode: 'epic', branch: 'corral/epic', prNumber: 7, prHeadSha: 'head', reviewState: 'human_review', syncError }).returning()
-    return epic!
+  async function reviewDelivery(projectId: string, syncError: string | null = null) {
+    const [delivery] = await insertDeliveries(t.db, { projectId, title: 'Feature', createdBy: t.actor, reviewMode: 'parent', branch: 'corral/delivery', prNumber: 7, prHeadSha: 'head', reviewState: 'human_review', syncError }).returning()
+    return delivery!
   }
 
   it('adds neither a row nor a count for routine replies and deployments, and keeps both reachable', async () => {
@@ -69,36 +70,36 @@ describe('the actionable Inbox', () => {
     expect(await mine(project.id)).toEqual([])
   })
 
-  it('shows an epic awaiting approval once, with its integrated tasks and internal events in Activity only', async () => {
+  it('shows a delivery awaiting approval once, with its integrated tasks and internal events in Activity only', async () => {
     const project = await t.createProject()
-    const epic = await reviewEpic(project.id)
+    const delivery = await reviewDelivery(project.id)
     const first = await t.createTask(project.slug, { title: 'One' })
     const second = await t.createTask(project.slug, { title: 'Two' })
-    await t.db.update(tasks).set({ status: 'merged', epicId: epic.id }).where(eq(tasks.id, first.id))
-    await t.db.update(tasks).set({ status: 'merged', epicId: epic.id }).where(eq(tasks.id, second.id))
+    await t.db.update(tasks).set({ status: 'merged', parentId: delivery.id }).where(eq(tasks.id, first.id))
+    await t.db.update(tasks).set({ status: 'merged', parentId: delivery.id }).where(eq(tasks.id, second.id))
     const [agent] = await t.db.select().from(schema.agents).where(eq(schema.agents.role, 'reviewer'))
-    await t.db.insert(runs).values({ projectId: project.id, epicId: epic.id, agentId: agent!.id, role: 'reviewer', state: 'completed', outcome: 'approved', summary: 'Good', endedAt: new Date() })
+    await t.db.insert(runs).values({ projectId: project.id, parentId: delivery.id, agentId: agent!.id, role: 'reviewer', state: 'completed', outcome: 'approved', summary: 'Good', endedAt: new Date() })
     await t.db.insert(auditLog).values([
       { projectId: project.id, taskId: first.id, actor: server, action: 'task.transition', detail: { event: 'integrated', from: 'ready_to_merge', to: 'merged', integratedCommitSha: 'c0ffee' } },
       { projectId: project.id, taskId: first.id, actor: server, action: 'review.recorded', detail: { verdict: 'approved', met: 1, of: 1 } }
     ])
 
-    expect((await mine(project.id)).map(i => [i.type, i.id])).toEqual([['epic_review', epic.id]])
+    expect((await mine(project.id)).map(i => [i.type, i.id])).toEqual([['delivery_review', delivery.id]])
     const { activity } = await inbox()
     expect(activity.filter(i => i.taskId === first.id).map(i => i.type)).toEqual(['activity', 'activity'])
   })
 
-  it('shows one recovery decision for an epic whose review gave up, or whose rebase stopped', async () => {
+  it('shows one recovery decision for a delivery whose review gave up, or whose rebase stopped', async () => {
     const project = await t.createProject()
-    const gaveUp = await reviewEpic(project.id)
+    const gaveUp = await reviewDelivery(project.id)
     const done = await t.createTask(project.slug)
-    await t.db.update(tasks).set({ status: 'merged', epicId: gaveUp.id }).where(eq(tasks.id, done.id))
-    await t.db.insert(auditLog).values({ projectId: project.id, actor: server, action: 'epic.pr', detail: { epicId: gaveUp.id, event: 'review_failed', headSha: 'head', summary: 'Stopped after 3 failures' } })
-    const conflict = await reviewEpic(project.id, 'Rebasing failed 3 times')
+    await t.db.update(tasks).set({ status: 'merged', parentId: gaveUp.id }).where(eq(tasks.id, done.id))
+    await t.db.insert(auditLog).values({ projectId: project.id, actor: server, action: 'delivery.pr', detail: { parentId: gaveUp.id, event: 'review_failed', headSha: 'head', summary: 'Stopped after 3 failures' } })
+    const conflict = await reviewDelivery(project.id, 'Rebasing failed 3 times')
     const items = await mine(project.id)
     expect(items.map(i => i.id).sort()).toEqual([gaveUp.id, conflict.id].sort())
-    expect(items.find(i => i.id === gaveUp.id)).toMatchObject({ type: 'epic_review', body: 'Stopped after 3 failures' })
-    expect(items.find(i => i.id === conflict.id)).toMatchObject({ type: 'epic_conflict' })
+    expect(items.find(i => i.id === gaveUp.id)).toMatchObject({ type: 'delivery_review', body: 'Stopped after 3 failures' })
+    expect(items.find(i => i.id === conflict.id)).toMatchObject({ type: 'delivery_conflict' })
   })
 
   it('keeps reviews a human must give: a standalone review, a design, a spike and a human check', async () => {

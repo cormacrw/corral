@@ -9,7 +9,7 @@ const ago = (hours: number) => new Date(now - hours * HOUR).toISOString()
 const run = (extra: Partial<Run>): Run => ({
   id: 'r', number: 1, agentId: 'a1', agentName: 'Ash', agentRuntime: 'claude-code', role: 'developer',
   state: 'completed', outcome: 'pr_opened', queuedAt: ago(3), startedAt: ago(3), endedAt: ago(2),
-  projectId: 'p', planSessionId: null, taskId: 't', taskRef: 'COR-1', taskTitle: 'Task', epicId: null, epicTitle: null,
+  projectId: 'p', planSessionId: null, taskId: 't', taskRef: 'COR-1', taskTitle: 'Task', parentId: null, deliveryTitle: null,
   summary: null, error: null, headSha: null, inputTokens: 100, cacheReadTokens: 50, outputTokens: 10, cacheWriteTokens: 5,
   rateLimitResetAt: null, timings: null, runnerId: null, runnerName: null,
   ...extra

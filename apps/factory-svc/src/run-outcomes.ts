@@ -180,7 +180,7 @@ export class RunOutcomes {
       await appendAudit(tx, { projectId: ctx.run.projectId, taskId: task.id, actor: runActor(ctx) }, auditEvent('review.recorded', { runId: ctx.run.id, verdict, headSha, round: locked.task.reviewRounds, met: kept.filter(v => v.met).length, of: kept.length, ...(similarity !== undefined && { similarity }) }))
       // Changes requested → the developer; approved → Human review when
       // flagged, otherwise Ready to merge (D10). PR-free work always takes
-      // Ready to merge: the human sees it at the epic review (D27)
+      // Ready to merge: the human sees it at the delivery review (D27)
       const state = await applyTransition(tx, locked.task, locked.project, verdict === 'approved' ? { type: 'review_approved' } : { type: 'changes_requested', similarity }, SERVER_ACTOR, { event: verdict === 'approved' ? 'review_approved' : 'changes_requested', runId: ctx.run.id, headSha, ...(similarity !== undefined && { similarity }) })
       // The review-round cap and repeated feedback get the PM's diagnosis first (D11)
       if (state.status === 'blocked') await triageBlocked(tx, ctx.run, locked.task)
@@ -305,7 +305,7 @@ export class RunOutcomes {
   }
 
   // D27: the pushed commit is the submission. It goes to Agent review with its
-  // own record, and nothing touches a PR or the shared epic branch.
+  // own record, and nothing touches a PR or the shared delivery branch.
   async #submitCommit(ctx: RunContext, report: OutcomeReport & { outcome: 'commit_submitted' }) {
     const { db } = this.#d
     const task = ctx.task!

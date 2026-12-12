@@ -8,7 +8,7 @@ import { avatarUrl } from './avatars.ts'
 import type { BlobHandle, BlobStore } from './blob-store.ts'
 import type { Transcripts } from './transcripts.ts'
 
-const { agents, epics, evidence, projects, reviews, runs, tasks } = schema
+const { agents, deliveries, evidence, projects, reviews, runs, tasks } = schema
 
 const runColumns = {
   run: runs,
@@ -17,7 +17,7 @@ const runColumns = {
   prefix: projects.prefix,
   taskNumber: tasks.number,
   taskTitle: tasks.title,
-  epicTitle: epics.title
+  deliveryTitle: deliveries.title
 }
 
 type RunJoin = {
@@ -27,10 +27,10 @@ type RunJoin = {
   prefix: string | null
   taskNumber: number | null
   taskTitle: string | null
-  epicTitle: string | null
+  deliveryTitle: string | null
 }
 
-function toRun({ run, agentName, agentRuntime, prefix, taskNumber, taskTitle, epicTitle }: RunJoin): Run {
+function toRun({ run, agentName, agentRuntime, prefix, taskNumber, taskTitle, deliveryTitle }: RunJoin): Run {
   return {
     id: run.id,
     runnerId: run.runnerId,
@@ -44,8 +44,8 @@ function toRun({ run, agentName, agentRuntime, prefix, taskNumber, taskTitle, ep
     taskId: run.taskId,
     taskRef: taskNumber === null ? null : taskRef(prefix!, taskNumber),
     taskTitle,
-    epicId: run.epicId,
-    epicTitle,
+    parentId: run.parentId,
+    deliveryTitle,
     summary: run.summary,
     review: run.review,
     conflictedFiles: run.conflictedFiles,
@@ -82,11 +82,11 @@ export async function listRuns(db: Executor, filter: { agentId?: string, taskId?
     .innerJoin(agents, eq(agents.id, runs.agentId))
     .leftJoin(projects, eq(projects.id, runs.projectId))
     .leftJoin(tasks, eq(tasks.id, runs.taskId))
-    .leftJoin(epics, eq(epics.id, runs.epicId))
+    .leftJoin(deliveries, eq(deliveries.id, runs.parentId))
     .where(and(...where))
     .orderBy(desc(runs.number))
   // Active runs are a live snapshot, not a page of history: truncating it
-  // would hide epic workers behind runs from other projects. Explicit tool
+  // would hide delivery workers behind runs from other projects. Explicit tool
   // limits still apply, and history keeps its default page size.
   const rows = await (limit === undefined && filter.active ? query : query.limit(limit ?? (filter.since ? RUN_HISTORY_LIMIT : 50)))
   return rows.map(toRun)
@@ -97,7 +97,7 @@ export async function findRun(db: Executor, where: SQL): Promise<Run | null> {
     .innerJoin(agents, eq(agents.id, runs.agentId))
     .leftJoin(projects, eq(projects.id, runs.projectId))
     .leftJoin(tasks, eq(tasks.id, runs.taskId))
-    .leftJoin(epics, eq(epics.id, runs.epicId))
+    .leftJoin(deliveries, eq(deliveries.id, runs.parentId))
     .where(where)
   return row ? toRun(row) : null
 }

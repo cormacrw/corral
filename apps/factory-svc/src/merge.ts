@@ -316,7 +316,7 @@ export class MergeOrchestrator {
 
   // flows.md step 9. Re-reads the PR when GitHub's answer is ambiguous, and
   // never marks Merged without seeing it merged. The task's row stays locked
-  // from the last check through to recording the result, as an epic's does, so
+  // from the last check through to recording the result, as a delivery's does, so
   // a human's veto either lands before the merge is asked for and stops it, or
   // waits for the merge and finds the task Merged.
   async merge(taskId: string, project: ProjectRow, report: GateReport): Promise<void> {
@@ -327,12 +327,12 @@ export class MergeOrchestrator {
     const merged = await db.transaction(async (tx) => {
       const locked = await lockLiveTask(tx, taskId)
       if (!locked || !this.#mayMerge(locked.task, locked.project, pr)) return false
-      // A task PR can be based on an epic branch, so it takes that epic's writer
+      // A task PR can be based on a delivery branch, so it takes that delivery's writer
       // lock like any other write there: a rebase can't start during the merge.
       // A later pass merges it, once the rebase is done.
-      if (locked.task.epicId) {
-        await tx.select({ id: schema.epics.id }).from(schema.epics).where(eq(schema.epics.id, locked.task.epicId)).for('update')
-        if (await activeRebase(tx, locked.task.epicId)) return false
+      if (locked.task.parentId) {
+        await tx.select({ id: schema.deliveries.id }).from(schema.deliveries).where(eq(schema.deliveries.id, locked.task.parentId)).for('update')
+        if (await activeRebase(tx, locked.task.parentId)) return false
       }
       let result: { merged: boolean, sha: string | null, message: string }
       try {

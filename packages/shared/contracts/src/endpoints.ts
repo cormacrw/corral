@@ -2,9 +2,9 @@ import type { z, ZodType } from 'zod'
 import { createAgentInput, patchAgentInput, runListQuery, runMessageInput, type Agent, type GlobalStatus, type Run, type RunMessageAccepted, type ServerStatus } from './agents.ts'
 import { createDeploymentInput, type Deployment } from './deployments.ts'
 import { approveDesignInput, type DesignVersion } from './designs.ts'
-import { patchEpicInput, setEpicDependenciesInput, type Epic, type EpicDetail, type EpicHistoryEntry } from './epics.ts'
+import { patchDeliveryInput, setDeliveryDependenciesInput, type Delivery, type DeliveryDetail, type DeliveryHistoryEntry } from './deliveries.ts'
 import { flowMetricsQuery, type FlowMetrics, type WorkspaceFlow } from './flow-metrics.ts'
-import { epicReviewActionInput, inboxActionInput, inboxReadInput, type EpicReview, type Inbox, type PlanThreadItem } from './inbox.ts'
+import { deliveryReviewActionInput, inboxActionInput, inboxReadInput, type DeliveryReview, type Inbox, type PlanThreadItem } from './inbox.ts'
 import { createMcpTokenInput } from './mcp-inputs.ts'
 import type { CreatedMcpToken, McpSettings, McpToken } from './mcp.ts'
 import { uploadAttachmentQuery, type Attachment } from './media.ts'
@@ -84,19 +84,19 @@ export const endpoints = {
   // A task by its ref, e.g. COR-29 (design/task.md page route)
   'GET /tasks/:ref': { response: reply<Task>(), web: true, pm: ['get_task'] },
   'DELETE /projects/:slug': { body: deleteProjectInput, response: reply<void>(), status: 204, web: true, pm: ['delete_project'] },
-  'GET /projects/:slug/epics': { response: reply<Epic[]>(), web: true, pm: ['list_tasks'] },
+  'GET /projects/:slug/deliveries': { response: reply<Delivery[]>(), web: true, pm: ['list_tasks'] },
   // Drafts by the Plan session they belong to, for the Plan tab (D10)
   'GET /projects/:slug/drafts': { response: reply<DraftSession[]>(), web: true, noPm: 'Human Plan-tab draft grouping by session; PM reads its proposed plan through read_thread and tasks through list_tasks.' },
 
-  'POST /epics/:id/review': { body: epicReviewActionInput, response: reply<{ ok: boolean }>(), web: true, noPm: 'Epic PR merge/rejection remains a human decision; PM has no epic-review decision tool (D30: cannot merge PRs).' },
-  'POST /epics/:id/sync/retry': { response: reply<{ ok: boolean }>(), web: true, noPm: 'Human retry of the epic rebase journal; no PM retry tool exists.' },
-  'GET /epics/:id/activity': { response: reply<AuditEntry[]>(), web: true, noPm: 'Human Activity audit view; no PM epic audit-history reader currently exists.' },
-  'GET /epics/:id/review': { response: reply<EpicReview>(), web: true, noPm: 'What the human reads in the Inbox panel to review an epic PR. The PM sees epic items through list_inbox and tasks through get_task.' },
-  'GET /epics/:id': { response: reply<EpicDetail>(), web: true, noPm: 'Detailed human epic view; list_tasks exposes epic identity and dependencies, but no PM tool reads the full epic detail.' },
+  'POST /deliveries/:id/review': { body: deliveryReviewActionInput, response: reply<{ ok: boolean }>(), web: true, noPm: 'Delivery PR merge/rejection remains a human decision; PM has no delivery-review decision tool (D30: cannot merge PRs).' },
+  'POST /deliveries/:id/sync/retry': { response: reply<{ ok: boolean }>(), web: true, noPm: 'Human retry of the delivery rebase journal; no PM retry tool exists.' },
+  'GET /deliveries/:id/activity': { response: reply<AuditEntry[]>(), web: true, noPm: 'Human Activity audit view; no PM delivery audit-history reader currently exists.' },
+  'GET /deliveries/:id/review': { response: reply<DeliveryReview>(), web: true, noPm: 'What the human reads in the Inbox panel to review a delivery PR. The PM sees delivery items through list_inbox and tasks through get_task.' },
+  'GET /deliveries/:id': { response: reply<DeliveryDetail>(), web: true, noPm: 'Detailed human delivery view; list_tasks exposes delivery identity and dependencies, but no PM tool reads the full delivery detail.' },
   // PRD §14: every approval decision can be understood afterwards
-  'GET /epics/:id/history': { response: reply<EpicHistoryEntry[]>(), web: true, noPm: 'Human epic rebase and approval history; no PM epic history reader currently exists.' },
-  'PUT /epics/:id/dependencies': { body: setEpicDependenciesInput, response: reply<Epic>(), web: true, pm: ['update_parent'] },
-  'PATCH /epics/:id': { body: patchEpicInput, response: reply<Epic>(), web: true, pm: ['update_parent'] },
+  'GET /deliveries/:id/history': { response: reply<DeliveryHistoryEntry[]>(), web: true, noPm: 'Human delivery rebase and approval history; no PM delivery history reader currently exists.' },
+  'PUT /deliveries/:id/dependencies': { body: setDeliveryDependenciesInput, response: reply<Delivery>(), web: true, pm: ['update_parent'] },
+  'PATCH /deliveries/:id': { body: patchDeliveryInput, response: reply<Delivery>(), web: true, pm: ['update_parent'] },
 
   'GET /projects/:slug/tasks': { query: taskListQuery, response: reply<Task[]>(), web: true, pm: ['list_tasks'] },
   // Open PRs and their merge gates, live from GitHub

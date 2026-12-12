@@ -115,8 +115,8 @@ export function capDiff(all: PullRequestFile[]): { files: PullRequestFile[], tot
   return { files, totalFiles: all.length, truncated: cut || files.length < all.length }
 }
 
-// Any PR on the project's repository, not just a task's: the epic panel reads
-// epic PRs through this too
+// Any PR on the project's repository, not just a task's: the delivery panel reads
+// delivery PRs through this too
 export async function readPullRequest(github: GitHubClient, project: ProjectRow, number: number): Promise<PullRequestDetail> {
   try {
     const { changedFiles, ...pr } = await github.getPullRequestDiff(project.repository, number, PULL_REQUEST_FILE_LIMIT)

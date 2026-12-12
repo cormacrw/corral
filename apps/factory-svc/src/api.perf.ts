@@ -87,7 +87,7 @@ it('measures the hot read paths', async () => {
       ['projects', '/api/projects'],
       ['agents', '/api/agents'],
       ['active runs', '/api/runs?active=1'],
-      ['epics', `/api/projects/${project.slug}/epics`],
+      ['deliveries', `/api/projects/${project.slug}/deliveries`],
       ['flow metrics', `/api/projects/${project.slug}/metrics/flow`]
     ]
     const results: Record<string, { ms: number, queries: number | null, kb: number, status: number }> = {}

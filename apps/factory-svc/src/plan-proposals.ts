@@ -1,14 +1,14 @@
 import { normalizeProposedPlan, toolName, type DraftSession, type Plan, type ProposedPlanInput } from '@corral/contracts'
-import { checkPlan, checkPlanEpicDependencies, requiresHumanReview, designPinKey, diffPlans, markdownToRichText, optionalMarkdownToRichText, parseTaskRef, revisionProblem, richTextToMarkdown, TASK_REF_PATTERN, taskRef, type Actor, type DesignPin, type DesignPinTarget, type PlanDependencyContext, type PlanRef, type ProposedPlan, type ProposedTask } from '@corral/core'
+import { checkPlan, checkPlanDeliveryDependencies, requiresHumanReview, designPinKey, diffPlans, markdownToRichText, optionalMarkdownToRichText, parseTaskRef, revisionProblem, richTextToMarkdown, TASK_REF_PATTERN, taskRef, type Actor, type DesignPin, type DesignPinTarget, type PlanDependencyContext, type PlanRef, type ProposedPlan, type ProposedTask } from '@corral/core'
 import { schema, type Database, type Executor, type PlanRevision, type ProjectRow } from '@corral/db'
-import { and, asc, desc, eq, inArray, isNull, ne } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm'
 import { appendAudit, auditEvent } from './audit.ts'
 import { setDesignPin } from './designs.ts'
-import { listEpics, replaceEpicDependencies, reviewModeLocked, withInvalidatedEpics } from './epics.ts'
-import type { InvalidatedEpics } from './epic-review-state.ts'
+import { listDeliveries, replaceDeliveryDependencies, reviewModeLocked, withInvalidatedDeliveries } from './deliveries.ts'
+import type { InvalidatedDeliveries } from './delivery-review-state.ts'
 import { ApiFailure, notFound, requireHuman, ToolError } from './errors.ts'
 import type { EventBus } from './events.ts'
-import { checkParentCycles, collapseUnstartedParent, createDelivery, deleteEpicWithParent, isParent, promoteToParent, promotionRefusal, syncParentContent } from './parents.ts'
+import { checkParentCycles, collapseUnstartedParent, createDelivery, deleteDeliveryWithParent, isParent, listedTaskId, promoteToParent, promotionRefusal, syncParentContent } from './parents.ts'
 import { HUMAN_PLAN_KEY, draftSessions } from './plan-items.ts'
 import type { ReinsLink } from '@corral/contracts/app-links'
 import { lowersMode, matchCriteria, newTaskLowersReview, reviewModeName, taskGatesLowered } from './review-gates.ts'
@@ -20,10 +20,10 @@ import { taskCriteria } from './criteria.ts'
 // A Plan session's proposals (D9, D10): the PM's plan versions, their Drafts
 // and the revisions they stage, and the human's approve or discard
 
-const { acceptanceCriteria, conversations, designVersions, epicDependencies, epics, planEpics, planTasks, plans, projects, runs, taskDependencies, tasks, turns } = schema
+const { acceptanceCriteria, conversations, designVersions, deliveryDependencies, deliveries, planDeliveries, planTasks, plans, projects, runs, taskDependencies, tasks, turns } = schema
 
-// Plans saved before plan_epics have only plans.epicId, under this key
-const ONLY_EPIC = 'main'
+// Plans saved before plan_deliveries have only plans.parentId, under this key
+const ONLY_DELIVERY = 'main'
 
 // An existing task a plan names by ref
 interface RefTarget {
@@ -122,7 +122,7 @@ export class PlanProposals {
     // sub-task gets its review from its parent's mode, so it starts off.
     const lowered: string[] = []
     for (const task of proposed.tasks) {
-      if (task.ref || task.epic) continue
+      if (task.ref || task.delivery) continue
       if (keepsReview.has(task.key)) task.humanReview = requiresHumanReview(task.type, project.humanReviewDefault)
       else if (newTaskLowersReview(project, task)) lowered.push(`"${task.title}"`)
     }
@@ -149,16 +149,16 @@ export class PlanProposals {
     // A discarded plan's Drafts are gone, so the next version starts afresh
     const previous = latest?.status === 'discarded' || latest?.projectId !== project.id ? undefined : latest
     // What a human added to the plan's Drafts stays, whatever the revision says
-    const allPreviousEpics = previous ? await this.#epicsOf(previous) : new Map<string, string>()
-    const previousEpics = new Map([...allPreviousEpics].filter(([key]) => !key.startsWith(HUMAN_PLAN_KEY)))
-    const { existing: parentEpics, promoted } = await this.#resolveParents(project, proposed, previousEpics)
-    // A lone epic that was renamed is the same epic, so its tasks aren't changed
-    const renamed = proposed.epics.length === 1 && previousEpics.size === 1 && parentEpics.size === 0
-    const previousTasks = previous ? (await this.#proposedTasksOf(previous, project)).filter(t => !t.key.startsWith(HUMAN_PLAN_KEY)).map(t => renamed && t.epic ? { ...t, epic: proposed.epics[0]!.key } : t) : []
+    const allPreviousDeliveries = previous ? await this.#deliveriesOf(previous) : new Map<string, string>()
+    const previousDeliveries = new Map([...allPreviousDeliveries].filter(([key]) => !key.startsWith(HUMAN_PLAN_KEY)))
+    const { existing: parentDeliveries, promoted } = await this.#resolveParents(project, proposed, previousDeliveries)
+    // A lone delivery that was renamed is the same delivery, so its tasks aren't changed
+    const renamed = proposed.deliveries.length === 1 && previousDeliveries.size === 1 && parentDeliveries.size === 0
+    const previousTasks = previous ? (await this.#proposedTasksOf(previous, project)).filter(t => !t.key.startsWith(HUMAN_PLAN_KEY)).map(t => renamed && t.delivery ? { ...t, delivery: proposed.deliveries[0]!.key } : t) : []
     const changes = new Map(diffPlans(previousTasks, proposed.tasks).map(c => [c.key, c.change]))
-    const previousEpicRows = previous ? await db.select().from(planEpics).where(eq(planEpics.planId, previous.id)) : []
-    for (const epic of proposed.epics) {
-      epic.dependsOn ??= previousEpicRows.find(e => e.key === epic.key)?.dependsOn ?? []
+    const previousParentRows = previous ? await db.select().from(planDeliveries).where(eq(planDeliveries.planId, previous.id)) : []
+    for (const delivery of proposed.deliveries) {
+      delivery.dependsOn ??= previousParentRows.find(e => e.key === delivery.key)?.dependsOn ?? []
     }
     const context = await this.#dependencyContext(project, proposed, previous)
     const problems = checkPlan(proposed, found, designs, context)
@@ -176,41 +176,41 @@ export class PlanProposals {
       if (lockedLatest?.id !== latest?.id || lockedLatest?.status !== latest?.status) {
         throw new ToolError('The conversation\'s plan changed while this one was being saved; try proposing it again.')
       }
-      // Each epic the revision still names keeps its row; a lone epic is
+      // Each delivery the revision still names keeps its row; a lone delivery is
       // kept even if its key changed
-      const epicIds = new Map<string, string>()
-      for (const epic of proposed.epics) {
-        const current = parentEpics.get(epic.key) ?? (renamed ? [...previousEpics.values()][0] : previousEpics.get(epic.key))
-        // A revision that leaves the mode out keeps the epic's; a new epic
+      const parentIds = new Map<string, string>()
+      for (const delivery of proposed.deliveries) {
+        const current = parentDeliveries.get(delivery.key) ?? (renamed ? [...previousDeliveries.values()][0] : previousDeliveries.get(delivery.key))
+        // A revision that leaves the mode out keeps the delivery's; a new delivery
         // without one takes the project's default (D27)
         if (current) {
-          const [row] = await tx.select().from(epics).where(eq(epics.id, current)).for('update')
-          if (epic.reviewMode && epic.reviewMode !== row!.reviewMode) {
-            const taskRows = await tx.select({ status: tasks.status, prNumber: tasks.prNumber, integrationProtocol: tasks.integrationProtocol }).from(tasks).where(eq(tasks.epicId, current))
+          const [row] = await tx.select().from(deliveries).where(eq(deliveries.id, current)).for('update')
+          if (delivery.reviewMode && delivery.reviewMode !== row!.reviewMode) {
+            const taskRows = await tx.select({ status: tasks.status, prNumber: tasks.prNumber, integrationProtocol: tasks.integrationProtocol }).from(tasks).where(eq(tasks.parentId, current))
             if (reviewModeLocked(row!, taskRows)) throw new ToolError('The plan was not saved: the review mode can\'t change once a subtask in the task has submitted work or opened a PR.')
-            // Only an epic still being planned is the plan's to set: its tasks are all Drafts
+            // Only a delivery still being planned is the plan's to set: its tasks are all Drafts
             const live = previous?.status === 'approved' || taskRows.some(t => t.status !== 'draft')
-            if (live && lowersMode(row!.reviewMode, epic.reviewMode)) throw new ToolError(`The plan was not saved: it would lower ${row!.title} to ${reviewModeName(epic.reviewMode)} review. Use ${toolName('update_parent')}, which asks the human.`)
+            if (live && lowersMode(row!.reviewMode, delivery.reviewMode)) throw new ToolError(`The plan was not saved: it would lower ${row!.title} to ${reviewModeName(delivery.reviewMode)} review. Use ${toolName('update_parent')}, which asks the human.`)
           }
-          await tx.update(epics).set({ title: epic.title, description: epic.summary, ...(epic.reviewMode && { reviewMode: epic.reviewMode }), updatedAt: new Date() }).where(eq(epics.id, current))
-          await syncParentContent(tx, current, { title: epic.title, description: epic.summary })
-          epicIds.set(epic.key, current)
+          if (delivery.reviewMode) await tx.update(deliveries).set({ reviewMode: delivery.reviewMode, updatedAt: new Date() }).where(eq(deliveries.id, current))
+          await syncParentContent(tx, current, { title: delivery.title, description: delivery.summary })
+          parentIds.set(delivery.key, current)
         } else {
           // A task to promote is linked now and changes only on approval
-          epicIds.set(epic.key, await createDelivery(tx, project, { taskId: promoted.get(epic.key) ?? null, title: epic.title, description: epic.summary, reviewMode: epic.reviewMode }, actor))
+          parentIds.set(delivery.key, await createDelivery(tx, project, { taskId: promoted.get(delivery.key) ?? null, title: delivery.title, description: delivery.summary, reviewMode: delivery.reviewMode }, actor))
         }
       }
       if (previous) await tx.update(plans).set({ status: 'superseded' }).where(eq(plans.id, previous.id))
       const [row] = await tx.insert(plans).values({
-        sessionId: session.id, projectId: project.id, epicId: proposed.epics[0] ? epicIds.get(proposed.epics[0].key)! : null, version: (latest?.version ?? 0) + 1, title: proposed.title, summary: proposed.summary
+        sessionId: session.id, projectId: project.id, parentId: proposed.deliveries[0] ? parentIds.get(proposed.deliveries[0].key)! : null, version: (latest?.version ?? 0) + 1, title: proposed.title, summary: proposed.summary
       }).returning()
       const planId = row!.id
-      if (proposed.epics.length > 0) {
-        await tx.insert(planEpics).values(proposed.epics.map((epic, position) => ({ planId, key: epic.key, epicId: epicIds.get(epic.key)!, dependsOn: epic.dependsOn ?? [], position })))
+      if (proposed.deliveries.length > 0) {
+        await tx.insert(planDeliveries).values(proposed.deliveries.map((delivery, position) => ({ planId, key: delivery.key, parentId: parentIds.get(delivery.key)!, dependsOn: delivery.dependsOn ?? [], position })))
       }
-      const humanEpics = [...allPreviousEpics].filter(([key]) => key.startsWith(HUMAN_PLAN_KEY))
-      if (humanEpics.length > 0) await tx.insert(planEpics).values(humanEpics.map(([key, epicId], i) => ({ planId, key, epicId, position: proposed.epics.length + i })))
-      const epicOf = (task: ProposedTask) => task.epic ? epicIds.get(task.epic)! : null
+      const humanDeliveries = [...allPreviousDeliveries].filter(([key]) => key.startsWith(HUMAN_PLAN_KEY))
+      if (humanDeliveries.length > 0) await tx.insert(planDeliveries).values(humanDeliveries.map(([key, parentId], i) => ({ planId, key, parentId, position: proposed.deliveries.length + i })))
+      const deliveryOf = (task: ProposedTask) => task.delivery ? parentIds.get(task.delivery)! : null
       const pinOf = (task: ProposedTask) => task.design ? { designVersionId: versionIds.get(designPinKey(task.design))!, screens: task.design.screens } : null
 
       // The previous version's tasks by key, and of those, the Drafts it
@@ -262,7 +262,7 @@ export class PlanProposals {
             continue
           }
         }
-        const created = await createTask(tx, project, { ...input, epicId: epicOf(task) }, actor, { draft: true })
+        const created = await createTask(tx, project, { ...input, parentId: deliveryOf(task) }, actor, { draft: true })
         await setDesignPin(tx, created, pinOf(task))
         ids.set(task.key, created)
       }
@@ -271,7 +271,7 @@ export class PlanProposals {
         ? new Map((await tx.select({ id: tasks.id, number: tasks.number, status: tasks.status }).from(tasks).where(inArray(tasks.id, allIds))).map(r => [r.id, r]))
         : new Map<string, { id: string, number: number, status: string }>()
       const numbers = new Map<string, number>()
-      for (const [key, id] of ids) numbers.set(key, taskMeta.get(id)!.number)
+      for (const [key, id] of ids) numbers.set(key, taskMeta.get(id)!.number!)
       // A dependency is a key in the plan, the ref of a task it revises, or
       // any other task in the project
       const keyOfRef = new Map(proposed.tasks.filter(t => t.ref).map(t => [t.ref!, t.key]))
@@ -288,7 +288,7 @@ export class PlanProposals {
             priority: task.priority,
             humanReview: task.humanReview,
             acceptanceCriteria: task.acceptanceCriteria,
-            epicId: epicOf(task),
+            parentId: deliveryOf(task),
             dependsOn,
             design: pinOf(task)
           })
@@ -298,7 +298,7 @@ export class PlanProposals {
         }
         const taskId = ids.get(task.key)!
         if (taskMeta.get(taskId)?.status !== 'draft') continue
-        await patchTask(tx, project, taskId, { dependsOn, epicId: epicOf(task) }, actor)
+        await patchTask(tx, project, taskId, { dependsOn, parentId: deliveryOf(task) }, actor)
       }
       // Removed Drafts are deleted outright (D10). A revised task the plan
       // drops is only un-staged: it was never changed.
@@ -309,14 +309,14 @@ export class PlanProposals {
         const [row] = await tx.select({ status: tasks.status }).from(tasks).where(and(eq(tasks.id, taskId), isNull(tasks.deletedAt)))
         if (row?.status === 'draft') await deleteTaskRows(tx, taskId, actor, 'Removed from the plan')
       }
-      // So are epics the revision dropped, once nothing is left in them
-      for (const epicId of previousEpics.values()) {
-        if ([...epicIds.values()].includes(epicId)) continue
-        const [left] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.epicId, epicId), isNull(tasks.deletedAt))).limit(1)
-        if (!left) await deleteEpicWithParent(tx, epicId)
+      // So are deliveries the revision dropped, once nothing is left in them
+      for (const parentId of previousDeliveries.values()) {
+        if ([...parentIds.values()].includes(parentId)) continue
+        const [left] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.parentId, parentId), isNull(tasks.deletedAt))).limit(1)
+        if (!left) await deleteDeliveryWithParent(tx, parentId)
       }
-      for (const epicId of epicIds.values()) await collapseUnstartedParent(tx, epicId)
-      await this.#checkPromotions(tx, project, promoted, epicIds)
+      for (const parentId of parentIds.values()) await collapseUnstartedParent(tx, parentId)
+      await this.#checkPromotions(tx, project, promoted, parentIds)
       const dropped = previousItems.filter(r => !ids.has(r.key) && !(r.taskId && kept.has(r.taskId)))
       await insertPlanTasks(tx, [
         ...proposed.tasks.map((task, position): PlanTaskWrite => {
@@ -333,9 +333,9 @@ export class PlanProposals {
 
     const full = await this.toPlan(plan)
     this.#d.events.publish({ type: 'plan.updated', plan: full })
-    const planned = new Set(full.epics.map(e => e.id))
-    for (const epic of await listEpics(db, project)) {
-      if (planned.has(epic.id)) this.#d.events.publish({ type: 'epic.updated', epic })
+    const planned = new Set(full.deliveries.map(e => e.id))
+    for (const delivery of await listDeliveries(db, project)) {
+      if (planned.has(delivery.id)) this.#d.events.publish({ type: 'delivery.updated', delivery })
     }
     await this.#publishTasks(full)
     await this.publishDrafts(project.id)
@@ -361,7 +361,7 @@ export class PlanProposals {
     if (plan.status !== 'proposed') throw new ApiFailure(409, { code: 'conflict', constraint: `plan_${plan.status}` })
     const [project] = await db.select().from(projects).where(eq(projects.id, plan.projectId))
     if (!project) throw notFound()
-    await withInvalidatedEpics(db, this.#d.events, invalidatedEpics => db.transaction(async (tx) => {
+    await withInvalidatedDeliveries(db, this.#d.events, invalidatedDeliveries => db.transaction(async (tx) => {
       await tx.select().from(conversations).where(eq(conversations.id, plan.sessionId)).for('update')
       const [current] = await tx.select().from(plans).where(eq(plans.id, planId)).for('update')
       if (current?.status !== 'proposed') throw new ApiFailure(409, { code: 'conflict', constraint: `plan_${current?.status}` })
@@ -382,22 +382,26 @@ export class PlanProposals {
         if (lowered) refused.push({ code: 'lowers_gate', key: item.key, ref, message: `For ${ref}, ${lowered}` })
       }
       if (refused.length) throw new ApiFailure(409, { code: 'plan_not_approvable', problems: refused })
-      const problems = checkPlanEpicDependencies(proposed, await this.#dependencyContext(project, proposed, current, tx))
+      const problems = checkPlanDeliveryDependencies(proposed, await this.#dependencyContext(project, proposed, current, tx))
       if (problems.length) throw new ApiFailure(409, { code: 'invalid_dependencies', problems })
 
       for (const item of items) {
         if (!item.taskId) continue
-        if (item.revision) await reviseTask(tx, project, item.taskId, item.revision, { planId, version: current.version }, actor, invalidatedEpics)
+        if (item.revision) await reviseTask(tx, project, item.taskId, item.revision, { planId, version: current.version }, actor, invalidatedDeliveries)
         const [row] = await tx.select({ status: tasks.status }).from(tasks).where(and(eq(tasks.id, item.taskId), isNull(tasks.deletedAt)))
-        if (row?.status === 'draft') await transitionTask(tx, item.taskId, { type: to === 'ready' ? 'approve' : 'accept' }, actor, { invalidatedEpics })
+        if (row?.status === 'draft') await transitionTask(tx, item.taskId, { type: to === 'ready' ? 'approve' : 'accept' }, actor, { invalidatedDeliveries })
         // Revised Backlog tasks, and plans proposed before Drafts existed
-        else if (row?.status === 'backlog' && to === 'ready') await transitionTask(tx, item.taskId, { type: 'approve' }, actor, { invalidatedEpics })
+        else if (row?.status === 'backlog' && to === 'ready') await transitionTask(tx, item.taskId, { type: 'approve' }, actor, { invalidatedDeliveries })
       }
-      const epicIds = await this.#epicsOf(current, tx)
-      for (const epicId of epicIds.values()) await this.#promote(tx, project, epicId, actor)
-      for (const epic of proposed.epics) {
-        const epicId = epicIds.get(epic.key)!
-        await replaceEpicDependencies(tx, project.id, epicId, (epic.dependsOn ?? []).map(dep => epicIds.get(dep) ?? dep))
+      const parentIds = await this.#deliveriesOf(current, tx)
+      // A parent the plan made or would promote was deleted since: its
+      // subtasks would land on their own, so don't do that quietly
+      const gone = await tx.select({ key: planDeliveries.key }).from(planDeliveries).where(and(eq(planDeliveries.planId, current.id), isNull(planDeliveries.parentId)))
+      if (gone.length > 0) throw new ApiFailure(409, { code: 'invalid_input', issues: [{ message: 'The task this plan would give subtasks to has gone. Ask for the plan again.' }] })
+      for (const parentId of parentIds.values()) await this.#promote(tx, project, parentId, actor)
+      for (const delivery of proposed.deliveries) {
+        const parentId = parentIds.get(delivery.key)!
+        await replaceDeliveryDependencies(tx, project.id, parentId, (delivery.dependsOn ?? []).map(dep => parentIds.get(dep) ?? dep))
       }
       await recordApproval(tx, planId, { approvedBy: actor, approvedAt: new Date() })
       await appendAudit(tx, { projectId: current.projectId, actor }, auditEvent('plan.approved', { planId, version: current.version, to, ...(via && { viaPmRun: via.runId }) }))
@@ -434,10 +438,10 @@ export class PlanProposals {
         await deleteTaskRows(tx, item.taskId, actor, 'Plan discarded')
         removed.push(item.taskId)
       }
-      // So are its epics, once nothing is left in them
-      for (const epicId of (await this.#epicsOf(current, tx)).values()) {
-        const [left] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.epicId, epicId), isNull(tasks.deletedAt))).limit(1)
-        if (!left) await deleteEpicWithParent(tx, epicId)
+      // So are its deliveries, once nothing is left in them
+      for (const parentId of (await this.#deliveriesOf(current, tx)).values()) {
+        const [left] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.parentId, parentId), isNull(tasks.deletedAt))).limit(1)
+        if (!left) await deleteDeliveryWithParent(tx, parentId)
       }
       await tx.update(plans).set({ status: 'discarded' }).where(eq(plans.id, planId))
       await appendAudit(tx, { projectId: current.projectId, actor }, auditEvent('plan.discarded', { planId, version: current.version, deleted: removed.length }))
@@ -470,15 +474,15 @@ export class PlanProposals {
     if (rows.length === 0) return []
     const planIds = rows.map(r => r.id)
     const projectIds = [...new Set(rows.map(r => r.projectId))]
-    const [projectRows, itemRows, snapshotRows, allEpics] = await Promise.all([
+    const [projectRows, itemRows, snapshotRows, allDeliveries] = await Promise.all([
       db.select({ id: projects.id, prefix: projects.prefix }).from(projects).where(inArray(projects.id, projectIds)),
       db.select({
         item: planTasks,
-        task: { id: tasks.id, number: tasks.number, epicId: tasks.epicId, title: tasks.title, description: tasks.description, implementationPlan: tasks.implementationPlan, status: tasks.status, priority: tasks.priority, humanReview: tasks.humanReview }
+        task: { id: tasks.id, number: tasks.number, parentId: tasks.parentId, title: tasks.title, description: tasks.description, implementationPlan: tasks.implementationPlan, status: tasks.status, priority: tasks.priority, humanReview: tasks.humanReview }
       }).from(planTasks).leftJoin(tasks, eq(tasks.id, planTasks.taskId))
         .where(inArray(planTasks.planId, planIds)).orderBy(asc(planTasks.position)),
-      db.select().from(planEpics).where(inArray(planEpics.planId, planIds)).orderBy(asc(planEpics.position)),
-      db.select({ id: epics.id, title: epics.title, reviewMode: epics.reviewMode }).from(epics).where(inArray(epics.projectId, projectIds))
+      db.select().from(planDeliveries).where(inArray(planDeliveries.planId, planIds)).orderBy(asc(planDeliveries.position)),
+      db.select({ id: deliveries.id, title: deliveries.title, reviewMode: deliveries.reviewMode }).from(deliveries).where(and(inArray(deliveries.projectId, projectIds), isNotNull(deliveries.reviewMode)))
     ])
     const ids = [...new Set(itemRows.flatMap(i => i.task ? [i.task.id] : []))]
     const depRows = ids.length > 0
@@ -489,29 +493,29 @@ export class PlanProposals {
     const itemsOf = Map.groupBy(itemRows, i => i.item.planId)
     const snapshotsOf = Map.groupBy(snapshotRows, e => e.planId)
     const deps = Map.groupBy(depRows, d => d.taskId)
-    const epicOf = new Map(allEpics.map(e => [e.id, e]))
+    const deliveryOf = new Map(allDeliveries.map(e => [e.id, e]))
     return rows.map((row) => {
       const project = projectById.get(row.projectId)
       const snapshots = snapshotsOf.get(row.id) ?? []
-      const keyed = epicKeys(row, snapshots)
+      const keyed = deliveryKeys(row, snapshots)
       const items = itemsOf.get(row.id) ?? []
       const dependenciesOf = (key: string) => (snapshots.find(e => e.key === key)?.dependsOn ?? []).map((dep) => {
         const id = keyed.get(dep) ?? dep
-        return { id, title: epicOf.get(id)?.title ?? dep }
+        return { id, title: deliveryOf.get(id)?.title ?? dep }
       })
       return {
         id: row.id,
         sessionId: row.sessionId,
         projectId: row.projectId,
-        epicId: row.epicId,
+        parentId: row.parentId,
         version: row.version,
         title: row.title,
         summary: row.summary,
         status: row.status,
         approvedAt: row.approvedAt?.toISOString() ?? null,
-        epics: [...keyed].flatMap(([key, id]) => {
-          const epic = epicOf.get(id)
-          return epic ? [{ key, id, title: epic.title, reviewMode: epic.reviewMode, dependsOn: dependenciesOf(key) }] : []
+        deliveries: [...keyed].flatMap(([key, id]) => {
+          const delivery = deliveryOf.get(id)
+          return delivery ? [{ key, id, title: delivery.title, reviewMode: delivery.reviewMode, dependsOn: dependenciesOf(key) }] : []
         }),
         // A revised task shows the plan's staged edits, not what it has now
         tasks: items.map(({ item, task }) => ({
@@ -519,7 +523,7 @@ export class PlanProposals {
           change: item.change,
           revises: Boolean(item.revision),
           taskId: task?.id ?? null,
-          epicId: item.revision ? item.revision.epicId : task?.epicId ?? null,
+          parentId: item.revision ? item.revision.parentId : task?.parentId ?? null,
           ref: task && project ? taskRef(project.prefix, task.number) : null,
           title: item.revision?.title ?? task?.title ?? item.key,
           description: item.revision ? item.revision.description : richTextToMarkdown(task?.description ?? null),
@@ -539,12 +543,12 @@ export class PlanProposals {
   }
 
   async #proposedTasksOf(plan: PlanRow, project: ProjectRow, db: Executor = this.#d.db, fullPlan?: Plan): Promise<ProposedTask[]> {
-    const [full, epicKeyMap, planTaskRows] = await Promise.all([
+    const [full, deliveryKeyMap, planTaskRows] = await Promise.all([
       fullPlan ? Promise.resolve(fullPlan) : this.toPlan(plan, db),
-      this.#epicsOf(plan, db),
+      this.#deliveriesOf(plan, db),
       db.select().from(planTasks).where(eq(planTasks.planId, plan.id))
     ])
-    const keyOf = new Map([...epicKeyMap].map(([key, id]) => [id, key]))
+    const keyOf = new Map([...deliveryKeyMap].map(([key, id]) => [id, key]))
     const keys = new Map(full.tasks.filter(t => t.ref).map(t => [t.ref!, t.key]))
     const revisions = new Map(planTaskRows.map(r => [r.key, r.revision]))
     const pinIds = [...revisions.values()].flatMap(r => r?.design ? [r.design.designVersionId] : [])
@@ -572,7 +576,7 @@ export class PlanProposals {
           design: pinOf(revision.design),
           key: item.key,
           ref: item.ref!,
-          epic: revision.epicId ? keyOf.get(revision.epicId) ?? revision.epicId : undefined,
+          delivery: revision.parentId ? keyOf.get(revision.parentId) ?? revision.parentId : undefined,
           dependsOn: revision.dependsOn.map(n => taskRef(project.prefix, n)).map(ref => keys.get(ref) ?? ref)
         })
         continue
@@ -581,7 +585,7 @@ export class PlanProposals {
       if (!task) continue
       result.push({
         key: item.key,
-        epic: task.epicId ? keyOf.get(task.epicId) ?? task.epicId : undefined,
+        delivery: task.parentId ? keyOf.get(task.parentId) ?? task.parentId : undefined,
         title: task.title,
         description: richTextToMarkdown(task.description),
         ...(task.implementationPlan ? { implementationPlan: richTextToMarkdown(task.implementationPlan) } : {}),
@@ -639,7 +643,7 @@ export class PlanProposals {
       const row = rowByNumber.get(ref.number)
       if (row && !row.deletedAt) {
         found.set(name, { kind: 'task', status: row.status, pickedUp: Boolean(row.leaseRunId) || hasRun.has(row.id) })
-        targets.set(name, { id: row.id, number: row.number, status: row.status })
+        targets.set(name, { id: row.id, number: row.number!, status: row.status })
       } else {
         // Backlog tasks are deleted outright, but their number stays used
         found.set(name, row || (ref.number > 0 && ref.number < (current?.nextTaskNumber ?? 0)) ? { kind: 'deleted' } : { kind: 'unknown' })
@@ -697,28 +701,26 @@ export class PlanProposals {
   // Resolves refs on a plan's parents (D31): existing parents by their
   // delivery record, and the tasks to promote once the plan is approved. Fills
   // in what the PM may leave out, and checks the shape a parent must have.
-  async #resolveParents(project: ProjectRow, proposed: ProposedPlan, previousEpics: ReadonlyMap<string, string>): Promise<{ existing: Map<string, string>, promoted: Map<string, string> }> {
+  async #resolveParents(project: ProjectRow, proposed: ProposedPlan, previousDeliveries: ReadonlyMap<string, string>): Promise<{ existing: Map<string, string>, promoted: Map<string, string> }> {
     const { db } = this.#d
     const existing = new Map<string, string>()
     const promoted = new Map<string, string>()
-    const subTasks = (key: string) => proposed.tasks.filter(t => t.epic === key).length
-    for (const parent of proposed.epics) {
+    const subTasks = (key: string) => proposed.tasks.filter(t => t.delivery === key).length
+    for (const parent of proposed.deliveries) {
       if (parent.ref) {
         const target = await taskByRef(db, project, parent.ref)
         if (!target) throw new ToolError(`The plan was not saved: there is no task ${parent.ref} in this project.`)
         if (isParent(target)) {
-          const [delivery] = await db.select().from(epics).where(eq(epics.taskId, target.id))
-          existing.set(parent.key, delivery!.id)
-          parent.title ||= delivery!.title
-          parent.summary ||= delivery!.description
+          existing.set(parent.key, target.id)
+          parent.title ||= target.title
+          parent.summary ||= richTextToMarkdown(target.description)
           // Left out, a parent keeps what it waits on
-          parent.dependsOn ??= (await db.select({ id: epicDependencies.dependsOnEpicId }).from(epicDependencies).where(eq(epicDependencies.epicId, delivery!.id))).map(d => d.id)
+          parent.dependsOn ??= (await db.select({ id: deliveryDependencies.dependsOnParentId }).from(deliveryDependencies).where(eq(deliveryDependencies.parentId, target.id))).map(d => d.id)
           continue
         }
         const refusal = await promotionRefusal(db, target)
         if (refusal) throw new ToolError(`The plan was not saved: ${parent.ref}: ${refusal}`)
-        const [claimed] = await db.select({ id: epics.id }).from(epics).where(eq(epics.taskId, target.id))
-        if (claimed && ![...previousEpics.values()].includes(claimed.id)) throw new ToolError(`The plan was not saved: another plan already gives ${parent.ref} subtasks. Wait for that plan, or use it.`)
+        if (target.deliveryReviewMode !== null && ![...previousDeliveries.values()].includes(target.id)) throw new ToolError(`The plan was not saved: another plan already gives ${parent.ref} subtasks. Wait for that plan, or use it.`)
         promoted.set(parent.key, target.id)
         parent.title ||= target.title
         parent.summary ||= richTextToMarkdown(target.description)
@@ -727,15 +729,14 @@ export class PlanProposals {
     }
     // Refs of existing parents, for the delivery records dependencies are stored
     // on. A key in this plan may look like a ref.
-    const keys = new Set(proposed.epics.map(e => e.key))
-    for (const parent of proposed.epics) {
+    const keys = new Set(proposed.deliveries.map(e => e.key))
+    for (const parent of proposed.deliveries) {
       if (!parent.dependsOn) continue
       parent.dependsOn = await Promise.all(parent.dependsOn.map(async (dep) => {
         if (keys.has(dep) || !TASK_REF_PATTERN.test(dep)) return dep
         const target = await taskByRef(db, project, dep.toUpperCase())
-        const [delivery] = target ? await db.select({ id: epics.id }).from(epics).where(eq(epics.taskId, target.id)) : []
-        if (!delivery) throw new ToolError(`The plan was not saved: ${dep} isn't a task with subtasks.`)
-        return delivery.id
+        if (!target || target.deliveryReviewMode === null) throw new ToolError(`The plan was not saved: ${dep} isn't a task with subtasks.`)
+        return target.id
       }))
     }
     return { existing, promoted }
@@ -743,10 +744,10 @@ export class PlanProposals {
 
   // What approving would do to the dependency graph, seen when the plan is
   // proposed: a promoted task's dependencies move to its first sub-task
-  async #checkPromotions(tx: Executor, project: ProjectRow, promoted: ReadonlyMap<string, string>, epicIds: ReadonlyMap<string, string>) {
+  async #checkPromotions(tx: Executor, project: ProjectRow, promoted: ReadonlyMap<string, string>, parentIds: ReadonlyMap<string, string>) {
     const changed = new Map<string, string[]>()
     for (const [key, taskId] of promoted) {
-      const [first] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.epicId, epicIds.get(key)!), isNull(tasks.deletedAt))).orderBy(asc(tasks.number)).limit(1)
+      const [first] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.parentId, parentIds.get(key)!), isNull(tasks.deletedAt))).orderBy(asc(tasks.number)).limit(1)
       if (!first) continue
       const edges = await tx.select().from(taskDependencies).where(inArray(taskDependencies.taskId, [taskId, first.id]))
       changed.set(taskId, [])
@@ -761,10 +762,12 @@ export class PlanProposals {
 
   // The approved plan makes a parent of a task it named. A parent's tasks with
   // no parent row can only be a target that went away: don't lose that quietly.
-  async #promote(tx: Executor, project: ProjectRow, epicId: string, actor: Actor) {
-    const [row] = await tx.select({ task: tasks }).from(epics).innerJoin(tasks, eq(tasks.id, epics.taskId)).where(eq(epics.id, epicId))
+  async #promote(tx: Executor, project: ProjectRow, parentId: string, actor: Actor) {
+    // An unlisted parent has nothing to promote
+    const [task] = await tx.select().from(tasks).where(and(eq(tasks.id, parentId), isNotNull(tasks.number)))
+    const row = task && { task }
     if (row && isParent(row.task)) return
-    const subs = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.epicId, epicId), isNull(tasks.deletedAt))).orderBy(asc(tasks.number))
+    const subs = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.parentId, parentId), isNull(tasks.deletedAt))).orderBy(asc(tasks.number))
     if (!row) {
       if (subs.length > 1) throw new ApiFailure(409, { code: 'invalid_input', issues: [{ message: 'The task this plan would give subtasks to has gone. Ask for the plan again.' }] })
       return
@@ -776,59 +779,59 @@ export class PlanProposals {
   async #planProposal(plan: PlanRow, project: ProjectRow, db: Executor = this.#d.db): Promise<ProposedPlan> {
     const [full, snapshots] = await Promise.all([
       this.toPlan(plan, db),
-      db.select().from(planEpics).where(eq(planEpics.planId, plan.id))
+      db.select().from(planDeliveries).where(eq(planDeliveries.planId, plan.id))
     ])
     const snapshotByKey = new Map(snapshots.map(s => [s.key, s]))
     return { title: plan.title, summary: plan.summary, tasks: await this.#proposedTasksOf(plan, project, db, full),
-      epics: full.epics.map(e => ({ key: e.key, title: e.title, summary: '', dependsOn: snapshotByKey.get(e.key)?.dependsOn ?? [] })) }
+      deliveries: full.deliveries.map(e => ({ key: e.key, title: e.title, summary: '', dependsOn: snapshotByKey.get(e.key)?.dependsOn ?? [] })) }
   }
 
   async #dependencyContext(project: ProjectRow, proposed: ProposedPlan, previous?: PlanRow, db: Executor = this.#d.db): Promise<PlanDependencyContext> {
-    const [epicRows, edges, rows, deps, previousItems, previousEpics] = await Promise.all([
-      db.select().from(epics).where(eq(epics.projectId, project.id)),
-      db.select().from(epicDependencies).innerJoin(epics, eq(epics.id, epicDependencies.epicId)).where(eq(epics.projectId, project.id)),
+    const [deliveryRows, edges, rows, deps, previousItems, previousDeliveries] = await Promise.all([
+      db.select().from(deliveries).where(and(eq(deliveries.projectId, project.id), isNotNull(deliveries.reviewMode))),
+      db.select().from(deliveryDependencies).innerJoin(deliveries, eq(deliveries.id, deliveryDependencies.parentId)).where(eq(deliveries.projectId, project.id)),
       db.select().from(tasks).where(and(eq(tasks.projectId, project.id), isNull(tasks.deletedAt))),
       db.select().from(taskDependencies).innerJoin(tasks, eq(tasks.id, taskDependencies.taskId)).where(eq(tasks.projectId, project.id)),
       previous ? db.select().from(planTasks).where(and(eq(planTasks.planId, previous.id), ne(planTasks.change, 'removed'))) : Promise.resolve([]),
-      previous ? this.#epicsOf(previous, db) : Promise.resolve(new Map<string, string>())
+      previous ? this.#deliveriesOf(previous, db) : Promise.resolve(new Map<string, string>())
     ])
-    const renamed = proposed.epics.length === 1 && previousEpics.size === 1
+    const renamed = proposed.deliveries.length === 1 && previousDeliveries.size === 1
     const taskIds = new Map(previousItems.flatMap(t => t.taskId ? [[t.key, t.taskId] as const] : []))
     const rowNumberById = new Map(rows.map(r => [r.id, r.number]))
     const proposedKeys = new Set(proposed.tasks.map(p => p.key))
     const proposedRefs = new Set(proposed.tasks.flatMap(p => p.ref ? [p.ref] : []))
     const removedDrafts = new Set(previousItems.filter(t => !t.key.startsWith(HUMAN_PLAN_KEY) && !proposedKeys.has(t.key) && !proposedRefs.has(taskRef(project.prefix, (t.taskId ? rowNumberById.get(t.taskId) : undefined) ?? 0)) && !t.revision).map(t => t.taskId))
-    const edgesByEpic = Map.groupBy(edges, d => d.epic_dependencies.epicId)
+    const edgesByDelivery = Map.groupBy(edges, d => d.delivery_dependencies.parentId)
     const depsByTask = Map.groupBy(deps, d => d.task_dependencies.taskId)
-    const parentEpicByTask = new Map(epicRows.flatMap(e => e.taskId ? [[e.taskId, e.id] as const] : []))
+    const parentDeliveryByTask = new Map(deliveryRows.flatMap(e => listedTaskId(e) ? [[e.id, e.id] as const] : []))
     return {
-      epics: new Map(epicRows.map(e => [e.id, (edgesByEpic.get(e.id) ?? []).map(d => d.epic_dependencies.dependsOnEpicId)])),
-      titles: new Map(epicRows.map(e => [e.id, e.title])),
-      epicIds: new Map(proposed.epics.flatMap((e) => {
-        const id = renamed ? [...previousEpics.values()][0] : previousEpics.get(e.key)
+      deliveries: new Map(deliveryRows.map(e => [e.id, (edgesByDelivery.get(e.id) ?? []).map(d => d.delivery_dependencies.dependsOnParentId)])),
+      titles: new Map(deliveryRows.map(e => [e.id, e.title])),
+      parentIds: new Map(proposed.deliveries.flatMap((e) => {
+        const id = renamed ? [...previousDeliveries.values()][0] : previousDeliveries.get(e.key)
         return id ? [[e.key, id] as const] : []
       })),
       taskIds,
-      refIds: new Map(rows.map(t => [taskRef(project.prefix, t.number), t.id])),
+      refIds: new Map(rows.flatMap(t => t.number === null ? [] : [[taskRef(project.prefix, t.number), t.id] as const])),
       tasks: rows.filter(t => t.status !== 'draft' || !removedDrafts.has(t.id)).map(t => ({
-        id: t.id, type: t.type, epicId: t.epicId, status: t.status, parentOf: isParent(t) ? parentEpicByTask.get(t.id) ?? null : null,
+        id: t.id, type: t.type, parentId: t.parentId, status: t.status, parentOf: isParent(t) ? parentDeliveryByTask.get(t.id) ?? null : null,
         dependsOn: (depsByTask.get(t.id) ?? []).map(d => d.task_dependencies.dependsOnId)
       }))
     }
   }
 
-  // A plan's epics by key, in order. Plans saved before plan_epics have
-  // only plans.epicId, under ONLY_EPIC.
-  async #epicsOf(plan: PlanRow, db: Executor = this.#d.db): Promise<Map<string, string>> {
-    return epicKeys(plan, await db.select().from(planEpics).where(eq(planEpics.planId, plan.id)).orderBy(asc(planEpics.position)))
+  // A plan's deliveries by key, in order. Plans saved before plan_deliveries have
+  // only plans.parentId, under ONLY_DELIVERY.
+  async #deliveriesOf(plan: PlanRow, db: Executor = this.#d.db): Promise<Map<string, string>> {
+    return deliveryKeys(plan, await db.select().from(planDeliveries).where(eq(planDeliveries.planId, plan.id)).orderBy(asc(planDeliveries.position)))
   }
 }
 
-// Each epic key of a plan and the epic it made. Plans saved before plan_epics
-// existed have no rows, only plans.epicId.
-function epicKeys(plan: Pick<PlanRow, 'epicId'>, rows: (typeof planEpics.$inferSelect)[]): Map<string, string> {
-  if (rows.length === 0) return new Map(plan.epicId ? [[ONLY_EPIC, plan.epicId]] : [])
-  return new Map(rows.filter(r => r.epicId).map(r => [r.key, r.epicId!]))
+// Each delivery key of a plan and the delivery it made. Plans saved before plan_deliveries
+// existed have no rows, only plans.parentId.
+function deliveryKeys(plan: Pick<PlanRow, 'parentId'>, rows: (typeof planDeliveries.$inferSelect)[]): Map<string, string> {
+  if (rows.length === 0) return new Map(plan.parentId ? [[ONLY_DELIVERY, plan.parentId]] : [])
+  return new Map(rows.filter(r => r.parentId).map(r => [r.key, r.parentId!]))
 }
 
 // Whether an agent holds the task now or has ever run on it
@@ -840,7 +843,7 @@ async function pickedUp(db: Executor, taskId: string, leaseRunId: string | null)
 
 // Writes a plan's staged edits to the task it revises, keeping criterion IDs
 // where the text is unchanged
-async function reviseTask(tx: Executor, project: ProjectRow, taskId: string, revision: PlanRevision, plan: { planId: string, version: number }, actor: Actor, invalidatedEpics: InvalidatedEpics): Promise<void> {
+async function reviseTask(tx: Executor, project: ProjectRow, taskId: string, revision: PlanRevision, plan: { planId: string, version: number }, actor: Actor, invalidatedDeliveries: InvalidatedDeliveries): Promise<void> {
   await patchTask(tx, project, taskId, {
     title: revision.title,
     description: markdownToRichText(revision.description),
@@ -848,13 +851,13 @@ async function reviseTask(tx: Executor, project: ProjectRow, taskId: string, rev
     type: revision.type,
     priority: revision.priority,
     humanReview: revision.humanReview,
-    epicId: revision.epicId,
+    parentId: revision.parentId,
     dependsOn: revision.dependsOn,
     acceptanceCriteria: await keepCriterionIds(tx, taskId, revision.acceptanceCriteria)
-  }, actor, { invalidatedEpics })
+  }, actor, { invalidatedDeliveries })
   // Revisions saved before pins existed leave the task's pin alone
   if (revision.design !== undefined) await setDesignPin(tx, taskId, revision.design)
-  await appendAudit(tx, { projectId: project.id, taskId, actor }, auditEvent('task.revised', { ...plan, fields: ['title', 'description', 'implementationPlan', 'type', 'priority', 'humanReview', 'acceptanceCriteria', 'epicId', 'dependsOn', ...(revision.design !== undefined ? ['design'] : [])] }))
+  await appendAudit(tx, { projectId: project.id, taskId, actor }, auditEvent('task.revised', { ...plan, fields: ['title', 'description', 'implementationPlan', 'type', 'priority', 'humanReview', 'acceptanceCriteria', 'parentId', 'dependsOn', ...(revision.design !== undefined ? ['design'] : [])] }))
 }
 
 async function keepCriterionIds(tx: Executor, taskId: string, texts: (string | { text: string, checkedByHuman?: boolean | undefined })[]) {
@@ -865,15 +868,15 @@ async function keepCriterionIds(tx: Executor, taskId: string, texts: (string | {
 // can raise a gate but never lower one on existing work: that takes
 // update_task's confirm card, which names it (D30).
 async function revisionLowers(tx: Executor, taskId: string, revision: PlanRevision): Promise<string | null> {
-  const [row] = await tx.select({ task: tasks, mode: epics.reviewMode }).from(tasks).leftJoin(epics, eq(epics.id, tasks.epicId)).where(eq(tasks.id, taskId))
+  const [row] = await tx.select({ task: tasks, mode: deliveries.reviewMode }).from(tasks).leftJoin(deliveries, eq(deliveries.id, tasks.parentId)).where(eq(tasks.id, taskId))
   if (!row) return null
-  const [epic] = revision.epicId ? await tx.select({ mode: epics.reviewMode }).from(epics).where(eq(epics.id, revision.epicId)) : []
+  const [delivery] = revision.parentId ? await tx.select({ mode: deliveries.reviewMode }).from(deliveries).where(eq(deliveries.id, revision.parentId)) : []
   const criteria = await tx.select().from(acceptanceCriteria).where(eq(acceptanceCriteria.taskId, taskId))
   const lowered = taskGatesLowered({ ...row.task, mode: row.mode, criteria }, {
     type: revision.type,
     humanReview: revision.humanReview,
     acceptanceCriteria: await keepCriterionIds(tx, taskId, revision.acceptanceCriteria),
-    ...(revision.epicId !== row.task.epicId && { movesTo: { mode: epic?.mode ?? null } })
+    ...(revision.parentId !== row.task.parentId && { movesTo: { mode: delivery?.mode ?? null } })
   })
   return lowered.length ? `the plan would ${lowered.join('; ')}. Use ${toolName('update_task')}, which asks the human.` : null
 }

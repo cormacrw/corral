@@ -4,6 +4,7 @@ import { and, eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createTestApp, type TestApp } from './test-app.ts'
 import { FakeRunner, type TurnJob } from './fake-runner.ts'
+import { insertDeliveries } from './test-deliveries.ts'
 
 // Real HTTP and fenced runner tool requests against an isolated database.
 describe('global and project Plan sessions', () => {
@@ -71,7 +72,7 @@ describe('global and project Plan sessions', () => {
     expect(confirmed).toMatchObject({ detail: { tool: 'delete_task', ok: true } })
   })
 
-  it('scopes the added task and epic tools globally and across project sessions', async () => {
+  it('scopes the added task and delivery tools globally and across project sessions', async () => {
     const a = await t.createProject({ name: 'Editing default', repository: 'fixture/edit-default' })
     const b = await t.createProject({ name: 'Editing override', repository: 'fixture/edit-override' })
     for (const project of [a, b]) await request('PATCH', `/projects/${project.slug}`, { paused: true })
@@ -81,9 +82,9 @@ describe('global and project Plan sessions', () => {
     expect(created).toMatchObject({ ok: true, result: { projectId: b.id } })
     const task = (created as { result: Task }).result
     expect(await call(job, 'update_task', { project: b.slug, taskRef: task.ref, title: 'Updated globally' })).toMatchObject({ ok: true, result: { title: 'Updated globally', projectId: b.id } })
-    const [epic] = await t.db.insert(schema.epics).values({ projectId: b.id, title: 'Epic to edit', createdBy: t.actor }).returning()
-    if (!epic) throw new Error('Epic fixture was not created')
-    expect(await call(job, 'update_parent', { project: b.slug, parentId: epic.id, title: 'Edited globally' })).toMatchObject({ ok: true, result: { title: 'Edited globally', projectId: b.id } })
+    const [delivery] = await insertDeliveries(t.db, { projectId: b.id, title: 'Delivery to edit', createdBy: t.actor }).returning()
+    if (!delivery) throw new Error('Delivery fixture was not created')
+    expect(await call(job, 'update_parent', { project: b.slug, parentId: delivery.id, title: 'Edited globally' })).toMatchObject({ ok: true, result: { title: 'Edited globally', projectId: b.id } })
     const move = await call(job, 'move_task', { project: b.slug, taskRef: task.ref, transition: { type: 'approve' } })
     expect(move).toMatchObject({ ok: true, result: { confirmationPending: true } })
     await finish(job, 'Confirm the board move.')
@@ -99,7 +100,7 @@ describe('global and project Plan sessions', () => {
     expect(otherTask).toMatchObject({ ok: true, result: { projectId: b.id } })
     expect(await call(projectJob, 'update_task', { taskRef: (defaultTask as { result: Task }).result.ref, title: 'Default edit' })).toMatchObject({ ok: true, result: { projectId: a.id, title: 'Default edit' } })
     expect(await call(projectJob, 'update_task', { project: b.slug, taskRef: (otherTask as { result: Task }).result.ref, title: 'Other edit' })).toMatchObject({ ok: true, result: { projectId: b.id, title: 'Other edit' } })
-    expect(await call(projectJob, 'update_parent', { project: b.slug, parentId: epic.id, title: 'Edited from another project' })).toMatchObject({ ok: true, result: { projectId: b.id } })
+    expect(await call(projectJob, 'update_parent', { project: b.slug, parentId: delivery.id, title: 'Edited from another project' })).toMatchObject({ ok: true, result: { projectId: b.id } })
     await finish(projectJob, 'Both projects edited.')
   })
 

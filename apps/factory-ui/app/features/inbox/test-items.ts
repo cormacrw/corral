@@ -22,8 +22,8 @@ export function task(ref: string, fields: Partial<Task> = {}): Task {
   return {
     id: `t-${ref}`, projectId: project.id, ref, number: Number(ref.split('-')[1]) || 1, title: `Task ${ref}`,
     description: null, implementationPlan: null, priority: 'medium', type: 'task', kind: 'normal',
-    epicId: null, parentTask: null, rollup: null, humanReview: true, reviewRounds: 0, failedRuns: 0, paused: false,
-    branch: null, pr: null, acceptanceCriteria: [], dependsOn: [], waitingOnEpics: [], lease: null,
+    parentId: null, parentTask: null, rollup: null, humanReview: true, reviewRounds: 0, failedRuns: 0, paused: false,
+    branch: null, pr: null, acceptanceCriteria: [], dependsOn: [], waitingOnDeliveries: [], lease: null,
     developer: null, reviewer: null, headSha: null, latestReview: null, mergeCommitSha: null, mergedAt: null,
     submission: null, gateChecks: null, design: null, createdAt: at, updatedAt: at,
     status: 'human_review', statusReason: null, draftSession: null,

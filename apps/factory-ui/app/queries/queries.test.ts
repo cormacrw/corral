@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { useMutation, useQuery } from '@tanstack/vue-query'
-import type { Agent, Epic, Project, Run, RunEvent, ServerEvent, Task } from '@corral/contracts'
+import type { Agent, Delivery, Project, Run, RunEvent, ServerEvent, Task } from '@corral/contracts'
 import { enableAutoUnmount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, ref } from 'vue'
@@ -41,7 +41,7 @@ class FakeEventSource {
 }
 
 const project = { id: 'p-1', slug: 'corral' }
-const task = (over: Partial<Task> = {}) => ({ id: 't-1', ref: 'COR-1', number: 1, projectId: 'p-1', epicId: null, status: 'ready', title: 'One', ...over }) as Task
+const task = (over: Partial<Task> = {}) => ({ id: 't-1', ref: 'COR-1', number: 1, projectId: 'p-1', parentId: null, status: 'ready', title: 'One', ...over }) as Task
 
 enableAutoUnmount(afterEach)
 
@@ -170,15 +170,15 @@ describe('query layer', () => {
     inbox.wrapper.unmount()
   })
 
-  it('refetches an epic\'s history when it changes, and tells it from the epic when finding a task\'s epics', () => {
-    const epic = { id: 'e1', projectId: project.id, tasks: [] } as unknown as Epic
-    client.setQueryData(keys.epics.detail('e1'), epic)
-    client.setQueryData(keys.epics.history('e1'), [])
-    client.setQueryData(keys.epics.activity('e1'), [])
-    const invalidated = applyEvent(client, { type: 'epic.updated', epic })
-    expect(invalidated).toContainEqual(keys.epics.history('e1'))
-    expect(invalidated).toContainEqual(keys.epics.activity('e1'))
-    expect(() => applyEvent(client, { type: 'task.updated', task: { id: 't1', ref: 'TA-1', projectId: project.id, epicId: null, status: 'ready' } as Task })).not.toThrow()
+  it('refetches a delivery\'s history when it changes, and tells it from the delivery when finding a task\'s deliveries', () => {
+    const delivery = { id: 'e1', projectId: project.id, tasks: [] } as unknown as Delivery
+    client.setQueryData(keys.deliveries.detail('e1'), delivery)
+    client.setQueryData(keys.deliveries.history('e1'), [])
+    client.setQueryData(keys.deliveries.activity('e1'), [])
+    const invalidated = applyEvent(client, { type: 'delivery.updated', delivery })
+    expect(invalidated).toContainEqual(keys.deliveries.history('e1'))
+    expect(invalidated).toContainEqual(keys.deliveries.activity('e1'))
+    expect(() => applyEvent(client, { type: 'task.updated', task: { id: 't1', ref: 'TA-1', projectId: project.id, parentId: null, status: 'ready' } as Task })).not.toThrow()
   })
 
   it('coalesces a burst of task events into one refetch of each affected query', async () => {
@@ -426,8 +426,8 @@ describe('removing a project', () => {
     client.setQueryData(keys.tasks.detail('COR-1'), task())
     client.setQueryData(keys.tasks.comments('COR-1'), [])
     client.setQueryData(keys.tasks.detail('COR-2'), task({ id: 't-2', ref: 'COR-2' }))
-    client.setQueryData(keys.epics.list('corral'), [])
-    client.setQueryData(keys.epics.detail('e-1'), { id: 'e-1', projectId: 'p-1' } as Epic)
+    client.setQueryData(keys.deliveries.list('corral'), [])
+    client.setQueryData(keys.deliveries.detail('e-1'), { id: 'e-1', projectId: 'p-1' } as Delivery)
     client.setQueryData(keys.runs.transcript('r-1'), [])
     client.setQueryData(keys.runs.list({ active: true }), [goneRun, keptRun])
     client.setQueryData(keys.drafts.project('corral'), [])
@@ -472,7 +472,7 @@ describe('removing a project', () => {
       return { id: 'e-1', projectId: 'p-1' }
     })
     const { wrapper } = mountWithQuery(defineComponent({ setup() {
-      const query = useQuery({ queryKey: keys.epics.detail('e-1'), queryFn, staleTime: Infinity })
+      const query = useQuery({ queryKey: keys.deliveries.detail('e-1'), queryFn, staleTime: Infinity })
       return () => h('div', query.error.value?.message ?? (query.data.value ? 'data' : 'nothing'))
     } }), { client })
     expect(wrapper.text()).toBe('data')

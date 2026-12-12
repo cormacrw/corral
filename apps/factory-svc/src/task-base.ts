@@ -19,7 +19,7 @@ export async function ciFixesInARow(db: Executor, taskId: string): Promise<numbe
 }
 
 // isTransient judges it by its cause
-export class EpicBranchError extends Error {}
+export class DeliveryBranchError extends Error {}
 
 // A task's criteria and this round's evidence, and the agent-checkable
 // criteria with none yet (D21, D28)
@@ -30,17 +30,17 @@ export async function evidenceState(db: Executor, task: { id: string, reviewRoun
   return { criteria, attached, missing: criteria.filter(c => !c.checkedByHuman && !attached.some(e => e.criterionId === c.id)) }
 }
 
-// A fix of the epic branch works on a candidate branch of its own, which only
-// reaches the epic branch once Corral publishes it (D29)
-export const epicResolutionBranch = (operationId: string) => `corral/epic-rebase/${operationId}`
+// A fix of the delivery branch works on a candidate branch of its own, which only
+// reaches the delivery branch once Corral publishes it (D29)
+export const deliveryResolutionBranch = (operationId: string) => `corral/delivery-rebase/${operationId}`
 
 // Resolve at every boundary so jobs, prompts, PRs and conflicts agree.
 // Supplying GitHub prepares the base before the first developer assignment.
 export async function taskBase(db: Executor, task: TaskRow, project: ProjectRow, github?: GitHubClient): Promise<string> {
-  if (!task.epicId || !deliversCode(task.type)) return project.defaultBranch
-  const [epic] = await db.select().from(schema.epics).where(eq(schema.epics.id, task.epicId))
-  if (!epic || epic.reviewMode === 'direct' || epic.reviewState === 'merged') return project.defaultBranch
-  const branch = epic.branch ?? `corral/epic-${epic.id}-${branchSlug(epic.title)}`
+  if (!task.parentId || !deliversCode(task.type)) return project.defaultBranch
+  const [delivery] = await db.select().from(schema.deliveries).where(eq(schema.deliveries.id, task.parentId))
+  if (!delivery || delivery.reviewMode === 'direct' || delivery.reviewState === 'merged') return project.defaultBranch
+  const branch = delivery.branch ?? `corral/delivery-${delivery.id}-${branchSlug(delivery.title)}`
   if (github) {
     try {
       if (!await github.branchHead(project.repository, branch)) {
@@ -49,13 +49,13 @@ export async function taskBase(db: Executor, task: TaskRow, project: ProjectRow,
         await github.createBranch(project.repository, branch, sha)
       }
     } catch (error) {
-      throw new EpicBranchError(`Could not prepare epic branch ${branch}: ${errorText(error)}`, { cause: error })
+      throw new DeliveryBranchError(`Could not prepare delivery branch ${branch}: ${errorText(error)}`, { cause: error })
     }
-    if (!epic.branch) {
-      // Guard with isNull(epics.branch) so concurrent runs never overwrite a branch chosen first
-      const [claimed] = await db.update(schema.epics).set({ branch }).where(and(eq(schema.epics.id, epic.id), isNull(schema.epics.branch))).returning({ branch: schema.epics.branch })
+    if (!delivery.branch) {
+      // Guard with isNull(deliveries.branch) so concurrent runs never overwrite a branch chosen first
+      const [claimed] = await db.update(schema.deliveries).set({ branch }).where(and(eq(schema.deliveries.id, delivery.id), isNull(schema.deliveries.branch))).returning({ branch: schema.deliveries.branch })
       if (!claimed) {
-        const [latest] = await db.select({ branch: schema.epics.branch }).from(schema.epics).where(eq(schema.epics.id, epic.id))
+        const [latest] = await db.select({ branch: schema.deliveries.branch }).from(schema.deliveries).where(eq(schema.deliveries.id, delivery.id))
         if (latest?.branch) return latest.branch
       }
     }

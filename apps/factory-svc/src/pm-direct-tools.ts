@@ -1,4 +1,4 @@
-import { PM_PROJECT_LIST_MAX, PM_RUN_LIST_MAX, storedProjectFields, TOOL_CALL_TIMEOUT_MS, toolName, type ActionableInboxItem, type Run, type RunEvent } from '@corral/contracts'
+import { PM_PROJECT_LIST_MAX, PM_RUN_LIST_MAX, TOOL_CALL_TIMEOUT_MS, toolName, type ActionableInboxItem, type Run, type RunEvent } from '@corral/contracts'
 import { clip } from '@corral/core'
 import { schema, type Database } from '@corral/db'
 import { eq } from 'drizzle-orm'
@@ -102,7 +102,7 @@ export function pmDirectTools(deps: PmDirectToolsDeps): Pick<PmToolHandlers, Dir
     create_project: {
       goal: 'create a project',
       async run({ input: { defaultBranch, ...neutral }, actor }) {
-        const parsed = storedProjectFields(neutral)
+        const parsed = neutral
         const check = await checkRepository(db, runner, parsed.repository, CHECK_REPO_TIMEOUT_MS)
         if (!check.ready) throw new Error(`The project was not created: ${check.checks.filter(c => !c.ok).map(c => `${c.title}: ${c.detail}`).join(' ')}`)
         const branch = defaultBranch ?? check.defaultBranch
@@ -149,7 +149,7 @@ export function pmDirectTools(deps: PmDirectToolsDeps): Pick<PmToolHandlers, Dir
             ...(capped && { note: `The summary and error are cut to ${RUN_TEXT_MAX} characters.` })
           },
           ...(found.projectId && { projectId: found.projectId }),
-          summary: `Read run #${found.number}${found.taskRef ? ` on ${found.taskRef}` : found.epicTitle ? ` on ${found.epicTitle}` : ''}`
+          summary: `Read run #${found.number}${found.taskRef ? ` on ${found.taskRef}` : found.deliveryTitle ? ` on ${found.deliveryTitle}` : ''}`
         }
       }
     },
@@ -213,8 +213,8 @@ function toolItem(item: ActionableInboxItem) {
   const common = { id: item.id, type: item.type, project: item.project?.slug ?? null, taskRef: item.taskRef, subject: item.subject, from: item.sender.name, at: item.at, prUrl: item.prUrl }
   switch (item.type) {
     case 'plan_thread': return { ...common, sessionId: item.sessionId, status: item.status, asking: item.question?.text ?? item.plan?.title ?? item.failure ?? item.preview }
-    case 'epic_review':
-    case 'epic_conflict': return { ...common, epicId: item.epicId, asking: item.body }
+    case 'delivery_review':
+    case 'delivery_conflict': return { ...common, parentId: item.parentId, asking: item.body }
     default: return { ...common, asking: item.body || item.preview }
   }
 }

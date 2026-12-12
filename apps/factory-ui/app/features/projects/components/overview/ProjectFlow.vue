@@ -81,7 +81,7 @@ function category(status: string) {
                 Developer runs on tasks with subtasks
               </dt>
               <dd class="tabular-nums">
-                {{ metrics.fixes.epicDeveloperRuns }}
+                {{ metrics.fixes.deliveryDeveloperRuns }}
               </dd>
             </div>
             <div>
@@ -89,7 +89,7 @@ function category(status: string) {
                 Reviews per task with subtasks
               </dt>
               <dd class="tabular-nums">
-                {{ metrics.epicReviews.perEpic.toFixed(1) }} ({{ metrics.epicReviews.reviews }} across {{ metrics.epicReviews.epics }})
+                {{ metrics.deliveryReviews.perDelivery.toFixed(1) }} ({{ metrics.deliveryReviews.reviews }} across {{ metrics.deliveryReviews.deliveries }})
               </dd>
             </div>
             <div>

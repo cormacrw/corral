@@ -97,7 +97,7 @@ export class RunnerGitHub implements GitHubClient {
     try {
       await this.#call('POST', `/repos/${repository}/git/refs`, { ref: `refs/heads/${branch}`, sha })
     } catch (error) {
-      // Another claim may have created the same epic branch first.
+      // Another claim may have created the same delivery branch first.
       if (!(error instanceof GitHubError) || error.status !== 422 || !await this.branchHead(repository, branch)) throw error
     }
   }

@@ -61,9 +61,9 @@ const session = (id: string, title: string): PlanSession => ({
 const message = (sessionId: string, id: string, role: 'human' | 'pm', text: string): PlanMessage =>
   ({ id, sessionId, role, kind: 'message', text, recommendation: null, options: null, planId: null, runId: null, createdAt: at })
 const plan: Plan = {
-  id: 'plan-1', sessionId: 's-1', projectId: 'p-1', epicId: null, version: 1, title: 'Billing plan', summary: '',
-  status: 'proposed', approvedAt: null, epics: [], createdAt: at,
-  tasks: [{ key: 'a', change: 'added', revises: false, taskId: null, epicId: null, ref: null, title: 'Invoice list', description: '', implementationPlan: '', status: null, priority: 'medium', humanReview: false, dependsOn: [] }]
+  id: 'plan-1', sessionId: 's-1', projectId: 'p-1', parentId: null, version: 1, title: 'Billing plan', summary: '',
+  status: 'proposed', approvedAt: null, deliveries: [], createdAt: at,
+  tasks: [{ key: 'a', change: 'added', revises: false, taskId: null, parentId: null, ref: null, title: 'Invoice list', description: '', implementationPlan: '', status: null, priority: 'medium', humanReview: false, dependsOn: [] }]
 }
 const planSessions = [session('s-1', 'Billing page'), session('s-2', 'Notifications')]
 const details: Record<string, PlanSessionDetail> = {
@@ -82,7 +82,7 @@ const state = vue.ref({
   runEvents: {} as Record<string, import('@corral/contracts').RunEvent[]>
 })
 const flyout = {
-  ref: vue.ref<string | null>(null), epic: vue.ref<string | null>(null), plan: vue.ref(false),
+  ref: vue.ref<string | null>(null), delivery: vue.ref<string | null>(null), plan: vue.ref(false),
   openPlan: vi.fn(), close: vi.fn()
 }
 const toast = { add: vi.fn() }
@@ -193,7 +193,7 @@ beforeEach(() => {
   state.value.planSessions = planSessions
   restored.value = null
   flyout.ref.value = null
-  flyout.epic.value = null
+  flyout.delivery.value = null
   flyout.plan.value = false
   columnWidth.value = 800
   vi.mocked(reinsApi.session).mockImplementation(async id => detail(id))

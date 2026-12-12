@@ -4,7 +4,7 @@ import type { InboxActionInput } from '@corral/contracts'
 import { reactive } from 'vue'
 import { clearDraftsExcept, useDraft } from '#layers/factory/app/composables/useDraft'
 import { actionOpensComposer, type InboxPanelContext, type InboxPanelTab, type ResolveTo } from '#layers/factory/app/features/inbox/composables/useInboxPanel'
-import { isEpicItem, isTaskItem, useInboxView, type EpicInboxItem } from '#layers/factory/app/features/inbox/composables/useInboxView'
+import { isDeliveryItem, isTaskItem, useInboxView, type DeliveryInboxItem } from '#layers/factory/app/features/inbox/composables/useInboxView'
 import { isOwnPane } from '#layers/factory/app/utils/inbox-kinds'
 import { inboxActions } from '#layers/factory/app/features/inbox/utils/inbox-actions'
 import { actOnInboxItem, holdsInbox } from '#layers/factory/app/queries/inbox'
@@ -84,14 +84,14 @@ export function useInboxItem() {
   })
   const submitLabel = computed(() => action.value ? (actions.value.find(a => a.value === action.value)?.label ?? 'Send') : '')
 
-  // An epic item can leave the list while it's open: its head moved, or someone
+  // A delivery item can leave the list while it's open: its head moved, or someone
   // else acted. Stay on it, with what the human typed, until they move on.
-  const openedEpic = shallowRef<EpicInboxItem | null>(null)
+  const openedDelivery = shallowRef<DeliveryInboxItem | null>(null)
   watch(selected, (item) => {
-    if (isEpicItem(item)) openedEpic.value = item
+    if (isDeliveryItem(item)) openedDelivery.value = item
   }, { immediate: true })
-  const epicItem = computed(() => isEpicItem(selected.value) ? selected.value : openedEpic.value?.id === selectedId.value ? openedEpic.value : null)
-  const epicGone = computed(() => epicItem.value !== null && !isEpicItem(selected.value))
+  const deliveryItem = computed(() => isDeliveryItem(selected.value) ? selected.value : openedDelivery.value?.id === selectedId.value ? openedDelivery.value : null)
+  const deliveryGone = computed(() => deliveryItem.value !== null && !isDeliveryItem(selected.value))
 
   function actionInput(message: string): InboxActionInput {
     switch (action.value) {
@@ -188,5 +188,5 @@ export function useInboxItem() {
     }
   }) as InboxPanelContext
 
-  return { ctx, panelView, epicItem, epicGone }
+  return { ctx, panelView, deliveryItem, deliveryGone }
 }

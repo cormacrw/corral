@@ -32,7 +32,7 @@ function setup(initiallyOpen: boolean, initiallyLoading = false, client = testQu
   let overview!: ReturnType<typeof useProjectOverview>
   const { wrapper } = mountWithQuery({
     setup() {
-      overview = useProjectOverview({ slug: computed(() => 'corral'), project: computed(() => project), tasks: computed(() => tasks.value), epics: computed(() => []), loading: computed(() => loading.value), error: computed(() => null), open: () => open.value })
+      overview = useProjectOverview({ slug: computed(() => 'corral'), project: computed(() => project), tasks: computed(() => tasks.value), deliveries: computed(() => []), loading: computed(() => loading.value), error: computed(() => null), open: () => open.value })
       return () => null
     }
   }, { client })

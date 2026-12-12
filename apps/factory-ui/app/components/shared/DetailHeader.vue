@@ -2,7 +2,7 @@
 import type { DetailMode } from '#layers/factory/app/composables/useTaskFlyout'
 import { useCopy } from '#layers/ui/app/composables/useCopy'
 
-// The header of a task or an epic, in its three modes (design/task.md). The
+// The header of a task or a delivery, in its three modes (design/task.md). The
 // default slot is what names it: a breadcrumb, or the mobile title block,
 // which shows Saved itself. `path` is its page, for Copy link and Open full page.
 const props = defineProps<{ mode: DetailMode, path: string, saved: boolean }>()

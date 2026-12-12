@@ -1,4 +1,4 @@
-import { epicReviewReportSchema, IMAGE_CONTENT_TYPES, isDefinedTool, outcomeReportSchema, rebaseReviewReportSchema, toolDefinitions, toolName, toolRefusal, toolsForJob, type RunnerMessage } from '@corral/contracts'
+import { deliveryReviewReportSchema, IMAGE_CONTENT_TYPES, isDefinedTool, outcomeReportSchema, rebaseReviewReportSchema, toolDefinitions, toolName, toolRefusal, toolsForJob, type RunnerMessage } from '@corral/contracts'
 import { richBlockIssues, taskRef, richTextToMarkdown } from '@corral/core'
 import { schema, type Database } from '@corral/db'
 import { and, eq, isNull } from 'drizzle-orm'
@@ -9,16 +9,16 @@ import { ApiFailure, ToolError } from './errors.ts'
 import type { EventBus } from './events.ts'
 import { listEvidence, listEvidenceFor } from './runs.ts'
 import { listTaskSubmissions } from './task-submissions.ts'
-import { epicResolutionBranch } from './task-base.ts'
+import { deliveryResolutionBranch } from './task-base.ts'
 import type { BlobStore } from './blob-store.ts'
-import type { EpicFixes } from './epic-fix-runs.ts'
-import type { EpicReviewRuns } from './epic-review-runs.ts'
+import type { DeliveryFixes } from './delivery-fix-runs.ts'
+import type { DeliveryReviewRuns } from './delivery-review-runs.ts'
 import { runActor, type RunContext, type RunContexts } from './run-context.ts'
 import type { RunEnding } from './run-ending.ts'
 import type { RunJobs } from './run-jobs.ts'
 import type { RunOutcomes } from './run-outcomes.ts'
 import type { RunAppTools } from './run-app-tools.ts'
-import { epicReviewContext } from './epic-review.ts'
+import { deliveryReviewContext } from './delivery-review.ts'
 import { addComment } from './comments.ts'
 import { taskCriteria } from './criteria.ts'
 
@@ -45,8 +45,8 @@ interface AgentToolsDeps {
   ending: Pick<RunEnding, 'finished'>
   jobs: Pick<RunJobs, 'comments'>
   outcomes: Pick<RunOutcomes, 'reportOutcome' | 'submitDesign'>
-  fixes: Pick<EpicFixes, 'report'>
-  epicReviews: Pick<EpicReviewRuns, 'report'>
+  fixes: Pick<DeliveryFixes, 'report'>
+  deliveryReviews: Pick<DeliveryReviewRuns, 'report'>
   // Other apps' tools, for a run given them (D37)
   appTools: Pick<RunAppTools, 'call'>
 }
@@ -88,20 +88,20 @@ export class AgentTools {
       return createMediaAttachment(db, blobs, ctx.project!.id, file, name, runActor(ctx))
     }
 
-    if (ctx.kind === 'epic_fix' || ctx.kind === 'epic_review') {
+    if (ctx.kind === 'delivery_fix' || ctx.kind === 'delivery_review') {
       if (tool === 'get_task') {
-        const [epic] = await this.#d.db.select().from(schema.epics).where(eq(schema.epics.id, ctx.run.epicId!))
-        if (!epic) throw new ToolError('Task no longer exists')
-        const context = await epicReviewContext(this.#d.db, epic, ctx.project!)
-        return ctx.kind === 'epic_fix' ? { ...context, fix: ctx.run.fixKind, branch: epicResolutionBranch(ctx.run.operationId!) } : context
+        const [delivery] = await this.#d.db.select().from(schema.deliveries).where(eq(schema.deliveries.id, ctx.run.parentId!))
+        if (!delivery) throw new ToolError('Task no longer exists')
+        const context = await deliveryReviewContext(this.#d.db, delivery, ctx.project!)
+        return ctx.kind === 'delivery_fix' ? { ...context, fix: ctx.run.fixKind, branch: deliveryResolutionBranch(ctx.run.operationId!) } : context
       }
       if (tool === 'get_evidence') return this.#getEvidence(ctx, z.object(toolDefinitions.get_evidence.input).parse(input))
-      if (tool === 'report_outcome' && ctx.kind === 'epic_fix') {
+      if (tool === 'report_outcome' && ctx.kind === 'delivery_fix') {
         const obj = input && typeof input === 'object' && !Array.isArray(input) ? input : {}
         return this.#d.fixes.report(ctx, parseReport(outcomeReportSchema, { criteria: [], ...obj }))
       }
       if (tool === 'report_outcome') {
-        await this.#d.epicReviews.report(ctx.run, parseReport(epicReviewReportSchema, input))
+        await this.#d.deliveryReviews.report(ctx.run, parseReport(deliveryReviewReportSchema, input))
         this.#d.ending.finished(ctx, 'Task integration review recorded')
         return { ok: true }
       }
@@ -160,7 +160,7 @@ export class AgentTools {
   // Images come back as MCP image content so the reviewer can look at them.
   async #getEvidence(ctx: RunContext, input: { evidenceId?: string | undefined }) {
     const task = ctx.task
-    const board = !task && ctx.run.epicId ? await this.#d.db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.epicId, ctx.run.epicId), isNull(tasks.deletedAt))) : []
+    const board = !task && ctx.run.parentId ? await this.#d.db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.parentId, ctx.run.parentId), isNull(tasks.deletedAt))) : []
     const items = task
       ? await listEvidence(this.#d.db, task.id)
       : [...(await listEvidenceFor(this.#d.db, board.map(t => t.id))).values()].flat()

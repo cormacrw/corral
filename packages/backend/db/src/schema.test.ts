@@ -3,10 +3,12 @@ import { eq, sql } from 'drizzle-orm'
 import { randomUUID } from 'node:crypto'
 import { afterAll, describe, expect, it } from 'vitest'
 import type { Database, DatabaseHandle } from './client.ts'
-import { acceptanceCriteria, evidence, agents, attachments, epicDependencies, epics, planEpics, planTasks, plans, messages, conversations, projects, runs, taskDependencies, tasks, users } from './schema.ts'
+import { acceptanceCriteria, evidence, agents, attachments, deliveryDependencies, planDeliveries, planTasks, plans, messages, conversations, projects, runs, taskDependencies, tasks, users } from './schema.ts'
 import { createTestDatabase, databaseFixture } from './testing.ts'
 
 const human: Actor = { kind: 'human', userId: '00000000-0000-4000-8000-000000000001' }
+// An unlisted parent task: a delivery with no number of its own
+const parentRow = (projectId: string, title: string) => ({ projectId, title, status: 'parent' as const, type: 'task' as const, deliveryReviewMode: 'parent' as const, createdBy: human })
 
 // The same checks run on PGlite everywhere and on Postgres when
 // CORRAL_DATABASE_URL is set (CI), so the two drivers can't drift apart (D14)
@@ -98,24 +100,24 @@ describe.each([
   it('allows staged revisions on active diffs and retains nullable deleted references', async () => {
     const project = await insertProject()
     const task = await insertTask(project.id, 1)
-    const [epic] = await db.insert(epics).values({ projectId: project.id, title: 'Epic', createdBy: human }).returning()
+    const [delivery] = await db.insert(tasks).values(parentRow(project.id, 'Delivery')).returning()
     const [session] = await db.insert(conversations).values({ projectId: project.id, title: 'Plan', createdBy: human }).returning()
-    const [plan] = await db.insert(plans).values({ sessionId: session!.id, projectId: project.id, epicId: epic!.id, version: 1, title: 'Plan' }).returning()
-    const revision = { title: 'Staged', description: '', type: 'task' as const, priority: 'medium' as const, humanReview: false, acceptanceCriteria: [], epicId: epic!.id, dependsOn: [] }
+    const [plan] = await db.insert(plans).values({ sessionId: session!.id, projectId: project.id, parentId: delivery!.id, version: 1, title: 'Plan' }).returning()
+    const revision = { title: 'Staged', description: '', type: 'task' as const, priority: 'medium' as const, humanReview: false, acceptanceCriteria: [], parentId: delivery!.id, dependsOn: [] }
     for (const change of ['added', 'changed', 'unchanged'] as const) {
       await db.insert(planTasks).values({ planId: plan!.id, key: change, taskId: task.id, change, position: 0, revision })
     }
     await expectViolation(db.insert(planTasks).values({ planId: plan!.id, key: 'bad', change: 'removed', position: 0, revision }), 'plan_tasks_revision_change')
     await expectViolation(db.update(planTasks).set({ change: 'removed' }).where(eq(planTasks.key, 'added')), 'plan_tasks_revision_change')
     await db.insert(planTasks).values({ planId: plan!.id, key: 'removed', change: 'removed', position: 3 })
-    await db.insert(planEpics).values({ planId: plan!.id, key: 'epic', epicId: epic!.id, position: 0 })
+    await db.insert(planDeliveries).values({ planId: plan!.id, key: 'delivery', parentId: delivery!.id, position: 0 })
     await db.delete(tasks).where(eq(tasks.id, task.id))
-    await db.delete(epics).where(eq(epics.id, epic!.id))
+    await db.delete(tasks).where(eq(tasks.id, delivery!.id))
     const items = await db.select().from(planTasks).where(eq(planTasks.planId, plan!.id))
     expect(items).toHaveLength(4)
     expect(items.every(item => item.taskId === null)).toBe(true)
     expect(items.filter(item => item.revision !== null)).toHaveLength(3)
-    expect((await db.select().from(planEpics).where(eq(planEpics.planId, plan!.id)))[0]!.epicId).toBeNull()
+    expect((await db.select().from(planDeliveries).where(eq(planDeliveries.planId, plan!.id)))[0]!.parentId).toBeNull()
   })
 
   it('keeps plan message roles, kinds and question fields consistent on new rows, without validating history', async () => {
@@ -151,7 +153,7 @@ describe.each([
     expect(Object.fromEntries(Object.entries(bySchema).map(([schema, rows]) => [schema, rows!.map(r => r.table_name)]))).toEqual({
       corral: ['mcp_tokens', 'users'],
       factory: [
-        'acceptance_criteria', 'agents', 'attachments', 'audit_log', 'comments', 'deployments', 'design_versions', 'epic_dependencies', 'epic_review_rounds', 'epics', 'evidence', 'inbox_messages', 'inbox_reads', 'perf_samples', 'plan_epics', 'plan_tasks', 'plans',
+        'acceptance_criteria', 'agents', 'attachments', 'audit_log', 'comments', 'delivery_dependencies', 'delivery_review_rounds', 'deployments', 'design_versions', 'evidence', 'inbox_messages', 'inbox_reads', 'perf_samples', 'plan_deliveries', 'plan_tasks', 'plans',
         'projects', 'pull_request_guides', 'reviews', 'runs', 'settings', 'task_dependencies', 'task_design_pins', 'task_integration_operations', 'task_submissions', 'tasks'
       ],
       library: ['items', 'page_revisions', 'pages', 'projects', 'reads', 'sources', 'turns'],
@@ -160,20 +162,18 @@ describe.each([
     })
   })
 
-  it('constrains epic dependencies and cascades deletion of either epic', async () => {
+  it('constrains delivery dependencies and cascades deletion of either delivery', async () => {
     const project = await insertProject()
-    const [a, b, c] = await db.insert(epics).values(['A', 'B', 'C'].map(title => ({
-      projectId: project.id, title, createdBy: human
-    }))).returning()
-    const edge = { projectId: project.id, epicId: b!.id, dependsOnEpicId: a!.id }
-    await db.insert(epicDependencies).values(edge)
-    await expectViolation(db.insert(epicDependencies).values(edge), 'epic_dependencies_epic_id_depends_on_epic_id_pk')
-    await expectViolation(db.insert(epicDependencies).values({ projectId: project.id, epicId: a!.id, dependsOnEpicId: a!.id }), 'epic_dependencies_not_self')
-    await db.delete(epics).where(eq(epics.id, a!.id))
-    expect(await db.select().from(epicDependencies).where(eq(epicDependencies.epicId, b!.id))).toEqual([])
-    await db.insert(epicDependencies).values({ projectId: project.id, epicId: b!.id, dependsOnEpicId: c!.id })
-    await db.delete(epics).where(eq(epics.id, b!.id))
-    expect(await db.select().from(epicDependencies).where(eq(epicDependencies.dependsOnEpicId, c!.id))).toEqual([])
+    const [a, b, c] = await db.insert(tasks).values(['A', 'B', 'C'].map(title => parentRow(project.id, title))).returning()
+    const edge = { projectId: project.id, parentId: b!.id, dependsOnParentId: a!.id }
+    await db.insert(deliveryDependencies).values(edge)
+    await expectViolation(db.insert(deliveryDependencies).values(edge), 'delivery_dependencies_parent_id_depends_on_parent_id_pk')
+    await expectViolation(db.insert(deliveryDependencies).values({ projectId: project.id, parentId: a!.id, dependsOnParentId: a!.id }), 'delivery_dependencies_not_self')
+    await db.delete(tasks).where(eq(tasks.id, a!.id))
+    expect(await db.select().from(deliveryDependencies).where(eq(deliveryDependencies.parentId, b!.id))).toEqual([])
+    await db.insert(deliveryDependencies).values({ projectId: project.id, parentId: b!.id, dependsOnParentId: c!.id })
+    await db.delete(tasks).where(eq(tasks.id, b!.id))
+    expect(await db.select().from(deliveryDependencies).where(eq(deliveryDependencies.dependsOnParentId, c!.id))).toEqual([])
   })
 
   it('fills in project defaults', async () => {
@@ -284,9 +284,9 @@ describe.each([
       const [pm] = await db.insert(agents).values({ name: `Juno ${project.id}`, role: 'pm' }).returning()
       const [developer] = await db.insert(agents).values({ name: `Atlas ${project.id}`, role: 'developer' }).returning()
       const [reviewer] = await db.insert(agents).values({ name: `Vera ${project.id}`, role: 'reviewer' }).returning()
-      const [epic] = await db.insert(epics).values({ projectId: project.id, title: 'Epic', createdBy: human }).returning()
+      const [delivery] = await db.insert(tasks).values(parentRow(project.id, 'Delivery')).returning()
       return {
-        epicId: epic!.id,
+        parentId: delivery!.id,
         pmRun: { agentId: pm!.id, projectId: project.id, role: 'pm' as const },
         developerRun: { agentId: developer!.id, projectId: project.id, taskId: task.id, role: 'developer' as const },
         reviewerRun: { agentId: reviewer!.id, projectId: project.id, taskId: task.id, role: 'reviewer' as const }
@@ -313,25 +313,25 @@ describe.each([
     })
 
     it('gives a designer run the outcomes and context of a design author', async () => {
-      const { developerRun, epicId } = await context()
+      const { developerRun, parentId } = await context()
       const designerRun = { ...developerRun, role: 'designer' as const }
       const ended = { state: 'completed' as const, endedAt }
       await db.insert(runs).values({ ...designerRun, ...ended, outcome: 'design_submitted' })
       await expectViolation(db.insert(runs).values({ ...designerRun, ...ended, outcome: 'pr_opened' }), 'runs_outcome_matches_role')
-      await expectViolation(db.insert(runs).values({ ...designerRun, epicId }), 'runs_role_context')
+      await expectViolation(db.insert(runs).values({ ...designerRun, parentId }), 'runs_role_context')
     })
 
     it('rejects a run outside its role\'s context', async () => {
-      const { developerRun, reviewerRun, pmRun, epicId } = await context()
+      const { developerRun, reviewerRun, pmRun, parentId } = await context()
       // PM recovery turns are linked to the task for its run history.
       await db.insert(runs).values({ ...pmRun, taskId: developerRun.taskId })
-      await expectViolation(db.insert(runs).values({ ...pmRun, epicId }), 'runs_role_context')
-      await expectViolation(db.insert(runs).values({ ...developerRun, epicId }), 'runs_role_context')
-      await expectViolation(db.insert(runs).values({ ...reviewerRun, epicId }), 'runs_role_context')
+      await expectViolation(db.insert(runs).values({ ...pmRun, parentId }), 'runs_role_context')
+      await expectViolation(db.insert(runs).values({ ...developerRun, parentId }), 'runs_role_context')
+      await expectViolation(db.insert(runs).values({ ...reviewerRun, parentId }), 'runs_role_context')
     })
 
     it('keeps outcome-less endings, null reset times and deleted session refs legal', async () => {
-      const { developerRun, reviewerRun, pmRun, epicId } = await context()
+      const { developerRun, reviewerRun, pmRun, parentId } = await context()
       await db.insert(runs).values([
         { ...pmRun, state: 'completed', endedAt, planSessionId: null },
         { ...pmRun, state: 'interrupted', endedAt },
@@ -339,7 +339,7 @@ describe.each([
         { ...pmRun, state: 'completed', outcome: 'rate_limited', rateLimitResetAt: null, endedAt },
         { ...developerRun, state: 'interrupted', endedAt },
         { ...reviewerRun, state: 'completed', outcome: 'blocked', endedAt },
-        { ...reviewerRun, taskId: null, epicId, state: 'completed', outcome: 'approved', endedAt }
+        { ...reviewerRun, taskId: null, parentId, state: 'completed', outcome: 'approved', endedAt }
       ])
     })
   })
@@ -403,42 +403,42 @@ describe.each([
     await db.delete(projects).where(eq(projects.id, a.id))
   })
 
-  it('keeps epic membership and dependency edges inside one project', async () => {
+  it('keeps delivery membership and dependency edges inside one project', async () => {
     const [a, b] = [await insertProject(), await insertProject()]
-    const [epicA, otherEpicA] = await db.insert(epics).values(['A1', 'A2'].map(title => ({ projectId: a.id, title, createdBy: human }))).returning()
-    const [epicB] = await db.insert(epics).values({ projectId: b.id, title: 'B', createdBy: human }).returning()
+    const [deliveryA, otherDeliveryA] = await db.insert(tasks).values(['A1', 'A2'].map(title => parentRow(a.id, title))).returning()
+    const [deliveryB] = await db.insert(tasks).values(parentRow(b.id, 'B')).returning()
     const [taskA, otherTaskA, taskB] = [await insertTask(a.id, 1), await insertTask(a.id, 2), await insertTask(b.id, 1)]
 
-    await expectViolation(db.update(tasks).set({ epicId: epicB!.id }).where(eq(tasks.id, taskA.id)), 'tasks_epic_same_project_fk')
-    await expectViolation(db.insert(tasks).values({ projectId: a.id, number: 3, epicId: epicB!.id, title: 'T', type: 'task', createdBy: human }), 'tasks_epic_same_project_fk')
+    await expectViolation(db.update(tasks).set({ parentId: deliveryB!.id }).where(eq(tasks.id, taskA.id)), 'tasks_parent_same_project_fk')
+    await expectViolation(db.insert(tasks).values({ projectId: a.id, number: 3, parentId: deliveryB!.id, title: 'T', type: 'task', createdBy: human }), 'tasks_parent_same_project_fk')
     // Whichever project an edge claims, one of its ends is outside it
     for (const projectId of [a.id, b.id]) {
       await expectViolation(db.insert(taskDependencies).values({ projectId, taskId: taskA.id, dependsOnId: taskB.id }), projectId === a.id ? 'task_dependencies_depends_on_same_project_fk' : 'task_dependencies_task_same_project_fk')
-      await expectViolation(db.insert(epicDependencies).values({ projectId, epicId: epicA!.id, dependsOnEpicId: epicB!.id }), projectId === a.id ? 'epic_dependencies_depends_on_same_project_fk' : 'epic_dependencies_epic_same_project_fk')
+      await expectViolation(db.insert(deliveryDependencies).values({ projectId, parentId: deliveryA!.id, dependsOnParentId: deliveryB!.id }), projectId === a.id ? 'delivery_dependencies_depends_on_same_project_fk' : 'delivery_dependencies_parent_same_project_fk')
     }
-    // A task can't leave for another project with its epic or edges behind
-    await db.update(tasks).set({ epicId: epicA!.id }).where(eq(tasks.id, taskA.id))
-    await expectViolation(db.update(tasks).set({ projectId: b.id, number: 9 }).where(eq(tasks.id, taskA.id)), 'tasks_epic_same_project_fk')
+    // A task can't leave for another project with its delivery or edges behind
+    await db.update(tasks).set({ parentId: deliveryA!.id }).where(eq(tasks.id, taskA.id))
+    await expectViolation(db.update(tasks).set({ projectId: b.id, number: 9 }).where(eq(tasks.id, taskA.id)), 'tasks_parent_same_project_fk')
 
-    // Tasks in different epics of one project can depend on each other
-    await db.update(tasks).set({ epicId: otherEpicA!.id }).where(eq(tasks.id, otherTaskA.id))
+    // Tasks in different deliveries of one project can depend on each other
+    await db.update(tasks).set({ parentId: otherDeliveryA!.id }).where(eq(tasks.id, otherTaskA.id))
     await db.insert(taskDependencies).values({ projectId: a.id, taskId: taskA.id, dependsOnId: otherTaskA.id })
-    await db.insert(epicDependencies).values({ projectId: a.id, epicId: epicA!.id, dependsOnEpicId: otherEpicA!.id })
+    await db.insert(deliveryDependencies).values({ projectId: a.id, parentId: deliveryA!.id, dependsOnParentId: otherDeliveryA!.id })
   })
 
-  it('nulls only the epic when an epic goes, and cascades edges and projects', async () => {
+  it('nulls only the parent when a parent task goes, and cascades edges and projects', async () => {
     const project = await insertProject()
-    const [epic] = await db.insert(epics).values({ projectId: project.id, title: 'E', createdBy: human }).returning()
+    const [delivery] = await db.insert(tasks).values(parentRow(project.id, 'E')).returning()
     const [first, second, third] = [await insertTask(project.id, 1), await insertTask(project.id, 2), await insertTask(project.id, 3)]
-    await db.update(tasks).set({ epicId: epic!.id }).where(eq(tasks.id, first.id))
+    await db.update(tasks).set({ parentId: delivery!.id }).where(eq(tasks.id, first.id))
     await db.insert(taskDependencies).values([
       { projectId: project.id, taskId: first.id, dependsOnId: second.id },
       { projectId: project.id, taskId: second.id, dependsOnId: third.id }
     ])
 
-    await db.delete(epics).where(eq(epics.id, epic!.id))
+    await db.delete(tasks).where(eq(tasks.id, delivery!.id))
     const [kept] = await db.select().from(tasks).where(eq(tasks.id, first.id))
-    expect(kept).toMatchObject({ epicId: null, projectId: project.id })
+    expect(kept).toMatchObject({ parentId: null, projectId: project.id })
 
     // Either end of an edge
     await db.delete(tasks).where(eq(tasks.id, third.id))
@@ -446,14 +446,13 @@ describe.each([
     await db.delete(tasks).where(eq(tasks.id, first.id))
     expect(await db.select().from(taskDependencies).where(eq(taskDependencies.projectId, project.id))).toEqual([])
 
-    // A whole project, with an epic that still holds a task and an edge
-    const [left, right] = await db.insert(epics).values(['L', 'R'].map(title => ({ projectId: project.id, title, createdBy: human }))).returning()
-    await db.insert(epicDependencies).values({ projectId: project.id, epicId: left!.id, dependsOnEpicId: right!.id })
-    await db.update(tasks).set({ epicId: left!.id }).where(eq(tasks.id, second.id))
+    // A whole project, with a delivery that still holds a task and an edge
+    const [left, right] = await db.insert(tasks).values(['L', 'R'].map(title => parentRow(project.id, title))).returning()
+    await db.insert(deliveryDependencies).values({ projectId: project.id, parentId: left!.id, dependsOnParentId: right!.id })
+    await db.update(tasks).set({ parentId: left!.id }).where(eq(tasks.id, second.id))
     await db.delete(projects).where(eq(projects.id, project.id))
     expect(await db.select().from(tasks).where(eq(tasks.projectId, project.id))).toEqual([])
-    expect(await db.select().from(epics).where(eq(epics.projectId, project.id))).toEqual([])
-    expect(await db.select().from(epicDependencies).where(eq(epicDependencies.projectId, project.id))).toEqual([])
+    expect(await db.select().from(deliveryDependencies).where(eq(deliveryDependencies.projectId, project.id))).toEqual([])
   })
 
   it('removes a project\'s attachments with the project', async () => {

@@ -21,8 +21,8 @@ enableAutoUnmount(afterEach)
 // A plain task with every field the detail reads
 const baseTask = {
   id: 't-1', projectId: 'p-corral', ref: 'TA-1', number: 1, title: 'Task', description: null, implementationPlan: null,
-  priority: 'medium', type: 'task', kind: 'normal', epicId: null, parentTask: null, rollup: null, humanReview: false,
-  reviewRounds: 0, failedRuns: 0, paused: false, branch: null, pr: null, acceptanceCriteria: [], dependsOn: [], waitingOnEpics: [],
+  priority: 'medium', type: 'task', kind: 'normal', parentId: null, parentTask: null, rollup: null, humanReview: false,
+  reviewRounds: 0, failedRuns: 0, paused: false, branch: null, pr: null, acceptanceCriteria: [], dependsOn: [], waitingOnDeliveries: [],
   lease: null, developer: null, reviewer: null, headSha: null, latestReview: null, mergeCommitSha: null, mergedAt: null,
   submission: null, gateChecks: null, design: null, status: 'backlog', statusReason: null, draftSession: null,
   createdAt: '2026-10-01T00:00:00Z', updatedAt: '2026-10-01T00:00:00Z'
@@ -42,7 +42,7 @@ async function setup() {
   vi.stubGlobal('useTaskFlyout', useTaskFlyout)
   vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
   vi.stubGlobal('useShell', () => ({ projects: [], agents: [] }))
-  vi.stubGlobal('useProjectLists', () => ({ tasks: vue.ref([]), epics: vue.ref([]) }))
+  vi.stubGlobal('useProjectLists', () => ({ tasks: vue.ref([]), deliveries: vue.ref([]) }))
   return router
 }
 

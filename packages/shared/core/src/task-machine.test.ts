@@ -43,7 +43,7 @@ const validEvents: Record<TaskEventType, TaskEvent> = {
   base_conflict: { type: 'base_conflict', approvedHeadSha: 'approved' },
   head_moved: { type: 'head_moved' },
   merged: { type: 'merged', gates: passingGates },
-  integrated: { type: 'integrated', confirmedOnEpicBranch: true },
+  integrated: { type: 'integrated', confirmedOnDeliveryBranch: true },
   merged_outside: { type: 'merged_outside' },
   human_request_changes: { type: 'human_request_changes' },
   block: { type: 'block', reason: 'Requirements contradict each other' },
@@ -369,8 +369,8 @@ describe('rebase-only rounds', () => {
 describe('integrated', () => {
   const ready: TaskState = { status: 'ready_to_merge', humanReview: false, reviewRounds: 0, failedRuns: 0, type: 'task', reason: null }
 
-  it('is Merged only once the epic branch is confirmed to hold the work', () => {
-    expect(transition(ready, { type: 'integrated', confirmedOnEpicBranch: false }, server)).toEqual({ ok: false, error: { code: 'integration_unconfirmed' } })
-    expect(transition(ready, { type: 'integrated', confirmedOnEpicBranch: true }, server)).toMatchObject({ ok: true, task: { status: 'merged' } })
+  it('is Merged only once the delivery branch is confirmed to hold the work', () => {
+    expect(transition(ready, { type: 'integrated', confirmedOnDeliveryBranch: false }, server)).toEqual({ ok: false, error: { code: 'integration_unconfirmed' } })
+    expect(transition(ready, { type: 'integrated', confirmedOnDeliveryBranch: true }, server)).toMatchObject({ ok: true, task: { status: 'merged' } })
   })
 })

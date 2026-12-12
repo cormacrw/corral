@@ -32,7 +32,7 @@ const FAKE_CLIS = [{ id: 'claude', version: '2.1.0', signedIn: true }, { id: 'co
 
 // Answers to the setup jobs any fake runner can do the same way
 export function answerSetupJob(job: Extract<ServerMessage, { type: 'job.request' }>['job']): SetupJobResult | null {
-  if (job.kind === 'cleanup_worktrees') return { kind: 'cleanup_worktrees', removed: [`worktrees/${job.taskId ?? job.epicId}`], kept: [] }
+  if (job.kind === 'cleanup_worktrees') return { kind: 'cleanup_worktrees', removed: [`worktrees/${job.taskId ?? job.parentId}`], kept: [] }
   if (job.kind === 'sweep_worktrees') return { kind: 'sweep_worktrees', removed: [], kept: [] }
   if (job.kind === 'detect_clis') return { kind: 'detect_clis', clis: [...FAKE_CLIS] }
   return null
@@ -136,7 +136,7 @@ export class FakeRunner {
   onJob: (job: Extract<ServerMessage, { type: 'job.request' }>['job']) => SetupJobResult | null | Promise<SetupJobResult | null> = (job) => {
     if (job.kind === 'inbox_message') throw new Error('No message in tests')
     if (job.kind === 'session_title') throw new Error('No title in tests')
-    if (job.kind.startsWith('integration_') || job.kind.startsWith('epic_rebase_')) throw new Error('No git in tests')
+    if (job.kind.startsWith('integration_') || job.kind.startsWith('delivery_rebase_')) throw new Error('No git in tests')
     return answerSetupJob(job)
   }
 

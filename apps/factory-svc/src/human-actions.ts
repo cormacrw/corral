@@ -52,15 +52,15 @@ export class HumanActions {
   }
 
   // A human stops a run: the process tree is killed, the run is Interrupted
-  // and holds its task or epic fix until the human resumes it (flows.md §3)
+  // and holds its task or delivery fix until the human resumes it (flows.md §3)
   async stopRun(runId: string, actor: Actor): Promise<void> {
     const ctx = await this.#d.runs.load(runId)
     if (!ctx || !isActiveRun(ctx.run.state)) throw new ApiFailure(409, { code: 'conflict', constraint: 'run_not_active' })
     const stopped = await this.#d.ending.stop(ctx, STOP.human, { reason: STOP.human, keepWork: true }, {
       alsoIn: async (tx) => {
         if (ctx.task && ctx.kind !== 'pm') await tx.update(tasks).set({ paused: true }).where(eq(tasks.id, ctx.task.id))
-        if (ctx.kind === 'epic_fix' && ctx.run.operationId) {
-          await recordSyncFailure(tx, ctx.project!, ctx.run.epicId!, 'The developer fix was stopped by a human. Retry when ready to continue.', this.#d.now())
+        if (ctx.kind === 'delivery_fix' && ctx.run.operationId) {
+          await recordSyncFailure(tx, ctx.project!, ctx.run.parentId!, 'The developer fix was stopped by a human. Retry when ready to continue.', this.#d.now())
         }
         await appendAudit(tx, { projectId: ctx.run.projectId, taskId: ctx.task?.id ?? null, actor }, auditEvent('run.stopped', { runId }))
       }
@@ -304,7 +304,7 @@ export class HumanActions {
     await this.#d.ending.refreshLoad()
     const worked = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.projectId, projectId), ne(tasks.status, 'backlog')))
     const project = await db.transaction(async (tx) => {
-      // Tasks, epics, plans, plan sessions and runs go with it (onDelete: cascade)
+      // Tasks, deliveries, plans, plan sessions and runs go with it (onDelete: cascade)
       const [row] = await tx.delete(projects).where(eq(projects.id, projectId)).returning()
       if (!row) throw new ApiFailure(404, { code: 'not_found' })
       // Not tied to the project, or it would go too

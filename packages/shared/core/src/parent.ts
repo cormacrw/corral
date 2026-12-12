@@ -1,5 +1,5 @@
 import { isTaskDone, isUnfinished, type CompletionState } from './completion.ts'
-import type { EpicReviewMode, EpicReviewState } from './project.ts'
+import type { ReviewMode, DeliveryReviewState } from './project.ts'
 import { isNotStarted, isOnBoard, type TaskStatus } from './status.ts'
 import { deliversCode, type TaskType } from './task.ts'
 
@@ -9,9 +9,9 @@ export type ParentStage = 'ready' | 'in_progress' | 'agent_review' | 'human_revi
 
 // A task's delivery record: how its subtasks' work reaches the target branch
 export interface DeliveryRecord {
-  reviewMode: EpicReviewMode
+  reviewMode: ReviewMode
   branch: string | null
-  reviewState: EpicReviewState | null
+  reviewState: DeliveryReviewState | null
 }
 
 interface ParentDelivery extends DeliveryRecord {
@@ -53,8 +53,8 @@ export function holdsDeliveryOpen(task: Subtask, delivery: DeliveryRecord): bool
 // its task with subtasks, though it may show Merged (D27). One with no
 // delivery record never holds, and neither does a spike: its findings aren't
 // on the branch.
-export function holdsAcrossDeliveries(dependency: Subtask & { epicId: string | null }, delivery: DeliveryRecord | null, dependentEpicId: string | null): boolean {
-  return deliversCode(dependency.type) && delivery !== null && dependency.epicId !== dependentEpicId && holdsDeliveryOpen(dependency, delivery)
+export function holdsAcrossDeliveries(dependency: Subtask & { parentId: string | null }, delivery: DeliveryRecord | null, dependentParentId: string | null): boolean {
+  return deliversCode(dependency.type) && delivery !== null && dependency.parentId !== dependentParentId && holdsDeliveryOpen(dependency, delivery)
 }
 
 // A task with subtasks holds its dependents until every live subtask is done,
@@ -79,8 +79,8 @@ export function parentStage(delivery: ParentDelivery, tasks: readonly { status: 
 
 // Why a task can't gain subtasks, from the task alone (D31). The server also
 // refuses work that has had a run, a submission, a PR or a design pin.
-export function subtaskRefusal(task: { epicId: string | null, status: TaskStatus, type: TaskType, leased: boolean }): string | null {
-  if (task.epicId) return 'A subtask can\'t have subtasks; they go one level deep. Add a separate follow-up task instead.'
+export function subtaskRefusal(task: { parentId: string | null, status: TaskStatus, type: TaskType, leased: boolean }): string | null {
+  if (task.parentId) return 'A subtask can\'t have subtasks; they go one level deep. Add a separate follow-up task instead.'
   if (!isNotStarted(task.status) || task.leased) return `${task.status === 'merged' ? 'Merged' : 'Started'} work can't gain subtasks. Add a separate follow-up task instead.`
   if (!deliversCode(task.type)) return 'Only a task or a bug can gain subtasks.'
   return null

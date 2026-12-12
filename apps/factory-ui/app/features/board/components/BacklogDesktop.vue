@@ -6,7 +6,7 @@ import TimeAgo from '#layers/ui/app/components/shared/TimeAgo.vue'
 
 // The Backlog on the web (design/backlog.md): rows open the task flyout
 const props = defineProps<{ backlog: Backlog }>()
-const { slug, search, showCompleted, collapsed, groups, summary, planTo, pmName, inPlan, toggle, setAll, moving, moveToBoard, moveEpic, creating, newTask, loading, error, refetch } = props.backlog
+const { slug, search, showCompleted, collapsed, groups, summary, planTo, pmName, inPlan, toggle, setAll, moving, moveToBoard, moveDelivery, creating, newTask, loading, error, refetch } = props.backlog
 const flyout = useTaskFlyout()
 const prefetch = useTaskPrefetch()
 </script>
@@ -86,8 +86,8 @@ const prefetch = useTaskPrefetch()
             variant="link"
             color="neutral"
             size="xs"
-            :aria-pressed="flyout.epic.value === group.id"
-            @click="flyout.toggleEpic(group.id)"
+            :aria-pressed="flyout.delivery.value === group.id"
+            @click="flyout.toggleDelivery(group.id)"
           />
           <AppButton
             :to="planTo"
@@ -104,7 +104,7 @@ const prefetch = useTaskPrefetch()
             color="neutral"
             size="xs"
             :loading="group.rows.some(t => moving.has(t.id))"
-            @click="moveEpic(group)"
+            @click="moveDelivery(group)"
           />
         </header>
         <ul v-if="!collapsed[group.id]">

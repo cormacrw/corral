@@ -36,15 +36,15 @@ export const keys = {
     // Under its PR, so a push that ends a run refreshes it too
     pullRequestGuide: (ref: string, number: number) => [...keys.tasks.pullRequest(ref, number), 'guide'] as const
   },
-  epics: {
-    all: () => ['epics'] as const,
-    lists: () => [...keys.epics.all(), 'list'] as const,
-    list: (slug: string) => [...keys.epics.lists(), slug] as const,
-    details: () => [...keys.epics.all(), 'detail'] as const,
-    detail: (id: string) => [...keys.epics.details(), id] as const,
-    activity: (id: string) => [...keys.epics.detail(id), 'activity'] as const,
-    review: (id: string) => [...keys.epics.detail(id), 'review'] as const,
-    history: (id: string) => [...keys.epics.detail(id), 'history'] as const
+  deliveries: {
+    all: () => ['deliveries'] as const,
+    lists: () => [...keys.deliveries.all(), 'list'] as const,
+    list: (slug: string) => [...keys.deliveries.lists(), slug] as const,
+    details: () => [...keys.deliveries.all(), 'detail'] as const,
+    detail: (id: string) => [...keys.deliveries.details(), id] as const,
+    activity: (id: string) => [...keys.deliveries.detail(id), 'activity'] as const,
+    review: (id: string) => [...keys.deliveries.detail(id), 'review'] as const,
+    history: (id: string) => [...keys.deliveries.detail(id), 'history'] as const
   },
   agents: {
     all: () => ['agents'] as const,
@@ -84,16 +84,16 @@ export const keys = {
 // What the cache holds for a project, so removing one finds all of it
 // (clearProject). A query holding project data belongs in one of these.
 export const projectData = {
-  bySlug: (slug: string) => [keys.projects.detail(slug), keys.tasks.list(slug), keys.epics.list(slug), keys.drafts.project(slug)],
+  bySlug: (slug: string) => [keys.projects.detail(slug), keys.tasks.list(slug), keys.deliveries.list(slug), keys.drafts.project(slug)],
   // Entities that name it by projectId (task details and run transcripts are
   // found through the cached tasks and runs). Reins clears its own
   // conversations on project.deleted.
-  owned: [keys.epics.details()],
+  owned: [keys.deliveries.details()],
   // Lists across projects, which lose its rows and stay
   spanning: [keys.runs.lists()],
   // Refetched once it's gone: a fetch in flight started before the removal and
   // would bring it back. Repository rows name the project using them.
-  listing: [keys.projects.list(), keys.inbox(), keys.tasks.lists(), keys.epics.lists(), keys.drafts.all(), keys.runs.lists(), keys.setup.repos()]
+  listing: [keys.projects.list(), keys.inbox(), keys.tasks.lists(), keys.deliveries.lists(), keys.drafts.all(), keys.runs.lists(), keys.setup.repos()]
 }
 
 // Entries shown before the server has them (a comment, the first message of a

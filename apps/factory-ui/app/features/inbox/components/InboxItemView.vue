@@ -4,23 +4,23 @@ import { useInboxItem } from '#layers/factory/app/features/inbox/composables/use
 // The selected Inbox item (design/inbox.md). The item's data and actions are
 // useInboxItem's.
 const device = useDevice()
-const { ctx, panelView, epicItem, epicGone } = useInboxItem()
+const { ctx, panelView, deliveryItem, deliveryGone } = useInboxItem()
 </script>
 
 <template>
   <InboxMobileItem
     v-if="device.isMobile.value"
     ref="panelView"
-    :epic-item="epicItem"
-    :epic-gone="epicGone"
+    :delivery-item="deliveryItem"
+    :delivery-gone="deliveryGone"
     :ctx="ctx"
   />
   <InboxItemPane
     v-else
     ref="panelView"
     :ctx="ctx"
-    :epic-item="epicItem"
-    :epic-gone="epicGone"
+    :delivery-item="deliveryItem"
+    :delivery-gone="deliveryGone"
   >
     <div class="flex min-h-0 min-w-0 flex-1 flex-col">
       <InboxEmpty />

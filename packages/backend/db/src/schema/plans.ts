@@ -13,7 +13,6 @@ import {
 } from 'drizzle-orm/pg-core'
 import { createdAt, sqlList } from './columns.ts'
 import { planChange, planStatus } from './enums.ts'
-import { epics } from './epics.ts'
 import { projects } from './projects.ts'
 // Reins' conversations key Factory's proposals (D36): one database, so the
 // foreign key crosses schemas
@@ -31,7 +30,7 @@ export const plans = factory.table('plans', {
   id: uuid().primaryKey().defaultRandom(),
   sessionId: uuid().notNull().references(() => conversations.id, { onDelete: 'cascade' }),
   projectId: uuid().notNull().references(() => projects.id, { onDelete: 'cascade' }),
-  epicId: uuid().references(() => epics.id, { onDelete: 'set null' }),
+  parentId: uuid().references(() => tasks.id, { onDelete: 'set null' }),
   version: integer().notNull(),
   title: text().notNull(),
   summary: text().notNull().default(''),
@@ -66,8 +65,8 @@ export const planTasks = factory.table('plan_tasks', {
 ])
 
 export interface PlanRevision extends PlanTaskContent {
-  // Null when the revised task has no epic
-  epicId: string | null
+  // Null when the revised task has no delivery
+  parentId: string | null
   // Task numbers in the same project
   dependsOn: number[]
   // The design version the task is pinned to, and its screens (D20). Absent
@@ -75,13 +74,13 @@ export interface PlanRevision extends PlanTaskContent {
   design?: { designVersionId: string, screens: string[] } | null
 }
 
-// The epics of a plan version, by the PM's key, so a revision keeps each
-// epic it still names (a plan can span several; plans.epicId is the first)
-export const planEpics = factory.table('plan_epics', {
+// The deliveries of a plan version, by the PM's key, so a revision keeps each
+// delivery it still names (a plan can span several; plans.parentId is the first)
+export const planDeliveries = factory.table('plan_deliveries', {
   dependsOn: jsonb().$type<string[]>().notNull().default([]),
   planId: uuid().notNull().references(() => plans.id, { onDelete: 'cascade' }),
-  // Null once the epic has been deleted
-  epicId: uuid().references(() => epics.id, { onDelete: 'set null' }),
+  // Null once the delivery has been deleted
+  parentId: uuid().references(() => tasks.id, { onDelete: 'set null' }),
   key: text().notNull(),
   position: integer().notNull()
 }, t => [primaryKey({ columns: [t.planId, t.key] })])

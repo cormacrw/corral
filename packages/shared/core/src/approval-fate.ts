@@ -1,9 +1,9 @@
-import type { EpicReviewState } from './project.ts'
+import type { DeliveryReviewState } from './project.ts'
 import { shortSha } from './ids.ts'
-import type { EpicFixKind, EpicFixReport, EpicRebaseDecision } from './review.ts'
+import type { DeliveryFixKind, DeliveryFixReport, DeliveryRebaseDecision } from './review.ts'
 
 // The states in which a task's PR head carries an approval worth keeping
-export const APPROVED_STATES: readonly (EpicReviewState | null)[] = ['human_review', 'ready_to_merge']
+export const APPROVED_STATES: readonly (DeliveryReviewState | null)[] = ['human_review', 'ready_to_merge']
 
 export interface ApprovalFate {
   kept: boolean
@@ -13,13 +13,13 @@ export interface ApprovalFate {
 // A journaled rebase or fix of the task's branch, as approval reads it (D27, D29)
 interface BranchOperation {
   expectedTargetSha: string
-  fix: EpicFixKind | null
-  fixReport: EpicFixReport | null
-  decisions: readonly EpicRebaseDecision[]
+  fix: DeliveryFixKind | null
+  fixReport: DeliveryFixReport | null
+  decisions: readonly DeliveryRebaseDecision[]
 }
 
 interface ApprovedDelivery {
-  reviewState: EpicReviewState | null
+  reviewState: DeliveryReviewState | null
   approvedHeadSha: string | null
   prHeadSha: string | null
 }

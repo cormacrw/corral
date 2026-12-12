@@ -1,10 +1,10 @@
 import { TONE_TEXT } from '#layers/ui/app/lib/tone'
 import type { Tone } from '#layers/ui/app/lib/tone'
 import { deliveryCounts, DONE_STATUS, richBlocksToText, isActiveRun, AGENT_RUNTIMES, parseTaskRef, REVIEW_MODE_CHOICES, TASK_STATUS_LABELS } from '@corral/core'
-import { cacheWritesUnknown, EPIC_PR_ACTIVITY, weightedRunCost } from '@corral/contracts/client'
-import type { Agent, AuditEntry, CliStatus, Epic, EpicFixRun, EpicPrEvent, RunnerStatus, InboxItem, Project, Run, Task } from '@corral/contracts'
-import type { AgentRuntime, MergeMethod, PlanStatus, RunSessionStart, DesignVersionStatus, EpicFixKind, EpicReviewMode, EpicReviewState, RunOutcome, RunState, TaskPriority, TaskStatus } from '@corral/core'
-import { epicPath, taskPath } from './routes'
+import { cacheWritesUnknown, DELIVERY_PR_ACTIVITY, weightedRunCost } from '@corral/contracts/client'
+import type { Agent, AuditEntry, CliStatus, Delivery, DeliveryFixRun, DeliveryPrEvent, RunnerStatus, InboxItem, Project, Run, Task } from '@corral/contracts'
+import type { AgentRuntime, MergeMethod, PlanStatus, RunSessionStart, DesignVersionStatus, DeliveryFixKind, ReviewMode, DeliveryReviewState, RunOutcome, RunState, TaskPriority, TaskStatus } from '@corral/core'
+import { deliveryPath, taskPath } from './routes'
 import { inboxBadge } from './inbox-kinds'
 
 // Runtimes and runners read the same in Stable, which owns them
@@ -61,15 +61,15 @@ export const PLAN_STATUS: Record<PlanStatus, { label: string, color: Color }> = 
   discarded: { label: 'Discarded', color: 'neutral' }
 }
 
-// An epic's review mode (D27). `each_task` is retired and only names merged history.
-export const EPIC_REVIEW_MODE: Record<EpicReviewMode, { label: string, description: string }> = {
-  epic: { label: 'The task\'s PR', description: 'Subtasks integrate into the task\'s branch on agent approval; you review them all, with any human checks, on the task\'s PR' },
+// A parent task's review mode (D27). `each_task` is retired and only names merged history.
+export const DELIVERY_REVIEW_MODE: Record<ReviewMode, { label: string, description: string }> = {
+  parent: { label: 'The task\'s PR', description: 'Subtasks integrate into the task\'s branch on agent approval; you review them all, with any human checks, on the task\'s PR' },
   each_task: { label: 'Each subtask (retired)', description: 'You reviewed every subtask, then the task\'s PR' },
   direct: { label: 'Direct', description: 'Each subtask merges straight into the target branch' }
 }
 
 // The review modes on offer, with their labels
-export const REVIEW_MODE_OPTIONS = REVIEW_MODE_CHOICES.map(value => ({ value, ...EPIC_REVIEW_MODE[value] }))
+export const REVIEW_MODE_OPTIONS = REVIEW_MODE_CHOICES.map(value => ({ value, ...DELIVERY_REVIEW_MODE[value] }))
 
 export const MERGE_METHOD: Record<MergeMethod, string> = {
   squash: 'Squash and merge',
@@ -77,8 +77,8 @@ export const MERGE_METHOD: Record<MergeMethod, string> = {
   rebase: 'Rebase and merge'
 }
 
-// Where an epic PR is in its review (D27)
-export const EPIC_REVIEW_STATE: Record<EpicReviewState, { label: string, color: Color }> = {
+// Where a delivery PR is in its review (D27)
+export const DELIVERY_REVIEW_STATE: Record<DeliveryReviewState, { label: string, color: Color }> = {
   open: { label: 'Open', color: 'neutral' },
   in_review: { label: 'Agent review', color: 'info' },
   human_review: { label: 'Awaiting your review', color: 'warning' },
@@ -87,55 +87,55 @@ export const EPIC_REVIEW_STATE: Record<EpicReviewState, { label: string, color: 
   merged: { label: 'Merged', color: 'success' }
 }
 
-// Everything listEpicHistory returns: the audit rows whose detail has the epicId.
-export function epicHistoryText(entry: Pick<AuditEntry, 'action' | 'detail'>): string {
+// Everything listDeliveryHistory returns: the audit rows whose detail has the parentId.
+export function deliveryHistoryText(entry: Pick<AuditEntry, 'action' | 'detail'>): string {
   const d = entry.detail
   switch (entry.action) {
     case 'task.created': return 'created the task'
     case 'task.promoted': return 'added the first subtask to this task'
-    case 'epic.updated': return `edited ${(d.changed as string[] | undefined)?.join(', ') ?? 'the task'}`
+    case 'delivery.updated': return `edited ${(d.changed as string[] | undefined)?.join(', ') ?? 'the task'}`
     case 'merge.refused': return `reported GitHub refused the merge: ${String(d.message)}`
-    case 'epic.pr': return [EPIC_PR_ACTIVITY[d.event as EpicPrEvent] ?? 'updated the task\'s PR', d.summary].filter(Boolean).join(': ')
+    case 'delivery.pr': return [DELIVERY_PR_ACTIVITY[d.event as DeliveryPrEvent] ?? 'updated the task\'s PR', d.summary].filter(Boolean).join(': ')
     default: return 'updated the task'
   }
 }
 
-// The counts an epic should show, from live tasks: the server only sends an
-// epic again when the epic itself changes
-export function epicWithLiveCounts<E extends Epic>(epic: E, tasks: Pick<Task, 'epicId' | 'status' | 'type'>[]): E {
-  return { ...epic, ...deliveryCounts(tasks.filter(t => t.epicId === epic.id)) }
+// The counts a delivery should show, from live tasks: the server only sends an
+// delivery again when the delivery itself changes
+export function deliveryWithLiveCounts<E extends Delivery>(delivery: E, tasks: Pick<Task, 'parentId' | 'status' | 'type'>[]): E {
+  return { ...delivery, ...deliveryCounts(tasks.filter(t => t.parentId === delivery.id)) }
 }
 
-// A developer run on an epic, with no task (D29)
-export const EPIC_CONFLICT_PENDING = 'Rebase conflict waits until the task\'s PR is about to land'
+// A developer run on a delivery, with no task (D29)
+export const DELIVERY_CONFLICT_PENDING = 'Rebase conflict waits until the task\'s PR is about to land'
 
-export const EPIC_FIX: Record<EpicFixKind, { active: string, past: string }> = {
+export const DELIVERY_FIX: Record<DeliveryFixKind, { active: string, past: string }> = {
   conflict: { active: 'Resolving a rebase conflict', past: 'Rebase conflict' },
   ci: { active: 'Fixing a CI failure', past: 'CI failure' },
   review: { active: 'Addressing integration review', past: 'Integration review changes' }
 }
 
-export const epicStoppedLabel = (fix: EpicFixKind | null | undefined) => fix === 'ci' || fix === 'review' ? 'Fix stopped' : 'Rebase stopped'
+export const deliveryStoppedLabel = (fix: DeliveryFixKind | null | undefined) => fix === 'ci' || fix === 'review' ? 'Fix stopped' : 'Rebase stopped'
 
 // What the developer reported, and whether review followed
-export function epicFixResult(run: Pick<EpicFixRun, 'behaviourChanged' | 'reReviewed'>): string[] {
+export function deliveryFixResult(run: Pick<DeliveryFixRun, 'behaviourChanged' | 'reReviewed'>): string[] {
   return [
     run.behaviourChanged === null ? 'Not reported' : run.behaviourChanged ? 'Behaviour changed' : 'Behaviour unchanged',
     ...run.reReviewed === null ? [] : [run.reReviewed ? 'Reviewed again' : 'Kept approval']
   ]
 }
 
-// What the epic's review is waiting on, for its progress; null while its
-// tasks are still going in and in `direct` mode, which has no epic PR
-export function epicReviewStatus(epic: Pick<Epic, 'reviewMode' | 'branch' | 'reviewState' | 'taskCount' | 'mergedCount'> & Partial<Pick<Epic, 'sync'>>): { label: string, color: Color } | null {
-  if (epic.reviewMode === 'direct') return null
-  if (epic.sync?.state === 'rebasing') return { label: 'Rebasing onto the target branch', color: 'info' }
-  if (epic.sync?.state === 'deciding') return { label: 'Rebase needs your decision', color: 'warning' }
-  if (epic.sync?.state === 'fixing') return { label: EPIC_FIX[epic.sync.fix].active, color: 'info' }
-  if (epic.sync?.state === 'failed') return { label: `${epicStoppedLabel(epic.sync.fix)}, retry to carry on`, color: 'error' }
-  const allMerged = epic.taskCount > 0 && epic.mergedCount === epic.taskCount
-  switch (epic.reviewState) {
-    case null: return allMerged && epic.branch ? { label: 'All subtasks complete, the task\'s PR opening', color: 'neutral' } : null
+// What the delivery's review is waiting on, for its progress; null while its
+// tasks are still going in and in `direct` mode, which has no delivery PR
+export function deliveryReviewStatus(delivery: Pick<Delivery, 'reviewMode' | 'branch' | 'reviewState' | 'taskCount' | 'mergedCount'> & Partial<Pick<Delivery, 'sync'>>): { label: string, color: Color } | null {
+  if (delivery.reviewMode === 'direct') return null
+  if (delivery.sync?.state === 'rebasing') return { label: 'Rebasing onto the target branch', color: 'info' }
+  if (delivery.sync?.state === 'deciding') return { label: 'Rebase needs your decision', color: 'warning' }
+  if (delivery.sync?.state === 'fixing') return { label: DELIVERY_FIX[delivery.sync.fix].active, color: 'info' }
+  if (delivery.sync?.state === 'failed') return { label: `${deliveryStoppedLabel(delivery.sync.fix)}, retry to carry on`, color: 'error' }
+  const allMerged = delivery.taskCount > 0 && delivery.mergedCount === delivery.taskCount
+  switch (delivery.reviewState) {
+    case null: return allMerged && delivery.branch ? { label: 'All subtasks complete, the task\'s PR opening', color: 'neutral' } : null
     case 'open': return allMerged ? { label: 'All subtasks complete, waiting for agent review', color: 'neutral' } : { label: 'Task\'s PR open, subtasks still to merge', color: 'neutral' }
     case 'in_review': return { label: 'All subtasks complete, agent reviewing', color: 'info' }
     case 'human_review': return { label: 'All subtasks complete, awaiting your review', color: 'warning' }
@@ -194,14 +194,14 @@ export function taskTypeIcon(type: Task['type']): string {
   return taskTypeBadge(type)?.icon ?? 'i-hugeicons-checkmark-square-02'
 }
 
-// design/agent.md: what a run was for. Only a task or an epic's integration
+// design/agent.md: what a run was for. Only a task or a delivery's integration
 // review has a title of its own, and only a PM run is a turn.
-export function runRef(run: Pick<Run, 'taskRef' | 'epicId'>): string {
-  return run.taskRef ?? (run.epicId ? 'Task' : 'Plan')
+export function runRef(run: Pick<Run, 'taskRef' | 'parentId'>): string {
+  return run.taskRef ?? (run.parentId ? 'Task' : 'Plan')
 }
 
-export function runTitle(run: Pick<Run, 'taskTitle' | 'epicTitle' | 'summary' | 'role'>): string {
-  return run.taskTitle ?? run.epicTitle ?? (run.summary ? richBlocksToText(run.summary) : null) ?? (run.role === 'pm' ? 'PM turn' : 'Run')
+export function runTitle(run: Pick<Run, 'taskTitle' | 'deliveryTitle' | 'summary' | 'role'>): string {
+  return run.taskTitle ?? run.deliveryTitle ?? (run.summary ? richBlocksToText(run.summary) : null) ?? (run.role === 'pm' ? 'PM turn' : 'Run')
 }
 
 // design/agent.md outcome badges
@@ -232,10 +232,10 @@ export function runBadge(run: Pick<Run, 'state' | 'outcome' | 'role'>): { label:
 // The dot beside a status, spelled out so Tailwind sees every class
 export const STATUS_DOT: Record<Color, string> = { neutral: 'bg-neutral-400', info: 'bg-info', primary: 'bg-primary', warning: 'bg-warning', error: 'bg-destructive', success: 'bg-success' }
 
-// Where an Inbox item's task lives: an epic's activity is about the epic, and
-// its taskRef is only one of the epic's tasks
-export function inboxItemLink(item: { taskRef: string | null, epicId?: string | null }) {
-  if (item.epicId) return { to: epicPath(item.epicId), label: 'Task' }
+// Where an Inbox item's task lives: a delivery's activity is about the delivery, and
+// its taskRef is only one of the delivery's tasks
+export function inboxItemLink(item: { taskRef: string | null, parentId?: string | null }) {
+  if (item.parentId) return { to: deliveryPath(item.parentId), label: 'Task' }
   return item.taskRef ? { to: taskPath(item.taskRef), label: 'Task' } : null
 }
 
@@ -322,9 +322,9 @@ export function agentStatus(agent: Pick<Agent, 'paused' | 'pausedUntil' | 'activ
   return null
 }
 
-// An epic's name for display; numbered when it isn't loaded yet
-export function epicTitle(epics: { id: string, title: string }[] | undefined, id: string, fallbackIndex: number): string {
-  return epics?.find(e => e.id === id)?.title ?? `Task ${fallbackIndex + 1}`
+// A delivery's name for display; numbered when it isn't loaded yet
+export function deliveryTitle(deliveries: { id: string, title: string }[] | undefined, id: string, fallbackIndex: number): string {
+  return deliveries?.find(e => e.id === id)?.title ?? `Task ${fallbackIndex + 1}`
 }
 
 // Sidebar counts: the Board counts open work only, so merged tasks drop out

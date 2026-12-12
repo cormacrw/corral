@@ -48,7 +48,7 @@ type CarryOver = { ok: true } | { ok: false, problem: string }
 // verdicts, then returns the task to Ready to merge. The human approved before
 // the conflict, so humanReview doesn't send it back to them;
 // a criterion checked by a human stays open and does (D28), unless it's a
-// PR-free task, whose open checks wait for the epic's approval (D27).
+// PR-free task, whose open checks wait for the delivery's approval (D27).
 // Call with the task locked and `headSha` on the new head; nothing is written
 // when the approval can't carry over.
 export async function carryOverApproval(

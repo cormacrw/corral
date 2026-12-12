@@ -9,7 +9,7 @@ type Result<K extends SetupJob['kind']> = Extract<SetupJobResult, { kind: K }>
 // PR-free integration runs in the bare clone: nothing here needs a worktree, so
 // the task's own worktree and branch stay exactly as they were reviewed (D27).
 
-// The trailer survives the epic branch being rebased, so a submission is found
+// The trailer survives the delivery branch being rebased, so a submission is found
 // on the remote whatever its commit's SHA has become
 const submissionTrailer = (submissionId: string) => `Corral-Submission: ${submissionId}`
 
@@ -18,13 +18,13 @@ async function findIntegrated(repo: Repo, targetBranch: string, submissionId: st
   return found || null
 }
 
-// One commit on top of the expected epic head holding the submission's own
-// change, three-way merged when the epic moved. A squash of the task, parented
+// One commit on top of the expected delivery head holding the submission's own
+// change, three-way merged when the delivery moved. A squash of the task, parented
 // on its base, is what's merged: `merge-tree --merge-base` needs git 2.40, and
 // the task's commits stay out of the shared history either way. A rebase of the
-// epic takes the base out of its history, so the epic's tree goes in on a commit
+// delivery takes the base out of its history, so the delivery's tree goes in on a commit
 // parented on the same base: that keeps the base the merge's, and the merge
-// about this task's change alone, not the epic's old commits against its new ones.
+// about this task's change alone, not the delivery's old commits against its new ones.
 async function buildCandidate(repo: Repo, author: GitAuthor | null, job: Job<'integration_prepare'>): Promise<Result<'integration_prepare'>> {
   const prepared = (status: Result<'integration_prepare'>['status'], commitSha: string | null = null, files: string[] = []) =>
     ({ kind: 'integration_prepare' as const, status, targetSha: job.expectedTargetSha, commitSha, files })
@@ -35,7 +35,7 @@ async function buildCandidate(repo: Repo, author: GitAuthor | null, job: Job<'in
     GIT_COMMITTER_NAME: committer.name, GIT_COMMITTER_EMAIL: committer.email, GIT_COMMITTER_DATE: job.committedAt
   }
   const squash = await repo.required(['commit-tree', `${job.headSha}^{tree}`, '-p', job.baseSha, '-F', '-'], { input: job.message, env })
-  const ours = await repo.required(['commit-tree', `${job.expectedTargetSha}^{tree}`, '-p', job.baseSha, '-m', 'Epic head'], { env })
+  const ours = await repo.required(['commit-tree', `${job.expectedTargetSha}^{tree}`, '-p', job.baseSha, '-m', 'Delivery head'], { env })
   const merged = await repo.git(['-c', 'core.quotePath=false', 'merge-tree', '--write-tree', '--name-only', '--no-messages', ours, squash])
   if (merged.code !== 0 && merged.code !== 1) throw new Error(merged.stderr.trim() || 'git merge-tree failed')
   const [tree, ...conflicted] = merged.stdout.split('\n').filter(Boolean)

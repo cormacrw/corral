@@ -99,10 +99,10 @@ describe('cleanup_worktrees', () => {
     await rm(root, { recursive: true, force: true })
   })
 
-  it('cleans an epic\'s checkouts by epicId, and by the taskId an older server sends', async () => {
+  it('cleans a delivery\'s checkouts by parentId, and by the taskId an older server sends', async () => {
     const config = { ...loadConfig({}), dataDir: root }
-    const folders = [join(root, 'worktrees', 'epic-e1'), join(root, 'worktrees', 'epic-e1-review')]
-    for (const ids of [{ epicId: 'e1' }, { taskId: 'epic-e1' }]) {
+    const folders = [join(root, 'worktrees', 'delivery-e1'), join(root, 'worktrees', 'delivery-e1-review')]
+    for (const ids of [{ parentId: 'e1' }, { taskId: 'delivery-e1' }]) {
       expect(await runSetupJob(setup(config), { kind: 'cleanup_worktrees', repository: 'a/b', ...ids })).toEqual({ kind: 'cleanup_worktrees', removed: folders, kept: [] })
     }
   })

@@ -13,7 +13,7 @@ const api = vi.hoisted(() => ({ projects: { list: vi.fn(), pullRequests: vi.fn(a
 vi.mock('#layers/factory/app/queries/api', () => ({ api }))
 for (const [name, value] of Object.entries({
   watch,
-  useProjectLists: () => ({ tasks: computed(() => []), epics: computed(() => []), loading: computed(() => false), error: computed(() => null) }),
+  useProjectLists: () => ({ tasks: computed(() => []), deliveries: computed(() => []), loading: computed(() => false), error: computed(() => null) }),
   useProjectOverview: vi.fn()
 })) vi.stubGlobal(name, value)
 const { provideProject } = await import('#layers/factory/app/features/projects/composables/useProject')
@@ -38,7 +38,7 @@ it('prefetches once on Board without polling or refetching on task/run events', 
     await vi.advanceTimersByTimeAsync(2 * PULL_REQUESTS_POLL_MS)
     expect(api.projects.pullRequests).toHaveBeenCalledTimes(1)
 
-    const task = { id: 't1', projectId: project.id, ref: 'COR-1', epicId: null, status: 'ready' } as Task
+    const task = { id: 't1', projectId: project.id, ref: 'COR-1', parentId: null, status: 'ready' } as Task
     await invalidateKeys(client, applyEvent(client, { type: 'task.updated', task }))
     const run = { id: 'r1', projectId: project.id, agentId: 'a1', taskRef: 'COR-1' } as Run
     await invalidateKeys(client, applyEvent(client, { type: 'run.updated', run }))

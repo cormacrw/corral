@@ -1,13 +1,14 @@
 import { databaseFixture } from '@corral/db/testing'
-import type { Attachment, Comment, DraftSession, Epic, EpicDetail, Plan, PlanSession, PlanSessionDetail, Task } from '@corral/contracts'
+import type { Attachment, Comment, DraftSession, Delivery, DeliveryDetail, Plan, PlanSession, PlanSessionDetail, Task } from '@corral/contracts'
 import { richTextToMarkdown } from '@corral/core'
 import { schema } from '@corral/db'
-import { and, desc, eq, inArray, isNull, ne } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, ne, isNotNull } from 'drizzle-orm'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { createTestApp, type TestApp } from './test-app.ts'
 import { FakeRunner, type TurnJob } from './fake-runner.ts'
+import { insertDeliveries } from './test-deliveries.ts'
 
-const { agents, epics, runs, tasks, turns } = schema
+const { agents, deliveries, runs, tasks, turns } = schema
 
 // The PM over the runner protocol (D9), with a fake runner playing the PM
 describe('plan sessions', () => {
@@ -140,10 +141,10 @@ describe('plan sessions', () => {
   it('stores current and legacy wire plans with the same content', async () => {
     const snapshots = []
     const base = plan([{}])
-    const epic = { title: 'Accounts', summary: 'Login feature' }
+    const delivery = { title: 'Accounts', summary: 'Login feature' }
     for (const input of [
-      { ...base, epic },
-      { ...base, epics: [{ key: 'main', ...epic }], tasks: base.tasks.map(task => ({ ...task, epic: 'main', priority: 'medium', humanReview: false })) }
+      { ...base, delivery },
+      { ...base, deliveries: [{ key: 'main', ...delivery }], tasks: base.tasks.map(task => ({ ...task, delivery: 'main', priority: 'medium', humanReview: false })) }
     ]) {
       const project = await t.createProject()
       const res = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan login' })
@@ -152,7 +153,7 @@ describe('plan sessions', () => {
       expect(await runner.call(job.runId, job.leaseEpoch, 'propose_plan', input)).toMatchObject({ ok: true })
       const stored = (await session(created.id)).plans[0]!
       const [task] = await t.db.select().from(tasks).where(eq(tasks.projectId, project.id))
-      snapshots.push({ title: stored.title, summary: stored.summary, epics: stored.epics.map(e => ({ key: e.key, title: e.title })), task: { title: task!.title, description: task!.description, type: task!.type, priority: task!.priority, humanReview: task!.humanReview } })
+      snapshots.push({ title: stored.title, summary: stored.summary, deliveries: stored.deliveries.map(e => ({ key: e.key, title: e.title })), task: { title: task!.title, description: task!.description, type: task!.type, priority: task!.priority, humanReview: task!.humanReview } })
       await endTurn(job, 'Plan proposed')
     }
     expect(snapshots[0]).toEqual(snapshots[1])
@@ -195,11 +196,11 @@ describe('plan sessions', () => {
     const v1 = detail.plans[0]!
     expect(v1).toMatchObject({ version: 1, status: 'proposed', title: 'Login', tasks: [{ title: 'Login form', change: 'added', status: 'draft', priority: 'medium', humanReview: false }, { title: 'Session cookie', priority: 'medium', humanReview: true, dependsOn: [`${project.prefix}-1`] }] })
     expect(detail.messages.at(-1)).toMatchObject({ role: 'pm', planId: v1.id })
-    // A plan without epics creates none, and its tasks have no epic
-    expect(v1).toMatchObject({ epicId: null, epics: [] })
-    expect(await t.db.select().from(epics).where(eq(epics.projectId, project.id))).toEqual([])
+    // A plan without deliveries creates none, and its tasks have no delivery
+    expect(v1).toMatchObject({ parentId: null, deliveries: [] })
+    expect(await t.db.select().from(deliveries).where(and(eq(deliveries.projectId, project.id), isNotNull(deliveries.reviewMode)))).toEqual([])
     const rows = await t.db.select().from(tasks).where(eq(tasks.projectId, project.id)).orderBy(tasks.number)
-    expect(rows.map(r => [r.status, r.humanReview, r.epicId])).toEqual([['draft', false, null], ['draft', true, null]])
+    expect(rows.map(r => [r.status, r.humanReview, r.parentId])).toEqual([['draft', false, null], ['draft', true, null]])
     // Drafts are seen only in the plan, not on the board or in the Backlog
     expect(await t.request('GET', `/api/projects/${project.slug}/tasks?view=all`).then(r => r.json())).toEqual([])
 
@@ -289,11 +290,11 @@ describe('plan sessions', () => {
   it('lets the PM read any task by ref, and names a ref that doesn\'t exist', async () => {
     const project = await t.createProject()
     await t.db.update(schema.projects).set({ paused: true }).where(eq(schema.projects.id, project.id))
-    const [epic] = await t.db.insert(epics).values({ projectId: project.id, title: 'Accounts', createdBy: t.actor }).returning()
+    const [delivery] = await insertDeliveries(t.db, { projectId: project.id, title: 'Accounts', createdBy: t.actor }).returning()
     const base = await t.createTask(project.slug, { title: 'User table' })
     const task = await t.createTask(project.slug, {
       title: 'Add login',
-      epicId: epic!.id,
+      parentId: delivery!.id,
       dependsOn: [base.number],
       description: { type: 'doc', content: [{ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Why' }] }, { type: 'paragraph', content: [{ type: 'text', text: 'Email and password' }] }] },
       acceptanceCriteria: ['Shows an error on a bad password', 'Remembers the session']
@@ -311,7 +312,7 @@ describe('plan sessions', () => {
         title: 'Add login',
         description: '## Why\n\nEmail and password',
         status: 'backlog',
-        epic: { id: epic!.id, title: 'Accounts' },
+        delivery: { id: delivery!.id, title: 'Accounts' },
         dependsOn: [base.ref],
         acceptanceCriteria: [
           { id: task.acceptanceCriteria[0]!.id, text: 'Shows an error on a bad password' },
@@ -437,7 +438,7 @@ describe('plan sessions', () => {
     // Only the new task is created; the referenced one is untouched
     expect(await count()).toBe(4)
     const before = await getTask(target.ref)
-    expect(before).toMatchObject({ title: 'Add login', status: 'backlog', priority: 'medium', humanReview: false, dependsOn: [base.ref], epicId: null })
+    expect(before).toMatchObject({ title: 'Add login', status: 'backlog', priority: 'medium', humanReview: false, dependsOn: [base.ref], parentId: null })
     expect(before.acceptanceCriteria.map(c => [c.id, c.text])).toEqual(target.acceptanceCriteria.map(c => [c.id, c.text]))
     expect(richTextToMarkdown(before.description)).toBe('Email and password')
 
@@ -445,7 +446,7 @@ describe('plan sessions', () => {
     const [v1] = (await session(created.id)).plans
     const rateLimiter = v1!.tasks[1]!.ref!
     expect(v1!.tasks).toMatchObject([
-      { key: 't1', ref: target.ref, revises: true, title: 'Add email login', status: 'backlog', priority: 'urgent', humanReview: true, dependsOn: [other.ref, rateLimiter], epicId: null },
+      { key: 't1', ref: target.ref, revises: true, title: 'Add email login', status: 'backlog', priority: 'urgent', humanReview: true, dependsOn: [other.ref, rateLimiter], parentId: null },
       { key: 't2', revises: false, title: 'Rate limiter', status: 'draft' }
     ])
     await endTurn(job, 'Proposed.')
@@ -453,8 +454,8 @@ describe('plan sessions', () => {
     const approved = await t.request('POST', `/api/reins/plans/${v1!.id}/approve`, { to: 'backlog' })
     expect(approved.status).toBe(200)
     const after = await getTask(target.ref)
-    expect(after).toMatchObject({ title: 'Add email login', status: 'backlog', priority: 'urgent', humanReview: true, dependsOn: [other.ref, rateLimiter], epicId: null })
-    expect(v1!.epicId).toBeNull()
+    expect(after).toMatchObject({ title: 'Add email login', status: 'backlog', priority: 'urgent', humanReview: true, dependsOn: [other.ref, rateLimiter], parentId: null })
+    expect(v1!.parentId).toBeNull()
     expect(richTextToMarkdown(after.description)).toBe('## Why\n\nPasswords only')
     // The unchanged criterion keeps its ID; the new one gets its own
     expect(after.acceptanceCriteria.map(c => c.text)).toEqual(['Shows an error on a bad password', 'Locks the account after 5 tries'])
@@ -659,7 +660,7 @@ describe('plan sessions', () => {
 
     // A subtask can only name a parent the plan gives
     const unknown = await runner.call(job.runId, job.leaseEpoch, 'propose_plan', { ...plan([]), parents: parents.slice(0, 1), tasks: [subtask('t1', 'e1', 'Login form'), subtask('t2', 'e1', 'Logout'), subtask('t3', 'e9', 'Lost')] })
-    expect(unknown).toMatchObject({ ok: false, error: expect.stringContaining('unknown_epic') })
+    expect(unknown).toMatchObject({ ok: false, error: expect.stringContaining('unknown_delivery') })
     expect(await t.db.select().from(tasks).where(eq(tasks.projectId, project.id))).toEqual([])
 
     const v1 = await runner.call(job.runId, job.leaseEpoch, 'propose_plan', {
@@ -669,10 +670,10 @@ describe('plan sessions', () => {
     })
     expect(v1).toMatchObject({ ok: true })
     const first = (await session(created.id)).plans[0]!
-    expect(first.epics.map(e => [e.key, e.title])).toEqual([['e1', 'Login'], ['e2', 'Billing'], ['e3', 'Audit']])
-    expect(first.epicId).toBe(first.epics[0]!.id)
-    const [login, billing, audit] = first.epics.map(e => e.id)
-    expect(first.tasks.map(x => x.epicId)).toEqual([login, login, billing, billing, audit, audit])
+    expect(first.deliveries.map(e => [e.key, e.title])).toEqual([['e1', 'Login'], ['e2', 'Billing'], ['e3', 'Audit']])
+    expect(first.parentId).toBe(first.deliveries[0]!.id)
+    const [login, billing, audit] = first.deliveries.map(e => e.id)
+    expect(first.tasks.map(x => x.parentId)).toEqual([login, login, billing, billing, audit, audit])
 
     // v2 renames Billing, moves the login form into it and drops Audit
     const v2 = await runner.call(job.runId, job.leaseEpoch, 'propose_plan', {
@@ -682,9 +683,9 @@ describe('plan sessions', () => {
     })
     expect(v2).toMatchObject({ ok: true, result: { tasks: expect.arrayContaining([{ key: 't1', change: 'changed' }, { key: 't3', change: 'unchanged' }, { key: 't7', change: 'added' }, { key: 't5', change: 'removed' }, { key: 't6', change: 'removed' }].map(change => expect.objectContaining(change))) } })
     const second = (await session(created.id)).plans[1]!
-    expect(second.epics.map(e => [e.key, e.id, e.title])).toEqual([['e1', login, 'Login'], ['e2', billing, 'Payments']])
-    expect(second.tasks.filter(x => x.ref).map(x => x.epicId)).toEqual([billing, billing, billing, login, login])
-    expect(await t.db.select().from(epics).where(eq(epics.id, audit!))).toEqual([])
+    expect(second.deliveries.map(e => [e.key, e.id, e.title])).toEqual([['e1', login, 'Login'], ['e2', billing, 'Payments']])
+    expect(second.tasks.filter(x => x.ref).map(x => x.parentId)).toEqual([billing, billing, billing, login, login])
+    expect(await t.db.select().from(deliveries).where(eq(deliveries.id, audit!))).toEqual([])
     await endTurn(job, 'Proposed.')
   })
 
@@ -704,16 +705,16 @@ describe('plan sessions', () => {
     })
     expect(proposed).toMatchObject({ ok: true })
     const [v1] = (await session(created.id)).plans
-    expect(v1!.epics.map(e => e.title)).toEqual(['Login'])
-    expect(v1!.epicId).toBe(v1!.epics[0]!.id)
-    expect(v1!.tasks.map(x => [x.title, x.epicId])).toEqual([['Login form', v1!.epics[0]!.id], ['Logout', v1!.epics[0]!.id], ['Fix typo', null]])
+    expect(v1!.deliveries.map(e => e.title)).toEqual(['Login'])
+    expect(v1!.parentId).toBe(v1!.deliveries[0]!.id)
+    expect(v1!.tasks.map(x => [x.title, x.parentId])).toEqual([['Login form', v1!.deliveries[0]!.id], ['Logout', v1!.deliveries[0]!.id], ['Fix typo', null]])
     const rows = await t.db.select().from(tasks).where(and(eq(tasks.projectId, project.id), ne(tasks.status, 'parent'))).orderBy(tasks.number)
-    expect(rows.map(r => [r.title, r.epicId])).toEqual([['Login form', v1!.epics[0]!.id], ['Logout', v1!.epics[0]!.id], ['Fix typo', null]])
-    expect(await t.db.select().from(epics).where(eq(epics.projectId, project.id))).toHaveLength(1)
+    expect(rows.map(r => [r.title, r.parentId])).toEqual([['Login form', v1!.deliveries[0]!.id], ['Logout', v1!.deliveries[0]!.id], ['Fix typo', null]])
+    expect(await t.db.select().from(deliveries).where(and(eq(deliveries.projectId, project.id), isNotNull(deliveries.reviewMode)))).toHaveLength(1)
     await endTurn(job, 'Proposed.')
   })
 
-  it('refuses locked epic mode changes in reopened approved plans without saving the revision (D27)', async () => {
+  it('refuses locked delivery mode changes in reopened approved plans without saving the revision (D27)', async () => {
     async function request(method: string, path: string, body?: unknown) {
       const response = await t.request(method, path, body)
       expect(response.ok).toBe(true)
@@ -721,7 +722,7 @@ describe('plan sessions', () => {
     }
     const project = await t.createProject()
     await request('PATCH', `/api/projects/${project.slug}`, { paused: true })
-    const created = await request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan login in an epic' }) as PlanSessionDetail
+    const created = await request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan login in a delivery' }) as PlanSessionDetail
     let job = await runner.nextTurn(m => m.planSessionId === created.id)
     async function propose(reviewMode?: string, title = 'Login') {
       const input = {
@@ -738,8 +739,8 @@ describe('plan sessions', () => {
     expect(await propose('parent')).toMatchObject({ ok: true })
     const draft = await request('GET', `/api/reins/sessions/${created.id}`) as PlanSessionDetail
     const latest = draft.plans.at(-1)!
-    const epicId = latest.epics[0]!.id
-    expect(latest).toMatchObject({ status: 'proposed', epics: [{ reviewMode: 'epic' }], tasks: [{ status: 'draft' }, { status: 'draft' }] })
+    const parentId = latest.deliveries[0]!.id
+    expect(latest).toMatchObject({ status: 'proposed', deliveries: [{ reviewMode: 'parent' }], tasks: [{ status: 'draft' }, { status: 'draft' }] })
     await endTurn(job, 'Ready for approval.')
     const approved = await request('POST', `/api/reins/plans/${latest.id}/approve`) as Plan
     expect(approved).toMatchObject({ status: 'approved', tasks: [{ status: 'ready' }, { status: 'ready' }] })
@@ -750,21 +751,21 @@ describe('plan sessions', () => {
     for (const mode of ['direct']) {
       expect(await propose(mode, 'Must roll back')).toMatchObject({ ok: false, error: expect.stringContaining('review mode') })
       expect((await request('GET', `/api/reins/sessions/${created.id}`) as PlanSessionDetail).plans).toEqual(before.plans)
-      expect(await request('GET', `/api/epics/${epicId}`)).toMatchObject({ reviewMode: 'epic', title: 'Login', tasks: [{ status: 'merged' }, { status: 'merged' }] })
+      expect(await request('GET', `/api/deliveries/${parentId}`)).toMatchObject({ reviewMode: 'parent', title: 'Login', tasks: [{ status: 'merged' }, { status: 'merged' }] })
     }
-    // The mode itself, not the fact of revising a live epic, is locked.
+    // The mode itself, not the fact of revising a live delivery, is locked.
     expect(await propose('parent', 'Allowed metadata')).toMatchObject({ ok: true })
     expect(await propose(undefined, 'Mode omitted')).toMatchObject({ ok: true })
-    expect(await request('GET', `/api/epics/${epicId}`)).toMatchObject({ reviewMode: 'epic', title: 'Mode omitted', tasks: [{ status: 'merged' }, { status: 'merged' }] })
+    expect(await request('GET', `/api/deliveries/${parentId}`)).toMatchObject({ reviewMode: 'parent', title: 'Mode omitted', tasks: [{ status: 'merged' }, { status: 'merged' }] })
     const after = await request('GET', `/api/reins/sessions/${created.id}`) as PlanSessionDetail
     expect(after.plans).toHaveLength(before.plans.length + 2)
-    expect(after.plans.at(-1)).toMatchObject({ status: 'proposed', epics: [{ reviewMode: 'epic' }] })
-    await endTurn(job, 'Kept the epic review mode.')
+    expect(after.plans.at(-1)).toMatchObject({ status: 'proposed', deliveries: [{ reviewMode: 'parent' }] })
+    await endTurn(job, 'Kept the delivery review mode.')
   })
 
-  it('stores each epic\'s review mode from the plan or the project\'s default, and rejects an unknown one (D27)', async () => {
+  it('stores each delivery\'s review mode from the plan or the project\'s default, and rejects an unknown one (D27)', async () => {
     const project = await t.createProject()
-    expect(project.epicReviewModeDefault).toBe('epic')
+    expect(project.defaultReviewMode).toBe('delivery')
     await t.db.update(schema.projects).set({ paused: true }).where(eq(schema.projects.id, project.id))
     const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan login' }).then(r => r.json()) as PlanSessionDetail
     const job = await runner.nextTurn(m => m.repository === project.repository)
@@ -778,23 +779,23 @@ describe('plan sessions', () => {
       const bad = await propose([{ key: 'e1', title: 'Login', reviewMode }])
       expect(bad).toMatchObject({ ok: false, error: expect.stringContaining('reviewMode') })
     }
-    expect(await t.db.select().from(epics).where(eq(epics.projectId, project.id))).toEqual([])
+    expect(await t.db.select().from(deliveries).where(and(eq(deliveries.projectId, project.id), isNotNull(deliveries.reviewMode)))).toEqual([])
 
     expect(await propose([{ key: 'e1', title: 'Login' }, { key: 'e2', title: 'Logout', reviewMode: 'direct' }])).toMatchObject({ ok: true })
     const [v1] = (await session(created.id)).plans
-    expect(v1!.epics.map(e => [e.title, e.reviewMode])).toEqual([['Login', 'epic'], ['Logout', 'direct']])
+    expect(v1!.deliveries.map(e => [e.title, e.reviewMode])).toEqual([['Login', 'delivery'], ['Logout', 'direct']])
 
-    // The next new epic takes the changed default; a revision that leaves
-    // the mode out keeps each existing epic's
-    expect((await t.request('PATCH', `/api/projects/${project.slug}`, { epicReviewModeDefault: 'direct' })).status).toBe(200)
+    // The next new delivery takes the changed default; a revision that leaves
+    // the mode out keeps each existing delivery's
+    expect((await t.request('PATCH', `/api/projects/${project.slug}`, { defaultReviewMode: 'direct' })).status).toBe(200)
     expect(await propose([{ key: 'e1', title: 'Login' }, { key: 'e2', title: 'Logout' }, { key: 'e3', title: 'Reset' }])).toMatchObject({ ok: true })
     const v2 = (await session(created.id)).plans[1]!
-    expect(v2.epics.map(e => [e.title, e.reviewMode])).toEqual([['Login', 'epic'], ['Logout', 'direct'], ['Reset', 'direct']])
+    expect(v2.deliveries.map(e => [e.title, e.reviewMode])).toEqual([['Login', 'delivery'], ['Logout', 'direct'], ['Reset', 'direct']])
 
     const approved = await t.request('POST', `/api/reins/plans/${v2.id}/approve`, { to: 'backlog' })
     expect(approved.status).toBe(200)
-    const epic = await t.request('GET', `/api/epics/${v2.epics[1]!.id}`).then(r => r.json()) as EpicDetail
-    expect(epic).toMatchObject({ reviewMode: 'direct', branch: null, prNumber: null, prHeadSha: null, reviewState: null })
+    const delivery = await t.request('GET', `/api/deliveries/${v2.deliveries[1]!.id}`).then(r => r.json()) as DeliveryDetail
+    expect(delivery).toMatchObject({ reviewMode: 'direct', branch: null, prNumber: null, prHeadSha: null, reviewState: null })
     await endTurn(job, 'Proposed.')
   })
 
@@ -1002,22 +1003,22 @@ describe('plan sessions', () => {
     await endTurn(job, 'Flagged.')
   })
 
-  it('takes a Backlog task out of its epic when a revision by ref leaves out epic', async () => {
+  it('takes a Backlog task out of its delivery when a revision by ref leaves out delivery', async () => {
     const { project, target, job, getTask, revise } = await backlogSetup()
-    const [epic] = await t.db.insert(epics).values({ projectId: project.id, title: 'Accounts', createdBy: t.actor }).returning()
-    await t.db.update(tasks).set({ epicId: epic!.id }).where(eq(tasks.id, target.id))
+    const [delivery] = await insertDeliveries(t.db, { projectId: project.id, title: 'Accounts', createdBy: t.actor }).returning()
+    await t.db.update(tasks).set({ parentId: delivery!.id }).where(eq(tasks.id, target.id))
     expect(await revise()).toMatchObject({ ok: true })
     await endTurn(job, 'Proposed.')
     const plans = (await session(job.planSessionId!)).plans
-    expect(plans[0]!.tasks[0]).toMatchObject({ ref: target.ref, revises: true, epicId: null })
-    // Staged only: the task keeps its epic until approval
-    expect((await getTask(target.ref)).epicId).toBe(epic!.id)
+    expect(plans[0]!.tasks[0]).toMatchObject({ ref: target.ref, revises: true, parentId: null })
+    // Staged only: the task keeps its delivery until approval
+    expect((await getTask(target.ref)).parentId).toBe(delivery!.id)
     expect((await t.request('POST', `/api/reins/plans/${plans[0]!.id}/approve`, { to: 'backlog' })).status).toBe(200)
-    expect(await getTask(target.ref)).toMatchObject({ title: 'Add email login', epicId: null })
+    expect(await getTask(target.ref)).toMatchObject({ title: 'Add email login', parentId: null })
   })
 
-  // Plans saved before plan_epics, or with the implicit epic named after the
-  // plan, have only plans.epicId
+  // Plans saved before plan_deliveries, or with the implicit delivery named after the
+  // plan, have only plans.parentId
   async function oldPlanSetup() {
     const project = await t.createProject()
     await t.db.update(schema.projects).set({ paused: true }).where(eq(schema.projects.id, project.id))
@@ -1025,19 +1026,19 @@ describe('plan sessions', () => {
     const job = await runner.nextTurn(m => m.repository === project.repository)
     expect(await runner.call(job.runId, job.leaseEpoch, 'propose_plan', plan([{ title: 'Login form' }, { title: 'Logout' }]))).toMatchObject({ ok: true })
     const [v1] = (await session(created.id)).plans
-    const [epic] = await t.db.insert(epics).values({ projectId: project.id, title: 'Login', createdBy: t.actor }).returning()
-    await t.db.update(schema.plans).set({ epicId: epic!.id }).where(eq(schema.plans.id, v1!.id))
-    await t.db.update(tasks).set({ epicId: epic!.id }).where(eq(tasks.projectId, project.id))
-    return { project, created, job, epic: epic! }
+    const [delivery] = await insertDeliveries(t.db, { projectId: project.id, title: 'Login', createdBy: t.actor }).returning()
+    await t.db.update(schema.plans).set({ parentId: delivery!.id }).where(eq(schema.plans.id, v1!.id))
+    await t.db.update(tasks).set({ parentId: delivery!.id }).where(eq(tasks.projectId, project.id))
+    return { project, created, job, delivery: delivery! }
   }
 
-  it('still loads a plan that stored only plans.epicId, and keeps its epic when a revision names one', async () => {
-    const { created, job, epic } = await oldPlanSetup()
+  it('still loads a plan that stored only plans.parentId, and keeps its delivery when a revision names one', async () => {
+    const { created, job, delivery } = await oldPlanSetup()
     const [v1] = (await session(created.id)).plans
-    expect(v1).toMatchObject({ epicId: epic.id, epics: [{ key: 'main', id: epic.id, title: 'Login' }] })
-    expect(v1!.tasks.map(x => x.epicId)).toEqual([epic.id, epic.id])
+    expect(v1).toMatchObject({ parentId: delivery.id, deliveries: [{ key: 'main', id: delivery.id, title: 'Login' }] })
+    expect(v1!.tasks.map(x => x.parentId)).toEqual([delivery.id, delivery.id])
 
-    // A lone epic under a new key is the same epic, so the tasks are unchanged
+    // A lone delivery under a new key is the same delivery, so the tasks are unchanged
     const v2 = await runner.call(job.runId, job.leaseEpoch, 'propose_plan', {
       ...plan([]),
       parents: [{ key: 'e1', title: 'Sign in' }],
@@ -1045,24 +1046,24 @@ describe('plan sessions', () => {
     })
     expect(v2).toMatchObject({ ok: true, result: { tasks: [{ key: 't1', change: 'unchanged' }, { key: 't2', change: 'unchanged' }] } })
     const second = (await session(created.id)).plans[1]!
-    expect(second.epics).toEqual([{ key: 'e1', id: epic.id, title: 'Sign in', reviewMode: 'epic', dependsOn: [] }])
-    expect(second.tasks.map(x => x.epicId)).toEqual([epic.id, epic.id])
+    expect(second.deliveries).toEqual([{ key: 'e1', id: delivery.id, title: 'Sign in', reviewMode: 'parent', dependsOn: [] }])
+    expect(second.tasks.map(x => x.parentId)).toEqual([delivery.id, delivery.id])
     await endTurn(job, 'Proposed.')
   })
 
-  it('takes an old plan\'s tasks out of its implicit epic, and deletes it, when a revision leaves out epics', async () => {
-    const { project, created, job, epic } = await oldPlanSetup()
+  it('takes an old plan\'s tasks out of its implicit delivery, and deletes it, when a revision leaves out deliveries', async () => {
+    const { project, created, job, delivery } = await oldPlanSetup()
     const v2 = await runner.call(job.runId, job.leaseEpoch, 'propose_plan', plan([{ title: 'Login form' }, { title: 'Logout' }]))
     expect(v2).toMatchObject({ ok: true, result: { tasks: [{ key: 't1', change: 'changed' }, { key: 't2', change: 'changed' }] } })
     const second = (await session(created.id)).plans[1]!
-    expect(second).toMatchObject({ epicId: null, epics: [] })
-    expect(second.tasks.map(x => x.epicId)).toEqual([null, null])
-    expect((await t.db.select().from(tasks).where(eq(tasks.projectId, project.id))).map(r => r.epicId)).toEqual([null, null])
-    expect(await t.db.select().from(epics).where(eq(epics.id, epic.id))).toEqual([])
+    expect(second).toMatchObject({ parentId: null, deliveries: [] })
+    expect(second.tasks.map(x => x.parentId)).toEqual([null, null])
+    expect((await t.db.select().from(tasks).where(eq(tasks.projectId, project.id))).map(r => r.parentId)).toEqual([null, null])
+    expect(await t.db.select().from(deliveries).where(eq(deliveries.id, delivery.id))).toEqual([])
     await endTurn(job, 'Proposed.')
   })
 
-  it('shows an epic with its tasks, Drafts included, and saves edits to it', async () => {
+  it('shows a delivery with its tasks, Drafts included, and saves edits to it', async () => {
     const project = await t.createProject()
     await t.db.update(schema.projects).set({ paused: true }).where(eq(schema.projects.id, project.id))
     const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan export' }).then(r => r.json()) as PlanSessionDetail
@@ -1072,15 +1073,15 @@ describe('plan sessions', () => {
     await endTurn(job, 'Proposed.')
     const [proposed] = (await session(created.id)).plans
 
-    const epics = await t.request('GET', `/api/projects/${project.slug}/epics`).then(r => r.json()) as Epic[]
-    expect(epics).toEqual([expect.objectContaining({ id: proposed!.epicId, title: 'Login', taskCount: 0, mergedCount: 0 })])
-    const detail = await t.request('GET', `/api/epics/${proposed!.epicId}`).then(r => r.json()) as EpicDetail
+    const deliveries = await t.request('GET', `/api/projects/${project.slug}/deliveries`).then(r => r.json()) as Delivery[]
+    expect(deliveries).toEqual([expect.objectContaining({ id: proposed!.parentId, title: 'Login', taskCount: 0, mergedCount: 0 })])
+    const detail = await t.request('GET', `/api/deliveries/${proposed!.parentId}`).then(r => r.json()) as DeliveryDetail
     expect(detail.tasks.map(x => [x.title, x.status, x.dependsOn])).toEqual([['CSV export', 'draft', []], ['Export button', 'draft', [`${project.prefix}-1`]]])
 
-    const patched = await t.request('PATCH', `/api/epics/${proposed!.epicId}`, { title: 'Exports', description: '## Why\n\nPeople want their data.' })
+    const patched = await t.request('PATCH', `/api/deliveries/${proposed!.parentId}`, { title: 'Exports', description: '## Why\n\nPeople want their data.' })
     expect(await patched.json()).toMatchObject({ title: 'Exports', description: '## Why\n\nPeople want their data.' })
-    expect(t.events.some(e => e.type === 'epic.updated' && e.epic.title === 'Exports')).toBe(true)
-    expect((await t.request('GET', '/api/epics/not-an-id')).status).toBe(404)
+    expect(t.events.some(e => e.type === 'delivery.updated' && e.delivery.title === 'Exports')).toBe(true)
+    expect((await t.request('GET', '/api/deliveries/not-an-id')).status).toBe(404)
   })
 
   it('lets the PM approve a plan when the human asks in chat, recorded as the human\'s approval', async () => {
@@ -1317,7 +1318,7 @@ describe('plan sessions', () => {
     for (const job of [...resumedJobs, ...startJobs]) await endTurn(job, 'Noted.')
   })
 
-  it('leaves the plan session alone when the last task of an epic merges', async () => {
+  it('leaves the plan session alone when the last task of a delivery merges', async () => {
     const project = await t.createProject()
     await t.request('PATCH', `/api/projects/${project.slug}`, { requiredChecks: ['lint'] })
     const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Ship it' }).then(r => r.json()) as PlanSessionDetail
@@ -1325,9 +1326,9 @@ describe('plan sessions', () => {
     await runner.call(job.runId, job.leaseEpoch, 'propose_plan', plan([{ title: 'Only task' }]))
     await endTurn(job, 'Proposed.')
     const planId = (await session(created.id)).plans[0]!.id
-    // Its only task is in a direct epic, so it merges through its own PR
-    const [epic] = await t.db.insert(epics).values({ projectId: project.id, title: 'Ship', reviewMode: 'direct', createdBy: t.actor }).returning()
-    await t.db.update(tasks).set({ epicId: epic!.id }).where(eq(tasks.projectId, project.id))
+    // Its only task is in a direct delivery, so it merges through its own PR
+    const [delivery] = await insertDeliveries(t.db, { projectId: project.id, title: 'Ship', reviewMode: 'direct', createdBy: t.actor }).returning()
+    await t.db.update(tasks).set({ parentId: delivery!.id }).where(eq(tasks.projectId, project.id))
     await t.request('POST', `/api/reins/sessions/${created.id}/read`)
     await t.request('POST', `/api/reins/plans/${planId}/approve`)
 

@@ -11,7 +11,7 @@ imports the orchestrator.
 |---|---|
 | `run-gate.ts` | `RunGate`: kill switch, update hold and its final phase, read by scheduler, PM dispatch and merges |
 | `controls.ts` | Kill switch and update hold: the only writers of the gate |
-| `run-context.ts` | Loading a run with its `kind` (task, epic review, epic fix, PM), fencing, `lockHeld` |
+| `run-context.ts` | Loading a run with its `kind` (task, delivery review, delivery fix, PM), fencing, `lockHeld` |
 | `run-lease.ts` | Where a run's lease lives per kind: renew, lapsed, expired, expiry stop text |
 | `run-stops.ts` | Stop reasons and `stoppedBy`/`keepsWork`/`neverStarted`; never compare the strings |
 | `run-lifecycle.ts` | `endRunIn`, the only write of a run's end (audit, lease release), `endActiveRuns`, `restoreRunEnd` |
@@ -20,16 +20,16 @@ imports the orchestrator.
 | `run-job.ts` | `workerJob` and `pmJob` envelopes, run and PM time limits |
 | `run-jobs.ts` | Job and prompt building |
 | `run-outcomes.ts` | Reviews, submissions, findings, designs, stuck |
-| `epic-fix-runs.ts` | `EpicFixes`: developer runs on an epic (D29) |
-| `epic-review-runs.ts` | `EpicReviewRuns`: integration review runs on a task's PR (claim, CI, verdict, giving up) |
-| `epic-prs.ts` | `EpicPullRequests`: opening a task's PR, starting its review, the human's approval |
+| `delivery-fix-runs.ts` | `DeliveryFixes`: developer runs on a parent task's delivery, with no task (D29) |
+| `delivery-review-runs.ts` | `DeliveryReviewRuns`: integration review runs on a task's PR (claim, CI, verdict, giving up) |
+| `delivery-prs.ts` | `DeliveryPullRequests`: opening a task's PR, starting its review, the human's approval |
 | `merge.ts` | `MergeOrchestrator`: task PRs; `settled` publishes a task the other passes changed |
 | `task-integration.ts` | `TaskIntegrator`: PR-free subtasks onto their task's branch |
-| `epic-sync.ts` | `EpicSynchronizer`: keeps a task's branch on its target, between integrations |
-| `epic-merge.ts` | `EpicMerger`: tasks' own PRs |
+| `delivery-sync.ts` | `DeliverySynchronizer`: keeps a task's branch on its target, between integrations |
+| `delivery-merge.ts` | `DeliveryMerger`: tasks' own PRs |
 | `agent-tools.ts` | Tool dispatch for worker runs; a PM run's calls go to `pm-tools.ts` |
 | `agent-files.ts` | Evidence, attachments and designs through agent tools, for every role |
-| `commands.ts` | `Commands`: project, agent, task, comment and parent changes. Each commits, publishes its events (with invalidated epics) and wakes the scheduler; routes and PM tools both call them |
+| `commands.ts` | `Commands`: project, agent, task, comment and parent changes. Each commits, publishes its events (with invalidated deliveries) and wakes the scheduler; routes and PM tools both call them |
 | `human-actions.ts` | Stop, resume, message, edit notice, delete, Inbox actions and clarify (the PM's too), design approval |
 | `placement.ts` | Picking a runner, one at a time, and `dispatch` |
 | `pm-dispatch.ts` | The PM queue (`queueIn` creates every PM run) and the update hold's final phase |

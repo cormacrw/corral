@@ -4,8 +4,9 @@ import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createTestApp, type TestApp } from './test-app.ts'
 import { FakeRunner, type TurnJob } from './fake-runner.ts'
+import { insertDeliveries } from './test-deliveries.ts'
 
-const { agents, auditLog, messages: conversationMessages, conversations, plans, planEpics, planTasks, tasks } = schema
+const { agents, auditLog, messages: conversationMessages, conversations, plans, planDeliveries, planTasks, tasks } = schema
 
 // Open Plan sessions as Plan thread items in the Inbox (D11, amended)
 describe('plan threads in the inbox', () => {
@@ -58,8 +59,8 @@ describe('plan threads in the inbox', () => {
     const approval = await session('Needs approval', 3)
     const [plan] = await t.db.insert(plans).values({ sessionId: approval.id, projectId: project.id, version: 2, title: 'Search', summary: 'Find tasks quickly', createdAt: at(10) }).returning()
     await t.db.insert(conversationMessages).values({ sessionId: approval.id, role: 'pm', kind: 'message', text: 'Plan v2', planId: plan!.id, createdAt: at(10) })
-    const [epic] = await t.db.insert(schema.epics).values({ projectId: project.id, title: 'Search', createdBy: t.actor }).returning()
-    await t.db.insert(planEpics).values({ planId: plan!.id, epicId: epic!.id, key: 'search', position: 0 })
+    const [delivery] = await insertDeliveries(t.db, { projectId: project.id, title: 'Search', createdBy: t.actor }).returning()
+    await t.db.insert(planDeliveries).values({ planId: plan!.id, parentId: delivery!.id, key: 'search', position: 0 })
     await t.db.insert(planTasks).values([
       { planId: plan!.id, key: 'index', position: 0, change: 'added' },
       { planId: plan!.id, key: 'ui', position: 1, change: 'unchanged' },
@@ -85,7 +86,7 @@ describe('plan threads in the inbox', () => {
     expect(mine.map(i => i.at)).toEqual([at(10), at(15), at(20), at(30)].map(d => d.toISOString()))
     expect(mine.find(i => i.id === approval.id)).toMatchObject({ type: 'plan_thread', sessionId: approval.id, status: 'needs_approval', planId: plan!.id, unread: false, taskId: null, preview: 'Plan v2', sender: { role: 'pm' }, failure: null })
     expect(mine.find(i => i.id === question.id)).toMatchObject({ type: 'plan_thread', status: 'question', planId: null, question: { text: 'Magic links too?', recommendation: 'Email only', options: ['Email only', 'Include magic links'] }, plan: null, failure: null })
-    expect(mine.find(i => i.id === approval.id)).toMatchObject({ question: null, plan: { id: plan!.id, version: 2, title: 'Search', summary: 'Find tasks quickly', epicCount: 1, taskCount: 2 } })
+    expect(mine.find(i => i.id === approval.id)).toMatchObject({ question: null, plan: { id: plan!.id, version: 2, title: 'Search', summary: 'Find tasks quickly', deliveryCount: 1, taskCount: 2 } })
     expect(mine.some(i => i.id === unread.id)).toBe(false)
     expect(mine.filter(i => i.type === 'plan_thread').every(i => !('body' in i))).toBe(true)
     expect(before.count).toBe(before.needsYou.length)

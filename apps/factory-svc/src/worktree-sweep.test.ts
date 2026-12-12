@@ -5,8 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTestApp, type TestApp } from './test-app.ts'
 import { FakeRunner } from './fake-runner.ts'
 import { PM_WORKTREE_TTL } from './worktree-sweep.ts'
+import { insertDeliveries } from './test-deliveries.ts'
 
-const { auditLog, comments, epics, conversations, tasks } = schema
+const { auditLog, comments, conversations, tasks } = schema
 
 type SweepJob = Extract<Extract<ServerMessage, { type: 'job.request' }>['job'], { kind: 'sweep_worktrees' }>
 
@@ -80,12 +81,12 @@ describe('worktree sweep', () => {
     expect([...job.keepTaskIds].sort()).toEqual([...open].sort())
   })
 
-  it('keeps every epic until its PR has merged', async () => {
-    const [open] = await t.db.insert(epics).values({ projectId: project.id, title: 'Open', createdBy: { kind: 'system', component: 'server' } }).returning()
-    await t.db.insert(epics).values({ projectId: project.id, title: 'Merged', mergeCommitSha: 'abc', createdBy: { kind: 'system', component: 'server' } })
+  it('keeps every delivery until its PR has merged', async () => {
+    const [open] = await insertDeliveries(t.db, { projectId: project.id, title: 'Open', createdBy: { kind: 'system', component: 'server' } }).returning()
+    await insertDeliveries(t.db, { projectId: project.id, title: 'Merged', mergeCommitSha: 'abc', createdBy: { kind: 'system', component: 'server' } })
 
     const job = await sweepJob(await connect())
-    expect(job.keepEpicIds).toEqual([open!.id])
+    expect(job.keepParentIds).toEqual([open!.id])
   })
 
   // Factory's PM checkouts are history since Reins runs Juno's turns (D36):

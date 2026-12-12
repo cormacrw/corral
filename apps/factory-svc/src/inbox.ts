@@ -1,8 +1,8 @@
-import type { AuditAction, AuditDetails, EpicActivityItem, InboxArtifact, InboxSince, ReleaseNotesItem, RunnerInfo, RunnerUpdateItem, TransitionEventName } from '@corral/contracts'
+import type { AuditAction, AuditDetails, DeliveryActivityItem, InboxArtifact, InboxSince, ReleaseNotesItem, RunnerInfo, RunnerUpdateItem, TransitionEventName } from '@corral/contracts'
 import { runnerItemId, runnerUpdateProblem } from '@corral/contracts/client'
 import { readAudit, type AuditView } from './audit.ts'
-import { epicEventText } from './epics.ts'
-import { epicInboxItems } from './inbox-epics.ts'
+import { deliveryEventText } from './deliveries.ts'
+import { deliveryInboxItems } from './inbox-deliveries.ts'
 import { fileArtifacts, isNew, workNotes } from './inbox-changes.ts'
 import type { ActionableInboxItem, Comment, Evidence, Inbox, InboxItem, InboxReadInput, TaskInboxItem, TaskInboxItemType } from '@corral/contracts'
 import { arrivalKey, storedMessages, withMessages, type PreparedItem } from './inbox-message.ts'
@@ -20,7 +20,7 @@ import { listEvidenceFor } from './runs.ts'
 import { idleStop, idleStopFilter, REPETITION_REASON, stopOf } from './retry-recovery.ts'
 import { listCommentsFor } from './comments.ts'
 
-const { agents, conversations, deployments, auditLog, inboxReads, projects, reviews, runs, tasks, epics } = schema
+const { agents, conversations, deployments, auditLog, inboxReads, projects, reviews, runs, tasks, deliveries } = schema
 
 // The most Activity and Resolved items listed
 const INBOX_LIMIT = 100
@@ -32,14 +32,14 @@ const RESOLVING_ACTIONS: readonly string[] = ['resolve', 'release_stop', 'human_
 const ACTIVITY_EVENTS: readonly string[] = ['pr_opened', 'pr_updated', 'pr_rebased', 'commit_submitted', 'integrated', 'findings_reported', 'design_submitted', 'changes_requested', 'merged', 'ci_failed', 'base_conflict', 'head_moved'] satisfies readonly TransitionEventName[]
 
 // The Inbox (D11, design/inbox.md): Needs you holds only decisions the human
-// owes (a task, an epic or a Plan session waiting on them), and Activity and
+// owes (a task, a delivery or a Plan session waiting on them), and Activity and
 // Resolved hold what's informational. Items are derived from tasks, Plan
 // sessions, the audit log, deployments and the runners connected now; only
 // their short conversational prose is stored.
 export async function loadInbox(db: Executor, runner: Pick<RunnerHub, 'status'>, reins: Pick<ReinsLink, 'triage'>): Promise<Inbox> {
-  const [taskItems, epicItems, pm, recent, reads, entries, rawEpicEntries, rawPmCalls] = await Promise.all([
+  const [taskItems, deliveryItems, pm, recent, reads, entries, rawDeliveryEntries, rawPmCalls] = await Promise.all([
     taskMessageItems(db, reins),
-    epicInboxItems(db),
+    deliveryInboxItems(db),
     findPmAgent(db),
     db.select({ deployment: deployments, project: projectColumns }).from(deployments)
       .innerJoin(projects, eq(projects.id, deployments.projectId))
@@ -56,7 +56,7 @@ export async function loadInbox(db: Executor, runner: Pick<RunnerHub, 'status'>,
       .orderBy(desc(auditLog.createdAt), desc(auditLog.id))
       .limit(INBOX_LIMIT * 3),
     db.select({ id: auditLog.id, actor: auditLog.actor, detail: auditLog.detail, createdAt: auditLog.createdAt }).from(auditLog)
-      .where(eq(auditLog.action, 'epic.pr')).orderBy(desc(auditLog.createdAt), desc(auditLog.id)).limit(INBOX_LIMIT),
+      .where(eq(auditLog.action, 'delivery.pr')).orderBy(desc(auditLog.createdAt), desc(auditLog.id)).limit(INBOX_LIMIT),
     // Read PM calls independently of tasks: deleting a Backlog task removes its
     // row, but its PM attribution and conversation must survive. Removing a
     // project clears the entry's project, so that join is a left join.
@@ -68,8 +68,8 @@ export async function loadInbox(db: Executor, runner: Pick<RunnerHub, 'status'>,
       .where(inArray(auditLog.action, [...PM_ACTIVITY]))
       .orderBy(desc(auditLog.createdAt), desc(auditLog.id)).limit(INBOX_LIMIT)
   ])
-  const epicIds = [...new Set(rawEpicEntries.flatMap((e) => {
-    const id = (e.detail as AuditDetails['epic.pr']).epicId
+  const parentIds = [...new Set(rawDeliveryEntries.flatMap((e) => {
+    const id = (e.detail as AuditDetails['delivery.pr']).parentId
     return typeof id === 'string' && isUuid(id) ? [id] : []
   }))]
   const pmSessionIds = [...new Set(rawPmCalls.flatMap(({ entry }) => {
@@ -80,12 +80,12 @@ export async function loadInbox(db: Executor, runner: Pick<RunnerHub, 'status'>,
     const id = (entry.detail as AuditDetails[typeof PM_ACTIVITY[number]]).targetId
     return typeof id === 'string' && isUuid(id) ? [id] : []
   }))]
-  const [epicRows, pmSessions, pmTasks] = await Promise.all([
-    epicIds.length > 0
+  const [deliveryRows, pmSessions, pmTasks] = await Promise.all([
+    parentIds.length > 0
       ? db.select({
-          epic: { id: epics.id, title: epics.title, prNumber: epics.prNumber },
+          delivery: { id: deliveries.id, title: deliveries.title, prNumber: deliveries.prNumber },
           project: { ...projectColumns, repository: projects.repository }
-        }).from(epics).innerJoin(projects, eq(projects.id, epics.projectId)).where(inArray(epics.id, epicIds))
+        }).from(deliveries).innerJoin(projects, eq(projects.id, deliveries.projectId)).where(inArray(deliveries.id, parentIds))
       : [],
     pmSessionIds.length > 0
       ? db.select({ id: conversations.id, projectId: conversations.projectId }).from(conversations).where(inArray(conversations.id, pmSessionIds))
@@ -94,11 +94,11 @@ export async function loadInbox(db: Executor, runner: Pick<RunnerHub, 'status'>,
       ? db.select({ id: tasks.id, projectId: tasks.projectId, number: tasks.number }).from(tasks).where(and(inArray(tasks.id, pmTargetIds), isNull(tasks.deletedAt)))
       : []
   ])
-  const epicById = new Map(epicRows.map(r => [r.epic.id, r]))
-  const epicEvents = rawEpicEntries.flatMap((entry) => {
-    const id = (entry.detail as AuditDetails['epic.pr']).epicId
-    const found = typeof id === 'string' ? epicById.get(id) : undefined
-    return found ? [{ entry, epic: found.epic, project: found.project }] : []
+  const deliveryById = new Map(deliveryRows.map(r => [r.delivery.id, r]))
+  const deliveryEvents = rawDeliveryEntries.flatMap((entry) => {
+    const id = (entry.detail as AuditDetails['delivery.pr']).parentId
+    const found = typeof id === 'string' ? deliveryById.get(id) : undefined
+    return found ? [{ entry, delivery: found.delivery, project: found.project }] : []
   })
   const sessionById = new Map(pmSessions.map(s => [s.id, s]))
   const pmTaskById = new Map(pmTasks.map(t => [t.id, t]))
@@ -111,9 +111,9 @@ export async function loadInbox(db: Executor, runner: Pick<RunnerHub, 'status'>,
     resolution: d.dismissedAt ? 'You dismissed these release notes' : null
   }))
   // One list, newest first by when each item began waiting (D11)
-  const needsYou = ([...taskItems, ...epicItems, ...runnerUpdateItems(runner.status().runners)] as ActionableInboxItem[]).sort((a, b) => b.at.localeCompare(a.at))
+  const needsYou = ([...taskItems, ...deliveryItems, ...runnerUpdateItems(runner.status().runners)] as ActionableInboxItem[]).sort((a, b) => b.at.localeCompare(a.at))
 
-  const senderOf = await actorSenders(db, [...entries, ...epicEvents].map(r => r.entry.actor))
+  const senderOf = await actorSenders(db, [...entries, ...deliveryEvents].map(r => r.entry.actor))
 
   // Undismissed release notes are informational: Activity, until dismissed
   const activity: Inbox['activity'] = releases.filter(d => !d.resolution)
@@ -132,10 +132,10 @@ export async function loadInbox(db: Executor, runner: Pick<RunnerHub, 'status'>,
     }
     if (activity.length >= INBOX_LIMIT + releases.length && resolved.length >= INBOX_LIMIT) break
   }
-  for (const { entry, epic, project } of epicEvents) {
+  for (const { entry, delivery, project } of deliveryEvents) {
     const detail = readAudit(entry.detail)
-    const body = epicEventText(detail)
-    const item: EpicActivityItem = { id: `epic-${entry.id}`, type: 'epic_activity', event: detail.event ?? '', epicId: epic.id, project: projectTag(project), taskId: null, taskRef: null, subject: epic.title, preview: body, body, sender: senderOf(entry.actor), at: entry.createdAt.toISOString(), prUrl: epic.prNumber ? pullRequestUrl(project.repository, epic.prNumber) : null, resolution: entry.actor.kind === 'human' ? body : null, unread: entry.actor.kind !== 'human' }
+    const body = deliveryEventText(detail)
+    const item: DeliveryActivityItem = { id: `delivery-${entry.id}`, type: 'delivery_activity', event: detail.event ?? '', parentId: delivery.id, project: projectTag(project), taskId: null, taskRef: null, subject: delivery.title, preview: body, body, sender: senderOf(entry.actor), at: entry.createdAt.toISOString(), prUrl: delivery.prNumber ? pullRequestUrl(project.repository, delivery.prNumber) : null, resolution: entry.actor.kind === 'human' ? body : null, unread: entry.actor.kind !== 'human' }
     if (entry.actor.kind === 'human') resolved.push(item)
     else activity.push(item)
   }
@@ -431,7 +431,7 @@ function activityText(action: string, event: string | null, detail: AuditView, p
   if (action === 'rebase.verified') return `Verified the rebase of ${pr} without review`
   const commit = prNumber ? pr : 'the commit'
   if (action === 'review.recorded') {
-    // A spike's findings (D19), a design (D20) and an epic task's commit (D27) are reviewed without a PR
+    // A spike's findings (D19), a design (D20) and a delivery task's commit (D27) are reviewed without a PR
     const reviewed = !prNumber && type === 'design' ? 'the design' : !prNumber && type === 'spike' ? 'the findings' : commit
     return detail.verdict === 'approved' ? `Approved ${reviewed} (${String(detail.met)} of ${String(detail.of)} criteria met)` : `Requested changes on ${reviewed} (${String(detail.met)} of ${String(detail.of)} criteria met)`
   }

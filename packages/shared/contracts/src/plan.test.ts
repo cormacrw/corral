@@ -14,7 +14,7 @@ describe('proposed plan boundary', () => {
 
   it('retains revision semantics and normalizes design refs', () => {
     const result = parse({ title: 'Plan', parents: [{ key: 'e', title: 'Parent' }], tasks: [{ ...task, ref: ' cor-4 ', parent: '', design: { taskRef: ' cor-8 ', version: 2 } }] })
-    expect(result.epics[0]!.dependsOn).toBeUndefined()
-    expect(result.tasks[0]).toMatchObject({ ref: 'COR-4', epic: undefined, design: { taskRef: 'COR-8', version: 2, screens: [] } })
+    expect(result.deliveries[0]!.dependsOn).toBeUndefined()
+    expect(result.tasks[0]).toMatchObject({ ref: 'COR-4', delivery: undefined, design: { taskRef: 'COR-8', version: 2, screens: [] } })
   })
 })

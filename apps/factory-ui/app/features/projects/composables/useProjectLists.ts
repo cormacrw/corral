@@ -1,25 +1,25 @@
 import { useQueries, useQuery } from '@tanstack/vue-query'
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
-import type { Epic, Project, Task } from '@corral/contracts'
+import type { Delivery, Project, Task } from '@corral/contracts'
 import { tasksQuery } from '#layers/factory/app/queries/tasks'
-import { epicsQuery } from '#layers/factory/app/queries/epics'
+import { deliveriesQuery } from '#layers/factory/app/queries/deliveries'
 
 // Pages and the shell observe the same per-project entries. Cached data stays
 // visible during refetches and events write into these entries immediately.
 export function useProjectLists(slug: MaybeRefOrGetter<string>) {
   const tasks = useQuery(computed(() => ({ ...tasksQuery(toValue(slug)), enabled: Boolean(toValue(slug)) })))
-  const epics = useQuery(computed(() => ({ ...epicsQuery(toValue(slug)), enabled: Boolean(toValue(slug)) })))
+  const deliveries = useQuery(computed(() => ({ ...deliveriesQuery(toValue(slug)), enabled: Boolean(toValue(slug)) })))
   return {
     // A parent has no work of its own, so the lists of work leave it out (D31)
     tasks: computed(() => (tasks.data.value ?? []).filter(t => t.status !== 'parent')),
     parents: computed(() => (tasks.data.value ?? []).filter(t => t.status === 'parent')),
-    epics: computed(() => epics.data.value ?? []),
-    loading: computed(() => Boolean(toValue(slug)) && (tasks.isPending.value || epics.isPending.value)),
+    deliveries: computed(() => deliveries.data.value ?? []),
+    loading: computed(() => Boolean(toValue(slug)) && (tasks.isPending.value || deliveries.isPending.value)),
     // A failed refresh must not replace cached content, including in Overview.
     // Cold-load failures still surface so an unavailable list isn't shown empty.
     error: computed(() => (tasks.isLoadingError.value ? tasks.error.value?.message : null)
-      ?? (epics.isLoadingError.value ? epics.error.value?.message : null) ?? null),
-    refetch: () => Promise.all([tasks.refetch(), epics.refetch()])
+      ?? (deliveries.isLoadingError.value ? deliveries.error.value?.message : null) ?? null),
+    refetch: () => Promise.all([tasks.refetch(), deliveries.refetch()])
   }
 }
 
@@ -30,14 +30,14 @@ export function useAllProjectLists(projects: MaybeRefOrGetter<Project[]>) {
   const tasks = useQueries({ queries: computed(() => toValue(projects).map(p => ({
     ...tasksQuery(p.slug), select: (list: Task[]) => ({ projectId: p.id, list })
   }))), shallow: true })
-  const epics = useQueries({ queries: computed(() => toValue(projects).map(p => ({
-    ...epicsQuery(p.slug), select: (list: Epic[]) => ({ projectId: p.id, list })
+  const deliveries = useQueries({ queries: computed(() => toValue(projects).map(p => ({
+    ...deliveriesQuery(p.slug), select: (list: Delivery[]) => ({ projectId: p.id, list })
   }))), shallow: true })
   return {
     tasks: computed(() => withoutParents(projectMap(toValue(projects), tasks.value))),
     // Parents too, for finding one by ref or title
     searchable: computed(() => projectMap(toValue(projects), tasks.value)),
-    epics: computed(() => projectMap(toValue(projects), epics.value)),
+    deliveries: computed(() => projectMap(toValue(projects), deliveries.value)),
     pending: computed(() => Object.fromEntries(toValue(projects).map((p, i) => [p.id, tasks.value[i]?.isPending ?? true])))
   }
 }

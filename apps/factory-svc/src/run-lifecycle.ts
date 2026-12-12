@@ -1,4 +1,4 @@
-import { ACTIVE_RUN_STATES, SERVER_ACTOR, type EpicFixKind, type RebaseReview, type RunOutcome } from '@corral/core'
+import { ACTIVE_RUN_STATES, SERVER_ACTOR, type DeliveryFixKind, type RebaseReview, type RunOutcome } from '@corral/core'
 import { schema, type Executor } from '@corral/db'
 import { and, eq, inArray, type SQL } from 'drizzle-orm'
 import { appendAudit, auditEvent } from './audit.ts'
@@ -9,7 +9,7 @@ const { runs, tasks } = schema
 // other combinations; the outcome a role may report is checked there too.
 export type RunEnd =
   // An outcome the agent reported
-  | { state: 'completed', outcome: Exclude<RunOutcome, 'failed' | 'rate_limited'>, summary: string, headSha?: string | undefined, review?: RebaseReview | undefined, conflictedFiles?: string[] | undefined, behaviourChanged?: boolean | undefined, fixKind?: EpicFixKind | undefined, reReviewed?: boolean | undefined }
+  | { state: 'completed', outcome: Exclude<RunOutcome, 'failed' | 'rate_limited'>, summary: string, headSha?: string | undefined, review?: RebaseReview | undefined, conflictedFiles?: string[] | undefined, behaviourChanged?: boolean | undefined, fixKind?: DeliveryFixKind | undefined, reReviewed?: boolean | undefined }
   // D3: a pause, not a failure
   | { state: 'completed', outcome: 'rate_limited', summary: string, rateLimitResetAt: Date }
   // A PM turn has no outcome to report: its summary is its reply, if any
@@ -51,7 +51,7 @@ export async function endRunIn(tx: Executor, run: EndingRun, end: RunEnd, endedA
   return ended !== undefined
 }
 
-// Ends every active run `where` picks, e.g. all runs on an epic whose PR
+// Ends every active run `where` picks, e.g. all runs on a delivery whose PR
 // changed under them. The ids of the runs it ended.
 export async function endActiveRuns(tx: Executor, where: SQL, end: RunEnd, endedAt: Date): Promise<string[]> {
   const live = await tx.select({ id: runs.id, number: runs.number, projectId: runs.projectId, taskId: runs.taskId }).from(runs)

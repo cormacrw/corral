@@ -8,6 +8,7 @@ import { flowMetrics } from './flow-metrics.ts'
 import { ciFixesInARow } from './task-base.ts'
 import { createTestApp, type TestApp } from './test-app.ts'
 import { FakeRunner } from './fake-runner.ts'
+import { insertDeliveries } from './test-deliveries.ts'
 
 // What the developer reports decides whether a round is reviewed again (D29)
 let t: TestApp
@@ -32,7 +33,7 @@ beforeEach(async () => {
   priorTaskIds = new Set((await t.db.select({ id: schema.tasks.id }).from(schema.tasks)).map(t => t.id))
 })
 afterEach(async () => {
-  if (!process.env.CORRAL_EPIC_EVIDENCE_DIR) return
+  if (!process.env.CORRAL_DELIVERY_EVIDENCE_DIR) return
   const fresh = (await t.db.select().from(schema.tasks)).filter(t => !priorTaskIds.has(t.id) && t.projectId === project.id)
   const responses = []
   for (const task of fresh) {
@@ -41,7 +42,7 @@ afterEach(async () => {
       responses.push({ method: 'GET', path, status: response.status, body: await response.json() })
     }
   }
-  if (responses.length) await writeFile(join(process.env.CORRAL_EPIC_EVIDENCE_DIR, `task-${expect.getState().currentTestName!.replace(/[^a-z0-9]+/gi, '-').slice(-140)}.json`), JSON.stringify({ scenario: expect.getState().currentTestName, transport: 'HTTP on isolated server; fixture GitHub PRs and checks', responses }, null, 2))
+  if (responses.length) await writeFile(join(process.env.CORRAL_DELIVERY_EVIDENCE_DIR, `task-${expect.getState().currentTestName!.replace(/[^a-z0-9]+/gi, '-').slice(-140)}.json`), JSON.stringify({ scenario: expect.getState().currentTestName, transport: 'HTTP on isolated server; fixture GitHub PRs and checks', responses }, null, 2))
 })
 
 const taskRow = async (id: string) => (await t.db.select().from(schema.tasks).where(eq(schema.tasks.id, id)))[0]!
@@ -104,10 +105,10 @@ describe('a round started by a CI failure', () => {
 
     await t.mergePass()
     expect((await taskRow(task.id)).status).toBe('ready_to_merge')
-    if (process.env.CORRAL_EPIC_EVIDENCE_DIR) {
+    if (process.env.CORRAL_DELIVERY_EVIDENCE_DIR) {
       const path = `/api/projects/${project.slug}/tasks/${task.number}`
       const response = await fetch(`${t.server!.url}${path}`)
-      await writeFile(join(process.env.CORRAL_EPIC_EVIDENCE_DIR, 'task-ci-awaits-new-head.json'), JSON.stringify({ method: 'GET', path, status: response.status, body: await response.json() }, null, 2))
+      await writeFile(join(process.env.CORRAL_DELIVERY_EVIDENCE_DIR, 'task-ci-awaits-new-head.json'), JSON.stringify({ method: 'GET', path, status: response.status, body: await response.json() }, null, 2))
     }
     t.github.setChecks(fixed, [{ name: 'lint', conclusion: 'success', url: null }])
     await t.mergePass()
@@ -272,30 +273,30 @@ describe('the CI excerpt', () => {
 })
 
 describe('rework metrics', () => {
-  it('counts fixes, reviews per epic and tokens over the window', async () => {
+  it('counts fixes, reviews per delivery and tokens over the window', async () => {
     const p = await t.createProject()
     const [dev] = await t.db.select().from(schema.agents).where(eq(schema.agents.role, 'developer'))
     const [reviewer] = await t.db.select().from(schema.agents).where(eq(schema.agents.role, 'reviewer'))
-    const [epic] = await t.db.insert(schema.epics).values({ projectId: p.id, title: 'E', createdBy: t.actor }).returning()
+    const [delivery] = await insertDeliveries(t.db, { projectId: p.id, title: 'E', createdBy: t.actor }).returning()
     const task = await t.createTask(p.slug, {})
     const now = new Date()
     const ended = { state: 'completed' as const, endedAt: now, projectId: p.id }
     await t.db.insert(schema.runs).values([
       { ...ended, agentId: dev!.id, role: 'developer', taskId: task.id, outcome: 'pr_opened', sessionStart: 'fresh', inputTokens: 100, cacheWriteTokens: 1_000_000, cacheReadTokens: 0, outputTokens: 10 },
       { ...ended, agentId: dev!.id, role: 'developer', taskId: task.id, sessionStart: 'resumed_warm', outcome: 'pr_updated', fixKind: 'ci', behaviourChanged: false, reReviewed: false, inputTokens: 20, outputTokens: 5 },
-      { ...ended, agentId: dev!.id, role: 'developer', epicId: epic!.id, outcome: 'pr_updated', fixKind: 'review', behaviourChanged: true, reReviewed: true, inputTokens: 30, outputTokens: 5 },
-      { ...ended, agentId: reviewer!.id, role: 'reviewer', epicId: epic!.id, outcome: 'approved' },
-      { ...ended, agentId: reviewer!.id, role: 'reviewer', epicId: epic!.id, outcome: 'changes_requested' },
-      { ...ended, agentId: dev!.id, role: 'developer', epicId: epic!.id, outcome: 'pr_updated', fixKind: 'ci', reReviewed: false, endedAt: new Date(now.getTime() - 40 * 86_400_000) }
+      { ...ended, agentId: dev!.id, role: 'developer', parentId: delivery!.id, outcome: 'pr_updated', fixKind: 'review', behaviourChanged: true, reReviewed: true, inputTokens: 30, outputTokens: 5 },
+      { ...ended, agentId: reviewer!.id, role: 'reviewer', parentId: delivery!.id, outcome: 'approved' },
+      { ...ended, agentId: reviewer!.id, role: 'reviewer', parentId: delivery!.id, outcome: 'changes_requested' },
+      { ...ended, agentId: dev!.id, role: 'developer', parentId: delivery!.id, outcome: 'pr_updated', fixKind: 'ci', reReviewed: false, endedAt: new Date(now.getTime() - 40 * 86_400_000) }
     ])
     const metrics = await flowMetrics(t.db, p, '30d', new Date(now.getTime() + 1000))
-    expect(metrics.fixes).toEqual({ reReviewed: 1, skippedReview: 1, epicDeveloperRuns: 1 })
-    expect(metrics.epicReviews).toEqual({ reviews: 2, epics: 1, perEpic: 2 })
+    expect(metrics.fixes).toEqual({ reReviewed: 1, skippedReview: 1, deliveryDeveloperRuns: 1 })
+    expect(metrics.deliveryReviews).toEqual({ reviews: 2, deliveries: 1, perDelivery: 2 })
     expect(metrics.tokens).toEqual({ firstBuild: 1_000_110, followUp: 60 })
     expect(metrics.sessions).toEqual([
       { round: 'revision', sessionStart: 'resumed_warm', runs: 1, inputTokens: 20, cacheWriteTokens: 0, cacheReadTokens: 0, outputTokens: 5, costedRuns: 0, weightedCost: 0 },
       { round: 'other', sessionStart: 'fresh', runs: 1, inputTokens: 100, cacheWriteTokens: 1_000_000, cacheReadTokens: 0, outputTokens: 10, costedRuns: 1, weightedCost: 8.0002 }
     ])
-    expect((await flowMetrics(t.db, p, '90d', new Date(now.getTime() + 1000))).fixes.epicDeveloperRuns).toBe(2)
+    expect((await flowMetrics(t.db, p, '90d', new Date(now.getTime() + 1000))).fixes.deliveryDeveloperRuns).toBe(2)
   })
 })

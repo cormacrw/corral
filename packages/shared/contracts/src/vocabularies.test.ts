@@ -12,12 +12,12 @@ describe('shared vocabularies', () => {
     })
     try {
       const { reviewVerdict } = await import('./tasks.ts')
-      const { epicReviewReportSchema, outcomeReportSchema, rebaseReviewReportSchema, reportOutcomeInput } = await import('./outcome-report.ts')
+      const { deliveryReviewReportSchema, outcomeReportSchema, rebaseReviewReportSchema, reportOutcomeInput } = await import('./outcome-report.ts')
       const outcome = 'probe_verdict'
 
       expect(reviewVerdict.safeParse(outcome).success).toBe(true)
       expect(reportOutcomeInput.safeParse({ outcome, summary }).success).toBe(true)
-      expect(epicReviewReportSchema.safeParse({ outcome, summary }).success).toBe(true)
+      expect(deliveryReviewReportSchema.safeParse({ outcome, summary }).success).toBe(true)
 
       for (const schema of [outcomeReportSchema, rebaseReviewReportSchema]) {
         expect(schema.safeParse({ outcome, summary, criteria }).success).toBe(true)

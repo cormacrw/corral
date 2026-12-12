@@ -28,8 +28,8 @@ import { recordDeployment, updateDeploymentInbox, type ReleaseNotes } from './de
 import { flowMetrics, workspaceFlow } from './flow-metrics.ts'
 import { DESIGN_BUNDLE_HEADERS, listDesignVersions, readDesignFile, readDesignScreenshot } from './designs.ts'
 import { checkAvatar, getProfile, readAvatar } from './avatars.ts'
-import { getEpicReview } from './epic-review.ts'
-import { epicHistory, getEpic, listEpicHistory, listEpics } from './epics.ts'
+import { getDeliveryReview } from './delivery-review.ts'
+import { deliveryHistory, getDelivery, listDeliveryHistory, listDeliveries } from './deliveries.ts'
 import type { EventBus } from './events.ts'
 import { loadInbox, markInboxRead } from './inbox.ts'
 import type { GitHubClient } from './github.ts'
@@ -244,20 +244,20 @@ export function createApp({ db, events, actor, runner, orchestrator, github, blo
       }
       await orchestrator.human.deleteProject(project.id, actor)
     },
-    'GET /projects/:slug/epics': async ({ params }) => listEpics(db, await findProjectBySlug(db, params.slug)),
+    'GET /projects/:slug/deliveries': async ({ params }) => listDeliveries(db, await findProjectBySlug(db, params.slug)),
     'GET /projects/:slug/drafts': async ({ params }) => orchestrator.proposals.listDrafts((await findProjectBySlug(db, params.slug)).id),
 
-    'POST /epics/:id/review': ({ params, body }) => orchestrator.epicPrs.humanAction(params.id, body, actor),
-    'POST /epics/:id/sync/retry': ({ params }) => orchestrator.epicPrs.retrySync(params.id, actor),
-    'GET /epics/:id/activity': ({ params }) => listEpicHistory(db, params.id),
-    'GET /epics/:id/review': ({ params }) => getEpicReview(db, github, params.id),
-    'GET /epics/:id': ({ params }) => getEpic(db, params.id),
-    'GET /epics/:id/history': async ({ params }) => epicHistory(db, (await getEpic(db, params.id)).id),
-    'PUT /epics/:id/dependencies': async ({ params, body }) => {
-      const updated = await orchestrator.commands.setEpicDependencies(params.id, body.dependsOn, actor)
+    'POST /deliveries/:id/review': ({ params, body }) => orchestrator.deliveryPrs.humanAction(params.id, body, actor),
+    'POST /deliveries/:id/sync/retry': ({ params }) => orchestrator.deliveryPrs.retrySync(params.id, actor),
+    'GET /deliveries/:id/activity': ({ params }) => listDeliveryHistory(db, params.id),
+    'GET /deliveries/:id/review': ({ params }) => getDeliveryReview(db, github, params.id),
+    'GET /deliveries/:id': ({ params }) => getDelivery(db, params.id),
+    'GET /deliveries/:id/history': async ({ params }) => deliveryHistory(db, (await getDelivery(db, params.id)).id),
+    'PUT /deliveries/:id/dependencies': async ({ params, body }) => {
+      const updated = await orchestrator.commands.setDeliveryDependencies(params.id, body.dependsOn, actor)
       return updated.find(e => e.id === params.id)!
     },
-    'PATCH /epics/:id': ({ params, body }) => orchestrator.commands.patchEpic(params.id, body, actor),
+    'PATCH /deliveries/:id': ({ params, body }) => orchestrator.commands.patchDelivery(params.id, body, actor),
 
     'GET /projects/:slug/tasks': async ({ params, query }) => listTasks(db, await findProjectBySlug(db, params.slug), query.view),
     'GET /projects/:slug/pull-requests': async ({ params }) => listPullRequests(db, orchestrator.merges, await findProjectBySlug(db, params.slug)),

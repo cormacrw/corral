@@ -31,7 +31,7 @@ export const RUN_OUTCOMES = [
   'pr_opened',
   'pr_updated',
   'pr_rebased',
-  // An epic task's developer: a commit on its own branch, with no task PR (D27)
+  // A delivery task's developer: a commit on its own branch, with no task PR (D27)
   'commit_submitted',
   // A spike's developer: findings instead of a PR (D19)
   'findings_reported',
@@ -75,9 +75,9 @@ export function authorRoleFor(type: TaskType): AuthoringRole {
   return type === 'design' ? 'designer' : 'developer'
 }
 
-// Roles that can run on an epic with no task: its integration review and its
+// Roles that can run on a delivery with no task: its integration review and its
 // fix rounds (D27, D29)
-export const EPIC_RUN_ROLES = ['reviewer', 'developer'] as const satisfies readonly AgentRole[]
+export const DELIVERY_RUN_ROLES = ['reviewer', 'developer'] as const satisfies readonly AgentRole[]
 
 // Roles whose live runs take a human's messages; the PM talks in its Plan thread
 export const ROLES_TAKING_MESSAGES = ['developer', 'designer', 'reviewer'] as const satisfies readonly AgentRole[]

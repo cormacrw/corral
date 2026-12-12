@@ -13,7 +13,7 @@ vi.stubGlobal('useTaskFlyout', () => ({ open: openFlyout }))
 
 // Opens when its trigger is clicked, as the real popover does
 const Popover = { props: ['open'], emits: ['update:open'], template: '<div :data-open="open"><span @click.capture="$emit(\'update:open\', !open)"><slot /></span><slot name="content" /></div>' }
-const task = (number: number, overrides: Partial<Task>) => ({ id: `t-${number}`, ref: `COR-${number}`, title: 'Blocker', type: 'task', dependsOn: [], waitingOnEpics: [], ...overrides }) as Task
+const task = (number: number, overrides: Partial<Task>) => ({ id: `t-${number}`, ref: `COR-${number}`, title: 'Blocker', type: 'task', dependsOn: [], waitingOnDeliveries: [], ...overrides }) as Task
 
 describe('TaskCardBlockers', () => {
   it('does not reopen by itself when a task gets a new blocker', async () => {

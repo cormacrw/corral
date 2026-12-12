@@ -1,6 +1,6 @@
 import type { Agent, GlobalStatus, Run } from './agents.ts'
 import type { Deployment } from './deployments.ts'
-import type { Epic } from './epics.ts'
+import type { Delivery } from './deliveries.ts'
 import type { DraftSession, Plan, PlanMessage, PlanSession } from './plans.ts'
 import type { Profile } from './profile.ts'
 import type { Project } from './projects.ts'
@@ -36,7 +36,7 @@ export type ServerEvent =
   | { type: 'plan.updated', plan: Plan }
   // A project's Drafts changed by plan: proposed, approved or discarded
   | { type: 'plan.drafts', projectId: string, sessions: DraftSession[] }
-  | { type: 'epic.updated', epic: Epic }
+  | { type: 'delivery.updated', delivery: Delivery }
   | { type: 'profile.updated', profile: Profile }
   // A deployment's release notes were written. markedRead: only its read time changed
   | { type: 'deployment.updated', deployment: Deployment, markedRead?: true }

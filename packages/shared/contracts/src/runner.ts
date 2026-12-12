@@ -34,7 +34,7 @@ export type SetupJob = z.infer<typeof setupJobSchema>
 export type SetupJobResult = z.infer<typeof setupJobResultSchema>
 
 // What a developer run should check locally: `targeted` when required CI covers
-// the full gates, `none` for an epic rebase, and absent for the full check. The
+// the full gates, `none` for a delivery rebase, and absent for the full check. The
 // runner hands it to the agent's process as CORRAL_CHECK_SCOPE.
 const CHECK_SCOPES = ['targeted', 'none'] as const
 export type CheckScope = (typeof CHECK_SCOPES)[number]
@@ -55,7 +55,7 @@ const taskJobContext = {
   integrationProtocol: z.number().int().nonnegative().optional(),
   baseBranch: z.string().optional(), taskId: z.string().min(1), taskRef: z.string().min(1),
   // Older servers omit taskType and designPinned; preserve absence.
-  epicId: z.string().optional(), taskType: z.enum(TASK_TYPES).nullish(),
+  parentId: z.string().optional(), taskType: z.enum(TASK_TYPES).nullish(),
   designPinned: z.boolean().optional(), branch: z.string().nullable(),
   headSha: z.string().nullable(), planSessionId: z.null(),
   // Developer runs after a stopped one: the WIP commit it pushed, which the
@@ -68,32 +68,32 @@ export type { AppToolSpec } from '@corral/stable-protocol/agent'
 const pmRunJobSchema = z.object({
   ...runJobCommon, projectId: z.string().nullable(), role: z.literal('pm'), planSessionId: z.string().min(1),
   taskId: z.null(), taskRef: z.null(), branch: z.null(), headSha: z.null(),
-  baseBranch: z.never().optional(), epicId: z.never().optional(),
+  baseBranch: z.never().optional(), parentId: z.never().optional(),
   taskType: z.null().optional(), designPinned: z.never().optional(), continueFrom: z.never().optional()
 })
 const developerRunJobSchema = z.object({ ...runJobCommon, ...taskJobContext, role: z.literal('developer') })
 const reviewerRunJobSchema = z.object({ ...runJobCommon, ...taskJobContext, role: z.literal('reviewer') })
 // D20 designers have their own role and only ever author design tasks.
 const designerRunJobSchema = z.object({ ...runJobCommon, ...taskJobContext, role: z.literal('designer'), taskType: z.literal('design') })
-// D23 integration reviews target an epic rather than pretending it is a task.
-const epicReviewerRunJobSchema = z.object({
+// D23 integration reviews target a delivery rather than pretending it is a task.
+const deliveryReviewerRunJobSchema = z.object({
   ...runJobCommon, role: z.literal('reviewer'), taskId: z.null(), taskRef: z.null(),
-  epicId: z.string().min(1), branch: z.string().min(1), headSha: z.string().min(1),
+  parentId: z.string().min(1), branch: z.string().min(1), headSha: z.string().min(1),
   baseBranch: z.string().optional(), planSessionId: z.null(),
   taskType: z.never().optional(), designPinned: z.never().optional(), continueFrom: z.never().optional()
 })
-// D29 a developer keeping an epic PR healthy works on a candidate branch of the
-// operation that holds the epic's writer lock, with no task.
-const epicDeveloperRunJobSchema = z.object({
+// D29 a developer keeping a delivery PR healthy works on a candidate branch of the
+// operation that holds the delivery's writer lock, with no task.
+const deliveryDeveloperRunJobSchema = z.object({
   ...runJobCommon, role: z.literal('developer'), taskId: z.null(), taskRef: z.null(),
-  epicId: z.string().min(1), branch: z.string().min(1), headSha: z.string().min(1),
+  parentId: z.string().min(1), branch: z.string().min(1), headSha: z.string().min(1),
   baseBranch: z.string().optional(), planSessionId: z.null(),
   taskType: z.never().optional(), designPinned: z.never().optional(), continueFrom: z.string().nullish(),
   checkScope: z.enum(CHECK_SCOPES).nullish()
 })
 export const runJobSchema = z.union([
   z.discriminatedUnion('role', [pmRunJobSchema, developerRunJobSchema, designerRunJobSchema, reviewerRunJobSchema]),
-  epicReviewerRunJobSchema, epicDeveloperRunJobSchema
+  deliveryReviewerRunJobSchema, deliveryDeveloperRunJobSchema
 ])
 export type RunJob = z.infer<typeof runJobSchema>
 
@@ -133,42 +133,42 @@ const repoSummarySchema = z.object({
   canPush: z.boolean()
 })
 
-type CleanupJob = { kind: 'cleanup_worktrees', repository: string } & ({ taskId: string, epicId?: undefined } | { epicId: string, taskId?: undefined })
+type CleanupJob = { kind: 'cleanup_worktrees', repository: string } & ({ taskId: string, parentId?: undefined } | { parentId: string, taskId?: undefined })
 
 const setupJobSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('list_repos') }),
   z.object({ kind: z.literal('check_repo'), repository: z.string() }),
   z.object({ kind: z.literal('detect_clis') }),
   z.object({ kind: z.literal('github'), method: z.union([z.literal('GET'), z.literal('POST'), z.literal('PUT'), z.literal('PATCH'), z.literal('DELETE')]), path: z.string(), body: z.unknown().optional(), tailChars: z.number().int().positive().optional() }),
-  // An epic's checkouts by epicId. Servers before it sent taskId `epic-<id>`,
+  // A delivery's checkouts by parentId. Servers before it sent taskId `delivery-<id>`,
   // which names the same folders, so taskId alone still works (D25).
-  z.object({ kind: z.literal('cleanup_worktrees'), repository: z.string(), taskId: z.string().optional(), epicId: z.string().optional() })
+  z.object({ kind: z.literal('cleanup_worktrees'), repository: z.string(), taskId: z.string().optional(), parentId: z.string().optional() })
     .transform((job, ctx): CleanupJob => {
-      if (job.taskId !== undefined && job.epicId === undefined) return { kind: job.kind, repository: job.repository, taskId: job.taskId }
-      if (job.epicId !== undefined && job.taskId === undefined) return { kind: job.kind, repository: job.repository, epicId: job.epicId }
-      ctx.addIssue({ code: 'custom', message: 'Pass taskId or epicId' })
+      if (job.taskId !== undefined && job.parentId === undefined) return { kind: job.kind, repository: job.repository, taskId: job.taskId }
+      if (job.parentId !== undefined && job.taskId === undefined) return { kind: job.kind, repository: job.repository, parentId: job.parentId }
+      ctx.addIssue({ code: 'custom', message: 'Pass taskId or parentId' })
       return z.NEVER
     }),
   // PR-free integration (D27). Prepare builds one commit from a reviewed
-  // submission on top of the expected epic head, touching no shared ref; push
-  // advances the epic branch only if it's still at that head; inspect reads the
+  // submission on top of the expected delivery head, touching no shared ref; push
+  // advances the delivery branch only if it's still at that head; inspect reads the
   // remote. submissionId is written into the commit, so the remote itself says
   // whether a submission landed. candidateRef: where to publish the candidate
   // for CI, when the project has required checks.
   z.object({ kind: z.literal('integration_prepare'), repository: z.string(), targetBranch: z.string(), expectedTargetSha: z.string(), submissionId: z.string(), headSha: z.string(), baseSha: z.string(), message: z.string(), committedAt: z.string(), candidateRef: z.string().nullable() }),
   z.object({ kind: z.literal('integration_push'), repository: z.string(), targetBranch: z.string(), expectedTargetSha: z.string(), candidateSha: z.string() }),
   z.object({ kind: z.literal('integration_inspect'), repository: z.string(), targetBranch: z.string(), submissionId: z.string() }),
-  // Epic synchronization (D27). Prepare rebases the expected epic head onto a
+  // Delivery synchronization (D27). Prepare rebases the expected delivery head onto a
   // target commit without touching a shared ref. Push checks the candidate
-  // keeps the target's work, then advances the epic branch only if it's still
+  // keeps the target's work, then advances the delivery branch only if it's still
   // at the expected head.
-  z.object({ kind: z.literal('epic_rebase_prepare'), repository: z.string(), epicBranch: z.string(), expectedHeadSha: z.string(), ontoSha: z.string() }),
-  z.object({ kind: z.literal('epic_rebase_push'), repository: z.string(), epicBranch: z.string(), targetBranch: z.string(), expectedHeadSha: z.string(), ontoSha: z.string(), candidateSha: z.string(), reviewed: z.boolean().optional() }),
-  z.object({ kind: z.literal('epic_rebase_inspect'), repository: z.string(), targetBranch: z.string(), expectedHeadSha: z.string(), candidateSha: z.string() }),
+  z.object({ kind: z.literal('delivery_rebase_prepare'), repository: z.string(), deliveryBranch: z.string(), expectedHeadSha: z.string(), ontoSha: z.string() }),
+  z.object({ kind: z.literal('delivery_rebase_push'), repository: z.string(), deliveryBranch: z.string(), targetBranch: z.string(), expectedHeadSha: z.string(), ontoSha: z.string(), candidateSha: z.string(), reviewed: z.boolean().optional() }),
+  z.object({ kind: z.literal('delivery_rebase_inspect'), repository: z.string(), targetBranch: z.string(), expectedHeadSha: z.string(), candidateSha: z.string() }),
   // Remove every worktree outside this keep set, which covers all projects.
   // Developer worktrees with uncommitted work stay (PRD §7.4), and so does the
   // checkout of a PM turn running on the runner.
-  z.object({ kind: z.literal('sweep_worktrees'), keepTaskIds: z.array(z.string()), keepPlanSessionIds: z.array(z.string()), keepEpicIds: z.array(z.string()).optional() }),
+  z.object({ kind: z.literal('sweep_worktrees'), keepTaskIds: z.array(z.string()), keepPlanSessionIds: z.array(z.string()), keepParentIds: z.array(z.string()).optional() }),
   z.object({ kind: z.literal('session_title'), prompt: z.string() }),
   z.object({ kind: z.literal('inbox_message'), prompt: z.string() }),
   // A PR's guided review (COR-525): the small model's JSON steps, as text
@@ -188,10 +188,10 @@ const setupJobResultSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('integration_prepare'), status: z.enum(['prepared', 'integrated', 'moved', 'conflict', 'empty', 'failed']), targetSha: z.string(), commitSha: z.string().nullable(), files: z.array(z.string()), error: z.string().nullable().optional() }),
   z.object({ kind: z.literal('integration_push'), pushed: z.boolean(), error: z.string().nullable() }),
   z.object({ kind: z.literal('integration_inspect'), targetSha: z.string().nullable(), integratedSha: z.string().nullable() }),
-  z.object({ kind: z.literal('epic_rebase_prepare'), status: z.enum(['rebased', 'up_to_date', 'moved', 'conflict', 'failed']), commitSha: z.string().nullable(), files: z.array(z.string()), error: z.string().optional() }),
+  z.object({ kind: z.literal('delivery_rebase_prepare'), status: z.enum(['rebased', 'up_to_date', 'moved', 'conflict', 'failed']), commitSha: z.string().nullable(), files: z.array(z.string()), error: z.string().optional() }),
   // `rejected`: the candidate itself is wrong, and nothing was pushed
-  z.object({ kind: z.literal('epic_rebase_push'), pushed: z.boolean(), rejected: z.string().nullable(), error: z.string().nullable() }),
-  z.object({ kind: z.literal('epic_rebase_inspect'), targetFiles: z.array(z.object({ path: z.string(), diff: z.string(), truncated: z.boolean() })) }),
+  z.object({ kind: z.literal('delivery_rebase_push'), pushed: z.boolean(), rejected: z.string().nullable(), error: z.string().nullable() }),
+  z.object({ kind: z.literal('delivery_rebase_inspect'), targetFiles: z.array(z.object({ path: z.string(), diff: z.string(), truncated: z.boolean() })) }),
   // `kept` is only what stayed because it holds uncommitted changes
   z.object({ kind: z.literal('sweep_worktrees'), removed: z.array(z.string()), kept: z.array(z.string()) }),
   z.object({ kind: z.literal('session_title'), title: z.string() }),

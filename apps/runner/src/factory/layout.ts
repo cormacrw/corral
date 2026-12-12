@@ -8,7 +8,7 @@ import { join } from 'node:path'
 //   config.json                  the runner's id (identity.ts)
 //   repos/<owner>__<name>.git    one bare clone per repository
 //   worktrees/<taskId>[-review]  a task's developer and reviewer checkouts
-//   worktrees/epic-<epicId>[-review]
+//   worktrees/delivery-<parentId>[-review]
 //   worktrees/pm-<projectId>-<planSessionId>  a Plan session's checkout
 //   sessions/<planSessionId>     a global Plan session's folder (no checkout)
 //   scratch/<runId>              a run's scratch folder
@@ -24,12 +24,12 @@ export function worktreesDir(dataDir: string): string {
   return join(dataDir, 'worktrees')
 }
 
-// What a developer or reviewer worktree belongs to: its task, or the epic of
-// a run on an epic with no task (D29). Null for a job with neither.
-export function workspaceKey(job: { taskId: string } | { taskId?: null | undefined, epicId: string }): string
-export function workspaceKey(job: Pick<RunJob, 'taskId' | 'epicId'>): string | null
-export function workspaceKey(job: { taskId?: string | null | undefined, epicId?: string | null | undefined }): string | null {
-  return job.taskId ?? (job.epicId ? `epic-${job.epicId}` : null)
+// What a developer or reviewer worktree belongs to: its task, or the delivery of
+// a run on a delivery with no task (D29). Null for a job with neither.
+export function workspaceKey(job: { taskId: string } | { taskId?: null | undefined, parentId: string }): string
+export function workspaceKey(job: Pick<RunJob, 'taskId' | 'parentId'>): string | null
+export function workspaceKey(job: { taskId?: string | null | undefined, parentId?: string | null | undefined }): string | null {
+  return job.taskId ?? (job.parentId ? `delivery-${job.parentId}` : null)
 }
 
 // One per task for the developer, kept between revisions, and a separate one
@@ -46,25 +46,25 @@ export function pmWorktreePath(dataDir: string, projectId: string, planSessionId
 
 // Ids are database UUIDs, so anything else in these folders isn't ours
 const TASK_FOLDER = new RegExp(`^(${UUID_SOURCE})(-review)?$`)
-const EPIC_FOLDER = new RegExp(`^epic-(${UUID_SOURCE})(-review)?$`)
+const DELIVERY_FOLDER = new RegExp(`^delivery-(${UUID_SOURCE})(-review)?$`)
 const PM_FOLDER = new RegExp(`^pm-${UUID_SOURCE}-(${UUID_SOURCE})$`)
 
 export type WorktreeFolder =
   | { kind: 'task', taskId: string, review: boolean }
-  | { kind: 'epic', epicId: string, review: boolean }
+  | { kind: 'delivery', parentId: string, review: boolean }
   | { kind: 'pm', planSessionId: string }
 
 export function worktreeFolder(name: string): WorktreeFolder | null {
   const task = TASK_FOLDER.exec(name)
   if (task) return { kind: 'task', taskId: task[1]!, review: task[2] !== undefined }
-  const epic = EPIC_FOLDER.exec(name)
-  if (epic) return { kind: 'epic', epicId: epic[1]!, review: epic[2] !== undefined }
+  const delivery = DELIVERY_FOLDER.exec(name)
+  if (delivery) return { kind: 'delivery', parentId: delivery[1]!, review: delivery[2] !== undefined }
   const pm = PM_FOLDER.exec(name)
   return pm ? { kind: 'pm', planSessionId: pm[1]! } : null
 }
 
 // Review and PM checkouts are read-only by contract, so changes left in them are
-// discarded. A developer's uncommitted work stays (PRD §7.4), on a task or an epic.
+// discarded. A developer's uncommitted work stays (PRD §7.4), on a task or a delivery.
 export function discardsChanges(folder: WorktreeFolder): boolean {
   return folder.kind === 'pm' || folder.review
 }

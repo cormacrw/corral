@@ -3,7 +3,7 @@ import { schema, type Executor } from '@corral/db'
 import { and, desc, eq, inArray, lte, notInArray, sql, type SQL } from 'drizzle-orm'
 import { listAgents } from './runs.ts'
 
-const { epics, projects, runs, tasks } = schema
+const { deliveries, projects, runs, tasks } = schema
 
 // The tool's answer has to fit in one tool response, so runs are capped per
 // agent and long text is cut. Asking for one agent gets more of both.
@@ -28,12 +28,12 @@ async function agentRunsByAgent(db: Executor, agentIds: string[], where: SQL | u
     prefix: projects.prefix,
     taskNumber: tasks.number,
     taskTitle: tasks.title,
-    epicTitle: epics.title
+    deliveryTitle: deliveries.title
   }).from(ranked)
     .innerJoin(runs, eq(runs.id, ranked.id))
     .leftJoin(projects, eq(projects.id, runs.projectId))
     .leftJoin(tasks, eq(tasks.id, runs.taskId))
-    .leftJoin(epics, eq(epics.id, runs.epicId))
+    .leftJoin(deliveries, eq(deliveries.id, runs.parentId))
     .where(lte(ranked.rn, limit))
     .orderBy(...order)
   const byAgent = new Map<string, ReturnType<typeof formatRun>[]>()
@@ -45,13 +45,13 @@ async function agentRunsByAgent(db: Executor, agentIds: string[], where: SQL | u
   return byAgent
 }
 
-function formatRun({ run, projectName, prefix, taskNumber, taskTitle, epicTitle }: {
+function formatRun({ run, projectName, prefix, taskNumber, taskTitle, deliveryTitle }: {
   run: typeof runs.$inferSelect
   projectName: string | null
   prefix: string | null
   taskNumber: number | null
   taskTitle: string | null
-  epicTitle: string | null
+  deliveryTitle: string | null
 }, textLimit: number) {
   return {
     number: run.number,
@@ -59,7 +59,7 @@ function formatRun({ run, projectName, prefix, taskNumber, taskTitle, epicTitle 
     outcome: run.outcome,
     project: projectName ?? 'Global',
     task: taskNumber === null || prefix === null ? null : { ref: taskRef(prefix, taskNumber), title: taskTitle },
-    epic: run.epicId === null ? null : { id: run.epicId, title: epicTitle },
+    delivery: run.parentId === null ? null : { id: run.parentId, title: deliveryTitle },
     role: run.role,
     runner: run.runnerName,
     summary: run.summary && clip(run.summary, textLimit),

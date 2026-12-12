@@ -4,16 +4,16 @@ import { schema, type Executor } from '@corral/db'
 import { and, asc, eq, gt, isNull, max, notExists, sql } from 'drizzle-orm'
 import { auditText } from './audit.ts'
 
-const { auditLog, epics, reviews, tasks, taskSubmissions } = schema
+const { auditLog, deliveries, reviews, tasks, taskSubmissions } = schema
 
 type TaskFacts = Pick<typeof tasks.$inferSelect, 'prNumber' | 'branch' | 'type'>
-type EpicFacts = Pick<typeof epics.$inferSelect, 'reviewMode' | 'branch' | 'reviewState'>
+type DeliveryFacts = Pick<typeof deliveries.$inferSelect, 'reviewMode' | 'branch' | 'reviewState'>
 
-// D27's explicit rollout boundary. An epic whose PR merged is over: tasks added
+// D27's explicit rollout boundary. A delivery whose PR merged is over: tasks added
 // after it take a PR to the target branch (taskBase).
-function prFreeEligible(task: TaskFacts, epic: EpicFacts | undefined): epic is EpicFacts & { branch: string } {
-  return task.prNumber === null && epic?.reviewMode === 'epic' && epic.reviewState !== 'merged' && !!epic.branch
-    && !!task.branch && task.branch !== epic.branch && deliversCode(task.type)
+function prFreeEligible(task: TaskFacts, delivery: DeliveryFacts | undefined): delivery is DeliveryFacts & { branch: string } {
+  return task.prNumber === null && delivery?.reviewMode === 'parent' && delivery.reviewState !== 'merged' && !!delivery.branch
+    && !!task.branch && task.branch !== delivery.branch && deliversCode(task.type)
 }
 
 // Persists the PR-free path for a task whose developer run is going to a runner
@@ -23,8 +23,8 @@ export async function selectPrFreeProtocol(db: Executor, taskId: string) {
   return db.transaction(async (tx) => {
     const [task] = await tx.select().from(tasks).where(and(eq(tasks.id, taskId), isNull(tasks.deletedAt))).for('update')
     if (!task) throw new Error('Task not found')
-    const [epic] = task.epicId ? await tx.select().from(epics).where(eq(epics.id, task.epicId)).for('update') : []
-    if (!prFreeEligible(task, epic)) return task
+    const [delivery] = task.parentId ? await tx.select().from(deliveries).where(eq(deliveries.id, task.parentId)).for('update') : []
+    if (!prFreeEligible(task, delivery)) return task
     const [selected] = await tx.update(tasks).set({ integrationProtocol: TASK_INTEGRATION_PROTOCOL }).where(eq(tasks.id, taskId)).returning()
     return selected!
   })
@@ -36,7 +36,7 @@ export async function listTaskSubmissions(db: Executor, taskId: string) {
 }
 
 // Shared rollout boundary for the PR-free submission handler. Existing PRs
-// remain legacy even in epic mode; this never creates or moves an epic branch.
+// remain legacy even in delivery mode; this never creates or moves a delivery branch.
 export async function recordTaskSubmission(db: Executor, input: {
   taskId: string
   submittedHeadSha: string
@@ -45,8 +45,8 @@ export async function recordTaskSubmission(db: Executor, input: {
   return db.transaction(async (tx) => {
     const [task] = await tx.select().from(tasks).where(and(eq(tasks.id, input.taskId), isNull(tasks.deletedAt))).for('update')
     if (!task) throw new Error('Task not found')
-    const [epic] = task.epicId ? await tx.select().from(epics).where(eq(epics.id, task.epicId)).for('update') : []
-    if (!prFreeEligible(task, epic)) {
+    const [delivery] = task.parentId ? await tx.select().from(deliveries).where(eq(deliveries.id, task.parentId)).for('update') : []
+    if (!prFreeEligible(task, delivery)) {
       throw new Error('PR-free submissions require a build task in a task reviewed as a whole, with its own branch and no existing task PR. Keep existing PRs, direct, standalone, spike and design tasks on their existing path.')
     }
     if (!input.submittedHeadSha.trim() || !input.baseSha.trim()) throw new Error('Submission requires head and base commits')
@@ -55,7 +55,7 @@ export async function recordTaskSubmission(db: Executor, input: {
       taskId: task.id, sequence: (latest?.sequence ?? 0) + 1,
       protocol: TASK_INTEGRATION_PROTOCOL, branch: task.branch!,
       submittedHeadSha: input.submittedHeadSha, baseSha: input.baseSha,
-      targetBranch: epic.branch
+      targetBranch: delivery.branch
     }).returning()
     await tx.update(tasks).set({ integrationProtocol: TASK_INTEGRATION_PROTOCOL, headSha: input.submittedHeadSha, updatedAt: new Date() }).where(eq(tasks.id, task.id))
     return submission!

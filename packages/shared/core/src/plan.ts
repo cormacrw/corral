@@ -1,7 +1,7 @@
-import { checkEpicDependencies, type EpicDependencyProblem, type EpicDependencyTask } from './epic-dependencies.ts'
+import { checkDeliveryDependencies, type DeliveryDependencyProblem, type DeliveryDependencyTask } from './delivery-dependencies.ts'
 import { checkDependencies, type DependencyProblem } from './dependencies.ts'
 import type { DesignVersionStatus } from './design.ts'
-import type { EpicReviewMode } from './project.ts'
+import type { ReviewMode } from './project.ts'
 import { checkDefinitionOfReady, type ReadyProblem } from './ready.ts'
 import { isNotStarted, type TaskStatus } from './status.ts'
 import { TASK_REF_PATTERN, type TaskPriority, type TaskType } from './task.ts'
@@ -11,19 +11,19 @@ export const PLAN_STATUSES = ['proposed', 'approved', 'superseded', 'discarded']
 export type PlanStatus = typeof PLAN_STATUSES[number]
 
 // What the PM proposes with `propose_plan` (D9). Keys are the PM's own
-// handles for epics and tasks inside one plan, so dependencies and
+// handles for deliveries and tasks inside one plan, so dependencies and
 // revisions can refer to them before anything exists.
-interface ProposedEpic {
+interface ProposedDelivery {
   key: string
   title: string
   summary: string
   dependsOn?: string[] | undefined
   // How its tasks reach the target branch (D27); the project's default
   // when left out
-  reviewMode?: EpicReviewMode | undefined
+  reviewMode?: ReviewMode | undefined
   // An existing parent, or the task to make one (D31)
   ref?: string | undefined
-  // Proposed as a parent, which needs two or more sub-tasks; `epics` from an
+  // Proposed as a parent, which needs two or more sub-tasks; `deliveries` from an
   // older runner may hold one
   asParent?: boolean | undefined
 }
@@ -46,9 +46,9 @@ export interface ProposedTask extends PlanTaskContent {
   // The ref of an existing task this one revises (e.g. COR-4), instead of
   // creating a new one
   ref?: string | undefined
-  // The key of the epic it belongs to, or its existing id when reconstructing
+  // The key of the delivery it belongs to, or its existing id when reconstructing
   // edited Drafts for approval
-  epic?: string | undefined
+  delivery?: string | undefined
   dependsOn: string[]
   // The approved design version this task builds, and the screens (ids
   // from its design.md) it covers (D20)
@@ -65,17 +65,17 @@ export interface DesignPin {
 export interface ProposedPlan {
   title: string
   summary: string
-  epics: ProposedEpic[]
+  deliveries: ProposedDelivery[]
   tasks: ProposedTask[]
 }
 
 type PlanProblem =
-  | EpicDependencyProblem
+  | DeliveryDependencyProblem
   | { code: 'no_tasks' }
-  | { code: 'duplicate_epic_key', key: string }
-  | { code: 'missing_epic_title', key: string }
-  | { code: 'empty_epic', key: string }
-  | { code: 'unknown_epic', key: string, epic: string }
+  | { code: 'duplicate_delivery_key', key: string }
+  | { code: 'missing_delivery_title', key: string }
+  | { code: 'empty_delivery', key: string }
+  | { code: 'unknown_delivery', key: string, delivery: string }
   | { code: 'duplicate_key', key: string }
   | { code: 'key_shaped_like_ref', key: string, message: string }
   | { code: ReadyProblem, key: string }
@@ -110,10 +110,10 @@ export function designPinKey(pin: Pick<DesignPin, 'taskRef' | 'version'>): strin
 
 // Identity maps match proposed keys to rows reused by a revision.
 export interface PlanDependencyContext {
-  epics: ReadonlyMap<string, readonly string[]>
+  deliveries: ReadonlyMap<string, readonly string[]>
   titles: ReadonlyMap<string, string>
-  tasks: readonly EpicDependencyTask[]
-  epicIds: ReadonlyMap<string, string>
+  tasks: readonly DeliveryDependencyTask[]
+  parentIds: ReadonlyMap<string, string>
   taskIds: ReadonlyMap<string, string>
   refIds: ReadonlyMap<string, string>
 }
@@ -129,16 +129,16 @@ export function checkPlan(plan: ProposedPlan, refs: ReadonlyMap<string, PlanRef>
   const problems: PlanProblem[] = []
   const normalizedRefs = caseInsensitiveRefs(refs)
   if (plan.tasks.length === 0) return [{ code: 'no_tasks' }]
-  const epicKeys = new Set<string>()
-  for (const epic of plan.epics) {
-    if (epicKeys.has(epic.key)) problems.push({ code: 'duplicate_epic_key', key: epic.key })
-    epicKeys.add(epic.key)
-    if (!epic.title.trim()) problems.push({ code: 'missing_epic_title', key: epic.key })
-    if (!plan.tasks.some(t => t.epic === epic.key)) problems.push({ code: 'empty_epic', key: epic.key })
+  const deliveryKeys = new Set<string>()
+  for (const delivery of plan.deliveries) {
+    if (deliveryKeys.has(delivery.key)) problems.push({ code: 'duplicate_delivery_key', key: delivery.key })
+    deliveryKeys.add(delivery.key)
+    if (!delivery.title.trim()) problems.push({ code: 'missing_delivery_title', key: delivery.key })
+    if (!plan.tasks.some(t => t.delivery === delivery.key)) problems.push({ code: 'empty_delivery', key: delivery.key })
   }
   const seen = new Set<string>()
   for (const task of plan.tasks) {
-    if (task.epic && !epicKeys.has(task.epic)) problems.push({ code: 'unknown_epic', key: task.key, epic: task.epic })
+    if (task.delivery && !deliveryKeys.has(task.delivery)) problems.push({ code: 'unknown_delivery', key: task.key, delivery: task.delivery })
     if (seen.has(task.key)) problems.push({ code: 'duplicate_key', key: task.key })
     seen.add(task.key)
     if (TASK_REF_PATTERN.test(task.key)) problems.push({
@@ -174,22 +174,22 @@ export function checkPlan(plan: ProposedPlan, refs: ReadonlyMap<string, PlanRef>
   })]))
   for (const problem of checkDependencies(graph)) problems.push({ code: 'dependency', problem })
   const taskCycle = problems.some(p => p.code === 'dependency' && p.problem.code === 'cycle')
-  problems.push(...checkPlanEpicDependencies(plan, context).filter(p => !taskCycle || p.code !== 'epic_task_deadlock'))
+  problems.push(...checkPlanDeliveryDependencies(plan, context).filter(p => !taskCycle || p.code !== 'delivery_task_deadlock'))
   return problems
 }
 
 // Overlay the proposal on the complete project graph. Approval uses this
 // separately because Drafts may have been edited directly since proposing.
-export function checkPlanEpicDependencies(plan: ProposedPlan, context?: PlanDependencyContext): EpicDependencyProblem[] {
+export function checkPlanDeliveryDependencies(plan: ProposedPlan, context?: PlanDependencyContext): DeliveryDependencyProblem[] {
   const refIds = caseInsensitiveRefs(context?.refIds ?? new Map<string, string>())
-  const epicKeys = new Set(plan.epics.map(e => e.key))
-  const epicId = (key: string) => context?.epicIds.get(key) ?? (epicKeys.has(key) ? `plan-epic:${key}` : key)
+  const deliveryKeys = new Set(plan.deliveries.map(e => e.key))
+  const parentId = (key: string) => context?.parentIds.get(key) ?? (deliveryKeys.has(key) ? `plan-delivery:${key}` : key)
   const taskId = (task: ProposedTask) => (task.ref ? refIds.get(task.ref.toUpperCase()) : undefined) ?? context?.taskIds.get(task.key) ?? `plan-task:${task.key}`
-  const epicGraph = new Map(context?.epics)
+  const deliveryGraph = new Map(context?.deliveries)
   const titles = new Map(context?.titles)
-  for (const epic of plan.epics) {
-    titles.set(epicId(epic.key), epic.title)
-    epicGraph.set(epicId(epic.key), (epic.dependsOn ?? []).map(dep => epicKeys.has(dep) ? epicId(dep) : dep))
+  for (const delivery of plan.deliveries) {
+    titles.set(parentId(delivery.key), delivery.title)
+    deliveryGraph.set(parentId(delivery.key), (delivery.dependsOn ?? []).map(dep => deliveryKeys.has(dep) ? parentId(dep) : dep))
   }
   const proposedIds = new Map(plan.tasks.map(t => [t.key, taskId(t)]))
   const proposedRefs = new Map(plan.tasks.filter(t => t.ref).map(t => [t.ref!.toUpperCase(), taskId(t)]))
@@ -197,13 +197,13 @@ export function checkPlanEpicDependencies(plan: ProposedPlan, context?: PlanDepe
   for (const task of plan.tasks) {
     const id = taskId(task)
     effectiveTasks.set(id, {
-      id, type: task.type, epicId: task.epic ? epicId(task.epic) : null,
+      id, type: task.type, parentId: task.delivery ? parentId(task.delivery) : null,
       // Validate as board work even though proposed tasks are stored as Drafts.
       status: 'ready',
       dependsOn: task.dependsOn.map(dep => proposedIds.get(dep) ?? proposedRefs.get(dep.toUpperCase()) ?? refIds.get(dep.toUpperCase()) ?? dep)
     })
   }
-  return checkEpicDependencies(epicGraph, [...effectiveTasks.values()], titles).filter(p => p.code !== 'epic_task_deadlock' || p.epics.length > 0)
+  return checkDeliveryDependencies(deliveryGraph, [...effectiveTasks.values()], titles).filter(p => p.code !== 'delivery_task_deadlock' || p.deliveries.length > 0)
 }
 
 // Core callers need not pre-normalize either map keys or proposed refs.
@@ -284,7 +284,7 @@ export function diffPlans(previous: readonly ProposedTask[], next: readonly Prop
 const taskComparisons: { [K in keyof ProposedTask]-?: (a: ProposedTask, b: ProposedTask) => boolean } = {
   key: (a, b) => a.key === b.key,
   ref: (a, b) => a.ref?.toUpperCase() === b.ref?.toUpperCase(),
-  epic: (a, b) => (a.epic || undefined) === (b.epic || undefined),
+  delivery: (a, b) => (a.delivery || undefined) === (b.delivery || undefined),
   title: (a, b) => a.title === b.title,
   description: (a, b) => a.description === b.description,
   implementationPlan: (a, b) => (a.implementationPlan ?? '') === (b.implementationPlan ?? ''),

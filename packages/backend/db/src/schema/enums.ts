@@ -3,8 +3,8 @@ import {
   DEPLOYMENT_NOTES_STATUSES,
   DESIGN_VERSION_STATUSES,
   EVIDENCE_KINDS,
-  EPIC_REVIEW_MODES,
-  EPIC_REVIEW_STATES,
+  REVIEW_MODES,
+  DELIVERY_REVIEW_STATES,
   MERGE_METHODS,
   PLAN_CHANGES,
   PLAN_STATUSES,
@@ -28,8 +28,8 @@ export const agentRole = factory.enum('agent_role', AGENT_ROLES)
 export const runState = factory.enum('run_state', RUN_STATES)
 export const runOutcome = factory.enum('run_outcome', RUN_OUTCOMES)
 export const mergeMethod = factory.enum('merge_method', MERGE_METHODS)
-export const epicReviewMode = factory.enum('epic_review_mode', EPIC_REVIEW_MODES)
-export const epicReviewState = factory.enum('epic_review_state', EPIC_REVIEW_STATES)
+export const taskReviewMode = factory.enum('review_mode', REVIEW_MODES)
+export const deliveryReviewState = factory.enum('delivery_review_state', DELIVERY_REVIEW_STATES)
 export const planStatus = factory.enum('plan_status', PLAN_STATUSES)
 export const planChange = factory.enum('plan_change', PLAN_CHANGES)
 export const reviewVerdict = factory.enum('review_verdict', REVIEW_VERDICTS)

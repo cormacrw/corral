@@ -8,7 +8,7 @@ import { Lease } from './run-lease.ts'
 import { keepsWork, STOP } from './run-stops.ts'
 import type { RunnerHub } from './runner-hub.ts'
 import type { Transcripts } from './transcripts.ts'
-import { fixOperationState } from './epic-fixes.ts'
+import { fixOperationState } from './delivery-fixes.ts'
 
 const { runs } = schema
 
@@ -130,7 +130,7 @@ export class LeaseReconcile {
     if (!ctx) return false
     if (ctx.task) {
       if (ctx.task.deletedAt || ctx.task.leaseRunId !== null) return false
-    } else if (ctx.kind === 'epic_fix' && ctx.run.operationId) {
+    } else if (ctx.kind === 'delivery_fix' && ctx.run.operationId) {
       const state = await fixOperationState(this.#d.db, ctx.run)
       const [newer] = await this.#d.db.select({ id: runs.id }).from(runs).where(and(eq(runs.operationId, ctx.run.operationId), gt(runs.number, ctx.run.number))).limit(1)
       if (state !== 'running' || newer) return false

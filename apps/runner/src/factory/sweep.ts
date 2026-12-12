@@ -15,7 +15,7 @@ export interface LocalRuns {
   hasRun(runId: string): boolean
   // A project has a run here, so its Turbo cache isn't pruned
   projectRunning(projectId: string): boolean
-  // Any active/closing run using this worktree folder (task, epic or pm)
+  // Any active/closing run using this worktree folder (task, delivery or pm)
   workspaceInUse?(folder: WorktreeFolder): boolean
 }
 
@@ -34,11 +34,11 @@ export async function sweepWorktrees(dataDir: string, keep: KeepLists, runs: Loc
   for (const entry of folders) {
     if (!entry.isDirectory()) continue
     const folder = worktreeFolder(entry.name)
-    // An older server doesn't send keepEpicIds, and then epic checkouts are left alone
-    if (!folder || (folder.kind === 'epic' && !keep.keepEpicIds)) continue
+    // An older server doesn't send keepParentIds, and then delivery checkouts are left alone
+    if (!folder || (folder.kind === 'delivery' && !keep.keepParentIds)) continue
     const keptHere = folder.kind === 'task'
       ? keep.keepTaskIds.includes(folder.taskId)
-      : folder.kind === 'pm' ? keep.keepPlanSessionIds.includes(folder.planSessionId) : keep.keepEpicIds!.includes(folder.epicId)
+      : folder.kind === 'pm' ? keep.keepPlanSessionIds.includes(folder.planSessionId) : keep.keepParentIds!.includes(folder.parentId)
     if (keptHere) continue
 
     const path = join(root, entry.name)

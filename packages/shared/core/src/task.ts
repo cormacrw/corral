@@ -52,7 +52,10 @@ export function canChangeType(task: { status: TaskStatus, type: TaskType }, to: 
 }
 
 // Task IDs are PREFIX-NUMBER, e.g. COR-29 (D13)
-export function taskRef(prefix: string, number: number): string {
+// `number` is null only on an unlisted parent (D31), which people never see,
+// so it has no ref: asking for one is a bug, and says so loudly
+export function taskRef(prefix: string, number: number | null): string {
+  if (number === null) throw new Error('An unlisted parent task has no ref')
   return `${prefix}-${number}`
 }
 

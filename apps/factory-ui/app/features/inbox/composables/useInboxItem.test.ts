@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { EpicActivityItem, EpicReviewItem, Inbox, InboxItem, Task, TaskInboxItem } from '@corral/contracts'
+import type { DeliveryActivityItem, DeliveryReviewItem, Inbox, InboxItem, Task, TaskInboxItem } from '@corral/contracts'
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -60,7 +60,7 @@ async function mountItem({ selected, data = inbox(), mobile = false, docked = nu
   const replace = vi.fn(async ({ path }: { path: string }) => {
     params.itemId = path.split('/')[2]
   })
-  const flyout = { ref: vue.ref(docked), epic: vue.ref(null), open: vi.fn(), close: vi.fn().mockResolvedValue(undefined) }
+  const flyout = { ref: vue.ref(docked), delivery: vue.ref(null), open: vi.fn(), close: vi.fn().mockResolvedValue(undefined) }
   vi.stubGlobal('useRoute', () => ({ params }))
   vi.stubGlobal('useRouter', () => ({ replace }))
   vi.stubGlobal('useTaskFlyout', () => flyout)
@@ -309,38 +309,38 @@ describe('the draft', () => {
 
 describe('a parent item', () => {
   it('opens parent history with no task load, closing the dock', async () => {
-    const epic: EpicActivityItem = {
-      id: 'epic-100', type: 'epic_activity', event: 'human_changes_requested', epicId: 'epic-id',
+    const delivery: DeliveryActivityItem = {
+      id: 'delivery-100', type: 'delivery_activity', event: 'human_changes_requested', parentId: 'parent-id',
       project, subject: 'Parent history', preview: 'You requested changes', body: 'You requested changes',
       sender: { name: 'You', role: 'system' }, at: '2026-10-31T12:00:00.000Z',
       taskId: null, taskRef: null, prUrl: null, resolution: 'You requested changes', unread: false
     }
     const v = await mountItem({ selected: taskItem(inbox(), 'failed').id, docked: 'COR-1' })
     vi.mocked(api.tasks.byRef).mockClear()
-    v.serve({ needsYou: [], activity: [], resolved: [epic], count: 0 })
+    v.serve({ needsYou: [], activity: [], resolved: [delivery], count: 0 })
     await v.refresh()
     v.flyout.close.mockClear()
-    await v.select(epic.id)
-    expect(v.item().epicItem.value).toEqual(epic)
+    await v.select(delivery.id)
+    expect(v.item().deliveryItem.value).toEqual(delivery)
     expect(api.tasks.byRef).not.toHaveBeenCalled()
     expect(v.flyout.close).toHaveBeenCalled()
   })
 
   it('stays on a parent item that leaves the Inbox while open, keeping what was typed', async () => {
-    const epic: EpicReviewItem = {
-      id: 'epic-1', type: 'epic_review', epicId: 'epic-1', project, subject: 'Parent', preview: '', body: '',
+    const delivery: DeliveryReviewItem = {
+      id: 'delivery-1', type: 'delivery_review', parentId: 'delivery-1', project, subject: 'Parent', preview: '', body: '',
       sender: { name: 'Rita', role: 'reviewer' }, at: '2026-11-01T00:00:00.000Z', unread: false,
       taskId: null, taskRef: null, prUrl: 'https://github.com/o/r/pull/9', resolution: null,
       headSha: 'head', reviewRounds: [], findings: [], tasks: [], since: null, newArtifacts: []
     }
-    const v = await mountItem({ selected: epic.id, data: inboxOf([epic]) })
-    expect(v.item().epicGone.value).toBe(false)
-    writeDraft(`inbox:${epic.id}`, 'Rename the sheet')
+    const v = await mountItem({ selected: delivery.id, data: inboxOf([delivery]) })
+    expect(v.item().deliveryGone.value).toBe(false)
+    writeDraft(`inbox:${delivery.id}`, 'Rename the sheet')
     // The head moved: review restarts, and the next read has no item
     v.serve({ needsYou: [], activity: [], resolved: [], count: 0 })
     await v.refresh()
-    expect(v.item().epicItem.value).toMatchObject({ id: epic.id })
-    expect(v.item().epicGone.value).toBe(true)
-    expect(readDraft(`inbox:${epic.id}`)).toBe('Rename the sheet')
+    expect(v.item().deliveryItem.value).toMatchObject({ id: delivery.id })
+    expect(v.item().deliveryGone.value).toBe(true)
+    expect(readDraft(`inbox:${delivery.id}`)).toBe('Rename the sheet')
   })
 })

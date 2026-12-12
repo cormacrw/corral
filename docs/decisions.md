@@ -4,7 +4,7 @@ How Corral works now, and why. **Where this conflicts with [prd.md](prd.md), thi
 
 Each decision has an ID so code comments, commits and PRs can refer to it (e.g. "per D2"). IDs never change and are never reused. The decisions are grouped by area, so they aren't in number order. Original wordings, the dated amendments, removed mechanisms and migrations are in [decisions-history.md](decisions-history.md), which isn't binding.
 
-**Vocabulary (D31).** People see tasks and subtasks. A task's subtasks deliver through its **delivery record**, a row in `epics`; `epic`, `epics`, the `parent` status and related tool and argument names are internal identifiers. "The task's branch" and "the task's PR" mean the delivery record's branch and PR.
+**Vocabulary (D31).** People see tasks and subtasks, all rows in one `tasks` table. A subtask points at its **parent task** through `parentId`, and the parent's own row carries its **delivery**: the task's branch, the task's PR and that PR's review state, in its `delivery_*` columns. The `parent` status and `delivery*` code names are internal. "The task's branch" and "the task's PR" mean the parent's delivery branch and PR.
 
 ## 1. Scope and hosting
 
@@ -282,7 +282,7 @@ Details, runner rules and resource estimates are in [architecture.md](architectu
 
 - The **server** is the only process that reads or writes Factory's database and blob store, and the only one that decides GitHub actions. Each app on Stable opens only its own stores (D34); Stable keeps only its enrolled machines, in its own data directory.
 - **GitHub calls go through the runner's `gh`.** The server sends each REST or GraphQL call to a runner as a `github` setup job, which runs `gh api`, so the GitHub login never leaves the runner container (D2, D12). GitHub actions therefore need a runner online. This includes reading CI logs for developers (D29).
-- The **runner** owns its local disk (clone, worktrees, spool) and is the only thing that pushes, and only to branches it holds a lease for. **Exception:** task integration and rebase operations (D27) hold no task lease. They push candidates to `corral/candidates/<operation>` or `corral/epic-rebase/<operation>` and advance the task's branch under the operation journal, with a compare-and-swap on the expected head.
+- The **runner** owns its local disk (clone, worktrees, spool) and is the only thing that pushes, and only to branches it holds a lease for. **Exception:** task integration and rebase operations (D27) hold no task lease. They push candidates to `corral/candidates/<operation>` or `corral/delivery-rebase/<operation>` and advance the task's branch under the operation journal, with a compare-and-swap on the expected head.
 - **Agents** reach Corral only through MCP tools: per-run ones on the runner, or the MCP gateway for agents outside Corral (D37). They never run `gh`. **web** only talks to the server API.
 - Evidence and transcripts are immutable, content-addressed blobs; the database stores pointers. PRs link to Corral's evidence page instead of embedding images.
 
@@ -332,7 +332,7 @@ A spike goes through the same columns and review as any task, minus the branch, 
 | **Agent review** | The reviewer's turn. |
 | **Human review** | Approved by the reviewer and waiting on the human (D5). |
 | **Ready to merge** | Approved. Corral waits for CI and the base, re-checks the gates and merges, or integrates a PR-free subtask (D27). Nobody's turn but Corral's. |
-| **Merged** | Final and immutable; follow-up work is a new task. A subtask in `epic` mode is Merged once it's on the task's branch (D27). A finished spike is Merged too. This is what "Done" means in the PRD. |
+| **Merged** | Final and immutable; follow-up work is a new task. A subtask in `parent` mode is Merged once it's on the task's branch (D27). A finished spike is Merged too. This is what "Done" means in the PRD. |
 | **Approved** | A design approved by the human; nothing to merge (D20). |
 | **Blocked** | An agent needs a **human decision**. |
 | **Failed** | **The system broke** and can't continue on its own. |
@@ -401,13 +401,15 @@ Both reach the Inbox with their reason, after one PM triage turn (D11). Resolvin
 
 **Decision:** A task is the only work item a human sees. A task can have subtasks, one level deep.
 
-- **Tasks with subtasks.** A task with subtasks is a row in `tasks` with status `parent` and a null `epicId`. It has a ref, comments, attachments, audit history and links like any task. Its delivery record is a row in `epics`, linked by `epics.task_id`. There is no `parent_task_id`: a subtask is a task whose `epicId` points at a delivery record with a `task_id`.
-- **The engine ignores the parent row.** Claims, the scheduler, the Inbox, merge and promotion filter on working statuses, and delivery logic joins on `tasks.epicId`, so a `parent` row matches neither. It never goes through `transition()`, takes no run or lease and has no PR of its own. Its stage and progress are computed on read from its subtasks and delivery state.
-- **Single units stay single.** A top-level task with no subtasks runs standalone. A delivery record gains a task row when its second subtask is added, and plans never create a task with just one subtask. A delivery record left with one subtask keeps `epics.task_id` null, and that subtask stays top-level with its `epicId`.
-- **Refused on a task with subtasks:** status changes, runs, leases, PR actions, criteria, task dependencies, and type, human review or membership changes. A task with live subtasks can't be deleted, nor can one that opened a PR. A delivered task takes no new subtasks. A task with comments outlives a discarded plan, empty, for a human to delete. A subtask's membership is fixed for PM edits once it has a PR (`409 task_epic_locked`).
-- **Promotion.** A Draft, or a Backlog or unclaimed Ready task with no runs, can gain subtasks. It keeps its ref and comments; its criteria, dependencies, human review and pause move to its first subtask, so promotion lowers no gate (D30). A Ready task's first subtask inherits its description, and a Draft's subtasks stay Drafts in its plan. A task with any run, lease, PR or submission, a design pin or a subtask is refused with a reason. In a plan, promotion happens on approval, and discarding the plan leaves the task as it was.
+- **One table.** Tasks and subtasks are rows in `tasks`. A subtask points at its parent through `tasks.parent_id` (`parentId`); there is one level, so a parent has no parent. A parent task has status `parent` and has a ref, comments, attachments, audit history and links like any task.
+- **The parent's row carries its delivery.** Its `delivery_*` columns hold the review mode, the task's branch, the task's PR and its head, the approval snapshot, the review state, the sync error and the merge. Server code reads and writes them through the `deliveries` mapping (`packages/backend/db/src/delivery-rows.ts`), which names them as a delivery's code expects (`branch`, `prNumber`, `reviewState`). Dependencies between parents are `delivery_dependencies`, and runs, plans and integration operations name a parent by `parent_id`.
+- **The engine ignores the parent row as work.** Claims, the scheduler, the Inbox, merge and promotion filter on working statuses, so a `parent` row never matches; delivery logic joins subtasks on `parentId`. A parent never goes through `transition()`, takes no run or lease and has no PR of its own beyond its delivery. Its stage and progress are computed on read from its subtasks and delivery.
+- **Single units stay single.** A top-level task with no subtasks runs standalone. One task delivering alone has an **unlisted parent**: a parent row with no number, which people never see; they see the single task. Adding a second subtask gives the parent a number and makes it visible, and plans never create a visible parent with just one subtask. A plan that shrinks an unstarted parent (no branch, no comments) to one Draft subtask makes it unlisted again; any other parent left with one subtask stays visible. A task a proposed plan will promote carries its delivery before it becomes a parent.
+- **Refused on a parent task:** status changes, runs, leases, PR actions, criteria, task dependencies, and type, human review or membership changes. A parent with live subtasks can't be deleted, nor can one whose delivery opened a PR. A delivered parent takes no new subtasks. A parent with comments outlives a discarded plan, empty, for a human to delete. A subtask's parent is fixed for PM edits once it has a PR (`409 task_delivery_locked`).
+- **Deleting a parent.** Its subtasks must be deleted first, and it's refused while the task's branch holds unmerged work or once the task's PR has merged. A parent with audit history, or whose deleted subtask has integrated commits, is then soft-deleted: its row is hidden, not removed, because its history or the subtask still points at it. Any other parent is deleted outright.
+- **Promotion.** A Draft, or a Backlog or unclaimed Ready task with no runs, can gain subtasks. It keeps its ref and comments and becomes the parent; its criteria, dependencies, human review and pause move to its first subtask, so promotion lowers no gate (D30). A Ready task's first subtask inherits its description, and a Draft's subtasks stay Drafts in its plan. A task with any run, lease, PR or submission, a design pin or a subtask is refused with a reason. In a plan, promotion happens on approval, and discarding the plan leaves the task as it was.
 - **Plans.** `propose_plan` takes `parents` and a task's `parent`, a key or an existing task's ref. The PM plans a feature with parallel parts as a task with subtasks, and a single unit of work as one task.
-- **Names.** The UI, Inbox text, PM prompts and tool descriptions say task, subtask, "the task's PR" and "the task's branch", including Corral-created task titles. Developer and reviewer prompts quote literal branch names as they are. The PM sees and sends `update_parent`, `parentId`, `parents`, `defaultReviewMode` and review mode `parent`; the stored value stays `epic`, the project's HTTP field stays `epicReviewModeDefault`, and internal `epic*` identifiers, the runner protocol and branch names don't change (COR-520).
+- **Names.** The UI, Inbox text, PM prompts and tool descriptions say task, subtask, "the task's PR" and "the task's branch", including Corral-created task titles. Developer and reviewer prompts quote literal branch names as they are. The PM, the API and storage use the same names: `update_parent`, `parentId`, `parents`, `defaultReviewMode` and review modes `parent` and `direct`. Code that handles a parent's branch and PR says `delivery` (COR-520). New branches are `corral/delivery-<parentId>-<slug>`; branches created under the old names stay valid because the branch name is stored.
 
 **Why:** Two kinds of work item meant two of every list, page and rule, for one difference: some work has parts.
 
@@ -415,10 +417,10 @@ Both reach the Inbox with their reason, after one PM triage turn (D11). Resolvin
 
 **Decision:** Task dependencies, dependencies between tasks with subtasks and subtask membership are one graph, and every write checks it for cycles (the core helper reports the tasks involved; callers pass the complete proposed graph).
 
-- **A task depends on tasks.** It can't be claimed until each is Merged, or Approved for a design. A subtask in `epic` mode counts as Merged once it's on the task's branch, which satisfies a dependent in the same task only. Anything outside waits until that task is done.
+- **A task depends on tasks.** It can't be claimed until each is Merged, or Approved for a design. A subtask in `parent` mode counts as Merged once it's on the task's branch, which satisfies a dependent in the same task only. Anything outside waits until that task is done.
 - **A task with subtasks is done** when its task's PR has merged (D27). In `direct` mode, which has no task's PR, it's done when all its non-deleted subtasks outside Draft and Backlog are Merged. A task with no such subtasks is done.
-- **Depending on a task with subtasks.** A task that depends on one stays unclaimed until every live subtask is done, Backlog and Draft ones included, and its work is on the target branch (`holdsEpicOpen`). One with no live subtasks holds nothing.
-- **Tasks with subtasks depend on each other** through `epic_dependencies`: a subtask can't be claimed until every prerequisite task is done. A task with subtasks takes no task dependencies: when a task gains subtasks, its dependencies move to its first subtask (D31).
+- **Depending on a task with subtasks.** A task that depends on one stays unclaimed until every live subtask is done, Backlog and Draft ones included, and its work is on the target branch (`holdsDeliveryOpen`). One with no live subtasks holds nothing.
+- **Tasks with subtasks depend on each other** through `delivery_dependencies`: a subtask can't be claimed until every prerequisite task is done. A task with subtasks takes no task dependencies: when a task gains subtasks, its dependencies move to its first subtask (D31).
 - Merging the task's PR, or in `direct` mode merging the last board subtask, wakes the dependent work at once, bypassing agent wake intervals. Deleting either side cascades its edges. Progress counts a task's Merged board subtasks in every mode.
 
 ## 5. Review and merge routing
@@ -430,7 +432,7 @@ Both reach the Inbox with their reason, after one PM triage turn (D11). Resolvin
 | Work | After the reviewer approves |
 |---|---|
 | Standalone task, or a subtask in `direct` mode | **Human review** if flagged or any criterion is checked by a human (D28); otherwise **Ready to merge**, then merge into the target branch |
-| PR-free subtask in `epic` mode (D27) | **Ready to merge** always, then integration into the task's branch. Its flag and human checks become obligations of the task's final human approval |
+| PR-free subtask in `parent` mode (D27) | **Ready to merge** always, then integration into the task's branch. Its flag and human checks become obligations of the task's final human approval |
 | Subtask on a task PR into the task's branch (protocol 0, D27) | **Human review** if flagged or any human check; otherwise **Ready to merge**, then merge into the task's branch |
 | The task's PR, after integration review | **Human review**, always |
 | Spike | **Human review**, always, then Merged (D19) |
@@ -492,22 +494,22 @@ These three decisions cover how work reaches the target branch and how a PR is k
 
 #### Review modes
 
-Each task with subtasks has a **review mode**. The PM can set it in `propose_plan`; otherwise the task takes the project's default review mode, which starts at `epic`.
+Each task with subtasks has a **review mode**. The PM can set it in `propose_plan`; otherwise the task takes the project's default review mode, which starts at `parent`.
 
 | Mode | Where subtask work lands | Human review |
 |---|---|---|
-| `epic` (default) | The task's branch, then one task's PR into the target branch | Once, on the task's PR, which confirms every subtask's flag and human checks |
+| `parent` (default) | The task's branch, then one task's PR into the target branch | Once, on the task's PR, which confirms every subtask's flag and human checks |
 | `direct` | The target branch, one PR per subtask | Per subtask, by D5. No task's branch and no task's PR |
 
 `each_task`, which also sent every subtask to Human review, is retired: nothing offers or accepts it, and the stored value names only merged history. A mode can change only before any subtask has submitted a commit, opened a PR or merged. Existing `direct` tasks are never converted. Standalone tasks merge straight into the target branch.
 
 #### The task's branch
 
-In `epic` mode Corral creates `corral/epic-<epicId>-<slug>` from the target branch's tip when the first subtask is claimed, and cuts subtask branches from it. The target branch is **never merged into** it; Corral rebases it onto the target at checkpoints (below).
+In `parent` mode Corral creates `corral/delivery-<parentId>-<slug>` from the target branch's tip when the first subtask is claimed, and cuts subtask branches from it. The target branch is **never merged into** it; Corral rebases it onto the target at checkpoints (below).
 
 #### Subtasks integrate without a PR (COR-286)
 
-An eligible subtask (a `task` or `bug` in `epic` mode, with its own branch and no PR, in a task whose PR hasn't merged) uses integration protocol 1, persisted on the task (`integration_protocol`):
+An eligible subtask (a `task` or `bug` in `parent` mode, with its own branch and no PR, in a task whose PR hasn't merged) uses integration protocol 1, persisted on the task (`integration_protocol`):
 
 - **Submit (COR-287):** the developer reports `commit_submitted`. The runner pushes the subtask branch and Corral records an immutable submission: sequence, branch, submitted head, base commit and target task branch. No PR is opened. A revision is a new submission; old heads and verdicts stay as history.
 - **Review** is bound to the submitted head, never the branch tip. A verdict for a different head is rejected.
@@ -521,7 +523,7 @@ A PR-free subtask's `humanReview` flag and **Checked by a human** criteria becom
 
 #### Subtask PRs into the task's branch (protocol 0)
 
-An `epic`-mode subtask whose branch already has an open PR (for example one whose number wasn't recorded after a crash), or whose PR GitHub can't confirm either way, stays on integration protocol 0. Its developer opens a PR into the task's branch, it follows [flows.md](flows.md) section 2 with the task's branch as its base (Human review by D5, rebase rounds by D24), and it merges with the project's merge method. Its merge waits while a rebase of the task's branch is active and holds the delivery record's row, so a rebase can't start under it. Retiring this path is an open decision (simplification report G7).
+A `parent`-mode subtask whose branch already has an open PR (for example one whose number wasn't recorded after a crash), or whose PR GitHub can't confirm either way, stays on integration protocol 0. Its developer opens a PR into the task's branch, it follows [flows.md](flows.md) section 2 with the task's branch as its base (Human review by D5, rebase rounds by D24), and it merges with the project's merge method. Its merge waits while a rebase of the task's branch is active and holds the parent's row, so a rebase can't start under it. Retiring this path is an open decision (simplification report G7).
 
 #### The task's PR
 
@@ -530,7 +532,7 @@ An `epic`-mode subtask whose branch already has an open PR (for example one whos
 - **Human review:** after integration review approves, the task's PR always goes to the human.
 - **Changes:** reviewer changes go to a developer run on the task (D29). A human's Request changes creates a **fix subtask** in Ready, titled from the feedback, with its points as criteria. While it's open the task's PR review state is `changes_requested` and can't be approved or merged. Once it's integrated, the task's PR goes back to integration review and the human. Any new subtask added while the PR is open holds it back the same way.
 - **Merge:** the task's PR always squash-merges, whatever the project's merge method, after the final gate check on live GitHub data. Corral then deletes the task's branch. After three failed merge attempts it goes back to Human review, where approving retries. A PR merged by hand counts as merged; one closed without merging goes back to `open`, and Corral doesn't rebase while it's closed.
-- The review state lives on the delivery record: `open`, `in_review`, `human_review`, `changes_requested`, `ready_to_merge`, `merged`.
+- The review state lives on the parent's row (`delivery_review_state`): `open`, `in_review`, `human_review`, `changes_requested`, `ready_to_merge`, `merged`.
 
 **What invalidates the task's approval:** a new board subtask, a Backlog subtask reaching the board, or a new task head that the journal doesn't carry (below) sends the task's PR back to integration review and then the human.
 
@@ -542,7 +544,7 @@ An `epic`-mode subtask whose branch already has an open PR (for example one whos
 - **Deferred conflicts:** a conflict is resolved only at the **final checkpoint**, when the human has approved the head now in `ready_to_merge`. Earlier, the operation ends with `Conflict left for the final checkpoint`, frees the lock and starts no run; integration and review carry on on a head behind the target, and the next checkpoint with a moved head or target tries again. It's progress on the task, never a Needs-you item or a failure. At the final checkpoint the conflict becomes a developer run on the task (D29). The merge gate still refuses a head behind the target.
 - **Publish check:** the runner refuses a candidate that isn't on `ontoSha` or later, has merge commits, or differs from the target in a path only the target changed since the fork, counting both sides of a rename (a renamed path the task edited may differ but must exist). A fix reported with `behaviourChanged: true`, or an integration review fix, may edit such a target-only file, because the task then returns to integration review, whose prompt lists each with its diff (COR-434). A refused candidate leaves the task's branch untouched.
 - **Pause:** nothing starts or pushes while the project is paused, the kill switch is on or an update is held; an active operation resumes afterwards, and settling an unknown push result (a read) may finish.
-- **Bounded retries:** failures on the same commits wait 1, then 2 minutes, and the third stops synchronizing (`syncError`): **Rebase stopped** with **Retry**, an `epic_conflict` Needs-you item (D11). A moved task branch or a restart mid-candidate retries at once. A finished candidate that can't be pushed keeps its operation and is pushed again on Retry.
+- **Bounded retries:** failures on the same commits wait 1, then 2 minutes, and the third stops synchronizing (`syncError`): **Rebase stopped** with **Retry**, a `delivery_conflict` Needs-you item (D11). A moved task branch or a restart mid-candidate retries at once. A finished candidate that can't be pushed keeps its operation and is pushed again on Retry.
 
 #### Approval across rebases (COR-291)
 
@@ -551,7 +553,7 @@ An `epic`-mode subtask whose branch already has an open PR (for example one whos
 - **Conflict fixes** carry approval only as D29 sets out: `behaviourChanged: false`, the server's compare finds differences only in the conflicted files, and every decision was answered with an alternative that keeps behaviour.
 - **Decisions:** when both sides' behaviours can't hold, or the target changed a binding decision the task relies on, the developer reports `stuck` with a `decision`: one question, two to five alternatives each marked with whether it changes approved behaviour, and the affected changes. It's a Needs-you question on the task; the operation keeps its lock and candidate. Choosing an alternative or writing an answer resumes the same operation with a developer run. A written answer, or a question closed another way, counts as a behaviour change.
 - **Known gap:** a clean rebase isn't checked against docs the target changed, unlike D24's trivial check, because target work usually touches docs. A binding decision that changes with no textual conflict isn't raised automatically.
-- **History:** `GET /api/epics/:id/history`, shown on the task, records `approval_retained` or `approval_invalidated` with the approved commit, the commits before and after, the operation, the fix run and the reason, plus each decision asked and answered.
+- **History:** `GET /api/deliveries/:id/history`, shown on the task, records `approval_retained` or `approval_invalidated` with the approved commit, the commits before and after, the operation, the fix run and the reason, plus each decision asked and answered.
 
 #### Runner compatibility
 
@@ -608,8 +610,8 @@ The reviewer compares the approved and new heads with `git range-diff`, checks e
 #### Fixes on the task's PR
 
 - **Journal:** each fix is a `rebase` operation with `fix` set to `conflict`, `ci` or `review`, holding D27's writer lock throughout. Repeated polls on the same commits find the active row, so they start one run.
-- **Run:** a developer run with `epicId` and `operationId` and no task. It counts against developer concurrency, honours pause, the kill switch and an update hold, and appears in the developer's history. It waits while no runner can take it.
-- **Branch:** the candidate `corral/epic-rebase/<operation>`, cut from the task's head, with no PR. Corral publishes it with the same compare-and-swap and publish check as a rebase (D27). For a conflict `ontoSha` is the target commit; for a CI or review fix it's the task's head, so the fix must sit on top of it.
+- **Run:** a developer run with `parentId` and `operationId` and no task. It counts against developer concurrency, honours pause, the kill switch and an update hold, and appears in the developer's history. It waits while no runner can take it.
+- **Branch:** the candidate `corral/delivery-rebase/<operation>`, cut from the task's head, with no PR. Corral publishes it with the same compare-and-swap and publish check as a rebase (D27). For a conflict `ontoSha` is the target commit; for a CI or review fix it's the task's head, so the fix must sit on top of it.
 - **Brief:** the conflicted files, the CI failure with its output, or the reviewer's feedback, plus decisions already answered.
 - **Report:** `pr_updated` with `behaviourChanged`, plus `conflictedFiles` for a conflict.
 
@@ -625,8 +627,8 @@ The reviewer compares the approved and new heads with `git range-diff`, checks e
 - **Refused publish:** the branch doesn't move and the operation goes back to a developer run with the reason. Refusals, failed runs and unexpected interruptions (lease expiry, runner shutdown, reconnect loss) count once per run in `fixAttempts`; three set `syncError` and the task shows **Rebase stopped** with **Retry**.
 - **Bounded attempts:** three completed CI fixes, or `reviewRoundCap` review fixes, since the last Retry stop the task the same way; the next fix's operation opens stopped.
 - **Human Stop** holds the operation in the stopped state until Retry without spending an attempt; saving-work heartbeats keep the stopped run's push permission until a newer run starts. The kill switch pauses scheduling without spending one.
-- **Stopped is a Needs-you item:** every `syncError` is an `epic_conflict` Inbox item with the failure, what was tried and Retry, until Retry or the merge. That includes a developer's `stuck` with no `decision`. It asks for no approval.
-- **Escalation:** a conflict that needs a product decision goes to the human as COR-291 says (D27), as an `epic_conflict` item carrying the decision.
+- **Stopped is a Needs-you item:** every `syncError` is a `delivery_conflict` Inbox item with the failure, what was tried and Retry, until Retry or the merge. That includes a developer's `stuck` with no `decision`. It asks for no approval.
+- **Escalation:** a conflict that needs a product decision goes to the human as COR-291 says (D27), as a `delivery_conflict` item carrying the decision.
 
 #### CI output
 
@@ -755,14 +757,14 @@ Sessions can be **global** as well as tied to a project. A global session has no
 - Plans awaiting approval (D9).
 - Completed features: the task's PR after integration review, with the combined diff, evidence and outstanding human obligations (D27).
 - Required task-level approvals: standalone, `direct` and protocol-0 subtask reviews required by their flags (D5), designs (D20), spikes (D19) and human checks (D28).
-- Exhausted or unsafe recovery: retry and review caps, unresolved requirements, a conflict that needs a product decision, and a task fix stopped at its bound (`epic_conflict`, D29).
+- Exhausted or unsafe recovery: retry and review caps, unresolved requirements, a conflict that needs a product decision, and a task fix stopped at its bound (`delivery_conflict`, D29).
 - Runners that can't update (`runner_update`, D27).
 
 An item stays until its decision is resolved. Reading it, marking a conversation read or acknowledging an error never clears a question, approval or exhausted-recovery decision. Each shows the reason, the decision needed and a recommendation when available. Items are listed newest first by when they began waiting; updates that keep the same wait don't reorder them.
 
 **Informational:** unread replies, release notes, internal agent reviews, handoffs, progress, the PM's actions and recoverable failures need no acknowledgement to advance work, and the web app doesn't list them (D33). A Plan session with only an unread reply is informational; with a pending question or plan it's actionable even once read. Usage limits and runner disconnects stay on Runs and runner status unless recovery needs a human.
 
-**Default feature loop:** the human agrees requirements and approves a plan for a feature as a task with subtasks in `epic` mode. Agents implement, review, revise and integrate the subtasks, then present the finished feature for one approval or request for changes. Requested changes become a fix subtask, and the result goes through integration review before returning to the human (D27). Internal reviews and handoffs are informational, not checkpoints. Sensitive flags and human checks on PR-free subtasks are confirmed at that final approval; agents neither judge nor auto-confirm them. Approval invalidation, CI and merge gates are unchanged.
+**Default feature loop:** the human agrees requirements and approves a plan for a feature as a task with subtasks in `parent` mode. Agents implement, review, revise and integrate the subtasks, then present the finished feature for one approval or request for changes. Requested changes become a fix subtask, and the result goes through integration review before returning to the human (D27). Internal reviews and handoffs are informational, not checkpoints. Sensitive flags and human checks on PR-free subtasks are confirmed at that final approval; agents neither judge nor auto-confirm them. Approval invalidation, CI and merge gates are unchanged.
 
 **Recovery contract (COR-436):** a new no-progress stop and every cap (failed runs, review rounds and repeated feedback, CI fixes in a row, integration attempts, merge attempts) get one PM triage turn, as do a developer's `stuck` and a rebase review's `blocked` before they escalate. The task's item is hidden only while a triage run is dispatched, or its recovery conversation has a pending question or plan. Triage that's queued, or can't be created because there's no PM, hides nothing. When triage ends with neither, including when it fails, the task decision returns to Needs you with the PM's findings (or that there are none) and guidance. A no-progress stop keeps its In progress or Agent review status and shows as a Stopped item with Retry, Give direction, Send back and Delete, which release the stop without resetting the failed-run counter. Only an explicitly marked retry option on a pending recovery question authorizes a retry.
 

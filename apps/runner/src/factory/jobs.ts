@@ -3,7 +3,7 @@ import { DEFAULT_AGENT_RUNTIME } from '@corral/core'
 import { CiLogScanner } from './ci-log.ts'
 import type { RunnerConfig } from './config.ts'
 import { gh } from '../stable/exec.ts'
-import { inspectEpicRebase, prepareEpicRebase, pushEpicRebase } from './epic-rebase.ts'
+import { inspectDeliveryRebase, prepareDeliveryRebase, pushDeliveryRebase } from './delivery-rebase.ts'
 import { inspectIntegration, prepareIntegration, pushIntegration } from './integration.ts'
 import { discardsChanges, workspaceKey, worktreePath } from './layout.ts'
 import { openRepo } from './repos.ts'
@@ -58,7 +58,7 @@ export async function runSetupJob({ config, runtimes, runs }: SetupContext, job:
       const removed: string[] = []
       const kept: string[] = []
       const repo = openRepo(config.dataDir, job.repository)
-      const owner = job.taskId === undefined ? { kind: 'epic' as const, epicId: job.epicId } : { kind: 'task' as const, taskId: job.taskId }
+      const owner = job.taskId === undefined ? { kind: 'delivery' as const, parentId: job.parentId } : { kind: 'task' as const, taskId: job.taskId }
       for (const role of ['developer', 'reviewer'] as const) {
         const path = worktreePath(config.dataDir, workspaceKey(job), role)
         ;(await removeWorktree(repo, path, discardsChanges({ ...owner, review: role === 'reviewer' })) ? removed : kept).push(path)
@@ -75,14 +75,14 @@ export async function runSetupJob({ config, runtimes, runs }: SetupContext, job:
     case 'integration_inspect':
       return inspectIntegration(config.dataDir, job)
 
-    case 'epic_rebase_prepare':
-      return prepareEpicRebase(config.dataDir, config.gitAuthor, job)
+    case 'delivery_rebase_prepare':
+      return prepareDeliveryRebase(config.dataDir, config.gitAuthor, job)
 
-    case 'epic_rebase_push':
-      return pushEpicRebase(config.dataDir, job)
+    case 'delivery_rebase_push':
+      return pushDeliveryRebase(config.dataDir, job)
 
-    case 'epic_rebase_inspect':
-      return inspectEpicRebase(config.dataDir, job)
+    case 'delivery_rebase_inspect':
+      return inspectDeliveryRebase(config.dataDir, job)
 
     case 'sweep_worktrees':
       return { kind: 'sweep_worktrees', ...await sweepWorktrees(config.dataDir, job, runs) }

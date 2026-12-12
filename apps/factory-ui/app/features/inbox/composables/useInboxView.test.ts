@@ -48,7 +48,7 @@ async function mountView({ selected = null as string | null, docked = null as st
   const replace = vi.fn(async ({ path }: { path: string }) => {
     params.itemId = path.split('/')[2]
   })
-  const flyout = { ref: vue.ref(docked), epic: vue.ref(null), open: vi.fn(), close: vi.fn().mockResolvedValue(undefined) }
+  const flyout = { ref: vue.ref(docked), delivery: vue.ref(null), open: vi.fn(), close: vi.fn().mockResolvedValue(undefined) }
   vi.stubGlobal('useRoute', () => ({ params }))
   vi.stubGlobal('useRouter', () => ({ replace }))
   vi.stubGlobal('useTaskFlyout', () => flyout)

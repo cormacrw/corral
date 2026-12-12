@@ -1,12 +1,12 @@
 import type { AuditDetails } from './audit.ts'
 
-// How epic PR audit events read, for the server's Inbox and epic history and
+// How delivery PR audit events read, for the server's Inbox and delivery history and
 // for the web's Activity tab. Schema-free, so the web takes it from /client.
 
-export type EpicPrEvent = AuditDetails['epic.pr']['event']
+export type DeliveryPrEvent = AuditDetails['delivery.pr']['event']
 
-// A sentence of its own: the Inbox and the epic's history
-const EPIC_PR_EVENT_LABELS: Record<EpicPrEvent, string> = {
+// A sentence of its own: the Inbox and the delivery's history
+const DELIVERY_PR_EVENT_LABELS: Record<DeliveryPrEvent, string> = {
   opened: 'The task\'s PR opened',
   review_started: 'Task integration review started',
   approved: 'The task\'s PR approved by reviewer',
@@ -38,15 +38,15 @@ const EPIC_PR_EVENT_LABELS: Record<EpicPrEvent, string> = {
 }
 
 // A CI or review fix stops and retries through the same events as a rebase
-const EPIC_FIX_EVENT_LABELS: Partial<Record<EpicPrEvent, string>> = { sync_failed: 'Task fix stopped', sync_retried: 'You retried the task fix' }
+const DELIVERY_FIX_EVENT_LABELS: Partial<Record<DeliveryPrEvent, string>> = { sync_failed: 'Task fix stopped', sync_retried: 'You retried the task fix' }
 
-export function epicPrEventLabel(event: string | null, fix: string | null | undefined): string | null {
-  const known = event as EpicPrEvent
-  return ((fix === 'ci' || fix === 'review') && EPIC_FIX_EVENT_LABELS[known]) || EPIC_PR_EVENT_LABELS[known] || event
+export function deliveryPrEventLabel(event: string | null, fix: string | null | undefined): string | null {
+  const known = event as DeliveryPrEvent
+  return ((fix === 'ci' || fix === 'review') && DELIVERY_FIX_EVENT_LABELS[known]) || DELIVERY_PR_EVENT_LABELS[known] || event
 }
 
 // Worded to follow the actor's name in the Activity tab
-export const EPIC_PR_ACTIVITY: Partial<Record<EpicPrEvent, string>> = {
+export const DELIVERY_PR_ACTIVITY: Partial<Record<DeliveryPrEvent, string>> = {
   opened: 'opened the task\'s PR',
   review_started: 'started the task\'s integration review',
   approved: 'approved the task\'s PR',

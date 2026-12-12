@@ -9,6 +9,7 @@ import type { ChangedFile } from './github.ts'
 import type { RebaseCheckFailure } from '@corral/contracts'
 import { createTestApp, type TestApp } from './test-app.ts'
 import { FakeRunner } from './fake-runner.ts'
+import { insertDeliveries } from './test-deliveries.ts'
 
 let t: TestApp
 let runner: FakeRunner
@@ -27,7 +28,7 @@ afterAll(async () => {
 async function capture(name: string, data: unknown) {
   if (process.env.CORRAL_REBASE_EVIDENCE_DIR) await writeFile(join(process.env.CORRAL_REBASE_EVIDENCE_DIR, name), JSON.stringify(data, null, 2))
 }
-async function rebaseRound(humanReview: boolean, options: { epicMode?: 'epic', humanCheck?: boolean }) {
+async function rebaseRound(humanReview: boolean, options: { reviewMode?: 'parent', humanCheck?: boolean }) {
   await t.request('PATCH', `/api/projects/${project.slug}`, { paused: true, requiredChecks: ['lint'] })
   const task = await t.createTask(project.slug, { humanReview, acceptanceCriteria: ['Preserves validation', options.humanCheck ? { text: 'Preserves navigation', checkedByHuman: true } : 'Preserves navigation'] })
   const [agent] = await t.db.select().from(schema.agents).where(eq(schema.agents.role, 'reviewer'))
@@ -36,16 +37,16 @@ async function rebaseRound(humanReview: boolean, options: { epicMode?: 'epic', h
   await t.db.insert(schema.reviews).values({ taskId: task.id, runId: run!.id, round: 0, headSha: 'approved-head', verdict: 'approved', summary: 'Feature checked', criteria, author: t.actor })
   await t.db.insert(schema.evidence).values(criteria.map(c => ({ taskId: task.id, runId: run!.id, criterionId: c.criterionId, round: 0, kind: 'note' as const, size: 0, note: c.note })))
   const branch = `corral/${task.ref.toLowerCase()}`
-  const [epic] = options.epicMode
-    ? await t.db.insert(schema.epics).values({ projectId: project.id, title: `Epic for ${task.ref}`, reviewMode: options.epicMode, branch: `epic/${task.ref.toLowerCase()}`, createdBy: t.actor }).returning()
+  const [delivery] = options.reviewMode
+    ? await insertDeliveries(t.db, { projectId: project.id, title: `Delivery for ${task.ref}`, reviewMode: options.reviewMode, branch: `delivery/${task.ref.toLowerCase()}`, createdBy: t.actor }).returning()
     : []
-  await t.db.update(schema.tasks).set({ status: 'in_progress', branch, headSha: 'approved-head', approvedHeadSha: 'approved-head', rebaseOnly: true, epicId: epic?.id ?? null }).where(eq(schema.tasks.id, task.id))
+  await t.db.update(schema.tasks).set({ status: 'in_progress', branch, headSha: 'approved-head', approvedHeadSha: 'approved-head', rebaseOnly: true, parentId: delivery?.id ?? null }).where(eq(schema.tasks.id, task.id))
   t.github.setBranch(project.repository, branch, 'approved-head')
-  if (epic) {
+  if (delivery) {
     // A subtask PR from before PR-free delivery, into the task's branch, keeps
     // its developer on the PR path
-    t.github.setBranch(project.repository, epic.branch!, 'epic-head')
-    const pr = await t.github.openPullRequest(project.repository, { head: branch, base: epic.branch!, title: task.title, body: '' })
+    t.github.setBranch(project.repository, delivery.branch!, 'delivery-head')
+    const pr = await t.github.openPullRequest(project.repository, { head: branch, base: delivery.branch!, title: task.title, body: '' })
     await t.db.update(schema.tasks).set({ prNumber: pr.number, prUrl: pr.url }).where(eq(schema.tasks.id, task.id))
   }
   await t.request('PATCH', `/api/projects/${project.slug}`, { paused: false })
@@ -53,9 +54,9 @@ async function rebaseRound(humanReview: boolean, options: { epicMode?: 'epic', h
   const dev = (await runner.next('run.assign', m => m.job.taskId === task.id && m.job.role === 'developer')).job
   await capture(`developer-prompt-${humanReview}.json`, { transport: 'Runner WebSocket assignment from isolated test server', developerAssignment: dev })
   t.github.setBranch(project.repository, branch, 'new-head')
-  return { task, criteria, dev, epicBranch: epic?.branch ?? null }
+  return { task, criteria, dev, deliveryBranch: delivery?.branch ?? null }
 }
-async function submitted(humanReview = false, options: { epicMode?: 'epic', checkFailures?: RebaseCheckFailure[], humanCheck?: boolean } = {}) {
+async function submitted(humanReview = false, options: { reviewMode?: 'parent', checkFailures?: RebaseCheckFailure[], humanCheck?: boolean } = {}) {
   const { task, criteria, dev } = await rebaseRound(humanReview, options)
   const submission = { outcome: 'pr_rebased', behaviourChanged: false, review: humanReview ? 'trivial' : 'needs_review', conflictedFiles: ['app.ts'], headSha: 'new-head', summary: 'app.ts: retained main validation and task navigation', note: 'app.ts: retained both sides of the conflict' }
   const validation = []
@@ -122,11 +123,11 @@ async function reportAndRead(task: Task, job: RunJob, report: Record<string, unk
   return { commentsRequest: { method: 'GET', url: commentsUrl }, commentsStatus: commentsResponse.status, taskComments, report, response, request: { method: 'GET', url }, status: http.status, body }
 }
 it.each([
-  { humanReview: false, epicMode: undefined },
-  { humanReview: true, epicMode: undefined },
-  { humanReview: false, epicMode: 'epic' as const }
-])('carries approval and notes onto the new head and returns to Ready to merge ($humanReview, $epicMode)', async ({ humanReview, epicMode }) => {
-  const { task, review, criteria, project } = await submitted(humanReview, epicMode ? { epicMode } : {})
+  { humanReview: false, reviewMode: undefined },
+  { humanReview: true, reviewMode: undefined },
+  { humanReview: false, reviewMode: 'parent' as const }
+])('carries approval and notes onto the new head and returns to Ready to merge ($humanReview, $reviewMode)', async ({ humanReview, reviewMode }) => {
+  const { task, review, criteria, project } = await submitted(humanReview, reviewMode ? { reviewMode } : {})
   const result = await reportAndRead(task, review, { outcome: 'approved', summary: 'app.ts conflict resolution holds: both validation and navigation survive.' })
   expect(result.body).toMatchObject({ status: 'ready_to_merge', reviewRounds: 0 })
   expect(result.body.acceptanceCriteria.every(c => c.met === true)).toBe(true)
@@ -140,7 +141,7 @@ it.each([
   const inbox = await inboxItems()
   expect(inbox.needsYou.filter(item => item.type === 'human_review')).toEqual([])
   expect(inbox.activity.filter(item => item.taskId === task.id).map(item => item.type)).not.toContain('human_review')
-  await capture(`approved-${epicMode ?? humanReview}.json`, { ...result, persistedApproval: approval, taskComment: comment, inbox })
+  await capture(`approved-${reviewMode ?? humanReview}.json`, { ...result, persistedApproval: approval, taskComment: comment, inbox })
   await t.request('PATCH', `/api/projects/${project.slug}`, { paused: true })
 })
 it('sends a flagged task back to Human review with its human check still open', async () => {
@@ -229,12 +230,12 @@ async function compareCalls(from: number) {
 }
 
 it.each([
-  { label: 'plain task', humanReview: false, epicMode: undefined },
-  { label: 'humanReview task', humanReview: true, epicMode: undefined },
-  { label: 'task with subtasks task PR', humanReview: false, epicMode: 'epic' as const }
-])('verifies a trivial rebase without a review: $label', async ({ label, humanReview, epicMode }) => {
-  const { task, criteria, dev, epicBranch } = await rebaseRound(humanReview, epicMode ? { epicMode } : {})
-  stubCompare(epicBranch ?? 'main')
+  { label: 'plain task', humanReview: false, reviewMode: undefined },
+  { label: 'humanReview task', humanReview: true, reviewMode: undefined },
+  { label: 'task with subtasks task PR', humanReview: false, reviewMode: 'parent' as const }
+])('verifies a trivial rebase without a review: $label', async ({ label, humanReview, reviewMode }) => {
+  const { task, criteria, dev, deliveryBranch } = await rebaseRound(humanReview, reviewMode ? { reviewMode } : {})
+  stubCompare(deliveryBranch ?? 'main')
   const { report, response } = await reportRebase(dev)
   await t.orchestrator.scheduler.schedule()
 

@@ -16,7 +16,7 @@ const shell = useShell()
 const device = useDevice()
 const { pm, offline, unavailable } = usePlanRunner()
 const { projectId, project, runtime, runtimeItems, lastRuntime, restoredImages, text, taskRef, busy, start } = usePlanStart(() => props.initialProjectId)
-// The attached task and its epic open beside the composer, or over it on
+// The attached task and its delivery open beside the composer, or over it on
 // phones, which keeps the draft that going to the task's page would lose
 provideFlyoutHost({ sheets: true, docked: () => !device.isMobile.value })
 
