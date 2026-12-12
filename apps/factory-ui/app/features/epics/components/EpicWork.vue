@@ -21,14 +21,21 @@ const props = defineProps<{
 defineEmits<{ deleted: [] }>()
 
 const flyout = useTaskFlyout()
-const tab = useLocalStorage<'tasks' | 'graph' | 'activity' | 'comments'>('corral.epic.tab', 'tasks')
+const savedTab = useLocalStorage<'tasks' | 'graph' | 'activity' | 'comments'>('corral.epic.tab', 'tasks')
+const hasComments = computed(() => Boolean(props.epic.taskId && props.epic.taskRef))
+const tab = computed({
+  get: () => savedTab.value === 'comments' && !hasComments.value ? 'tasks' : savedTab.value,
+  set: (next: 'tasks' | 'graph' | 'activity' | 'comments') => {
+    savedTab.value = next
+  }
+})
 // A phone has room for all four labels only without their icons
 const TAB_ICONS: Record<string, string> = { tasks: 'i-hugeicons-left-to-right-list-bullet', graph: 'i-hugeicons-hierarchy', activity: 'i-hugeicons-pulse-01', comments: 'i-hugeicons-message-01' }
 const tabs = computed(() => [
   { label: `Subtasks (${props.epic.tasks.length})`, value: 'tasks' },
   { label: 'Graph', value: 'graph' },
   { label: 'Activity', value: 'activity' },
-  ...props.epic.taskId && props.epic.taskRef ? [{ label: 'Comments', value: 'comments' }] : []
+  ...hasComments.value ? [{ label: 'Comments', value: 'comments' }] : []
 ].map(item => ({ ...item, icon: props.mode === 'mobile' ? undefined : TAB_ICONS[item.value] })))
 </script>
 

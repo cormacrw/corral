@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/vue-query'
+import { startOfLocalDay } from '#layers/ui/app/lib/chart'
 import { todayStats } from '#layers/factory/app/features/agents/utils/agents'
 import { formatDuration, homeColumn, isInProgress, mergedByDay, openWork, recentEpics, weekOverWeek } from '#layers/factory/app/features/home/utils/figures'
 import { workspaceFlowQuery } from '#layers/factory/app/queries/projects'
@@ -17,7 +18,8 @@ export function useHomeOverview() {
   const projects = computed(() => shell.projects.map(p => ({ ...p, color: projectColor(p) })))
   const loading = computed(() => !shell.loaded || shell.projects.some(p => lists.pending.value[p.id] ?? true))
 
-  const merged30 = computed(() => mergedByDay(shell.projects, lists.tasks.value, 30, history.now.value))
+  const dayStart = computed(() => startOfLocalDay(history.now.value))
+  const merged30 = computed(() => mergedByDay(shell.projects, lists.tasks.value, 30, dayStart.value))
   const week = computed(() => weekOverWeek(merged30.value))
 
   const allTasks = computed(() => shell.projects.flatMap(p => lists.tasks.value[p.id] ?? []))
@@ -26,8 +28,8 @@ export function useHomeOverview() {
   const working = computed(() => shell.agents.filter(isWorking).length)
 
   const today = computed(() => {
-    const stats = todayStats(history.runs.value, history.now.value)
-    const failed = history.runs.value.filter(r => r.state === 'failed' && sameDay(r.queuedAt, history.now.value)).length
+    const stats = todayStats(history.runs.value, dayStart.value)
+    const failed = history.runs.value.filter(r => r.state === 'failed' && sameDay(r.queuedAt, dayStart.value)).length
     return { ...stats, failed }
   })
 

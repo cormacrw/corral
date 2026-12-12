@@ -19,12 +19,21 @@ const counted = (page: string): page is 'board' | 'backlog' => COUNTED.has(page 
         <nav aria-label="Global">
           <!-- A gap, so neighbouring highlights don't touch -->
           <UiSidebarMenu class="gap-0.5">
-            <ShellNavItem
-              :to="SECTIONS.home.to"
-              :label="SECTIONS.home.label"
-              icon="i-hugeicons-home-01"
-              :active="isActive(SECTIONS.home.to)"
-            />
+            <UiSidebarMenuItem>
+              <UiSidebarMenuButton
+                as-child
+                :tooltip="SECTIONS.home.label"
+                :is-active="isActive(SECTIONS.home.to)"
+              >
+                <NuxtLink
+                  :to="SECTIONS.home.to"
+                  :aria-current="isActive(SECTIONS.home.to) ? 'page' : undefined"
+                >
+                  <Icon name="i-hugeicons-home-01" />
+                  <span>{{ SECTIONS.home.label }}</span>
+                </NuxtLink>
+              </UiSidebarMenuButton>
+            </UiSidebarMenuItem>
           </UiSidebarMenu>
         </nav>
       </UiSidebarGroup>
@@ -98,13 +107,5 @@ const counted = (page: string): page is 'board' | 'backlog' => COUNTED.has(page 
         </UiSidebarMenu>
       </UiSidebarGroup>
     </UiSidebarContent>
-
-    <UiSidebarFooter>
-      <div class="flex items-center justify-end gap-2">
-        <AppColorModeButton />
-        <UiSidebarTrigger />
-      </div>
-    </UiSidebarFooter>
-    <UiSidebarRail />
   </AppModuleSidebar>
 </template>

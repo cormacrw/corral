@@ -81,9 +81,10 @@ export function recentEpics<P extends Pick<Project, 'id'>>(projects: P[], epics:
   return projects
     .flatMap(project => (epics[project.id] ?? [])
       .filter(epic => epic.taskId || epic.branch)
-      .map(epic => ({ epic: epicWithLiveCounts(epic, tasks[project.id] ?? []), project })))
+      .map(epic => ({ epic, project })))
     .sort((a, b) => Date.parse(b.epic.updatedAt) - Date.parse(a.epic.updatedAt))
     .slice(0, limit)
+    .map(({ epic, project }) => ({ epic: epicWithLiveCounts(epic, tasks[project.id] ?? []), project }))
 }
 
 // Hours, to one decimal under 10 and whole above; days past two days

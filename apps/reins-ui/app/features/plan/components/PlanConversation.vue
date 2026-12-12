@@ -183,7 +183,7 @@ const { log, content, onLogScroll } = usePlanThreadScroll(() => {
             <PlanDetail
               :plan="latest"
               :previous="previous"
-              :busy="approving?.planId === latest.id"
+              :approving-to="approving?.planId === latest.id ? approving.to : null"
               :disabled="cantApprove"
               card
               @approve="approve(latest, $event)"
@@ -213,7 +213,7 @@ const { log, content, onLogScroll } = usePlanThreadScroll(() => {
         v-if="device.isMobile.value"
         :plan="latest"
         :previous="previous"
-        :busy="approving !== null"
+        :approving-to="approving?.to ?? null"
         :disabled="cantApprove"
         @approve="latest && approve(latest, $event)"
       />
@@ -225,7 +225,7 @@ const { log, content, onLogScroll } = usePlanThreadScroll(() => {
           <PlanDetail
             :plan="latest"
             :previous="previous"
-            :busy="approving?.planId === latest.id"
+            :approving-to="approving?.planId === latest.id ? approving.to : null"
             :disabled="cantApprove"
             @approve="approve(latest, $event)"
             @close="flyout.close()"

@@ -8,7 +8,8 @@ import { summarizeSteps, transcriptFold, type ToolStep, type TranscriptEntry } f
 // another one, like Plan's. `mine` are the texts of mid-run messages you
 // sent, shown as your bubbles rather than the agent's words.
 const props = defineProps<{ events: RunEvent[], live: boolean, agentName: string, inline?: boolean, working?: string, mine?: string[] }>()
-const isMine = (text: string) => props.mine?.includes(text.trim()) ?? false
+const mineSet = computed(() => new Set(props.mine ?? []))
+const isMine = (text: string) => mineSet.value.has(text.trim())
 
 const OUTPUT_LINES = 12
 
@@ -40,12 +41,25 @@ const toggled = ref(new Map<string, boolean>())
 const isOpen = (key: string, byDefault: boolean) => toggled.value.get(key) ?? byDefault
 const toggle = (key: string, byDefault: boolean) => toggled.value.set(key, !isOpen(key, byDefault))
 
-function shownOutput(step: ToolStep): string {
-  const lines = (step.output ?? '').trimEnd().split('\n')
-  if (lines.length <= OUTPUT_LINES || isOpen(`full${step.key}`, false)) return lines.join('\n')
-  return lines.slice(-OUTPUT_LINES).join('\n')
+const outputCache = new WeakMap<ToolStep, { raw: string, full: string, tail: string, count: number }>()
+function stepOutput(step: ToolStep) {
+  const raw = step.output ?? ''
+  let cached = outputCache.get(step)
+  if (!cached || cached.raw !== raw) {
+    const trimmed = raw.trimEnd()
+    const lines = trimmed.split('\n')
+    cached = {
+      raw,
+      full: trimmed,
+      tail: lines.length <= OUTPUT_LINES ? trimmed : lines.slice(-OUTPUT_LINES).join('\n'),
+      count: lines.length
+    }
+    outputCache.set(step, cached)
+  }
+  return cached
 }
-const outputLines = (step: ToolStep) => (step.output ?? '').trimEnd().split('\n').length
+const shownOutput = (step: ToolStep) => isOpen(`full${step.key}`, false) ? stepOutput(step).full : stepOutput(step).tail
+const outputLines = (step: ToolStep) => stepOutput(step).count
 
 // Follows a live run unless the reader has scrolled up, until they come back
 const log = ref<HTMLElement | null>(null)

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onMounted, onUpdated, ref } from 'vue'
-import { useResizeObserver } from '@vueuse/core'
+import { onMounted, shallowRef, useTemplateRef } from 'vue'
+import { useMutationObserver, useResizeObserver } from '@vueuse/core'
 
 // One full-width slide at a time, scrolling sideways with a snap: swipe on a
 // phone, or the arrows, with "n of m" while there's more than one. Give each
@@ -8,9 +8,9 @@ import { useResizeObserver } from '@vueuse/core'
 // scrolls it into view.
 defineProps<{ label: string }>()
 defineEmits<{ focusin: [event: FocusEvent] }>()
-const track = ref<HTMLElement | null>(null)
-const index = ref(0)
-const count = ref(0)
+const track = useTemplateRef<HTMLElement>('track')
+const index = shallowRef(0)
+const count = shallowRef(0)
 
 function measure() {
   const el = track.value
@@ -33,8 +33,8 @@ function focusSlide(i: number) {
   scrollTo(i, false)
 }
 onMounted(measure)
-onUpdated(measure)
 useResizeObserver(track, measure)
+useMutationObserver(track, measure, { childList: true })
 defineExpose({ scrollTo, focusSlide })
 </script>
 

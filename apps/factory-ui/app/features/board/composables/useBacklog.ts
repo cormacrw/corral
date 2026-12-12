@@ -2,7 +2,7 @@ import { errorText } from '@corral/core'
 import { refusedNotReady } from '#layers/factory/app/queries/client'
 import { useMutation, useQuery } from '@tanstack/vue-query'
 import type { Task } from '@corral/contracts'
-import { backlogGroups, matchesBacklog } from '#layers/factory/app/features/board/utils/backlog'
+import { backlogGroupOf, backlogGroups, matchesBacklog } from '#layers/factory/app/features/board/utils/backlog'
 import { draftsQuery } from '#layers/factory/app/queries/projects'
 import { createTask, transitionTask } from '#layers/factory/app/queries/tasks'
 import { plural } from '#layers/factory/app/utils/labels'
@@ -65,7 +65,7 @@ export function useBacklog() {
   const confirmOpen = ref(false)
   const confirmEpic = ref<{ title: string, tasks: Task[] } | null>(null)
   function moveEpic(group: { id: string, title: string }) {
-    const tasks = all.value.filter(t => t.status === 'backlog' && (t.epicId ?? 'none') === group.id)
+    const tasks = all.value.filter(t => t.status === 'backlog' && backlogGroupOf(t) === group.id)
     if (tasks.length === 1) void moveToBoard(tasks)
     else {
       confirmEpic.value = { title: group.title, tasks }

@@ -8,7 +8,7 @@ import { epicPath, taskPath } from './routes'
 import { inboxBadge } from './inbox-kinds'
 
 // Runtimes and runners read the same in Stable, which owns them
-export { RUNTIME, runnerRoles, runnerState, runtimeLabel } from '#layers/stable/app/lib/machines'
+export { RUNTIME, runtimeLabel } from '#layers/stable/app/lib/machines'
 export { timeAgo } from '#layers/ui/app/lib/time'
 
 export type Color = Tone
@@ -33,9 +33,11 @@ export const STATUS = Object.fromEntries((Object.keys(STATUS_COLOR) as TaskStatu
 // Tasks counted by status label, in STATUS order, so merged tasks and approved
 // designs share one Complete count.
 export function statusCounts(tasks: Pick<Task, 'status'>[]): { status: TaskStatus, label: string, count: number }[] {
+  const byStatus = new Map<TaskStatus, number>()
+  for (const task of tasks) byStatus.set(task.status, (byStatus.get(task.status) ?? 0) + 1)
   const counts = new Map<string, { status: TaskStatus, label: string, count: number }>()
   for (const status of Object.keys(STATUS) as TaskStatus[]) {
-    const count = tasks.filter(t => t.status === status).length
+    const count = byStatus.get(status) ?? 0
     if (count === 0) continue
     const { label } = STATUS[status]
     const seen = counts.get(label)

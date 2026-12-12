@@ -1,6 +1,10 @@
-<script setup lang="ts">
+<script lang="ts">
 import type { Editor } from '@tiptap/vue-3'
 
+const SAFE_LINK = /^(?:https?:|mailto:|\/(?!\/)|#)/i
+</script>
+
+<script setup lang="ts">
 export interface Toggle {
   label: string
   icon: string
@@ -34,8 +38,8 @@ function toggleLink() {
     props.editor.chain().focus().unsetLink().run()
     return
   }
-  const href = window.prompt('Link URL')
-  if (href) props.editor.chain().focus().setLink({ href }).run()
+  const href = window.prompt('Link URL')?.trim()
+  if (href && SAFE_LINK.test(href)) props.editor.chain().focus().setLink({ href }).run()
 }
 </script>
 

@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { useMutation, useQueryClient } from '@tanstack/vue-query'
+import { shallowRef } from 'vue'
+import { useMutation } from '@tanstack/vue-query'
 import type { RunnerInfo } from '@corral/contracts'
 import { forgetMachine } from '#layers/stable/app/queries/machines'
 
 // Forget an offline machine, after a confirm. Stable refuses while it's
 // online, which the dialog says if it reconnected in the meantime.
 const props = defineProps<{ runner: RunnerInfo }>()
-const open = ref(false)
-const forget = useMutation(forgetMachine(useQueryClient()))
+const open = shallowRef(false)
+const forget = useMutation(forgetMachine)
 
 function confirm() {
   forget.mutate(props.runner.id, { onSuccess: () => (open.value = false) })

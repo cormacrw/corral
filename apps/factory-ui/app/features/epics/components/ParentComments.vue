@@ -12,17 +12,17 @@ const address = computed(() => ({ slug: props.slug, number: taskNumber(props.tas
 const comments = useQuery(computed(() => taskCommentsQuery(address.value)))
 const send = useMutation(commentOnTask)
 const toast = useToast()
-const draft = ref('')
-const composerDraft = { text: draft }
+const draftText = useDraft(() => `task:${props.taskRef}`)
+const draft = { text: draftText }
 
 async function submit(body: string): Promise<boolean> {
-  const text = draft.value
-  draft.value = ''
+  const text = draftText.value
+  draftText.value = ''
   try {
     await send.mutateAsync({ task: { ...address.value, id: props.taskId }, body })
     return true
   } catch (e) {
-    draft.value = text
+    draftText.value = text
     toast.add({ title: 'Could not comment', description: errorText(e), color: 'error' })
     return false
   }
@@ -52,7 +52,7 @@ const list = computed((): Comment[] => comments.data.value ?? [])
     </p>
     <DraftComposer
       :key="props.taskRef"
-      :draft="composerDraft"
+      :draft="draft"
       placeholder="Comment…"
       hint="Saved as a note on this task."
       :project="props.slug"

@@ -32,7 +32,16 @@ export function useEpicDetail(epicId: () => string) {
 
   const { tasks: projectTasks, epics: epicList } = useProjectLists(() => project.value?.slug ?? '')
   // Task events update the shared task list, not the epic's aggregate counts.
-  const related = computed(() => epicList.value.map(e => epicWithLiveCounts(e, projectTasks.value)))
+  const related = computed(() => {
+    const byEpic = new Map<string, typeof projectTasks.value>()
+    for (const task of projectTasks.value) {
+      if (!task.epicId) continue
+      const list = byEpic.get(task.epicId)
+      if (list) list.push(task)
+      else byEpic.set(task.epicId, [task])
+    }
+    return epicList.value.map(e => epicWithLiveCounts(e, byEpic.get(e.id) ?? []))
+  })
   const prerequisites = computed(() => related.value.filter(e => epic.value?.dependsOn.includes(e.id)))
   const blockedEpics = computed(() => related.value.filter(e => epic.value?.blocks.includes(e.id)))
   const waiting = computed(() => prerequisites.value.filter(e => e.mergedCount < e.taskCount))

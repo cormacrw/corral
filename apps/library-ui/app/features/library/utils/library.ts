@@ -20,7 +20,12 @@ export function pageFolders(pages: readonly LibraryPageSummary[]): { folder: str
   const folders = new Map<string, LibraryPageSummary[]>()
   for (const page of pages) {
     const folder = page.path.includes('/') ? page.path.split('/')[0]! : ''
-    folders.set(folder, [...folders.get(folder) ?? [], page])
+    let list = folders.get(folder)
+    if (!list) {
+      list = []
+      folders.set(folder, list)
+    }
+    list.push(page)
   }
   return [...folders].sort(([a], [b]) => a === '' ? -1 : b === '' ? 1 : a.localeCompare(b)).map(([folder, pages]) => ({ folder, pages }))
 }
@@ -65,9 +70,13 @@ export function pageTree(pages: readonly LibraryPageSummary[]): LibraryTreeNode[
     folders.set(path, created)
     return created
   }
-  const isFolder = (path: string) => pages.some(other => other.path.startsWith(`${path}/`))
+  // Every ancestor prefix of any page path is a folder (O(N·depth) instead of O(N²))
+  const folderPaths = new Set<string>()
   for (const page of pages) {
-    if (isFolder(page.path)) folder(page.path).page = page
+    for (const prefix of ancestors(page.path)) folderPaths.add(prefix)
+  }
+  for (const page of pages) {
+    if (folderPaths.has(page.path)) folder(page.path).page = page
     else folder(page.path.includes('/') ? page.path.slice(0, page.path.lastIndexOf('/')) : '').children.push({ kind: 'page', page })
   }
   const order = (nodes: LibraryTreeNode[]): LibraryTreeNode[] => nodes

@@ -22,5 +22,14 @@ watch(() => route.fullPath, close)
     @mouseleave="release"
   >
     <slot />
+    <slot name="footer">
+      <UiSidebarFooter>
+        <div class="flex items-center justify-end gap-2">
+          <AppColorModeButton />
+          <UiSidebarTrigger />
+        </div>
+      </UiSidebarFooter>
+    </slot>
+    <UiSidebarRail />
   </UiSidebar>
 </template>

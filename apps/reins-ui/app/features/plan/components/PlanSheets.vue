@@ -6,7 +6,7 @@ import { provideFlyoutHost } from '#layers/factory/app/composables/useTaskFlyout
 // Phones show the plan in a bottom sheet, and a task or epic from it in a
 // taller sheet over it (design/plan.md#mobile), wherever a plan is on screen.
 // Opening from inside stays on this route rather than going to the task's page.
-const props = defineProps<{ plan: Plan | null, previous: Plan | null, busy: boolean, disabled?: boolean }>()
+const props = defineProps<{ plan: Plan | null, previous: Plan | null, approvingTo?: PlanApprovalTarget | null, disabled?: boolean }>()
 const emit = defineEmits<{ approve: [to: PlanApprovalTarget] }>()
 provideFlyoutHost({ sheets: true })
 const flyout = useTaskFlyout()
@@ -47,7 +47,7 @@ const planSheet = computed({
         <PlanDetail
           :plan="props.plan"
           :previous="props.previous"
-          :busy="props.busy"
+          :approving-to="props.approvingTo"
           :disabled="props.disabled"
           sheet
           class="flex-1"

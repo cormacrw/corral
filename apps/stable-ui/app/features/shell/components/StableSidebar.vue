@@ -35,12 +35,5 @@ const isActive = (section: typeof STABLE_SECTIONS[number]) => route.path === sec
         </nav>
       </UiSidebarGroup>
     </UiSidebarContent>
-    <UiSidebarFooter>
-      <div class="flex items-center justify-end gap-2">
-        <AppColorModeButton />
-        <UiSidebarTrigger />
-      </div>
-    </UiSidebarFooter>
-    <UiSidebarRail />
   </AppModuleSidebar>
 </template>

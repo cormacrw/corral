@@ -1,12 +1,16 @@
-<script setup lang="ts" generic="Item extends string | Record<string, any>">
+<script lang="ts">
 import type { HTMLAttributes } from 'vue'
-import { computed, ref, inject } from 'vue'
+import { computed, inject, shallowRef } from 'vue'
 import { cn } from 'cn'
 import { FIELD_ID } from '#layers/ui/app/lib/field'
 import { Button } from '#layers/ui/app/components/ui/button'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '#layers/ui/app/components/ui/command'
 import { Popover, PopoverContent, PopoverTrigger } from '#layers/ui/app/components/ui/popover'
 
+const SIZES = { xs: 'h-6 text-xs', sm: 'h-7 text-xs', md: 'h-8', lg: 'h-9' }
+</script>
+
+<script setup lang="ts" generic="Item extends string | Record<string, any>">
 // A searchable picker: shadcn's combobox recipe (Popover + Command) behind one
 // component. `valueKey` picks the model's value out of object items.
 defineOptions({ inheritAttrs: false })
@@ -34,28 +38,33 @@ const props = withDefaults(defineProps<{
 }>(), { valueKey: 'value', labelKey: 'label', searchInput: false, size: 'md', placeholder: undefined, icon: undefined, contentClass: undefined, class: undefined, variant: undefined, label: undefined, labelTestid: undefined })
 
 type Value = unknown
-const SIZES = { xs: 'h-6 text-xs', sm: 'h-7 text-xs', md: 'h-8', lg: 'h-9' }
 const model = defineModel<Value>()
-const open = ref(false)
+const open = shallowRef(false)
 
-const valueOf = (item: Item): Value => typeof item === 'object' ? (item as Record<string, unknown>)[props.valueKey] : item
-const labelOf = (item: Item): string => String(typeof item === 'object' ? (item as Record<string, unknown>)[props.labelKey] : item)
-const iconOf = (item: Item) => typeof item === 'object' ? (item as Record<string, string>).icon : undefined
+const options = computed(() => props.items.map((item) => {
+  const obj = typeof item === 'object' ? (item as Record<string, unknown>) : null
+  const value: Value = obj ? obj[props.valueKey] : item
+  return {
+    raw: item,
+    value,
+    key: String(value),
+    label: String(obj ? obj[props.labelKey] : item),
+    icon: obj ? (obj.icon as string | undefined) : undefined
+  }
+}))
 const selected = computed(() => props.multiple ? (model.value as Value[] | undefined) ?? [] : [model.value])
-const isSelected = (item: Item) => selected.value.includes(valueOf(item))
-const selectedItems = computed(() => props.items.filter(isSelected))
-const summary = computed(() => props.label ?? selectedItems.value.map(labelOf).join(', '))
+const selectedSet = computed(() => new Set(selected.value))
+const summary = computed(() => props.label ?? options.value.filter(o => selectedSet.value.has(o.value)).map(o => o.label).join(', '))
 const searchPlaceholder = computed(() => typeof props.searchInput === 'object' ? props.searchInput.placeholder : 'Search…')
 
-function choose(item: Item) {
-  const value = valueOf(item)
+function choose(value: Value) {
   if (!props.multiple) {
     model.value = value
     open.value = false
     return
   }
   const values = selected.value
-  model.value = values.includes(value) ? values.filter(v => v !== value) : [...values, value]
+  model.value = selectedSet.value.has(value) ? values.filter(v => v !== value) : [...values, value]
 }
 </script>
 
@@ -105,23 +114,23 @@ function choose(item: Item) {
           <CommandEmpty>No results</CommandEmpty>
           <CommandGroup>
             <CommandItem
-              v-for="item in items"
-              :key="String(valueOf(item))"
-              :value="labelOf(item)"
-              @select="choose(item)"
+              v-for="option in options"
+              :key="option.key"
+              :value="option.label"
+              @select="choose(option.value)"
             >
               <slot
                 name="item-leading"
-                :item="item"
+                :item="option.raw"
               >
                 <Icon
-                  v-if="iconOf(item)"
-                  :name="iconOf(item)!"
+                  v-if="option.icon"
+                  :name="option.icon"
                 />
               </slot>
-              <span class="min-w-0 flex-1 truncate">{{ labelOf(item) }}</span>
+              <span class="min-w-0 flex-1 truncate">{{ option.label }}</span>
               <Icon
-                v-if="isSelected(item)"
+                v-if="selectedSet.has(option.value)"
                 name="i-hugeicons-tick-02"
                 class="ms-auto size-4"
               />

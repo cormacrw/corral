@@ -19,7 +19,7 @@ const groups = computed(() => boardFilterGroups(props.epics, props.agents))
     v-for="group in groups"
     :key="group.key"
     :model-value="filters[group.key]"
-    :items="[...group.items]"
+    :items="group.items"
     :name="group.name"
     :plural="group.plural"
     :icon="group.icon"

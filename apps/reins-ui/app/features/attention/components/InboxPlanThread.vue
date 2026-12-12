@@ -17,13 +17,13 @@ import { provideFlyoutHost } from '#layers/factory/app/composables/useTaskFlyout
 // up top, the plan in the body, the actions and the reply box at the bottom.
 const props = defineProps<{ item: PlanThreadItem }>()
 provideFlyoutHost({ docked: () => true })
-const { detail, plan, previous, counts, text, busy, offline: runnerOffline, working, cantSend, cantApprove, approving, send, quick, approve, writing, answer, submitAnswer, remove, log, content, onLogScroll, composer } = useInboxPlanThread(() => props.item)
+const { detail, plan, previous, counts, text, busy, working, cantSend, cantApprove, approving, send, quick, approve, writing, answer, submitAnswer, remove, log, content, onLogScroll, composer } = useInboxPlanThread(() => props.item)
 const layout = ref<{ scroller: HTMLElement | null } | null>(null)
 watchEffect(() => {
   log.value = layout.value?.scroller ?? null
 })
 const kind = computed(() => inboxKind(props.item))
-const tabs = [{ label: 'Overview', value: 'overview' }]
+const TABS = [{ label: 'Overview', value: 'overview' }]
 // A plan's composer is for its Request changes action, so it stays hidden
 // until that's chosen. A question or a failed turn needs the reply box.
 const requesting = ref(false)
@@ -52,7 +52,7 @@ function approveTo(to: PlanApprovalTarget) {
       data-testid="inbox-plan-thread"
       :item="item"
       :kind="kind"
-      :tabs="tabs"
+      :tabs="TABS"
       open-tab="overview"
       @scroll="onLogScroll"
     >
@@ -232,10 +232,11 @@ function approveTo(to: PlanApprovalTarget) {
           </div>
           <PromptComposer
             v-if="showComposer"
+            :key="item.id"
             ref="composer"
             v-model="text"
             :placeholder="item.plan ? `What should ${item.sender.name} change?` : `Reply to ${item.sender.name}…`"
-            :disabled="runnerOffline || working"
+            :disabled="cantSend"
             :busy="busy"
             :rows="1"
             :project="item.project?.slug"

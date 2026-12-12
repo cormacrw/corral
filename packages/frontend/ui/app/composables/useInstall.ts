@@ -22,9 +22,13 @@ export function useInstall() {
     if (!event) return
     // Chrome allows each prompt to be shown once
     prompt.value = null
-    await event.prompt()
-    const { outcome } = await event.userChoice
-    if (outcome === 'accepted') open.value = false
+    try {
+      await event.prompt()
+      const { outcome } = await event.userChoice
+      if (outcome === 'accepted') open.value = false
+    } catch {
+      // Prompt was dismissed or unavailable
+    }
   }
 
   return { mode, open, install, prompt, standalone }

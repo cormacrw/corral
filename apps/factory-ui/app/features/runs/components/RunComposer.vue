@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { Run } from '@corral/contracts'
 import type { AgentRuns } from '#layers/factory/app/features/agents/composables/useAgentRuns'
-import { timeAgo } from '#layers/factory/app/utils/labels'
 import { runComposer } from '#layers/factory/app/features/runs/utils/run-composer'
 
 // Under a run's transcript on the agent page, web and mobile
@@ -9,7 +8,7 @@ import { runComposer } from '#layers/factory/app/features/runs/utils/run-compose
 // disabled with the reason when the message can't reach the agent (a Codex
 // run, the runner offline), and the read-only note once the run finished.
 const props = defineProps<{ view: AgentRuns, run: Run }>()
-const { agent, now, runnerOnline, message, project } = props.view
+const { agent, runnerOnline, message, project } = props.view
 
 const state = computed(() => agent.value ? runComposer(props.run, agent.value, runnerOnline.value) : { kind: 'read-only' as const })
 const draft = ref('')
@@ -67,6 +66,6 @@ async function send(text: string): Promise<boolean> {
     <Icon
       name="i-hugeicons-square-lock-02"
       class="size-3"
-    /> Read-only. This run finished {{ timeAgo(props.run.endedAt, now) }}. To change the work, comment on the task.
+    /> Read-only. This run finished <TimeAgo :at="props.run.endedAt" />. To change the work, comment on the task.
   </p>
 </template>

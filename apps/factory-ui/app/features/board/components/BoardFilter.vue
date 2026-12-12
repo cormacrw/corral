@@ -4,12 +4,11 @@ import { filterLabel } from '#layers/factory/app/features/board/utils/board'
 // One of the Board's filters (design/board.md): a multi-select dropdown, with
 // "All …" at the top to clear the selection. An empty selection means all.
 const props = defineProps<{
-  items: { value: string, label: string }[]
+  items: readonly { value: string, label: string }[]
   // "Status": the aria label; the trigger reads "All statuses" or "N statuses"
   name: string
   plural: string
   icon: string
-  size?: 'xs' | 'sm' | 'md'
 }>()
 const selected = defineModel<string[]>({ required: true })
 
@@ -38,7 +37,7 @@ const label = computed(() => filterLabel(selected.value, id => props.items.find(
         <button
           type="button"
           :aria-pressed="selected.length === 0"
-          :class="['flex w-full items-center gap-1.5 rounded-md p-1.5 text-start hover:bg-muted/50', props.size === 'sm' || props.size === 'xs' ? 'text-xs' : 'text-sm']"
+          class="flex w-full items-center gap-1.5 rounded-md p-1.5 text-start text-sm hover:bg-muted/50"
           @click="selected = []"
         >
           <span class="flex-1">{{ all }}</span>

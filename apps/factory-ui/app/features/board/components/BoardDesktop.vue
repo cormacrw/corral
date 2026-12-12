@@ -65,7 +65,7 @@ const { moving, dragged, canDrag, canDrop, startDrag, allowDrop, dropTask } = us
     >
       <section
         v-for="column in columns"
-        :key="column.label"
+        :key="column.key"
         :aria-label="`${column.label}, ${column.count}`"
         :class="['flex max-h-full w-[272px] shrink-0 flex-col rounded-lg border bg-muted/50', canDrop(column.statuses[0]!) ? 'border-primary' : 'border-border']"
         @dragover="allowDrop($event, column.statuses[0]!)"

@@ -8,8 +8,9 @@ import { EPIC_REVIEW_MODE, EPIC_REVIEW_STATE } from '#layers/factory/app/utils/l
 // A parent's PR on its flyout and page (design/parent-task.md): the link, its state and
 // the review mode. The human's next step is one click, in the Inbox.
 const props = defineProps<{ epic: Epic }>()
+const shown = computed(() => Boolean(props.epic.prUrl && props.epic.reviewMode !== 'direct'))
 // Only an item that exists: a review, a stopped parent or a rebase's question
-const inbox = useQuery(inboxQuery())
+const inbox = useQuery(computed(() => ({ ...inboxQuery(), enabled: shown.value })))
 const item = computed(() => inbox.data.value?.needsYou.find(i => i.id === props.epic.id) ?? null)
 </script>
 

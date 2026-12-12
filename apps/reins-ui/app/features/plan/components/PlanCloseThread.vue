@@ -15,13 +15,12 @@ const threads = usePlanThreads()
 const toast = useToast()
 const open = ref(false)
 const closing = useMutation(closePlanThread)
-const busy = ref(false)
+const busy = closing.isPending
 const AppDrawer = resolveComponent('AppDrawer')
 const AppModal = resolveComponent('AppModal')
 
 async function close() {
   if (busy.value) return
-  busy.value = true
   try {
     await closing.mutateAsync(props.session.id)
     threads.remove(props.session.id)
@@ -29,8 +28,6 @@ async function close() {
     if (route.params.sessionId === props.session.id) await router.push(planPath())
   } catch (e) {
     toast.add({ title: 'Could not close thread', description: errorText(e), color: 'error' })
-  } finally {
-    busy.value = false
   }
 }
 </script>

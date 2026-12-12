@@ -1,4 +1,5 @@
 import type { ApiErrorBody, CreateAgentInput, CreateMcpTokenInput, CreateProjectInput, CreateTaskInput, EndpointBody, EndpointParamName, EndpointParams, EndpointQuery, EndpointResponse, WebEndpoint, EpicReviewActionInput, FlowMetricsQuery, HumanTransitionInput, InboxActionInput, InboxReadInput, PatchAgentInput, PatchEpicInput, PatchProfileInput, PatchProjectInput, PatchTaskInput, PerfWindow } from '@corral/contracts'
+import { buildQueryString, interpolatePath, requestJson } from '#layers/ui/app/lib/http'
 import { ApiError, describeApiError } from './client'
 import type { FactoryEndpoint } from './endpoints'
 import type { RunFilter } from './keys'
@@ -14,37 +15,25 @@ type Optional<K extends WebEndpoint> = object extends ApiRequest<K> ? [request?:
 
 async function call<K extends FactoryEndpoint>(key: K, ...[request = {} as ApiRequest<K>]: Optional<K>): Promise<EndpointResponse<K>> {
   const { params = {}, body, query, keepalive } = request as { params?: Record<string, string | number>, body?: unknown, query?: Record<string, unknown>, keepalive?: boolean }
-  const values = Object.fromEntries(Object.entries(params).map(([name, value]) => [name, String(value)]))
   // The static prototype answers from fixtures instead (app/prototype)
   if (import.meta.prototype) {
+    const values = Object.fromEntries(Object.entries(params).map(([name, value]) => [name, String(value)]))
     const { mockCall } = await import('#layers/factory/app/prototype/mock-api')
     return mockCall(key, { params: values, body, query } as never) as Promise<EndpointResponse<K>>
   }
   const [method, pattern] = key.split(' ') as [string, string]
-  const path = pattern.replaceAll(/:(\w+)/g, (_, name: string) => encodeURIComponent(values[name]!))
-  const search = new URLSearchParams(Object.entries(query ?? {}).flatMap(([name, value]) => value === undefined ? [] : [[name, String(value)]])).toString()
-  // Multipart uploads let the browser set the boundary; blobs use their own type.
-  const res = await fetch(`/api${path}${search ? `?${search}` : ''}`, {
+  const path = interpolatePath(pattern, params)
+  const search = buildQueryString(query)
+  return requestJson<EndpointResponse<K>>(`/api${path}${search ? `?${search}` : ''}`, {
     method,
-    headers: body === undefined || body instanceof FormData ? {} : { 'content-type': body instanceof Blob ? body.type : 'application/json' },
-    body: body === undefined ? undefined : body instanceof Blob || body instanceof FormData ? body : JSON.stringify(body),
-    keepalive
+    body,
+    keepalive,
+    onUnexpected: status => new ApiError(status, null, `Unexpected response (${status})`),
+    onError: (status, data) => {
+      const error = (data as ApiErrorBody | null)?.error ?? null
+      return new ApiError(status, error, describeApiError(status, error))
+    }
   })
-  if (res.status === 204) return undefined as EndpointResponse<K>
-  const text = await res.text()
-  let data: unknown
-  try {
-    data = text ? JSON.parse(text) : null
-  } catch {
-    // A page from something in front of the server, such as a proxy
-    if (res.ok) throw new ApiError(res.status, null, `Unexpected response (${res.status})`)
-    data = null
-  }
-  if (!res.ok) {
-    const error = (data as ApiErrorBody | null)?.error ?? null
-    throw new ApiError(res.status, error, describeApiError(res.status, error))
-  }
-  return data as EndpointResponse<K>
 }
 
 // Everything web asks the server for. Only the server touches storage (D8).

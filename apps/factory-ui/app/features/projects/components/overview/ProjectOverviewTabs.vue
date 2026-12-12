@@ -26,7 +26,21 @@ const filter = computed({
   get: () => filters.find(item => item.value === route.query.epicFilter)?.value ?? 'open',
   set: (value) => { void router.push({ query: { ...route.query, epicFilter: value } }) }
 })
-const matching = computed(() => epics.value.filter(group => group.epic && matchesOverviewEpicFilter(group.epic, tasks.value.filter(task => task.epicId === group.id), filter.value)))
+const tasksByEpic = computed(() => {
+  const map = new Map<string, typeof tasks.value>()
+  for (const task of tasks.value) {
+    if (!task.epicId) continue
+    const list = map.get(task.epicId)
+    if (list) list.push(task)
+    else map.set(task.epicId, [task])
+  }
+  return map
+})
+const matching = computed(() => epics.value.flatMap((group) => {
+  if (!group.epic) return []
+  const groupTasks = tasksByEpic.value.get(group.id) ?? []
+  return matchesOverviewEpicFilter(group.epic, groupTasks, filter.value) ? [{ group, tasks: groupTasks }] : []
+}))
 </script>
 
 <template>
@@ -65,12 +79,12 @@ const matching = computed(() => epics.value.filter(group => group.epic && matche
         </div>
         <ul class="flex flex-col gap-3">
           <li
-            v-for="group in matching"
-            :key="group.id"
+            v-for="item in matching"
+            :key="item.group.id"
           >
             <OverviewEpicCard
-              :group="group"
-              :tasks="tasks.filter(task => task.epicId === group.id)"
+              :group="item.group"
+              :tasks="item.tasks"
             />
           </li>
           <li v-if="loading">

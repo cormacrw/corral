@@ -1,6 +1,7 @@
 import { flowMetricsQuery } from '@corral/contracts'
 import { checkEpicDependencies, deliveryCounts, isActiveRun } from '@corral/core'
 import type { Agent, Attachment, CreateTaskInput, Deployment, DraftSession, EndpointBody, EndpointParams, EndpointQuery, EndpointResponse, Profile, Project, PullRequestDetail, PullRequestGuide, ReleaseNotesItem, RunEvent, ServerEvent, Task, WebEndpoint } from '@corral/contracts'
+import { cloneMock } from '#layers/ui/app/lib/mock'
 import { ApiError } from '#layers/factory/app/queries/client'
 import type { FactoryEndpoint } from '#layers/factory/app/queries/endpoints'
 import * as f from './fixtures'
@@ -501,8 +502,7 @@ const routes: MockRoutes = {
 // Answers one call as the server would. Bodies and answers are copied both
 // ways, as if over the wire, so pages and fixtures stay apart.
 export async function mockCall<K extends FactoryEndpoint>(key: K, request: Partial<MockRequest<K>> = {}): Promise<EndpointResponse<K>> {
-  const copy = <T>(value: T): T => value === undefined || value instanceof Blob || value instanceof FormData ? value : JSON.parse(JSON.stringify(value)) as T
   const handle = routes[key] as (request: MockRequest<K>) => EndpointResponse<K> | Promise<EndpointResponse<K>>
-  const result = await handle({ params: request.params ?? {}, body: copy(request.body), query: copy(request.query ?? {}) } as MockRequest<K>)
-  return copy(result)
+  const result = await handle({ params: request.params ?? {}, body: cloneMock(request.body), query: cloneMock(request.query ?? {}) } as MockRequest<K>)
+  return cloneMock(result)
 }

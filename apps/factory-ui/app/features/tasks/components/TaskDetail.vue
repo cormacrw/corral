@@ -50,7 +50,7 @@ const composerHint = computed(() => running.value
 
 <template>
   <!-- A parent's page is its delivery page with its comments (D31) -->
-  <EpicDetail
+  <AsyncEpicDetail
     v-if="task?.rollup"
     :epic-id="task.rollup.epicId"
     :mode="props.mode"
@@ -162,19 +162,25 @@ const composerHint = computed(() => running.value
 
         <!-- These hold edits in progress: v-show keeps them across the mobile
              tabs, and the key resets them on switching to another task -->
-        <TaskDescriptionField
+        <TaskRichTextField
           v-show="shows('details')"
-          :key="props.taskRef"
+          :key="`desc:${props.taskRef}`"
           :task="task"
+          field="description"
+          label="Description"
           :slug="slug"
           :readonly="readonly"
           :sent-to="sentTo"
           :save="patch"
         />
-        <TaskImplementationPlanField
+        <TaskRichTextField
           v-show="shows('details')"
-          :key="props.taskRef"
+          :key="`plan:${props.taskRef}`"
           :task="task"
+          field="implementationPlan"
+          label="Implementation plan"
+          add-label="Add implementation plan"
+          collapsible
           :slug="slug"
           :readonly="readonly"
           :save="patch"

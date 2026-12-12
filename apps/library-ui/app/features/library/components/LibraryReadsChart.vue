@@ -1,27 +1,34 @@
-<script setup lang="ts">
+<script lang="ts">
 import type { LibraryDashboard } from '@corral/contracts'
 import { VisAxis, VisStackedBar, VisXYContainer } from '@unovis/vue'
 import type { ChartConfig } from '#layers/ui/app/components/ui/chart'
 import { ChartContainer, ChartCrosshair, ChartTooltip, ChartTooltipContent, componentToString } from '#layers/ui/app/components/ui/chart'
-
-// Reads per day, stacked by who read: agents in Corral (runs, Juno) and
-// agents outside it (MCP tokens). The librarian's own reads aren't counted.
-const props = withDefaults(defineProps<{ days: LibraryDashboard['reads']['byDay'], height?: number }>(), { height: 220 })
+import { integerTick, shortChartDate } from '#layers/ui/app/lib/chart'
 
 const SERIES = [
   { key: 'inCorral', label: 'Agents in Corral', color: 'var(--series-1)' },
   { key: 'outside', label: 'Agents outside Corral', color: 'var(--series-2)' }
 ] as const
-const config = Object.fromEntries(SERIES.map(s => [s.key, { label: s.label, color: s.color }])) satisfies ChartConfig
-const data = computed(() => props.days.map((d, index) => ({ index, inCorral: d.inCorral, outside: d.outside })))
-type Row = typeof data.value[number]
-const y = SERIES.map(s => (d: Row) => d[s.key])
-const color = (_: Row, i: number) => SERIES[i]!.color
+const CONFIG = Object.fromEntries(SERIES.map(s => [s.key, { label: s.label, color: s.color }])) satisfies ChartConfig
+type Row = { index: number, inCorral: number, outside: number }
+const X = (d: Row) => d.index
+const Y = SERIES.map(s => (d: Row) => d[s.key])
+const COLOR = (_: Row, i: number) => SERIES[i]!.color
+const MARGIN = { right: 4 }
+const PADDING = { top: 8 }
+</script>
+
+<script setup lang="ts">
+// Reads per day, stacked by who read: agents in Corral (runs, Juno) and
+// agents outside it (MCP tokens). The librarian's own reads aren't counted.
+const props = withDefaults(defineProps<{ days: LibraryDashboard['reads']['byDay'], height?: number }>(), { height: 220 })
+
+const data = computed<Row[]>(() => props.days.map((d, index) => ({ index, inCorral: d.inCorral, outside: d.outside })))
 const label = (x: number | Date) => {
   const day = props.days[Math.round(Number(x))]
-  return day ? new Date(`${day.date}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' }) : ''
+  return day ? shortChartDate(day.date) : ''
 }
-const tooltip = componentToString(config, ChartTooltipContent, { labelFormatter: label })
+const tooltip = componentToString(CONFIG, ChartTooltipContent, { labelFormatter: label })
 const totals = computed(() => SERIES.map(s => ({ label: s.label, color: s.color, value: props.days.reduce((sum, d) => sum + d[s.key], 0) })))
 const empty = computed(() => totals.value.every(t => t.value === 0))
 </script>
@@ -37,19 +44,19 @@ const empty = computed(() => totals.value.every(t => t.value === 0))
     </p>
     <ChartContainer
       v-else
-      :config="config"
+      :config="CONFIG"
       class="aspect-auto"
       :style="{ height: `${height}px` }"
     >
       <VisXYContainer
         :data="data"
-        :margin="{ right: 4 }"
-        :padding="{ top: 8 }"
+        :margin="MARGIN"
+        :padding="PADDING"
       >
         <VisStackedBar
-          :x="(d: Row) => d.index"
-          :y="y"
-          :color="color"
+          :x="X"
+          :y="Y"
+          :color="COLOR"
           :rounded-corners="3"
           :bar-padding="0.25"
         />
@@ -64,7 +71,7 @@ const empty = computed(() => totals.value.every(t => t.value === 0))
         <VisAxis
           type="y"
           :num-ticks="3"
-          :tick-format="(v: number) => Number.isInteger(v) ? String(v) : ''"
+          :tick-format="integerTick"
           :domain-line="false"
           :tick-line="false"
         />

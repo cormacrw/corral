@@ -11,6 +11,7 @@ const prefix = computed(() => inboxPrefix(props.item))
 // Unread is bold, full-strength text, the way a mail client shows it
 const tone = computed(() => props.item.unread ? 'text-foreground' : 'text-muted-foreground')
 const thread = computed(() => props.item.type === 'plan_thread' ? props.item : null)
+const preview = computed(() => markdownToPlainText(props.item.preview))
 </script>
 
 <template>
@@ -40,7 +41,7 @@ const thread = computed(() => props.item.type === 'plan_thread' ? props.item : n
       v-if="prefix"
       :class="tone"
     >{{ prefix }}: </span>{{ item.subject }}</span>
-    <span :class="['line-clamp-2', tone, mobile ? 'text-sm' : 'text-xs']">{{ markdownToPlainText(item.preview) }}</span>
+    <span :class="['line-clamp-2', tone, mobile ? 'text-sm' : 'text-xs']">{{ preview }}</span>
     <span
       v-if="item.type === 'release_notes'"
       :class="['font-mono text-xs', tone, !mobile && 'block']"

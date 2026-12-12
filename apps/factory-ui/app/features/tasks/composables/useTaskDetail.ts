@@ -19,9 +19,10 @@ export function useTaskDetail(taskRef: () => string) {
   const epic = computed(() => task.value?.parentTask ? taskEpic.value : null)
   const delivery = computed(() => task.value?.parentTask ? null : taskEpic.value)
 
-  // Each part of the task is its own query, so an event refetches only its part
+  // Each part of the task is its own query, so an event refetches only its part.
+  // Drafts have no activity, comments, history, evidence or reviews yet.
   function side<T>(query: (task: TaskAddress) => T) {
-    return computed(() => ({ ...query(address.value), enabled: Boolean(task.value && project.value) }))
+    return computed(() => ({ ...query(address.value), enabled: Boolean(task.value && project.value && task.value.status !== 'draft') }))
   }
   const commentsResult = useQuery(side(taskCommentsQuery))
   const historyResult = useQuery(side(taskHistoryQuery))

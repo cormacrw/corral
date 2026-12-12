@@ -1,27 +1,27 @@
-<script setup lang="ts">
+<script lang="ts">
 import { errorText } from '@corral/core'
 import type { PlanMessage, PmActionDecision } from '@corral/contracts'
 import { useMutation } from '@tanstack/vue-query'
 import { resolvePlanAction } from '#layers/reins/app/queries/conversations'
 
+const LABELS = { pending: 'Confirmation required', executing: 'Running…', confirmed: 'Confirmed', cancelled: 'Cancelled', failed: 'Could not confirm' }
+</script>
+
+<script setup lang="ts">
 const props = defineProps<{ message: PlanMessage }>()
 const resolve = useMutation(resolvePlanAction)
-const busy = ref(false)
+const busy = resolve.isPending
 const error = ref<string | null>(null)
 const action = computed(() => props.message.pendingAction!)
 async function decide(decision: PmActionDecision) {
   if (busy.value || action.value.status !== 'pending') return
-  busy.value = true
   error.value = null
   try {
     await resolve.mutateAsync({ sessionId: props.message.sessionId, messageId: props.message.id, decision })
   } catch (e) {
     error.value = errorText(e)
-  } finally {
-    busy.value = false
   }
 }
-const labels = { pending: 'Confirmation required', executing: 'Running…', confirmed: 'Confirmed', cancelled: 'Cancelled', failed: 'Could not confirm' }
 </script>
 
 <template>
@@ -31,7 +31,7 @@ const labels = { pending: 'Confirmation required', executing: 'Running…', conf
     data-testid="pm-confirm-card"
   >
     <p class="mb-1 text-xs font-medium text-muted-foreground">
-      {{ labels[action.status] }}
+      {{ LABELS[action.status] }}
     </p>
     <p class="font-medium">
       {{ action.summary }}

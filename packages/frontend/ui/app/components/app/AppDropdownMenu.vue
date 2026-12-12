@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { resolveComponent } from 'vue'
+import { computed, resolveComponent } from 'vue'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '#layers/ui/app/components/ui/dropdown-menu'
 import type { Tone } from '#layers/ui/app/lib/tone'
 
@@ -14,7 +14,10 @@ interface MenuItem {
 }
 
 const props = defineProps<{ items: readonly MenuItem[] | readonly (readonly MenuItem[])[], content?: { align?: 'start' | 'center' | 'end', side?: 'top' | 'right' | 'bottom' | 'left' } }>()
-const groups = (): readonly (readonly MenuItem[])[] => (Array.isArray(props.items[0]) ? props.items : [props.items]) as readonly (readonly MenuItem[])[]
+const groups = computed<readonly (readonly MenuItem[])[]>(() => {
+  if (!props.items.length) return []
+  return (Array.isArray(props.items[0]) ? props.items : [props.items]) as readonly (readonly MenuItem[])[]
+})
 const NuxtLink = resolveComponent('NuxtLink')
 </script>
 
@@ -28,7 +31,7 @@ const NuxtLink = resolveComponent('NuxtLink')
       :side="content?.side"
     >
       <template
-        v-for="(group, index) in groups()"
+        v-for="(group, index) in groups"
         :key="index"
       >
         <DropdownMenuSeparator v-if="index > 0" />

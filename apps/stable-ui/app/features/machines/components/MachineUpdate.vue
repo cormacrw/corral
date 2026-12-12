@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { shortSha } from '@corral/core'
-import { useMutation, useQueryClient } from '@tanstack/vue-query'
+import { useMutation } from '@tanstack/vue-query'
 import type { RunnerInfo } from '@corral/contracts'
 import { updateMachine } from '#layers/stable/app/queries/machines'
 
 // A machine's update state, and Update now while it's behind (D25)
 const props = defineProps<{ runner: RunnerInfo }>()
-const request = useMutation(updateMachine(useQueryClient()))
+const request = useMutation(updateMachine)
 const label = computed(() => {
   const r = props.runner
   if (r.updateState === 'failed') return `Update failed · ${r.updateError || 'Please retry'}`

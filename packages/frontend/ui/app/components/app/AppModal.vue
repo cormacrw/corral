@@ -22,7 +22,10 @@ function setOpen(next: boolean) {
     :open="open"
     @update:open="setOpen"
   >
-    <DialogContent :class="contentClass">
+    <DialogContent
+      :class="contentClass"
+      :show-close-button="dismissible"
+    >
       <DialogHeader :class="{ 'sr-only': hideHeader }">
         <DialogTitle>{{ title }}</DialogTitle>
         <DialogDescription :class="{ 'sr-only': !description }">

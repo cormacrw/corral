@@ -2,12 +2,13 @@
 import { isActiveRun } from '@corral/core'
 import type { AgentRuns } from '#layers/factory/app/features/agents/composables/useAgentRuns'
 import { agentIdleNote } from '#layers/factory/app/features/agents/utils/agents'
-import { duration, runBadge, runRef, runTokens } from '#layers/factory/app/utils/labels'
+import { runBadge, runRef, runTokens } from '#layers/factory/app/utils/labels'
 
 // The selected run on the web, beside the runs list (design/agent.md): the run
 // in the URL or the current or latest one.
 const props = defineProps<{ view: AgentRuns }>()
-const { agent, events, now, selected, stop, stopping, sent } = props.view
+const { agent, events, selected, stop, stopping, sent } = props.view
+const badge = computed(() => selected.value ? runBadge(selected.value) : null)
 const flyout = useTaskFlyout()
 </script>
 
@@ -21,14 +22,17 @@ const flyout = useTaskFlyout()
           :task-ref="selected.taskRef"
         /><template v-else>{{ runRef(selected) }}</template> {{ selected.taskTitle ?? selected.epicTitle ?? '' }}</span>
         <AppBadge
-          v-if="!isActiveRun(selected.state)"
+          v-if="!isActiveRun(selected.state) && badge"
           class="shrink-0"
-          :label="runBadge(selected).label"
-          :color="runBadge(selected).color"
+          :label="badge.label"
+          :color="badge.color"
           variant="subtle"
           size="xs"
         />
-        <span class="min-w-0 truncate text-xs text-muted-foreground">Run #{{ selected.number }} · {{ duration(selected.startedAt, selected.endedAt, now) }} · {{ runTokens(selected) }}<template v-if="selected.runnerName"> · on <span data-testid="run-runner">{{ selected.runnerName }}</span></template></span>
+        <span class="min-w-0 truncate text-xs text-muted-foreground">Run #{{ selected.number }} · <ElapsedTime
+          :from="selected.startedAt"
+          :to="selected.endedAt"
+        /> · {{ runTokens(selected) }}<template v-if="selected.runnerName"> · on <span data-testid="run-runner">{{ selected.runnerName }}</span></template></span>
         <div class="ms-auto flex shrink-0 gap-2">
           <AppButton
             v-if="selected.taskRef"

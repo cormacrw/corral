@@ -1,16 +1,12 @@
 import type { ApiErrorBody } from '@corral/contracts'
 import { transitionReason } from '@corral/core'
+import { HttpError } from '#layers/ui/app/lib/http'
 
 // An API failure, with the server's structured error when there is one. Pages
 // tell failures apart with this; the transport itself stays in app/queries.
-export class ApiError extends Error {
-  status: number
-  body: ApiErrorBody['error'] | null
-
+export class ApiError extends HttpError<ApiErrorBody['error']> {
   constructor(status: number, body: ApiErrorBody['error'] | null, message: string) {
-    super(message)
-    this.status = status
-    this.body = body
+    super(status, message, body?.code ?? null, body)
   }
 }
 

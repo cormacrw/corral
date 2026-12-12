@@ -18,7 +18,6 @@ const props = defineProps<{
   rounds: EpicReviewRound[]
   feedback: EpicReviewFeedback | null
   sinceUnavailable: boolean
-  mobile?: boolean
 }>()
 defineEmits<{ seeChanges: [] }>()
 
@@ -27,6 +26,8 @@ const notes = computed(() => (props.rounds[0]?.findings ?? []).filter(f => f.lev
 const screenshots = computed(() => props.rows.flatMap(row => currentEvidence(row.evidence)
   .filter(e => e.url && e.contentType?.startsWith('image/'))
   .map(evidence => ({ evidence, caption: `${row.ref} · ${evidenceCriterion(evidence, row.criteria)}` }))))
+const screenshotFiles = computed(() => screenshots.value.map(s => s.evidence))
+const screenshotCaptions = computed(() => Object.fromEntries(screenshots.value.map(s => [s.evidence.id, s.caption])))
 const conflict = computed(() => props.item.type === 'epic_conflict' ? props.item : null)
 const size = computed(() => [
   plural(props.rows.length, 'task'),
@@ -163,8 +164,8 @@ const next = computed(() => event.value === 'human_approved' && props.review?.st
     </p>
     <EvidenceViewer
       v-model="viewing"
-      :files="screenshots.map(s => s.evidence)"
-      :captions="Object.fromEntries(screenshots.map(s => [s.evidence.id, s.caption]))"
+      :files="screenshotFiles"
+      :captions="screenshotCaptions"
     />
   </div>
 </template>

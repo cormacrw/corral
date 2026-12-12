@@ -1,8 +1,15 @@
-<script setup lang="ts">
-import { h, type VNodeChild } from 'vue'
+<script lang="ts">
+import { computed, h, type VNodeChild } from 'vue'
 import { useTaskRefText } from '#layers/factory/app/composables/useTaskRefText'
 import { shownImageSrc } from '#layers/factory/app/utils/attachments'
 
+const SAFE_HREF = /^(?:https?:|mailto:|\/(?!\/)|#)/i
+const SAFE_IMAGE = /^(?:https?:|attachment:|data:image\/(?:png|jpe?g|gif|webp|avif);|\/(?!\/))/i
+const HEADING_SIZE: Record<number, string> = { 1: 'text-lg', 2: 'text-base', 3: 'text-sm' }
+const MARK_TAG: Record<string, string> = { bold: 'strong', italic: 'em', strike: 's', underline: 'u', code: 'code' }
+</script>
+
+<script setup lang="ts">
 // Read-only task descriptions retain their rich-text structure. Render nodes
 // directly, so literal markdown characters in the editor remain literal.
 interface Node {
@@ -14,9 +21,8 @@ interface Node {
 }
 const props = defineProps<{ doc: unknown }>()
 const textNode = useTaskRefText()
-const safeHref = (href: unknown): href is string => typeof href === 'string' && /^(https?:|mailto:|\/|#)/i.test(href)
-const safeImageSrc = (src: unknown): src is string => typeof src === 'string' && /^(https?:|attachment:|data:image\/|\/)/i.test(src)
-const headingSize: Record<number, string> = { 1: 'text-lg', 2: 'text-base', 3: 'text-sm' }
+const safeHref = (href: unknown): href is string => typeof href === 'string' && SAFE_HREF.test(href)
+const safeImageSrc = (src: unknown): src is string => typeof src === 'string' && SAFE_IMAGE.test(src)
 const placeholder = () => h('p', { class: 'text-muted-foreground/70' }, 'Add a description…')
 const isBlank = (node: Node) => node.type === 'paragraph' && !node.content?.length
 
@@ -25,7 +31,7 @@ function render(node: Node): VNodeChild {
     const linked = node.marks?.some(mark => mark.type === 'link' && safeHref(mark.attrs?.href))
     let content: VNodeChild = linked ? node.text ?? '' : textNode(node.text ?? '')
     for (const mark of node.marks ?? []) {
-      const tag = { bold: 'strong', italic: 'em', strike: 's', underline: 'u', code: 'code' }[mark.type]
+      const tag = MARK_TAG[mark.type]
       if (tag) content = h(tag, tag === 'code' ? { class: 'rounded border border-border/60 bg-muted/50 px-1 font-mono text-xs' } : {}, [content])
       else if (mark.type === 'link' && safeHref(mark.attrs?.href)) {
         const href = mark.attrs.href
@@ -45,7 +51,7 @@ function render(node: Node): VNodeChild {
     case 'paragraph': return h('p', children.length ? children : [h('br')])
     case 'heading': {
       const level = Math.min(6, Math.max(1, Number(node.attrs?.level) || 2))
-      return h(`h${level}`, { class: ['font-semibold text-foreground', headingSize[level]] }, children)
+      return h(`h${level}`, { class: ['font-semibold text-foreground', HEADING_SIZE[level]] }, children)
     }
     case 'hardBreak': return h('br')
     case 'bulletList': return h('ul', { class: 'list-disc ps-5' }, children)
@@ -62,7 +68,8 @@ function render(node: Node): VNodeChild {
     default: return h('span', children)
   }
 }
-const Rendered = () => props.doc ? render(props.doc as Node) : placeholder()
+const tree = computed(() => props.doc ? render(props.doc as Node) : placeholder())
+const Rendered = () => tree.value
 </script>
 
 <template>

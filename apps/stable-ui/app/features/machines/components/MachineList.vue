@@ -7,7 +7,7 @@ import { runnerRoles, runnerSlots, runnerSlotSource, runnerState, runtimeLabel }
 // until forgotten, and one turned away for an old protocol shows the version
 // the service expects.
 const props = defineProps<{ status: RunnerStatus }>()
-const runners = computed(() => props.status.runners)
+const rows = computed(() => props.status.runners.map(runner => ({ runner, state: runnerState(runner) })))
 </script>
 
 <template>
@@ -16,13 +16,13 @@ const runners = computed(() => props.status.runners)
     data-testid="machine-list"
   >
     <p
-      v-if="!runners.length"
+      v-if="!rows.length"
       class="py-2 text-sm text-muted-foreground"
     >
       No machines yet. Add one to start running agents.
     </p>
     <div
-      v-for="runner in runners"
+      v-for="{ runner, state } in rows"
       :key="runner.id"
       class="flex items-start gap-3 py-3 first:pt-0 last:pb-0"
       data-testid="machine-row"
@@ -35,8 +35,8 @@ const runners = computed(() => props.status.runners)
         <p class="flex flex-wrap items-center gap-2">
           <span class="font-medium text-foreground">{{ runner.name }}</span>
           <AppBadge
-            :label="runnerState(runner).label"
-            :color="runnerState(runner).color"
+            :label="state.label"
+            :color="state.color"
             variant="subtle"
             size="sm"
             data-testid="machine-state"

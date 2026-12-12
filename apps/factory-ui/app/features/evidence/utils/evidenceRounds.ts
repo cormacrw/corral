@@ -41,13 +41,21 @@ export function evidenceRounds(evidence: Evidence[]): EvidenceRounds {
 
   const groups = new Map<GroupKey, EvidenceGroupRounds>()
   const byKey = new Map<GroupKey, Evidence[]>()
-  for (const e of evidence) byKey.set(e.criterionId, [...byKey.get(e.criterionId) ?? [], e])
+  for (const e of evidence) {
+    const list = byKey.get(e.criterionId)
+    if (list) list.push(e)
+    else byKey.set(e.criterionId, [e])
+  }
   for (const [key, items] of byKey) {
     const newest = items.reduce((best, e) => rank.get(e.runId)! > rank.get(best)! ? e.runId : best, items[0]!.runId)
     const current = items.filter(e => e.runId === newest)
     const older = items.filter(e => e.runId !== newest).sort((a, b) => rank.get(b.runId)! - rank.get(a.runId)!)
     const rounds = new Map<number, Evidence[]>()
-    for (const e of older) rounds.set(e.round, [...rounds.get(e.round) ?? [], e])
+    for (const e of older) {
+      const list = rounds.get(e.round)
+      if (list) list.push(e)
+      else rounds.set(e.round, [e])
+    }
     const earlier = [...rounds].map(([round, list]) => ({ round, items: list })).sort((a, b) => b.round - a.round)
     groups.set(key, { current, carriedFrom: newest === latestRun ? null : current[0]!.round, earlier, earlierCount: older.length })
   }

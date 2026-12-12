@@ -1,17 +1,34 @@
 <script setup lang="ts">
+import { shallowRef } from 'vue'
 import { useMutation, useQuery } from '@tanstack/vue-query'
 import { createJoinToken, JOINING_POLL_MS, stableStatusQuery } from '#layers/stable/app/queries/machines'
 
 // Add machine: a one-time join token and the commands that use it. Run one on
 // the new machine and it joins Stable; the dialog watches for it and says so.
-const open = ref(false)
-const name = ref('')
-const join = useMutation(createJoinToken())
-// Machines Stable already knew when the token was made, so a new one stands out
-const known = ref<Set<string>>(new Set())
+const open = shallowRef(false)
+const name = shallowRef('')
+const join = useMutation(createJoinToken)
+// Machines Stable already knew when the token was made, so a new one stands out.
+// Null until a baseline snapshot is observed, avoiding a false positive if status
+// hadn't loaded yet when the token was created.
+const known = shallowRef<Set<string> | null>(null)
+const connected = shallowRef(false)
 const waiting = computed(() => open.value && Boolean(join.data.value))
-const status = useQuery({ ...stableStatusQuery(JOINING_POLL_MS), enabled: waiting })
-const arrived = computed(() => join.data.value ? status.data.value?.runners.find(r => !known.value.has(r.id)) ?? null : null)
+const status = useQuery(computed(() => ({
+  ...stableStatusQuery(JOINING_POLL_MS),
+  enabled: waiting.value,
+  refetchInterval: connected.value ? false : JOINING_POLL_MS
+})))
+const arrived = computed(() => {
+  if (!join.data.value || !known.value) return null
+  return status.data.value?.runners.find(r => !known.value!.has(r.id)) ?? null
+})
+watch(arrived, (next) => {
+  connected.value = Boolean(next)
+})
+watch(() => status.data.value, (next) => {
+  if (waiting.value && next && !known.value) known.value = new Set(next.runners.map(r => r.id))
+})
 const expires = computed(() => join.data.value ? new Date(join.data.value.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '')
 const commands = computed(() => join.data.value
   ? [{ id: 'linux', label: 'New machine (Linux or WSL2 with Docker)', command: join.data.value.commands.linux }, { id: 'docker', label: 'Already has a checkout of this repo', command: join.data.value.commands.docker }]
@@ -19,12 +36,15 @@ const commands = computed(() => join.data.value
 const copy = useCopy()
 
 function start() {
-  known.value = new Set(status.data.value?.runners.map(r => r.id) ?? [])
+  if (join.isPending.value) return
+  known.value = status.data.value ? new Set(status.data.value.runners.map(r => r.id)) : null
   join.mutate(name.value.trim() || undefined)
 }
 watch(open, (next) => {
   if (!next) return
   name.value = ''
+  known.value = null
+  connected.value = false
   join.reset()
 })
 </script>
