@@ -61,7 +61,7 @@ function page(runs: Run[], state: Partial<{ pending: boolean, runsFailed: boolea
 }
 const run = (role: Run['role'], id = `r-${role}`) => ({
   id, role, agentId: 'juno', agentName: 'Juno', state: 'completed', outcome: null, projectId: 'p1', planSessionId: null,
-  taskId: null, taskRef: null, taskTitle: null, epicId: null, epicTitle: null, summary: null,
+  taskId: null, taskRef: null, taskTitle: null, parentId: null, deliveryTitle: null, summary: null,
   queuedAt: '2026-10-29T10:00:00Z', startedAt: '2026-10-29T10:00:00Z', endedAt: '2026-10-29T10:05:00Z'
 }) as unknown as Run
 const pm = run('pm')

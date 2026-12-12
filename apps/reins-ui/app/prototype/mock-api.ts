@@ -44,8 +44,8 @@ function pmReply(sessionId: string, text: string): void {
   } else {
     const previous = factory.plans[sessionId] ?? []
     const plan: Plan = {
-      ...script.plan, id: `mock-plan-${++nextId}`, sessionId, projectId: s.projectId, epicId: null, version: previous.length + 1,
-      epics: [], status: 'proposed', approvedAt: null, createdAt: new Date().toISOString()
+      ...script.plan, id: `mock-plan-${++nextId}`, sessionId, projectId: s.projectId, parentId: null, version: previous.length + 1,
+      deliveries: [], status: 'proposed', approvedAt: null, createdAt: new Date().toISOString()
     }
     ;(factory.plans[sessionId] ??= []).push(plan)
     emit({ type: 'plan.updated', plan })

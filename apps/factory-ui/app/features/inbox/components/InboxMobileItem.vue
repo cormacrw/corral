@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { InboxPanelContext } from '#layers/factory/app/features/inbox/composables/useInboxPanel'
-import { useInboxView, type EpicInboxItem } from '#layers/factory/app/features/inbox/composables/useInboxView'
+import { useInboxView, type DeliveryInboxItem } from '#layers/factory/app/features/inbox/composables/useInboxView'
 import { useInboxThreads } from '#layers/factory/app/features/inbox/composables/useInboxThreads'
 import { isOwnPane } from '#layers/factory/app/utils/inbox-kinds'
 import { inboxItemLink } from '#layers/factory/app/utils/labels'
@@ -8,13 +8,13 @@ import { inboxItemLink } from '#layers/factory/app/utils/labels'
 // An Inbox item on a phone (design/inbox.md, design/mobile.md), a screen of its
 // own at /inbox/:itemId. useInboxItem owns the data and the actions; task items
 // are the Option D panel under the focused header.
-const props = defineProps<{ epicItem: EpicInboxItem | null, epicGone?: boolean, ctx: InboxPanelContext }>()
+const props = defineProps<{ deliveryItem: DeliveryInboxItem | null, deliveryGone?: boolean, ctx: InboxPanelContext }>()
 const { list, inbox, error, selected } = useInboxView()
 const threads = useInboxThreads()
 const panel = ref<{ send: () => Promise<boolean> } | null>(null)
 defineExpose({ send: () => panel.value?.send() ?? Promise.resolve(false) })
 
-const ownPane = computed(() => !!props.epicItem || isOwnPane(selected.value))
+const ownPane = computed(() => !!props.deliveryItem || isOwnPane(selected.value))
 const taskLink = computed(() => {
   const link = selected.value && !ownPane.value ? inboxItemLink(selected.value) : null
   // An item can outlive its task, and then there's no task page to open
@@ -47,11 +47,11 @@ const taskLink = computed(() => {
       </template>
     </MobilePageHeader>
     <InboxItemPane
-      v-if="selected || epicItem"
+      v-if="selected || deliveryItem"
       ref="panel"
       :ctx="ctx"
-      :epic-item="epicItem"
-      :epic-gone="epicGone"
+      :delivery-item="deliveryItem"
+      :delivery-gone="deliveryGone"
       mobile
     />
     <AppLoadError

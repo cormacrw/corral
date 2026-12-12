@@ -30,7 +30,7 @@ function listedTask(client: QueryClient, ref: string): Task | undefined {
 export const seededTaskQuery = (client: QueryClient, ref: string) => ({ ...taskQuery(ref), placeholderData: () => listedTask(client, ref) })
 
 // The response is the task as it now stands and its event brings the rest (its
-// history, evidence, epics), so an edit is done when the request is. Whether it
+// history, evidence, deliveries), so an edit is done when the request is. Whether it
 // still needs the human is only known to the server.
 const edit = { write: (client: QueryClient, task: Task) => writeTaskResponse(client, task), invalidates: [], refreshes: [keys.inbox()] }
 const changed = (slug: string, ref: string) => [keys.tasks.list(slug), keys.tasks.detail(ref), keys.inbox()]
@@ -41,7 +41,7 @@ export const createTask = defineMutation<Task, { slug: string, input: CreateTask
 })
 export const addSubtask = defineMutation<Task, { slug: string, number: number, input: CreateTaskInput }>({
   mutationFn: ({ slug, number, input }) => api.tasks.addSubtask(slug, number, input),
-  invalidates: (_, { slug }) => [keys.tasks.list(slug), keys.epics.list(slug), keys.inbox()]
+  invalidates: (_, { slug }) => [keys.tasks.list(slug), keys.deliveries.list(slug), keys.inbox()]
 })
 export const patchTask = defineMutation<Task, { task: TaskAddress, input: PatchTaskInput }>({
   mutationFn: ({ task, input }) => api.tasks.patch(task.slug, task.number, input),
@@ -83,7 +83,7 @@ export const commentOnTask = {
 
 export const removeTask = defineMutation<unknown, { task: TaskAddress }>({
   mutationFn: ({ task }) => api.tasks.remove(task.slug, task.number),
-  invalidates: (_, { task }) => [...changed(task.slug, task.ref), keys.epics.lists()]
+  invalidates: (_, { task }) => [...changed(task.slug, task.ref), keys.deliveries.lists()]
 })
 
 // Only the moved card is restored on rejection: rolling back a whole list

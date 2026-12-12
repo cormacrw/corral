@@ -3,7 +3,7 @@ import type { Plan } from '@corral/contracts'
 import type { PlanApprovalTarget } from '@corral/core'
 import { provideFlyoutHost } from '#layers/factory/app/composables/useTaskFlyout'
 
-// Phones show the plan in a bottom sheet, and a task or epic from it in a
+// Phones show the plan in a bottom sheet, and a task or delivery from it in a
 // taller sheet over it (design/plan.md#mobile), wherever a plan is on screen.
 // Opening from inside stays on this route rather than going to the task's page.
 const props = defineProps<{ plan: Plan | null, previous: Plan | null, busy: boolean, disabled?: boolean }>()
@@ -11,11 +11,11 @@ const emit = defineEmits<{ approve: [to: PlanApprovalTarget] }>()
 provideFlyoutHost({ sheets: true })
 const flyout = useTaskFlyout()
 
-// The plan sheet stays under a task or epic opened from it
+// The plan sheet stays under a task or delivery opened from it
 const planUnder = ref(false)
 // The drawers also report closing when the route closed them, so check first
 const detailSheet = computed({
-  get: () => Boolean(flyout.ref.value || flyout.epic.value),
+  get: () => Boolean(flyout.ref.value || flyout.delivery.value),
   // Dismissing goes back to what the item was opened from: the plan, or another item
   set: (open) => {
     if (open || !detailSheet.value) return
@@ -71,9 +71,9 @@ const planSheet = computed({
           class="flex-1"
           @close="detailSheet = false"
         />
-        <AsyncEpicDetail
-          v-else-if="flyout.epic.value"
-          :epic-id="flyout.epic.value"
+        <AsyncDeliveryDetail
+          v-else-if="flyout.delivery.value"
+          :parent-id="flyout.delivery.value"
           mode="flyout"
           class="flex-1"
           @close="detailSheet = false"

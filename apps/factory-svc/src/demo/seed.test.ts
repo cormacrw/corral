@@ -21,7 +21,7 @@ it('seeds every board state, the Inbox items and a GitHub that reloads', async (
       expect(statuses, status).toContain(status)
     }
     const inbox = await seeder.request<Inbox>('GET', '/api/inbox')
-    expect(inbox.needsYou.map(i => i.type)).toEqual(expect.arrayContaining(['epic_review', 'human_review']))
+    expect(inbox.needsYou.map(i => i.type)).toEqual(expect.arrayContaining(['delivery_review', 'human_review']))
     // Conversations waiting on the human are Reins', merged into the Inbox by the web (D36)
     const waiting = await seeder.request<PlanThreadItem[]>('GET', '/api/reins/attention')
     expect(waiting.map(i => i.status)).toEqual(expect.arrayContaining(['question', 'needs_approval']))

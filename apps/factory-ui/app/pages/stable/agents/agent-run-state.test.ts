@@ -16,7 +16,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 const run = (id: string, number: number): Run => ({
   runnerId: 'runner-1', runnerName: 'home', id, number, agentId: 'a-1', agentName: 'Juno', agentRuntime: 'claude', role: 'pm', projectId: 'p-1',
-  planSessionId: null, taskId: null, taskRef: null, taskTitle: null, epicId: null, epicTitle: null, state: 'completed', outcome: null, summary: null,
+  planSessionId: null, taskId: null, taskRef: null, taskTitle: null, parentId: null, deliveryTitle: null, state: 'completed', outcome: null, summary: null,
   error: null, headSha: null, inputTokens: null, cacheReadTokens: null, outputTokens: null, rateLimitResetAt: null,
   queuedAt: '2026-11-04T11:00:00Z', startedAt: '2026-11-04T11:01:00Z', endedAt: '2026-11-04T11:10:00Z', timings: null
 } as Run)

@@ -1,7 +1,7 @@
 import type { Project, PullRequestFile, RunEvent, RunJob, ServerEvent, Task } from '@corral/contracts'
 import { isActiveRun } from '@corral/core'
 import { schema } from '@corral/db'
-import { eq } from 'drizzle-orm'
+import { and, eq, isNotNull } from 'drizzle-orm'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { packBundle } from '../test-bundle.ts'
@@ -296,9 +296,9 @@ async function wishlistParent(t: Seeder, shop: Project): Promise<void> {
   await t.advance('20m')
 
   // All three are in: the parent's PR opens and its reviewer checks them together
-  const parent = await t.db.select().from(schema.epics).where(eq(schema.epics.projectId, shop.id))
-  const epicId = parent[0]!.id
-  const integration = await t.job(job => job.epicId === epicId && job.role === 'reviewer')
+  const parent = await t.db.select().from(schema.deliveries).where(and(eq(schema.deliveries.projectId, shop.id), isNotNull(schema.deliveries.reviewMode)))
+  const parentId = parent[0]!.id
+  const integration = await t.job(job => job.parentId === parentId && job.role === 'reviewer')
   for (const pr of t.github.pulls.values()) {
     if (pr.head === integration.branch) {
       t.github.pullFiles.set(pr.number, [
@@ -554,7 +554,7 @@ async function inFlight(t: Seeder, shop: Project, notes: Project): Promise<void>
 async function releaseNotes(t: Seeder, shop: Project): Promise<void> {
   const merged = await t.db.select().from(schema.tasks).where(eq(schema.tasks.projectId, shop.id))
   // Only what reached main: the Wishlist sub-tasks are on the parent's branch
-  const shipped = merged.filter(row => row.status === 'merged' && row.mergeCommitSha && !row.epicId)
+  const shipped = merged.filter(row => row.status === 'merged' && row.mergeCommitSha && !row.parentId)
     .sort((a, b) => a.mergedAt!.getTime() - b.mergedAt!.getTime())
   t.releaseNotes = () => [
     '## What changed',
@@ -720,7 +720,7 @@ async function backlogs(t: Seeder, shop: Project, notes: Project): Promise<void>
     title: 'Fit feedback on the size guide',
     description: 'Under the chart: "Runs small / true to size / runs large", from returns data.',
     acceptanceCriteria: ['Shows the fit for products with at least 20 returns', 'Hidden for products with fewer'],
-    dependsOn: [sizes.number]
+    dependsOn: [sizes.number!]
   })
   await t.approve(shop, fit)
 

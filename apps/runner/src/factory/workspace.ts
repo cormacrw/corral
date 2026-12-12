@@ -66,7 +66,7 @@ async function checkOut(dataDir: string, repo: Repo, job: RunJob): Promise<Prepa
     return prepared(path, await checkoutOrAdd(bare, path, job.headSha))
   }
 
-  // A developer on an epic works one operation's candidate at a time, and a
+  // A developer on a delivery works one operation's candidate at a time, and a
   // later operation's is another branch. Check keptWorktree once and reuse it.
   let kept = await keptWorktree(bare, path)
   if (kept && job.taskId === null && (await git(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: path })).stdout.trim() !== job.branch) {

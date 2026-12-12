@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { projectPath } from '#layers/factory/app/utils/routes'
 import type { ProjectOverview } from '#layers/factory/app/features/projects/composables/useProjectOverview'
-import { matchesOverviewEpicFilter } from '#layers/factory/app/features/board/utils/board'
+import { matchesOverviewDeliveryFilter } from '#layers/factory/app/features/board/utils/board'
 
 const props = defineProps<{ overview: ProjectOverview }>()
-const { project, tasks, epics, loading } = props.overview
+const { project, tasks, deliveries, loading } = props.overview
 const route = useRoute()
 const router = useRouter()
 const tabs = [
   { label: 'Needs you', value: 'needs-you', slot: 'needs-you' as const },
-  { label: 'With subtasks', value: 'epics', slot: 'epics' as const },
+  { label: 'With subtasks', value: 'deliveries', slot: 'deliveries' as const },
   { label: 'Flow', value: 'flow', slot: 'flow' as const },
   { label: 'Activity', value: 'activity', slot: 'activity' as const }
 ]
@@ -23,10 +23,10 @@ const tab = computed({
   set: (value) => { void router.push({ query: { ...route.query, tab: value } }) }
 })
 const filter = computed({
-  get: () => filters.find(item => item.value === route.query.epicFilter)?.value ?? 'open',
-  set: (value) => { void router.push({ query: { ...route.query, epicFilter: value } }) }
+  get: () => filters.find(item => item.value === route.query.deliveryFilter)?.value ?? 'open',
+  set: (value) => { void router.push({ query: { ...route.query, deliveryFilter: value } }) }
 })
-const matching = computed(() => epics.value.filter(group => group.epic && matchesOverviewEpicFilter(group.epic, tasks.value.filter(task => task.epicId === group.id), filter.value)))
+const matching = computed(() => deliveries.value.filter(group => group.delivery && matchesOverviewDeliveryFilter(group.delivery, tasks.value.filter(task => task.parentId === group.id), filter.value)))
 </script>
 
 <template>
@@ -38,7 +38,7 @@ const matching = computed(() => epics.value.filter(group => group.epic && matche
     <template #needs-you>
       <slot name="needs-you" />
     </template>
-    <template #epics>
+    <template #deliveries>
       <section>
         <div class="mb-3 flex flex-wrap items-center gap-2">
           <div
@@ -68,9 +68,9 @@ const matching = computed(() => epics.value.filter(group => group.epic && matche
             v-for="group in matching"
             :key="group.id"
           >
-            <OverviewEpicCard
+            <OverviewDeliveryCard
               :group="group"
-              :tasks="tasks.filter(task => task.epicId === group.id)"
+              :tasks="tasks.filter(task => task.parentId === group.id)"
             />
           </li>
           <li v-if="loading">

@@ -17,11 +17,11 @@ const dana = { id: 'dana', name: 'Dana' }
 const rita = { id: 'rita', name: 'Rita' }
 const task = (overrides: Partial<Task> = {}) => ({
   id: 't-99', ref: 'COR-99', title: 'Fix the login', type: 'task', status: 'ready', priority: 'medium', pr: null,
-  lease: null, developer: null, reviewer: null, updatedAt: '2026-10-01T00:00:00Z', dependsOn: [], waitingOnEpics: [], ...overrides
+  lease: null, developer: null, reviewer: null, updatedAt: '2026-10-01T00:00:00Z', dependsOn: [], waitingOnDeliveries: [], ...overrides
 }) as Task
 const lease = (agentId: string): Task['lease'] => ({ agentId, runId: 'r-1', role: 'developer', expiresAt: '' })
 
-const render = (props: { task: Task, epic?: string | null, to?: string, pressed?: boolean, onOpen?: () => void }) => mount(TaskCard, {
+const render = (props: { task: Task, delivery?: string | null, to?: string, pressed?: boolean, onOpen?: () => void }) => mount(TaskCard, {
   props: { tasks: [], ...props },
   global: {
     components: {
@@ -38,12 +38,12 @@ const render = (props: { task: Task, epic?: string | null, to?: string, pressed?
 })
 
 describe('TaskCard', () => {
-  it('shows the title, epic and priority and no line for a missing epic', () => {
-    const withEpic = render({ task: task({ status: 'ready', priority: 'urgent' }), epic: 'Login' })
-    expect(withEpic.get('[data-card-title]').text()).toBe('Fix the login')
-    expect(withEpic.text()).toContain('Login')
-    expect(withEpic.text()).toContain(PRIORITY.urgent.label)
-    expect(render({ task: task({ status: 'ready', priority: 'low' }), epic: null }).text()).not.toContain('Login')
+  it('shows the title, delivery and priority and no line for a missing delivery', () => {
+    const withDelivery = render({ task: task({ status: 'ready', priority: 'urgent' }), delivery: 'Login' })
+    expect(withDelivery.get('[data-card-title]').text()).toBe('Fix the login')
+    expect(withDelivery.text()).toContain('Login')
+    expect(withDelivery.text()).toContain(PRIORITY.urgent.label)
+    expect(render({ task: task({ status: 'ready', priority: 'low' }), delivery: null }).text()).not.toContain('Login')
   })
 
   it('shows the ref and PR number, and leaves the status detail to the flyout', () => {

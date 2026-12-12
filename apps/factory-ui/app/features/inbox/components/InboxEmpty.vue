@@ -13,7 +13,7 @@ const source = computed(() => {
   const id = selectedId.value
   if (!gone.value || !id) return null
   if (thread?.value) return thread.value
-  const item = [...inbox.value!.activity, ...inbox.value!.resolved].find(i => i.taskId === id || ('epicId' in i && i.epicId === id))
+  const item = [...inbox.value!.activity, ...inbox.value!.resolved].find(i => i.taskId === id || ('parentId' in i && i.parentId === id))
   const link = item && inboxItemLink(item)
   return link && { to: link.to, label: `Open ${link.label.toLowerCase()}` }
 })

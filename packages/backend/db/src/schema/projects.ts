@@ -2,7 +2,7 @@ import { DEFAULT_LIMITS, PROJECT_PREFIX_PATTERN } from '@corral/core'
 import { sql } from 'drizzle-orm'
 import { boolean, check, integer, text, uuid } from 'drizzle-orm/pg-core'
 import { createdAt, sqlLiteral, updatedAt } from './columns.ts'
-import { epicReviewMode, mergeMethod } from './enums.ts'
+import { taskReviewMode, mergeMethod } from './enums.ts'
 import { factory } from './schemas.ts'
 
 // One project per Git repository (PRD §4.1, D13)
@@ -24,8 +24,8 @@ export const projects = factory.table('projects', {
   paused: boolean().notNull().default(false),
   // Default for each new task's human-review flag (D5)
   humanReviewDefault: boolean().notNull().default(false),
-  // The review mode of each new epic a plan doesn't give one (D27)
-  epicReviewModeDefault: epicReviewMode().notNull().default('epic'),
+  // The review mode of each new delivery a plan doesn't give one (D27)
+  defaultReviewMode: taskReviewMode().notNull().default('parent'),
   reviewRoundCap: integer().notNull().default(DEFAULT_LIMITS.reviewRoundCap),
   failedRunCap: integer().notNull().default(DEFAULT_LIMITS.failedRunCap),
   createdAt: createdAt(),

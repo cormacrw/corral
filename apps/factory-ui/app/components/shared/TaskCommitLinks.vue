@@ -3,7 +3,7 @@ import { shortSha } from '@corral/core'
 import type { Task } from '@corral/contracts'
 
 // Where a task's work is: its PR, or without one the commits Corral recorded
-// (D27). Integrated is on the epic branch; until then, the latest submission.
+// (D27). Integrated is on the delivery branch; until then, the latest submission.
 const props = defineProps<{ task: Pick<Task, 'pr' | 'submission'> }>()
 const integrated = computed(() => props.task.submission?.integrated ?? null)
 const reviewed = computed(() => props.task.submission?.approved ?? props.task.submission?.submitted ?? null)

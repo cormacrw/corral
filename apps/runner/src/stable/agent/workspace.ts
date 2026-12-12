@@ -1,7 +1,7 @@
 import type { AgentStart } from '@corral/stable-protocol/agent'
 import { createHash } from 'node:crypto'
-import { mkdir, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, readdir, rm, stat, utimes } from 'node:fs/promises'
+import { basename, join } from 'node:path'
 import { git } from '../exec.ts'
 import { assertSafeRepository, openRepo, remoteRef, type RepoTimeouts } from '../repos.ts'
 import { checkoutOrAdd, removeWorktree } from '../worktrees.ts'
@@ -63,6 +63,7 @@ export async function prepareWorkspace(dataDir: string, start: AgentStart, paths
   const { workspace } = start
   if (workspace.kind === 'scratch') {
     await mkdir(paths.cwd, { recursive: true })
+    await stamp(paths)
     return null
   }
   const repo = openRepo(dataDir, workspace.repository, CHECKOUT_TIMEOUTS)
@@ -79,8 +80,52 @@ export async function prepareWorkspace(dataDir: string, start: AgentStart, paths
     // Untracked files a previous turn left; ignored ones (installed
     // dependencies) stay
     const clean = await git(['clean', '-fd'], { cwd: paths.cwd })
-    return clean.code === 0 ? null : clean.stderr.trim() || 'git clean failed'
+    if (clean.code !== 0) return clean.stderr.trim() || 'git clean failed'
+    await stamp(paths)
+    return null
   })
+}
+
+// A kept folder's last use, which the sweep goes by
+async function stamp(paths: TurnPaths): Promise<void> {
+  const now = new Date()
+  await Promise.all([utimes(paths.cwd, now, now), utimes(paths.scratchDir, now, now)])
+}
+
+// A warm process lives minutes, but the folders of its key are kept for the
+// conversation's next turn, which may never come. Folders nothing has used
+// for this long go; a later turn makes them again, and its resumed session is
+// still found by the same path.
+export const IDLE_WORKSPACE_MS = 7 * 24 * 60 * 60_000
+
+// Removes the app's turn folders that no live turn holds and that haven't
+// been used for IDLE_WORKSPACE_MS, a checkout with its worktree. Also catches
+// a one-shot turn's folders left by a runner that died before releasing them.
+// The caller holds new turns back from their folders until it's done.
+export async function sweepIdleWorkspaces(dataDir: string, app: string, inUse: (path: string) => boolean, now = Date.now()): Promise<void> {
+  const root = appDir(dataDir, app)
+  const idle = async (path: string) => {
+    if (inUse(path)) return false
+    const info = await stat(path).catch(() => null)
+    return info !== null && now - info.mtimeMs > IDLE_WORKSPACE_MS
+  }
+  const children = async (dir: string) => (await readdir(dir).catch(() => [])).map(name => join(dir, name))
+  for (const path of [...await children(join(root, 'work')), ...await children(join(root, 'scratch'))]) {
+    if (await idle(path)) await rm(path, { recursive: true, force: true })
+  }
+  for (const repoDir of await children(join(root, 'checkouts'))) {
+    // `owner__name`: an owner never has an underscore
+    const repository = basename(repoDir).replace('__', '/')
+    for (const path of await children(repoDir)) {
+      if (!(await idle(path))) continue
+      try {
+        await removeWorktree(openRepo(dataDir, assertSafeRepository(repository), CHECKOUT_TIMEOUTS), path, true)
+      } catch (error) {
+        console.warn(`Could not remove the idle checkout ${path}: ${errorText(error)}`)
+      }
+      await rm(path, { recursive: true, force: true })
+    }
+  }
 }
 
 // A turn without a warm key leaves nothing behind

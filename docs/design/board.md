@@ -49,7 +49,7 @@ A simple kanban of a project's **approved** work, grouped by status (D10). Backl
 
 ## Tasks with subtasks view
 
-The toggle's view lives in `?view=` (`top` or `all`; old links say `epics` or `tasks`) and the last one used is remembered in `localStorage` (`corral.board.scope`). A URL value wins over the remembered one; Tasks is the first-time default. Both layouts share this preference and URL behaviour.
+The toggle's view lives in `?view=` (`top` or `all`; older links say `deliveries` or `tasks`) and the last one used is remembered in `localStorage` (`corral.board.scope`). A URL value wins over the remembered one; Tasks is the first-time default. Both layouts share this preference and URL behaviour.
 
 Each card is a task with subtasks; individual subtask cards are hidden. Tasks with no subtasks do not appear.
 
@@ -58,7 +58,7 @@ Each card is a task with subtasks; individual subtask cards are hidden. Tasks wi
 | Column | When | Hint |
 |---|---|---|
 | Blocked | `reviewState` is `conflict`, or any task is Blocked or Failed | You |
-| Done | Tasks past Backlog and nothing left in progress (`epicInProgress`) | Last 3 days |
+| Done | Tasks past Backlog and nothing left in progress (`deliveryInProgress`) | Last 3 days |
 | Ready to merge | `reviewState` is `ready_to_merge` | Corral |
 | Human review | `reviewState` is `human_review` | You |
 | Agent review | All tasks merged, `reviewState` is null, `open` or `in_review` | Reviewer |
@@ -67,13 +67,13 @@ Each card is a task with subtasks; individual subtask cards are hidden. Tasks wi
 
 The columns are shown in the order Ready, In progress, Agent review, Human review, Ready to merge, Blocked, Done. `direct` tasks with subtasks have no task's PR, so they go from In progress to Done.
 
-A task is shown under `epicOnBoard`: it has work left, or it finished within `COMPLETE_WINDOW_DAYS`, counted from its latest task completion (a merge or a design approval, the same rule as the Complete column) or, for a task's PR, the PR's merge. A task waiting on its PR stays however old its tasks are.
+A task is shown under `deliveryOnBoard`: it has work left, or it finished within `COMPLETE_WINDOW_DAYS`, counted from its latest task completion (a merge or a design approval, the same rule as the Complete column) or, for a task's PR, the PR's merge. A task waiting on its PR stays however old its tasks are.
 
-**Card** (`features/board/components/BoardEpicCard.vue`): the title, up to two lines of its description as plain text, the detail line (ref, PR number, last changed), and the meter with "N of M merged". Tags, review mode and a link to the PR stay in the task flyout. An unfinished task held by unfinished prerequisite tasks with subtasks shows the amber `i-hugeicons-unavailable` icon beside the title. It opens a "Waiting on" popover listing each prerequisite with its progress, and clicking a row opens that task. Clicking the icon doesn't open the card's own flyout.
+**Card** (`features/board/components/BoardDeliveryCard.vue`): the title, up to two lines of its description as plain text, the detail line (ref, PR number, last changed), and the meter with "N of M merged". Tags, review mode and a link to the PR stay in the task flyout. An unfinished task held by unfinished prerequisite tasks with subtasks shows the amber `i-hugeicons-unavailable` icon beside the title. It opens a "Waiting on" popover listing each prerequisite with its progress, and clicking a row opens that task. Clicking the icon doesn't open the card's own flyout.
 
-**Working agents.** The card shows overlapping `AgentAvatar` pictures (initials as fallback), with no visible names: distinct task lease holders plus agents with active runs whose `epicId` matches the task, including taskless task reviews. Each agent appears once, in stable agent order. Show at most three avatars, then "+N" for the rest. Hover or keyboard focus shows the agent name in a tooltip; each avatar has an accessible name and the group announces all working agents, including those behind "+N". While any agent is working, wrap the card in the shared `BorderGlow` treatment. With none, show neither avatars nor glow. Task and run SSE updates refresh this without a reload.
+**Working agents.** The card shows overlapping `AgentAvatar` pictures (initials as fallback), with no visible names: distinct task lease holders plus agents with active runs whose `parentId` matches the task, including taskless task reviews. Each agent appears once, in stable agent order. Show at most three avatars, then "+N" for the rest. Hover or keyboard focus shows the agent name in a tooltip; each avatar has an accessible name and the group announces all working agents, including those behind "+N". While any agent is working, wrap the card in the shared `BorderGlow` treatment. With none, show neither avatars nor glow. Task and run SSE updates refresh this without a reload.
 
-On desktop, clicking a card opens the task in the flyout; clicking it again closes it. On mobile it opens `/epics/<id>`; Back returns to the same stage. The title is the card's keyboard button, and the selected card has the `primary` outline.
+On desktop, clicking a card opens the task in the flyout; clicking it again closes it. On mobile it opens `/deliveries/<id>`; Back returns to the same stage. The title is the card's keyboard button, and the selected card has the `primary` outline.
 
 **Toolbar.** The search reads "Search tasks with subtasks" and matches task titles, and the task filter applies. Status, Priority and Agent are hidden, stay in the URL and return on switching back.
 
@@ -91,14 +91,14 @@ On desktop, clicking a card opens the task in the flyout; clicking it again clos
 
 - The Complete column only shows work finished in the last 3 days (`COMPLETE_WINDOW_DAYS` in `apps/factory-ui/app/features/board/utils/board.ts`). Older completed tasks stay on the Backlog, task pages.
 - The Complete column lists the most recently finished task first (`sortColumn` in `apps/factory-ui/app/features/board/utils/board.ts`), on desktop and mobile; ties fall back to ref. Other columns keep the order the task list gives them.
-- Ready tasks with unfinished dependencies stay in Ready (D10). An amber `i-hugeicons-unavailable` button sits to the left of the type icon when `dependsOn` contains a task not done by `isTaskDone`, or `waitingOnEpics` is nonempty (task dependencies, or a Merged dependency in another task that isn't done). Approved designs count as done. Resolve dependencies against the full project task list, before filters and the completion window. A dependency missing from that list, such as a Draft, counts as not done. Other statuses, including Blocked and Failed, never get the icon.
-- The blocked button opens a `UPopover` headed **Waiting on**, listing every blocking task’s title, ref and status, plus each waiting task. A dependency missing from the task list shows its ref alone. Task rows open the flyout on desktop and the task page on phones. Task rows link to `/epics/<id>`, like Board tasks with subtasks. The button and rows stop clicks from opening the task card. Escape and outside clicks dismiss the popover. It fits within the phone viewport and updates from live task data without a reload.
+- Ready tasks with unfinished dependencies stay in Ready (D10). An amber `i-hugeicons-unavailable` button sits to the left of the type icon when `dependsOn` contains a task not done by `isTaskDone`, or `waitingOnDeliveries` is nonempty (task dependencies, or a Merged dependency in another task that isn't done). Approved designs count as done. Resolve dependencies against the full project task list, before filters and the completion window. A dependency missing from that list, such as a Draft, counts as not done. Other statuses, including Blocked and Failed, never get the icon.
+- The blocked button opens a `UPopover` headed **Waiting on**, listing every blocking task’s title, ref and status, plus each waiting task. A dependency missing from the task list shows its ref alone. Task rows open the flyout on desktop and the task page on phones. Task rows link to `/deliveries/<id>`, like Board tasks with subtasks. The button and rows stop clicks from opening the task card. Escape and outside clicks dismiss the popover. It fits within the phone viewport and updates from live task data without a reload.
 - "Working" comes from an active lease, not from the status. A task in In progress waiting for a retry doesn't glow.
 
 ## Data
 
 - **Tasks** (status other than Backlog, and completed within the last 3 days): title, type, status, priority, task, developer, reviewer, working (lease).
-- **Tasks with subtasks** and **agents** for the filters. The Tasks with subtasks view also observes the complete active-runs snapshot (including `epicId`) for task-level workers.
+- **Tasks with subtasks** and **agents** for the filters. The Tasks with subtasks view also observes the complete active-runs snapshot (including `parentId`) for task-level workers.
 - Live updates over SSE. Cards move between columns without a reload. Task mutations that reopen task review publish the updated task after committing, including both tasks with subtasks when a board task moves between them; the card's review state and progress both refresh.
 
 ## Responsive
@@ -114,7 +114,7 @@ On desktop, clicking a card opens the task in the flyout; clicking it again clos
   - the open column: its name, "Whose turn: {hint}", and the same cards at full width. "Nothing here" when empty
   - **swiping** left or right on the column moves to the next or previous column (at least 50px sideways, and more sideways than vertical)
   - the open column is kept in `?column=` (`ready`, `in_progress`, `agent_review`, `human_review`, `ready_to_merge`, `blocked`, `complete`) in Tasks, or a task stage key (`ready`, `in_progress`, `agent_review`, `human_review`, `ready_to_merge`, `blocked`, `done`) in Tasks with subtasks, so Back from a detail page returns to it. A key missing from the active view falls back to its first visible column, including when switching views. Legacy `merged` and `approved` links open Complete in Tasks. It defaults to Ready
-  - tapping anywhere on a task card opens the task's page, `/tasks/<ref>`; tapping a task card opens `/epics/<id>`, instead of the flyout. A task card's title is a link rather than a button. Task cards reuse `BoardEpicCard`, full width, including the stacked working-agent avatars and prerequisite popover
+  - tapping anywhere on a task card opens the task's page, `/tasks/<ref>`; tapping a task card opens `/deliveries/<id>`, instead of the flyout. A task card's title is a link rather than a button. Task cards reuse `BoardDeliveryCard`, full width, including the stacked working-agent avatars and prerequisite popover
   - with exactly one task selected, **Task details** in the expanded filter row opens its page
 
 ## Accessibility
@@ -134,5 +134,5 @@ Completion time uses `mergedAt`, falling back to `updatedAt` for an approved des
 
 ## Views (D31)
 
-The Board lists top-level tasks by default: tasks on their own, and each task as a card with its subtask progress, in the column its rolled-up stage names (Done is Complete). All subtasks lists every task with work, without the tasks with subtasks. Links that say `?view=epics` open Top-level, and `?view=tasks` All subtasks. A task can't be dragged: its column follows its subtasks and delivery.
+The Board lists top-level tasks by default: tasks on their own, and each task as a card with its subtask progress, in the column its rolled-up stage names (Done is Complete). All subtasks lists every task with work, without the tasks with subtasks. Links that say `?view=deliveries` open Top-level, and `?view=tasks` All subtasks. A task can't be dragged: its column follows its subtasks and delivery.
 

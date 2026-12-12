@@ -2,12 +2,12 @@ import { ACTIVE_RUN_STATES, RUNNABLE_STATUSES, isAgentPaused, isAuthoringRole, l
 import { schema, type AgentRow, type Executor, type TaskRow } from '@corral/db'
 import { and, asc, count, eq, inArray, isNotNull, isNull, ne, notInArray, notExists, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
-import { holdsAcrossEpics, holdsEpicOpen, parentHolds, unfinishedTask } from './delivery-sql.ts'
+import { holdsAcrossDeliveriesSql, holdsDeliveryOpenSql, parentHolds, unfinishedTask } from './delivery-sql.ts'
 import { appendAudit, auditEvent } from './audit.ts'
 import { verdictForSubmission } from './task-submissions.ts'
 import { toTaskState } from './task-rows.ts'
 
-const { agents, projects, reviews, runs, epics, epicDependencies, taskDependencies, tasks } = schema
+const { agents, projects, reviews, runs, deliveries, deliveryDependencies, taskDependencies, tasks } = schema
 
 // How many candidate tasks a placing claim locks and tries at a time
 export const PLACE_BATCH = 50
@@ -73,27 +73,27 @@ export async function claimNextTask(db: Executor, agentId: string, now = new Dat
     if (!await hasCapacity(tx, agent, now)) return null
 
     const dependency = alias(tasks, 'dependency')
-    const dependencyEpic = alias(epics, 'dependency_epic')
-    const epicTask = alias(tasks, 'epic_task')
+    const dependencyDelivery = alias(deliveries, 'dependency_delivery')
+    const deliveryTask = alias(tasks, 'delivery_task')
     const author = isAuthoringRole(agent.role)
     const eligible = author
       ? and(
           inArray(tasks.status, ['ready', 'in_progress']),
           agent.role === 'designer' ? eq(tasks.type, 'design') : ne(tasks.type, 'design'),
           // Every dependency finished for its type (D19/D20). Work in another
-          // epic is only on the target branch once that epic is done (D27)
+          // delivery is only on the target branch once that delivery is done (D27)
           notExists(tx.select({ one: sql`1` }).from(taskDependencies)
             .innerJoin(dependency, eq(dependency.id, taskDependencies.dependsOnId))
-            .leftJoin(dependencyEpic, eq(dependencyEpic.id, dependency.epicId))
+            .leftJoin(dependencyDelivery, eq(dependencyDelivery.id, dependency.parentId))
             .where(and(eq(taskDependencies.taskId, tasks.id), or(
               unfinishedTask(dependency),
               parentHolds(tx, dependency),
-              holdsAcrossEpics(dependency, dependencyEpic, tasks.epicId)
+              holdsAcrossDeliveriesSql(dependency, dependencyDelivery, tasks.parentId)
             )))),
-          notExists(tx.select({ one: sql`1` }).from(epicDependencies)
-            .innerJoin(epics, eq(epics.id, epicDependencies.dependsOnEpicId))
-            .innerJoin(epicTask, eq(epicTask.epicId, epics.id))
-            .where(and(eq(epicDependencies.epicId, tasks.epicId), holdsEpicOpen(epicTask, epics))))
+          notExists(tx.select({ one: sql`1` }).from(deliveryDependencies)
+            .innerJoin(deliveries, eq(deliveries.id, deliveryDependencies.dependsOnParentId))
+            .innerJoin(deliveryTask, eq(deliveryTask.parentId, deliveries.id))
+            .where(and(eq(deliveryDependencies.parentId, tasks.parentId), holdsDeliveryOpenSql(deliveryTask, deliveries))))
         )
       : and(
           eq(tasks.status, 'agent_review'),

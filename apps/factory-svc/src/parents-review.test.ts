@@ -1,13 +1,14 @@
 import type { PlanSessionDetail, Task } from '@corral/contracts'
 import { schema } from '@corral/db'
-import { eq } from 'drizzle-orm'
+import { and, eq, isNotNull } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { claimNextTask } from './claim.ts'
 import { publishDependents } from './dependent-tasks.ts'
 import { createTestApp, type TestApp } from './test-app.ts'
 import { FakeRunner } from './fake-runner.ts'
+import { insertDeliveries } from './test-deliveries.ts'
 
-const { agents, comments, epics, epicDependencies, tasks, taskDependencies } = schema
+const { agents, comments, deliveries, deliveryDependencies, tasks, taskDependencies } = schema
 
 // Parents at the edges: cycles, plan keys, promotion from every state, delivery
 describe('delivery dependencies', () => {
@@ -41,15 +42,15 @@ describe('delivery dependencies', () => {
   }
   const approve = async (plans: () => Promise<{ id: string }[]>, to = 'backlog') => t.request('POST', `/api/reins/plans/${(await plans()).at(-1)!.id}/approve`, { to })
   const list = (slug: string, view = 'all') => t.request('GET', `/api/projects/${slug}/tasks?view=${view}`).then(r => r.json()) as Promise<Task[]>
-  async function parentSetup(reviewMode: 'epic' | 'direct' = 'epic') {
+  async function parentSetup(reviewMode: 'parent' | 'direct' = 'parent') {
     const project = await newProject()
     await t.request('PATCH', `/api/projects/${project.slug}`, { paused: true })
-    const [d] = await t.db.insert(epics).values({ projectId: project.id, title: 'P', description: 'x', reviewMode, createdBy: t.actor }).returning()
-    const mk = async () => await t.request('POST', `/api/projects/${project.slug}/tasks`, { title: 'S', type: 'task', epicId: d!.id, acceptanceCriteria: ['ok'] }).then(r => r.json()) as Task
+    const [d] = await insertDeliveries(t.db, { projectId: project.id, title: 'P', description: 'x', reviewMode, createdBy: t.actor }).returning()
+    const mk = async () => await t.request('POST', `/api/projects/${project.slug}/tasks`, { title: 'S', type: 'task', parentId: d!.id, acceptanceCriteria: ['ok'] }).then(r => r.json()) as Task
     const a = await mk()
     const b = await mk()
-    const [row] = await t.db.select().from(epics).where(eq(epics.id, d!.id))
-    const [parent] = await t.db.select().from(tasks).where(eq(tasks.id, row!.taskId!))
+    const [row] = await t.db.select().from(deliveries).where(eq(deliveries.id, d!.id))
+    const [parent] = await t.db.select().from(tasks).where(eq(tasks.id, row!.id))
     return { project, delivery: row!, parent: parent!, a, b }
   }
   const patch = (slug: string, number: number, body: unknown) => t.request('PATCH', `/api/projects/${slug}/tasks/${number}`, body)
@@ -66,7 +67,7 @@ describe('delivery dependencies', () => {
       const other = await t.createTask(project.slug)
       expect((await patch(project.slug, other.number, { dependsOn: [parent.number] })).status).toBe(200)
       expect((await patch(project.slug, b.number, { dependsOn: [other.number] })).status).toBe(400)
-      const created = await t.request('POST', `/api/projects/${project.slug}/tasks`, { title: 'In it', type: 'task', epicId: delivery.id, dependsOn: [other.number] })
+      const created = await t.request('POST', `/api/projects/${project.slug}/tasks`, { title: 'In it', type: 'task', parentId: delivery.id, dependsOn: [other.number] })
       expect(created.status).toBe(400)
     })
 
@@ -74,25 +75,25 @@ describe('delivery dependencies', () => {
       const { project, delivery, parent } = await parentSetup()
       const other = await t.createTask(project.slug)
       await patch(project.slug, other.number, { dependsOn: [parent.number] })
-      expect((await patch(project.slug, other.number, { epicId: delivery.id })).status).toBe(400)
+      expect((await patch(project.slug, other.number, { parentId: delivery.id })).status).toBe(400)
     })
   })
 
   describe('plans', () => {
-    it.each(['epics', 'parents'])('reads a ref-shaped %s key in dependsOn as a key', async (field) => {
+    it.each(['deliveries', 'parents'])('reads a ref-shaped %s key in dependsOn as a key', async (field) => {
       const { propose } = await start()
-      const link = field === 'epics' ? 'epic' : 'parent'
-      expect(await propose({ [field]: [{ key: 'epic-1', title: 'A' }, { key: 'epic-2', title: 'B', dependsOn: ['epic-1'] }], tasks: [item('a', { [link]: 'epic-1' }), item('c', { [link]: 'epic-1' }), item('b', { [link]: 'epic-2' }), item('d', { [link]: 'epic-2' })] })).toMatchObject({ ok: true })
+      const link = field === 'deliveries' ? 'delivery' : 'parent'
+      expect(await propose({ [field]: [{ key: 'delivery-1', title: 'A' }, { key: 'delivery-2', title: 'B', dependsOn: ['delivery-1'] }], tasks: [item('a', { [link]: 'delivery-1' }), item('c', { [link]: 'delivery-1' }), item('b', { [link]: 'delivery-2' }), item('d', { [link]: 'delivery-2' })] })).toMatchObject({ ok: true })
     })
 
     it('keeps an existing task\'s prerequisites when the plan leaves them out', async () => {
       const { project, delivery, parent } = await parentSetup()
-      const [q] = await t.db.insert(epics).values({ projectId: project.id, title: 'Q', createdBy: t.actor }).returning()
-      await t.db.insert(epicDependencies).values({ projectId: project.id, epicId: delivery.id, dependsOnEpicId: q!.id })
+      const [q] = await insertDeliveries(t.db, { projectId: project.id, title: 'Q', createdBy: t.actor }).returning()
+      await t.db.insert(deliveryDependencies).values({ projectId: project.id, parentId: delivery.id, dependsOnParentId: q!.id })
       const { propose, plans } = await turn(project.id)
       expect(await propose({ parents: [{ key: 'p', ref: `${project.prefix}-${parent.number}` }], tasks: [item('c', { parent: 'p' })] })).toMatchObject({ ok: true })
       expect((await approve(plans)).status).toBe(200)
-      expect(await t.db.select().from(epicDependencies).where(eq(epicDependencies.epicId, delivery.id))).toHaveLength(1)
+      expect(await t.db.select().from(deliveryDependencies).where(eq(deliveryDependencies.parentId, delivery.id))).toHaveLength(1)
     })
 
     it('keeps a Draft and its comments when a revision makes it a task', async () => {
@@ -120,7 +121,7 @@ describe('delivery dependencies', () => {
       const { project, propose, plans } = await start()
       await propose({ tasks: [item('a')] })
       const [draft] = await t.db.select().from(tasks).where(eq(tasks.projectId, project.id))
-      const sub = await addSub(project.slug, draft!.number, { title: 'Mine' }).then(r => r.json()) as Task
+      const sub = await addSub(project.slug, draft!.number!, { title: 'Mine' }).then(r => r.json()) as Task
       expect(await propose({ tasks: [item('other', { title: 'Something else' })] })).toMatchObject({ ok: true })
       expect((await t.db.select().from(tasks).where(eq(tasks.id, sub.id)))[0]).toMatchObject({ title: 'Mine', status: 'draft', deletedAt: null })
       expect((await t.db.select().from(tasks).where(eq(tasks.id, draft!.id)))[0]).toMatchObject({ status: 'parent' })
@@ -149,11 +150,11 @@ describe('delivery dependencies', () => {
     it('never deletes a commented task because its plan was discarded', async () => {
       const { project, propose, plans } = await start()
       await propose({ parents: [{ key: 'p', title: 'New' }], tasks: [item('a', { parent: 'p' }), item('b', { parent: 'p' })] })
-      const [delivery] = await t.db.select().from(epics).where(eq(epics.projectId, project.id))
-      await t.db.insert(comments).values({ taskId: delivery!.taskId!, author: t.actor, body: 'Keep me' })
+      const [delivery] = await t.db.select().from(deliveries).where(and(eq(deliveries.projectId, project.id), isNotNull(deliveries.reviewMode)))
+      await t.db.insert(comments).values({ taskId: delivery!.id, author: t.actor, body: 'Keep me' })
       expect((await t.request('POST', `/api/reins/plans/${(await plans()).at(-1)!.id}/discard`)).status).toBe(200)
-      expect((await t.db.select().from(tasks).where(eq(tasks.id, delivery!.taskId!)))[0]).toMatchObject({ status: 'parent' })
-      expect(await list(project.slug, 'backlog')).toEqual([expect.objectContaining({ id: delivery!.taskId, rollup: expect.objectContaining({ total: 0 }) })])
+      expect((await t.db.select().from(tasks).where(eq(tasks.id, delivery!.id)))[0]).toMatchObject({ status: 'parent' })
+      expect(await list(project.slug, 'backlog')).toEqual([expect.objectContaining({ id: delivery!.id, rollup: expect.objectContaining({ total: 0 }) })])
     })
 
     it('keeps a promoted task\'s rich text through a plan repeating it', async () => {
@@ -192,8 +193,8 @@ describe('delivery dependencies', () => {
         const { project, propose, plans } = await start()
         await propose({ tasks: [item('a')] })
         const [draft] = await t.db.select().from(tasks).where(eq(tasks.projectId, project.id))
-        expect(await addSub(project.slug, draft!.number)).toMatchObject({ status: 201 })
-        expect(await addSub(project.slug, draft!.number, { title: 'Second' })).toMatchObject({ status: 201 })
+        expect(await addSub(project.slug, draft!.number!)).toMatchObject({ status: 201 })
+        expect(await addSub(project.slug, draft!.number!, { title: 'Second' })).toMatchObject({ status: 201 })
         expect((await plans()).at(-1)!.tasks.map(task => task.taskId)).not.toContain(draft!.id)
         expect((await list(project.slug)).some(task => task.id === draft!.id)).toBe(false)
         if (ending === 'approve') {
@@ -218,8 +219,8 @@ describe('delivery dependencies', () => {
 
     it('refuses a subtask on a delivered task', async () => {
       const { project, delivery, parent } = await parentSetup()
-      await t.db.update(epics).set({ reviewState: 'merged', branch: 'corral/x', mergedAt: new Date() }).where(eq(epics.id, delivery.id))
-      expect((await addSub(project.slug, parent.number)).status).toBe(409)
+      await t.db.update(deliveries).set({ reviewState: 'merged', branch: 'corral/x', mergedAt: new Date() }).where(eq(deliveries.id, delivery.id))
+      expect((await addSub(project.slug, parent.number!)).status).toBe(409)
     })
   })
 
@@ -227,11 +228,11 @@ describe('delivery dependencies', () => {
     it('refuses to delete a task with an unmerged branch, and keeps one with comments', async () => {
       const { project, delivery, parent, a, b } = await parentSetup()
       for (const sub of [a, b]) await t.db.update(tasks).set({ deletedAt: new Date() }).where(eq(tasks.id, sub.id))
-      await t.db.update(epics).set({ branch: 'corral/epic-x' }).where(eq(epics.id, delivery.id))
+      await t.db.update(deliveries).set({ branch: 'corral/delivery-x' }).where(eq(deliveries.id, delivery.id))
       const refused = await t.request('DELETE', `/api/projects/${project.slug}/tasks/${parent.number}`)
       expect(refused.status).toBe(409)
-      expect(await refused.text()).toContain('corral/epic-x')
-      await t.db.update(epics).set({ branch: null }).where(eq(epics.id, delivery.id))
+      expect(await refused.text()).toContain('corral/delivery-x')
+      await t.db.update(deliveries).set({ branch: null }).where(eq(deliveries.id, delivery.id))
       await t.db.insert(comments).values({ taskId: parent.id, author: t.actor, body: 'Keep me' })
       expect((await t.request('DELETE', `/api/projects/${project.slug}/tasks/${parent.number}`)).status).toBeLessThan(300)
       expect((await t.db.select().from(tasks).where(eq(tasks.id, parent.id)))[0]!.deletedAt).toBeInstanceOf(Date)
@@ -264,10 +265,10 @@ describe('delivery dependencies', () => {
       const { delivery, a, b } = await parentSetup('direct')
       await t.db.update(tasks).set({ status: 'merged' }).where(eq(tasks.id, a.id))
       await publishDependents(t.db, t.bus, a.id)
-      expect((await t.db.select().from(epics).where(eq(epics.id, delivery.id)))[0]!.mergedAt).toBeNull()
+      expect((await t.db.select().from(deliveries).where(eq(deliveries.id, delivery.id)))[0]!.mergedAt).toBeNull()
       await t.db.update(tasks).set({ status: 'merged' }).where(eq(tasks.id, b.id))
       await publishDependents(t.db, t.bus, b.id)
-      expect((await t.db.select().from(epics).where(eq(epics.id, delivery.id)))[0]!.mergedAt).toBeInstanceOf(Date)
+      expect((await t.db.select().from(deliveries).where(eq(deliveries.id, delivery.id)))[0]!.mergedAt).toBeInstanceOf(Date)
     })
 
     it('deletes an empty task whose deleted subtask submitted commits, and shows it until then', async () => {
@@ -277,8 +278,10 @@ describe('delivery dependencies', () => {
       expect((await list(project.slug, 'board')).map(task => task.id)).toContain(parent.id)
       expect((await list(project.slug, 'backlog')).map(task => task.id)).toContain(parent.id)
       expect((await t.request('DELETE', `/api/projects/${project.slug}/tasks/${parent.number}`)).status).toBeLessThan(300)
-      expect(await t.db.select().from(tasks).where(eq(tasks.id, parent.id))).toEqual([])
-      expect(await t.db.select().from(epics).where(eq(epics.id, delivery.id))).toHaveLength(1)
+      // The deleted subtask's commits still belong to it, so the row is hidden, not gone
+      expect((await list(project.slug, 'all')).map(task => task.id)).not.toContain(parent.id)
+      expect((await t.db.select().from(tasks).where(eq(tasks.id, parent.id)))[0]!.deletedAt).toBeInstanceOf(Date)
+      expect(await t.db.select().from(deliveries).where(eq(deliveries.id, delivery.id))).toHaveLength(1)
     })
   })
 })

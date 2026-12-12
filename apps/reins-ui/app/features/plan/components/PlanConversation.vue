@@ -57,7 +57,7 @@ const card = ref<HTMLElement | null>(null)
 // column is measured; phones keep the conversation visible.
 watch([() => latest.value?.id, () => columnWidth.value > 0], ([planId, measured]) => {
   if (device.isMobile.value || !measured || beside.value) return
-  if (planId && latest.value?.status === 'proposed' && !flyout.ref.value && !flyout.epic.value && !flyout.plan.value) flyout.openPlan({ replace: true })
+  if (planId && latest.value?.status === 'proposed' && !flyout.ref.value && !flyout.delivery.value && !flyout.plan.value) flyout.openPlan({ replace: true })
 }, { immediate: true })
 // A ?plan link opens the page with the card showing instead of the flyout
 watch([beside, flyout.plan], ([shown, inFlyout]) => {

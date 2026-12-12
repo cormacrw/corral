@@ -1,9 +1,8 @@
-import type { CriterionVerdict, EpicReviewFinding } from '@corral/core'
+import type { CriterionVerdict, DeliveryReviewFinding } from '@corral/core'
 import { sql } from 'drizzle-orm'
 import { check, foreignKey, index, integer, jsonb, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import { actor, createdAt } from './columns.ts'
 import { evidenceKind, reviewVerdict } from './enums.ts'
-import { epics } from './epics.ts'
 import { agents, runs } from './runs.ts'
 import { acceptanceCriteria, tasks } from './tasks.ts'
 import { factory } from './schemas.ts'
@@ -60,20 +59,20 @@ export const evidence = factory.table('evidence', {
   )`)
 ])
 
-// Integration reports are immutable; the epic lock serializes round allocation.
-export const epicReviewRounds = factory.table('epic_review_rounds', {
+// Integration reports are immutable; the delivery lock serializes round allocation.
+export const deliveryReviewRounds = factory.table('delivery_review_rounds', {
   id: uuid().primaryKey().defaultRandom(),
-  epicId: uuid().notNull().references(() => epics.id, { onDelete: 'cascade' }),
+  parentId: uuid().notNull().references(() => tasks.id, { onDelete: 'cascade' }),
   runId: uuid().notNull().references(() => runs.id, { onDelete: 'cascade' }),
   reviewerId: uuid().notNull().references(() => agents.id),
   round: integer().notNull(),
   headSha: text().notNull(),
   verdict: reviewVerdict().notNull(),
   summary: text().notNull(),
-  findings: jsonb().$type<EpicReviewFinding[]>().notNull().default([]),
+  findings: jsonb().$type<DeliveryReviewFinding[]>().notNull().default([]),
   createdAt: createdAt()
 }, t => [
-  uniqueIndex().on(t.epicId, t.round),
+  uniqueIndex().on(t.parentId, t.round),
   uniqueIndex().on(t.runId),
-  check('epic_review_round_positive', sql`${t.round} > 0`)
+  check('delivery_review_round_positive', sql`${t.round} > 0`)
 ])

@@ -1,6 +1,6 @@
 import { createServerApp } from '../server.ts'
 import type { CreateTaskInput, PlanSessionDetail, Project, PullRequestFile, RunEvent, RunJob, ServerEvent, Task } from '@corral/contracts'
-import { markdownToRichText, type EpicReviewMode, type EvidenceKind } from '@corral/core'
+import { markdownToRichText, type ReviewMode, type EvidenceKind } from '@corral/core'
 import { databaseLocation, openDatabase, schema, type DatabaseHandle } from '@corral/db'
 import { eq, sql } from 'drizzle-orm'
 import { join } from 'node:path'
@@ -167,7 +167,7 @@ export class Seeder {
     return (text ? JSON.parse(text) : undefined) as T
   }
 
-  async project(input: { name: string, prefix: string, repository: string, defaultBranch?: string, humanReviewDefault?: boolean, epicReviewModeDefault?: EpicReviewMode }): Promise<Project> {
+  async project(input: { name: string, prefix: string, repository: string, defaultBranch?: string, humanReviewDefault?: boolean, defaultReviewMode?: ReviewMode }): Promise<Project> {
     const project = await this.request<Project>('POST', '/api/projects', { defaultBranch: 'main', ...input })
     this.github.setBranch(project.repository, project.defaultBranch, demoSha(`${project.repository}-root`))
     return project

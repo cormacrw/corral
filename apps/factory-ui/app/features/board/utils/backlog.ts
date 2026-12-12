@@ -1,8 +1,8 @@
 import { isTaskDone } from '@corral/core'
-import type { Epic, Task } from '@corral/contracts'
-import { epicTitle } from '#layers/factory/app/utils/labels'
+import type { Delivery, Task } from '@corral/contracts'
+import { deliveryTitle } from '#layers/factory/app/utils/labels'
 
-// The Backlog's epic groups (design/backlog.md)
+// The Backlog's delivery groups (design/backlog.md)
 export interface BacklogGroup {
   id: string
   title: string
@@ -19,12 +19,12 @@ export function matchesBacklog(task: Row, search: string, showCompleted: boolean
 
 // Every group that has a row to show. Its progress counts the group's whole
 // task list, not only the rows.
-export function backlogGroups(tasks: Task[], rows: Task[], epics: Pick<Epic, 'id' | 'title'>[]): BacklogGroup[] {
-  const groupOf = (t: Task) => t.parentTask ? t.epicId! : 'none'
+export function backlogGroups(tasks: Task[], rows: Task[], deliveries: Pick<Delivery, 'id' | 'title'>[]): BacklogGroup[] {
+  const groupOf = (t: Task) => t.parentTask ? t.parentId! : 'none'
   const ids = [...new Set(tasks.map(groupOf))]
   return ids.map((id, i) => ({
     id,
-    title: id === 'none' ? 'On their own' : epicTitle(epics, id, i),
+    title: id === 'none' ? 'On their own' : deliveryTitle(deliveries, id, i),
     rows: rows.filter(t => groupOf(t) === id),
     merged: tasks.filter(t => groupOf(t) === id && isTaskDone(t)).length,
     total: tasks.filter(t => groupOf(t) === id).length

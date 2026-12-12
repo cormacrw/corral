@@ -6,6 +6,7 @@ import { and, eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { claimNextTask, PLACE_BATCH, type Place } from './claim.ts'
 import { createTestApp, type TestApp } from './test-app.ts'
+import { insertDeliveries } from './test-deliveries.ts'
 
 const { agents, auditLog, runs, tasks } = schema
 
@@ -67,19 +68,19 @@ describe.each(['pglite', 'postgres'] as const)('claimNextTask on %s', (driver) =
     expect(detail).toMatchObject({ developer: { id: designer }, lease: { agentId: designer, role: 'designer' } })
   })
 
-  it.each(['ready', 'in_progress'] as const)('makes designers wait for task and epic dependencies in %s', async (status) => {
+  it.each(['ready', 'in_progress'] as const)('makes designers wait for task and delivery dependencies in %s', async (status) => {
     const project = await projectWithReadyTasks(2)
     const dependency = await taskRow(project, 1)
     const design = await taskRow(project, 2)
-    const [upstream] = await t.db.insert(schema.epics).values({ projectId: project.id, title: 'Upstream', createdBy: t.actor }).returning()
-    const [downstream] = await t.db.insert(schema.epics).values({ projectId: project.id, title: 'Downstream', createdBy: t.actor }).returning()
-    await t.db.update(tasks).set({ epicId: upstream!.id }).where(eq(tasks.id, dependency.id))
-    await t.db.update(tasks).set({ type: 'design', status, epicId: downstream!.id }).where(eq(tasks.id, design.id))
+    const [upstream] = await insertDeliveries(t.db, { projectId: project.id, title: 'Upstream', createdBy: t.actor }).returning()
+    const [downstream] = await insertDeliveries(t.db, { projectId: project.id, title: 'Downstream', createdBy: t.actor }).returning()
+    await t.db.update(tasks).set({ parentId: upstream!.id }).where(eq(tasks.id, dependency.id))
+    await t.db.update(tasks).set({ type: 'design', status, parentId: downstream!.id }).where(eq(tasks.id, design.id))
     await t.db.insert(schema.taskDependencies).values({ projectId: project.id, taskId: design.id, dependsOnId: dependency.id })
-    await t.db.insert(schema.epicDependencies).values({ projectId: project.id, epicId: downstream!.id, dependsOnEpicId: upstream!.id })
+    await t.db.insert(schema.deliveryDependencies).values({ projectId: project.id, parentId: downstream!.id, dependsOnParentId: upstream!.id })
     const designer = await developer(5, { role: 'designer' })
     expect(await claimNextTask(t.db, designer)).toBeNull()
-    // Remove the task dependency: the epic dependency still blocks it.
+    // Remove the task dependency: the delivery dependency still blocks it.
     await t.db.delete(schema.taskDependencies).where(eq(schema.taskDependencies.taskId, design.id))
     expect(await claimNextTask(t.db, designer)).toBeNull()
     await t.db.update(tasks).set({ status: 'merged' }).where(eq(tasks.id, dependency.id))

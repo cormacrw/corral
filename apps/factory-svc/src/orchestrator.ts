@@ -5,11 +5,11 @@ import type { BlobStore } from './blob-store.ts'
 import { Commands } from './commands.ts'
 import { Controls } from './controls.ts'
 import type { ReleaseNotes } from './deployments.ts'
-import { EpicFixes } from './epic-fix-runs.ts'
-import { EpicMerger } from './epic-merge.ts'
-import { EpicPullRequests } from './epic-prs.ts'
-import { EpicReviewRuns } from './epic-review-runs.ts'
-import { EpicSynchronizer } from './epic-sync.ts'
+import { DeliveryFixes } from './delivery-fix-runs.ts'
+import { DeliveryMerger } from './delivery-merge.ts'
+import { DeliveryPullRequests } from './delivery-prs.ts'
+import { DeliveryReviewRuns } from './delivery-review-runs.ts'
+import { DeliverySynchronizer } from './delivery-sync.ts'
 import type { EventBus } from './events.ts'
 import type { GitHubClient } from './github.ts'
 import { HumanActions } from './human-actions.ts'
@@ -76,12 +76,12 @@ export class Orchestrator implements RunnerHandlers {
   readonly placement: Placement
   readonly jobs: RunJobs
   readonly outcomes: RunOutcomes
-  readonly epicPrs: EpicPullRequests
-  readonly epicReviews: EpicReviewRuns
-  readonly fixes: EpicFixes
+  readonly deliveryPrs: DeliveryPullRequests
+  readonly deliveryReviews: DeliveryReviewRuns
+  readonly fixes: DeliveryFixes
   readonly merges: MergeOrchestrator
   readonly integrations: TaskIntegrator
-  readonly epicMerges: EpicMerger
+  readonly deliveryMerges: DeliveryMerger
   readonly sweep: WorktreeSweep
   readonly commands: Commands
   readonly proposals: PlanProposals
@@ -114,34 +114,34 @@ export class Orchestrator implements RunnerHandlers {
     this.#now = now
 
     const runs = this.runs = new RunContexts(db)
-    const epicPrs = this.epicPrs = new EpicPullRequests({ db, events, github, publicUrl, now })
-    const epicReviews = this.epicReviews = new EpicReviewRuns({ db, events, github, now })
+    const deliveryPrs = this.deliveryPrs = new DeliveryPullRequests({ db, events, github, publicUrl, now })
+    const deliveryReviews = this.deliveryReviews = new DeliveryReviewRuns({ db, events, github, now })
     // Three passes merge work: task PRs, PR-free subtasks onto their task's
     // branch (which the synchronizer keeps on its target), and tasks' own PRs
     const merges = this.merges = new MergeOrchestrator({ db, events, github, runner, gate, now, wake })
     const settled = (taskId: string) => merges.settled(taskId)
-    const sync = new EpicSynchronizer({ db, events, github, runner, gate, now, wake })
+    const sync = new DeliverySynchronizer({ db, events, github, runner, gate, now, wake })
     const integrations = this.integrations = new TaskIntegrator({ db, events, github, runner, gate, now, wake, sync, settled })
-    const epicMerges = this.epicMerges = new EpicMerger({ db, events, github, runner, gate, now, wake, headMoved: id => epicPrs.headMoved(id) })
+    const deliveryMerges = this.deliveryMerges = new DeliveryMerger({ db, events, github, runner, gate, now, wake, headMoved: id => deliveryPrs.headMoved(id) })
     // A redeploy waits for merges in flight in any of them
     const merging = {
       get inFlight() {
-        return merges.inFlight + integrations.inFlight + epicMerges.inFlight
+        return merges.inFlight + integrations.inFlight + deliveryMerges.inFlight
       }
     }
     this.sweep = new WorktreeSweep({ db, runner, now })
     const commands = this.commands = new Commands({ db, events, blobs, runner, merges, now, wake, noticeTaskEdit: (taskId, edit, actor) => this.human.noticeTaskEdit(taskId, edit, actor) })
     const proposals = this.proposals = new PlanProposals({ db, events, reins: deps.reins, wake })
     this.forReins = new FactoryForReins({ db, events, proposals, recoveryReady: taskIds => void this.scheduler.schedule(taskIds) })
-    const ending = this.ending = new RunEnding({ db, events, runner, transcripts, github, now, runs, epicPrs, epicReviews, wake })
+    const ending = this.ending = new RunEnding({ db, events, runner, transcripts, github, now, runs, deliveryPrs, deliveryReviews, wake })
     const appTools = new RunAppTools(deps.otherApps)
     const placement = this.placement = new Placement({ runner, gate, runs, ending, appTools })
     const jobs = this.jobs = new RunJobs({ db, github, runner, now, ending })
     const outcomes = this.outcomes = new RunOutcomes({ db, events, github, blobs, publicUrl, runs, ending })
-    const fixes = this.fixes = new EpicFixes({ db, github, now, ending, publishEpic: id => epicPrs.publish(id) })
+    const fixes = this.fixes = new DeliveryFixes({ db, github, now, ending, publishDelivery: id => deliveryPrs.publish(id) })
     const human = this.human = new HumanActions({ db, events, runner, github, now, runs, ending, reins: deps.reins, merges, commands, wake })
     const recovery = this.recovery = new RecoveryPass({ db, events, github, runner, now, reins: deps.reins })
-    const scheduler = this.scheduler = new Scheduler({ db, github, runner, gate, now, runs, ending, placement, jobs, epicPrs, epicReviews, fixes, recovery })
+    const scheduler = this.scheduler = new Scheduler({ db, github, runner, gate, now, runs, ending, placement, jobs, deliveryPrs, deliveryReviews, fixes, recovery })
     const controls = this.controls = new Controls({ db, events, gate, now, runs, ending, scheduler, merges: merging })
     // Every PM tool, and the cards of those that ask the human first (D30),
     // as Factory's app tools for Juno in Reins (D36)
@@ -153,8 +153,8 @@ export class Orchestrator implements RunnerHandlers {
     })
     this.appTools = factoryTools(pmRunner)
     const leases = this.leases = new LeaseReconcile({ db, runner, transcripts, now, runs, ending })
-    this.exits = new RunExits({ db, events, transcripts, now, runs, ending, leases, epicPrs, epicReviews, wake })
-    this.tools = new AgentTools({ db, events, blobs, publicUrl, runs, ending, jobs, outcomes, fixes, epicReviews, appTools })
+    this.exits = new RunExits({ db, events, transcripts, now, runs, ending, leases, deliveryPrs, deliveryReviews, wake })
+    this.tools = new AgentTools({ db, events, blobs, publicUrl, runs, ending, jobs, outcomes, fixes, deliveryReviews, appTools })
   }
 
   // Called once at startup
@@ -199,7 +199,7 @@ export class Orchestrator implements RunnerHandlers {
     await this.merges.tick()
     if (this.gate.halted) return
     await this.integrations.tick()
-    await this.epicMerges.tick()
+    await this.deliveryMerges.tick()
   }
 
   onConnected(activeRuns: ActiveRuns, runnerId: string): Promise<void> {

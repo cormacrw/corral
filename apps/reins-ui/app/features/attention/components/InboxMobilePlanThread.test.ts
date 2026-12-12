@@ -31,8 +31,8 @@ const question: PlanThreadItem = {
   status: 'question', question: { text: 'Which service?', recommendation: 'Web Push', options: ['ntfy'] },
   plan: null, planId: null, unread: false, activeRunId: null, failure: null
 }
-const plan = { id: 'plan-1', version: 1, title: 'Push plan', summary: 'Deliver notifications', tasks: [], epics: [], status: 'proposed' } as unknown as Plan
-const planItem: PlanThreadItem = { ...question, question: null, status: 'needs_approval', planId: plan.id, plan: { ...plan, epicCount: 1, taskCount: 2 } }
+const plan = { id: 'plan-1', version: 1, title: 'Push plan', summary: 'Deliver notifications', tasks: [], deliveries: [], status: 'proposed' } as unknown as Plan
+const planItem: PlanThreadItem = { ...question, question: null, status: 'needs_approval', planId: plan.id, plan: { ...plan, deliveryCount: 1, taskCount: 2 } }
 const AppButton = defineComponent({
   props: ['label', 'disabled', 'loading', 'ariaLabel'],
   setup: (p, { attrs, slots }) => () => h('button', { ...attrs, disabled: p.disabled || p.loading }, p.label ?? p.ariaLabel ?? slots.default?.())
@@ -75,7 +75,7 @@ function screen(item = question) {
         AgentAvatar: defineComponent({ setup: () => () => h('span') }),
         PlanDetail: defineComponent({ setup: () => () => h('div') }),
         AsyncTaskDetail: defineComponent({ setup: () => () => h('div') }),
-        AsyncEpicDetail: defineComponent({ setup: () => () => h('div') }),
+        AsyncDeliveryDetail: defineComponent({ setup: () => () => h('div') }),
         AppAlert: defineComponent({ props: ['title'], setup: p => () => h('p', { role: 'alert' }, p.title) })
       }
     }
@@ -100,7 +100,7 @@ beforeEach(() => {
   vi.stubGlobal('useRouter', () => ({ replace: mocks.replace }))
   vi.stubGlobal('useShell', () => ({ loaded: true, runner: { online: true } }))
   vi.stubGlobal('usePlanThreads', () => ({ remove: mocks.remove, add: mocks.add }))
-  vi.stubGlobal('useTaskFlyout', () => ({ plan: ref(false), ref: ref(null), epic: ref(null), close: vi.fn(), openPlan: vi.fn() }))
+  vi.stubGlobal('useTaskFlyout', () => ({ plan: ref(false), ref: ref(null), delivery: ref(null), close: vi.fn(), openPlan: vi.fn() }))
   vi.stubGlobal('useToast', () => ({ add: mocks.toast }))
   vi.stubGlobal('usePlanThreadDelete', () => ({ remove: mocks.deleteThread, pending: ref([]) }))
   mocks.session.mockResolvedValue({ plans: [plan], messages: [{ text: 'Earlier conversation must stay hidden' }] })
@@ -188,14 +188,14 @@ describe('while Juno is working', () => {
 })
 
 describe('a task opened from the mobile plan sheet', () => {
-  const planned = { ...plan, epics: [], tasks: [{ key: 't1', change: 'added', revises: false, taskId: 't1', epicId: null, ref: 'TA-7', title: 'Send push', status: 'draft', priority: 'medium', humanReview: false, dependsOn: [] }] } as unknown as Plan
+  const planned = { ...plan, deliveries: [], tasks: [{ key: 't1', change: 'added', revises: false, taskId: 't1', parentId: null, ref: 'TA-7', title: 'Send push', status: 'draft', priority: 'medium', humanReview: false, dependsOn: [] }] } as unknown as Plan
   const sheets = (w: ReturnType<typeof mount>) => w.findAll('[data-sheet]').map(s => s.attributes('data-sheet'))
 
   async function phone() {
     const page = defineComponent({ render: () => null })
     const router = createRouter({
       history: createMemoryHistory(),
-      routes: [{ path: '/inbox/:itemId?', component: page }, { path: '/tasks/:ref', component: page }, { path: '/epics/:id', component: page }]
+      routes: [{ path: '/inbox/:itemId?', component: page }, { path: '/tasks/:ref', component: page }, { path: '/deliveries/:id', component: page }]
     })
     await router.push('/inbox/s-2')
     vi.stubGlobal('useRoute', useRoute)
@@ -207,15 +207,15 @@ describe('a task opened from the mobile plan sheet', () => {
     mocks.session.mockResolvedValue({ plans: [planned], messages: [] })
     const stub = (tag = 'span') => defineComponent({ props: ['label'], setup: p => () => h(tag, p.label) })
     const w = track(mount(InboxMobilePlanThread, {
-      props: { item: { ...planItem, status: 'needs_approval', question: null, plan: { id: planned.id, version: planned.version, title: planned.title, summary: planned.summary, epicCount: 0, taskCount: 0 }, planId: planned.id, failure: null } },
+      props: { item: { ...planItem, status: 'needs_approval', question: null, plan: { id: planned.id, version: planned.version, title: planned.title, summary: planned.summary, deliveryCount: 0, taskCount: 0 }, planId: planned.id, failure: null } },
       global: { plugins: [[VueQueryPlugin, { queryClient: testQueryClient() }], router],
         components: {
           AppButton, AppDrawer, AppDropdownMenu, PlanDetail, PlanSheets, PlanRunnerOffline: stub(),
-          AppBadge: stub(), Icon: stub(), AppTabs: stub(), UiSkeleton: stub(), AsyncEpicGraph: stub('div'),
+          AppBadge: stub(), Icon: stub(), AppTabs: stub(), UiSkeleton: stub(), AsyncDeliveryGraph: stub('div'),
           MobilePageHeader: defineComponent({ setup: (_, { slots }) => () => h('header', slots.actions?.()) }),
           MarkdownText: defineComponent({ props: ['text'], setup: p => () => h('p', p.text) }),
           AsyncTaskDetail: defineComponent({ props: ['taskRef'], emits: ['close'], setup: (p, { emit }) => () => h('div', [`Task detail ${p.taskRef}`, h('button', { onClick: () => emit('close') }, 'Close task')]) }),
-          AsyncEpicDetail: defineComponent({ setup: () => () => h('div') }),
+          AsyncDeliveryDetail: defineComponent({ setup: () => () => h('div') }),
           AppAlert: defineComponent({ props: ['title'], setup: p => () => h('p', { role: 'alert' }, p.title) })
         }
       }

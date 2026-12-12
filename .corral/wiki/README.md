@@ -1,8 +1,8 @@
 # Corral wiki
 
-The feature is tasks and subtasks. Names such as `epic`, `epics`, the `parent`
-status and `update_parent` are internal identifiers or compatibility contracts;
-see [Tasks with subtasks](parent-tasks.md) for the vocabulary and mapping.
+The feature is tasks and subtasks. A subtask points at its parent task, and a
+parent's own row carries its delivery, the branch and PR its subtasks land
+through; see [Tasks with subtasks](parent-tasks.md) for the vocabulary and model.
 
 
 Short implementation notes written while building. Not binding: `docs/README.md` sets what is.
@@ -20,9 +20,9 @@ Short implementation notes written while building. Not binding: `docs/README.md`
 - [Design bundle archives (D20)](design-bundles.md)
 - [Designer task claims (COR-157)](designer-claims.md)
 - [Designer role and bootstrap (COR-156)](designer-role.md)
-- [Task fixes and fix tasks](epic-fix-tasks.md)
-- [Task rebases](epic-rebases.md)
-- [Task review in the Inbox](epic-inbox-panel.md)
+- [Task fixes and fix tasks](delivery-fixes.md)
+- [Task rebases](delivery-rebases.md)
+- [Task review in the Inbox](delivery-inbox-panel.md)
 - [Evidence rounds: latest by default, earlier behind a toggle](evidence-rounds.md)
 - [Evidence videos](evidence-videos.md)
 - [Flow metrics](flow-metrics.md)
@@ -67,11 +67,11 @@ Short implementation notes written while building. Not binding: `docs/README.md`
 - [Worktree sweep](worktree-sweep.md)
 - [Writing tests](writing-tests.md)
 - [Avatar storage](avatars.md)
-- [Board view of tasks with subtasks](board-epics-view.md)
+- [Board view of tasks with subtasks](board-parents-view.md)
 - [Board task card](board-task-card.md)
-- [The task's PR history in the Inbox](epic-activity.md)
-- [Task review endpoint](epic-review-endpoint.md)
-- [Task integration review rounds](epic-review-rounds.md)
+- [The task's PR history in the Inbox](delivery-activity.md)
+- [Task review endpoint](delivery-review-endpoint.md)
+- [Task integration review rounds](delivery-review-rounds.md)
 - [Evidence shapes (COR-212)](evidence-shapes.md)
 - [Global Plan sessions](global-plan-sessions.md)
 - [Orchestrator structure](orchestrator-structure.md)

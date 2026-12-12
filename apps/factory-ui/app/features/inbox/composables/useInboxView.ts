@@ -2,7 +2,7 @@
 // pages/inbox.vue provides it, so it lasts across selections, and
 // pages/inbox/[itemId].vue, which remounts per item, reads it.
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
-import type { EpicActivityItem, EpicConflictItem, EpicReviewItem, InboxItem, PlanThreadItem, TaskInboxItem } from '@corral/contracts'
+import type { DeliveryActivityItem, DeliveryConflictItem, DeliveryReviewItem, InboxItem, PlanThreadItem, TaskInboxItem } from '@corral/contracts'
 import { inject, provide, readonly, type InjectionKey } from 'vue'
 import { markRead, useHeldInbox } from '#layers/factory/app/queries/inbox'
 import { taskQuery } from '#layers/factory/app/queries/tasks'
@@ -10,8 +10,8 @@ import { isOwnPane, readsOnOpen } from '#layers/factory/app/utils/inbox-kinds'
 import { useInboxThreads } from '#layers/factory/app/features/inbox/composables/useInboxThreads'
 import { inboxPath } from '#layers/factory/app/utils/routes'
 
-export type EpicInboxItem = EpicReviewItem | EpicConflictItem | EpicActivityItem
-export const isEpicItem = (item: InboxItem | null): item is EpicInboxItem => item?.type === 'epic_review' || item?.type === 'epic_conflict' || item?.type === 'epic_activity'
+export type DeliveryInboxItem = DeliveryReviewItem | DeliveryConflictItem | DeliveryActivityItem
+export const isDeliveryItem = (item: InboxItem | null): item is DeliveryInboxItem => item?.type === 'delivery_review' || item?.type === 'delivery_conflict' || item?.type === 'delivery_activity'
 export const isTaskItem = (item: InboxItem | null): item is TaskInboxItem => item?.taskId != null
 
 const PREFETCH_LIMIT_MS = 1000
@@ -84,7 +84,7 @@ function createInboxView() {
     if (!item) {
       if (selectedId.value || previous) void flyout.close()
     } else if (isOwnPane(item)) {
-      if (flyout.ref.value || flyout.epic.value) await flyout.close()
+      if (flyout.ref.value || flyout.delivery.value) await flyout.close()
     }
   }, { immediate: true })
   function toggleTask() {

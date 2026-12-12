@@ -3,11 +3,12 @@ import { schema } from '@corral/db'
 import { and, eq } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { claimNextTask } from './claim.ts'
-import { publishEpicDependents } from './dependent-tasks.ts'
+import { publishDeliveryDependents } from './dependent-tasks.ts'
 import { deleteTaskRows, patchTask } from './tasks.ts'
 import { createTestApp, type TestApp } from './test-app.ts'
+import { insertDeliveries } from './test-deliveries.ts'
 
-const { acceptanceCriteria, agents, epics, runs, taskDependencies, tasks } = schema
+const { acceptanceCriteria, agents, deliveries, runs, taskDependencies, tasks } = schema
 
 describe('tasks with subtasks', () => {
   let t: TestApp
@@ -25,21 +26,21 @@ describe('tasks with subtasks', () => {
   const api = (path: string) => t.request('GET', path).then(r => r.json()) as Promise<Task>
 
   // A parent with two sub-tasks, and a task that depends on the parent
-  async function setup(reviewMode: 'epic' | 'direct' = 'epic') {
+  async function setup(reviewMode: 'parent' | 'direct' = 'parent') {
     const project = await t.createProject({ repository: 'cormacrw/test-app', defaultBranch: 'main' })
-    const [delivery] = await t.db.insert(epics).values({ projectId: project.id, title: 'Search', description: 'Find things', reviewMode, createdBy: t.actor }).returning()
+    const [delivery] = await insertDeliveries(t.db, { projectId: project.id, title: 'Search', description: 'Find things', reviewMode, createdBy: t.actor }).returning()
     const created = async () => {
-      const res = await t.request('POST', `/api/projects/${project.slug}/tasks`, { title: 'Sub-task', type: 'task', epicId: delivery!.id, acceptanceCriteria: ['It works'] })
+      const res = await t.request('POST', `/api/projects/${project.slug}/tasks`, { title: 'Sub-task', type: 'task', parentId: delivery!.id, acceptanceCriteria: ['It works'] })
       return await res.json() as Task
     }
     const a = await created()
     const b = await created()
-    const [row] = await t.db.select().from(epics).where(eq(epics.id, delivery!.id))
+    const [row] = await t.db.select().from(deliveries).where(eq(deliveries.id, delivery!.id))
     const waiting = await t.createTask(project.slug)
-    await t.db.insert(taskDependencies).values({ projectId: project.id, taskId: waiting.id, dependsOnId: row!.taskId! })
+    await t.db.insert(taskDependencies).values({ projectId: project.id, taskId: waiting.id, dependsOnId: row!.id })
     await t.db.update(tasks).set({ status: 'ready' }).where(eq(tasks.id, waiting.id))
     const [developer] = await t.db.select().from(agents).where(eq(agents.role, 'developer'))
-    return { project, delivery: row!, parentId: row!.taskId!, a, b, waiting, developer: developer! }
+    return { project, delivery: row!, parentId: row!.id, a, b, waiting, developer: developer! }
   }
   const claimable = async (taskId: string, agent: typeof agents.$inferSelect) => {
     await t.db.update(agents).set({ concurrency: 50 }).where(eq(agents.id, agent.id))
@@ -50,19 +51,19 @@ describe('tasks with subtasks', () => {
   describe('dependency waits', () => {
     it('keeps a dependent unclaimed until the task\'s work is on the target branch, then starts it', async () => {
       const { project, delivery, a, b, waiting, developer } = await setup()
-      expect(await api(`/api/projects/${project.slug}/tasks/${waiting.number}`)).toMatchObject({ waitingOnEpics: [{ id: delivery.id }] })
+      expect(await api(`/api/projects/${project.slug}/tasks/${waiting.number}`)).toMatchObject({ waitingOnDeliveries: [{ id: delivery.id }] })
       // Unstarted sub-tasks hold it too: nothing has landed
       expect(await claimable(waiting.id, developer)).toBe(false)
       await setSub(a.id, 'in_progress')
       expect(await claimable(waiting.id, developer)).toBe(false)
       await setSub(a.id, 'merged')
       await setSub(b.id, 'merged')
-      // Every sub-task merged into the epic branch: the epic PR hasn't merged
-      await t.db.update(epics).set({ branch: 'corral/epic-x', reviewState: 'human_review' }).where(eq(epics.id, delivery.id))
+      // Every sub-task merged into the delivery branch: the delivery PR hasn't merged
+      await t.db.update(deliveries).set({ branch: 'corral/delivery-x', reviewState: 'human_review' }).where(eq(deliveries.id, delivery.id))
       expect(await claimable(waiting.id, developer)).toBe(false)
-      await t.db.update(epics).set({ reviewState: 'merged' }).where(eq(epics.id, delivery.id))
-      expect(await api(`/api/projects/${project.slug}/tasks/${waiting.number}`)).toMatchObject({ waitingOnEpics: [] })
-      expect(await publishEpicDependents(t.db, t.bus, delivery.id)).toContain(waiting.id)
+      await t.db.update(deliveries).set({ reviewState: 'merged' }).where(eq(deliveries.id, delivery.id))
+      expect(await api(`/api/projects/${project.slug}/tasks/${waiting.number}`)).toMatchObject({ waitingOnDeliveries: [] })
+      expect(await publishDeliveryDependents(t.db, t.bus, delivery.id)).toContain(waiting.id)
       expect(await claimable(waiting.id, developer)).toBe(true)
     })
 
@@ -103,14 +104,14 @@ describe('tasks with subtasks', () => {
       const { project, parentId, delivery, a, b } = await setup()
       const parent = (await t.db.select().from(tasks).where(eq(tasks.id, parentId)))[0]!
       const read = () => api(`/api/projects/${project.slug}/tasks/${parent.number}`)
-      expect(await read()).toMatchObject({ status: 'parent', parentTask: null, epicId: null, rollup: { epicId: delivery.id, stage: 'ready', done: 0, total: 2, planned: false } })
+      expect(await read()).toMatchObject({ status: 'parent', parentTask: null, parentId: null, rollup: { parentId: delivery.id, stage: 'ready', done: 0, total: 2, planned: false } })
       await setSub(a.id, 'in_progress')
       expect(await read()).toMatchObject({ rollup: { stage: 'in_progress', done: 0, total: 2, planned: true } })
       await setSub(a.id, 'blocked')
       expect(await read()).toMatchObject({ rollup: { stage: 'blocked' } })
       await setSub(a.id, 'merged')
       await setSub(b.id, 'merged')
-      await t.db.update(epics).set({ branch: 'corral/epic-x', prNumber: 4, reviewState: 'merged', mergedAt: new Date('2026-05-01T00:00:00Z') }).where(eq(epics.id, delivery.id))
+      await t.db.update(deliveries).set({ branch: 'corral/delivery-x', prNumber: 4, reviewState: 'merged', mergedAt: new Date('2026-05-01T00:00:00Z') }).where(eq(deliveries.id, delivery.id))
       expect(await read()).toMatchObject({ pr: { number: 4 }, mergedAt: '2026-05-01T00:00:00.000Z', rollup: { stage: 'done', done: 2 } })
       expect(await api(`/api/projects/${project.slug}/tasks/${a.number}`)).toMatchObject({ parentTask: { id: parentId, title: 'Search' } })
       expect(await t.request('GET', `/api/projects/${project.slug}/tasks?view=board`).then(r => r.json())).toEqual(expect.arrayContaining([expect.objectContaining({ id: parentId })]))
@@ -144,8 +145,8 @@ describe('tasks with subtasks', () => {
       const { project, parentId, delivery } = await setup()
       const [parent] = await t.db.select().from(tasks).where(eq(tasks.id, parentId))
       await patchTask(t.db, project as never, parentId, { title: 'Renamed' }, t.actor)
-      expect((await t.db.select().from(epics).where(eq(epics.id, delivery.id)))[0]).toMatchObject({ title: 'Renamed' })
-      await t.request('PATCH', `/api/epics/${delivery.id}`, { title: 'Again' })
+      expect((await t.db.select().from(deliveries).where(eq(deliveries.id, delivery.id)))[0]).toMatchObject({ title: 'Renamed' })
+      await t.request('PATCH', `/api/deliveries/${delivery.id}`, { title: 'Again' })
       expect((await t.db.select().from(tasks).where(eq(tasks.id, parent!.id)))[0]).toMatchObject({ title: 'Again' })
     })
 
@@ -156,7 +157,7 @@ describe('tasks with subtasks', () => {
       await t.db.update(tasks).set({ deletedAt: new Date() }).where(eq(tasks.id, b.id))
       await deleteTaskRows(t.db, parentId, t.actor, null)
       expect(await t.db.select().from(tasks).where(eq(tasks.id, parentId))).toEqual([])
-      expect(await t.db.select().from(epics).where(eq(epics.id, delivery.id))).toEqual([])
+      expect(await t.db.select().from(deliveries).where(eq(deliveries.id, delivery.id))).toEqual([])
     })
   })
 

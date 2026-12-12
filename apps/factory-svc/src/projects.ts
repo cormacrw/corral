@@ -26,7 +26,7 @@ export function toProject(row: ProjectRow): Project {
     requiredChecks: row.requiredChecks,
     paused: row.paused,
     humanReviewDefault: row.humanReviewDefault,
-    epicReviewModeDefault: row.epicReviewModeDefault,
+    defaultReviewMode: row.defaultReviewMode,
     reviewRoundCap: row.reviewRoundCap,
     failedRunCap: row.failedRunCap,
     createdAt: row.createdAt.toISOString(),
@@ -81,7 +81,7 @@ export async function createProject(db: Executor, input: CreateProjectInput, act
       defaultBranch: input.defaultBranch,
       ...(input.mergeMethod && { mergeMethod: input.mergeMethod }),
       ...(input.humanReviewDefault !== undefined && { humanReviewDefault: input.humanReviewDefault }),
-      ...(input.epicReviewModeDefault && { epicReviewModeDefault: input.epicReviewModeDefault })
+      ...(input.defaultReviewMode && { defaultReviewMode: input.defaultReviewMode })
     }).returning()
     await appendAudit(tx, { projectId: row!.id, actor }, auditEvent('project.created', {}))
     return toProject(row!)

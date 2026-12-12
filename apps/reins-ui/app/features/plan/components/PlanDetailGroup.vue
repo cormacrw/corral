@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import type { Plan, Task } from '@corral/contracts'
-import { EPIC_REVIEW_MODE, plural, PRIORITY, priorityText } from '#layers/factory/app/utils/labels'
+import { DELIVERY_REVIEW_MODE, plural, PRIORITY, priorityText } from '#layers/factory/app/utils/labels'
 
 type PlanGroupView = 'list' | 'graph'
 
-// One epic of a plan, or its tasks without one (no id), as a list or a
+// One delivery of a plan, or its tasks without one (no id), as a list or a
 // dependency graph. `graphTasks` is what the graph draws, once loaded.
 const props = defineProps<{
-  group: Pick<Plan['epics'][number], 'id' | 'title' | 'dependsOn'> & { reviewMode: Plan['epics'][number]['reviewMode'] | null, tasks: Plan['tasks'] }
+  group: Pick<Plan['deliveries'][number], 'id' | 'title' | 'dependsOn'> & { reviewMode: Plan['deliveries'][number]['reviewMode'] | null, tasks: Plan['tasks'] }
   view: PlanGroupView
   graphTasks?: Task[]
 }>()
@@ -28,7 +28,7 @@ const flyout = useTaskFlyout()
             type="button"
             class="text-start hover:text-brand hover:underline"
             :aria-label="`Open task ${props.group.title}`"
-            @click="flyout.openEpic(props.group.id)"
+            @click="flyout.openDelivery(props.group.id)"
           >
             {{ props.group.title }}
           </button>
@@ -44,7 +44,7 @@ const flyout = useTaskFlyout()
         </p>
         <p class="text-xs text-muted-foreground">
           {{ plural(props.group.tasks.length, 'task') }}<template v-if="props.group.reviewMode">
-            · <span :title="EPIC_REVIEW_MODE[props.group.reviewMode].description">Review: {{ EPIC_REVIEW_MODE[props.group.reviewMode].label }}</span>
+            · <span :title="DELIVERY_REVIEW_MODE[props.group.reviewMode].description">Review: {{ DELIVERY_REVIEW_MODE[props.group.reviewMode].label }}</span>
           </template>
         </p>
       </div>
@@ -136,7 +136,7 @@ const flyout = useTaskFlyout()
       :aria-label="`Dependency graph of ${props.group.title}`"
       class="mt-2 h-80 overflow-hidden rounded-lg border border-border"
     >
-      <AsyncEpicGraph
+      <AsyncDeliveryGraph
         v-if="props.graphTasks"
         :tasks="props.graphTasks"
         direction="down"

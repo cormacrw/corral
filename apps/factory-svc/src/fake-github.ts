@@ -31,6 +31,7 @@ export class FakeGitHub implements GitHubClient {
   calls: { method: string, args: unknown[] }[] = []
   mergeResult: { merged: boolean, sha: string | null, message: string } | Error = { merged: true, sha: 'merge-sha', message: 'Pull Request successfully merged' }
   updateBranchResult = true
+  rerunsJobs = false
   // Runs inside updateBranch once GitHub has accepted the rebase, before it returns
   onUpdateBranch: (() => Promise<void>) | null = null
   // Commits the base has that a head doesn't, by head SHA
@@ -100,6 +101,12 @@ export class FakeGitHub implements GitHubClient {
   async branchHead(repository: string, branch: string): Promise<string | null> {
     this.recordCall('branchHead', repository, branch)
     return this.branches.get(this.#key(repository, branch)) ?? null
+  }
+
+  // Off unless a test is about reruns, so a failed Actions job is final at once
+  async rerunFailedJobs(repository: string, check: GateCheck): Promise<boolean> {
+    this.recordCall('rerunFailedJobs', repository, check.name)
+    return this.rerunsJobs && /\/actions\/runs\/\d+\/job\//.test(check.url ?? '')
   }
 
   async ciFailure(repository: string, check: GateCheck) {

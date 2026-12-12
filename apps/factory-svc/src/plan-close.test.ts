@@ -53,7 +53,7 @@ it('closes atomically, stops the PM, preserves accepted work and reopens cleanly
   expect(after.find(r => r.title === 'Draft')!.deletedAt).not.toBeNull()
   const deleted = await t.db.select().from(schema.auditLog).where(eq(schema.auditLog.taskId, rows.find(r => r.title === 'Draft')!.id))
   expect(deleted).toContainEqual(expect.objectContaining({ action: 'task.deleted', detail: expect.objectContaining({ mode: 'soft' }) }))
-  const accepted = (list: typeof before) => list.filter(r => r.title !== 'Draft').sort((a, b) => a.number - b.number)
+  const accepted = (list: typeof before) => list.filter(r => r.title !== 'Draft').sort((a, b) => a.number! - b.number!)
   expect(accepted(after)).toEqual(accepted(before))
   expect(await t.orchestrator.proposals.listDrafts(project.id)).toEqual([])
   expect((await t.request('POST', `/api/reins/plans/${detail.plans[0]!.id}/approve`)).status).toBe(409)

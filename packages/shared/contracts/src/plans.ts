@@ -1,4 +1,4 @@
-import { PLAN_APPROVAL_TARGETS, type EpicReviewMode, type PlanChange, type PlanStatus, type TaskPriority, type TaskStatus, type TaskType } from '@corral/core'
+import { PLAN_APPROVAL_TARGETS, type ReviewMode, type PlanChange, type PlanStatus, type TaskPriority, type TaskStatus, type TaskType } from '@corral/core'
 import { z } from 'zod'
 import type { AgentRuntime } from '@corral/core'
 import { agentRuntime } from './agent-runtimes.ts'
@@ -67,14 +67,14 @@ export interface Plan {
   id: string
   sessionId: string
   projectId: string
-  epicId: string | null
+  parentId: string | null
   version: number
   title: string
   summary: string
   status: PlanStatus
   approvedAt: string | null
-  // In the order the PM gave them; epicId above is the first
-  epics: { key: string, id: string, title: string, reviewMode: EpicReviewMode, dependsOn?: { id: string, title: string }[] }[]
+  // In the order the PM gave them; parentId above is the first
+  deliveries: { key: string, id: string, title: string, reviewMode: ReviewMode, dependsOn?: { id: string, title: string }[] }[]
   tasks: {
     key: string
     change: PlanChange
@@ -82,7 +82,7 @@ export interface Plan {
     // one; its edits are staged until approval
     revises: boolean
     taskId: string | null
-    epicId: string | null
+    parentId: string | null
     ref: string | null
     title: string
     // Markdown, staged for a revised task: the short summary, and the

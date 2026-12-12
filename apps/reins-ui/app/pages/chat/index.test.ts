@@ -15,17 +15,17 @@ vi.mock('#layers/factory/app/queries/api', () => ({
 }))
 vi.mock('#layers/reins/app/queries/api', () => ({ reinsApi: { sessions: vi.fn(async () => []) } }))
 
-// Opens the epic the way the sheet's breadcrumb and Epic row do
+// Opens the delivery the way the sheet's breadcrumb and Delivery row do
 const TaskDetail = vue.defineComponent({
   props: ['taskRef', 'mode'],
   setup(props) {
     const flyout = useTaskFlyout()
-    return () => vue.h('button', { 'data-task': props.taskRef, 'data-mode': props.mode, 'onClick': () => flyout.openEpic('epic-1') })
+    return () => vue.h('button', { 'data-task': props.taskRef, 'data-mode': props.mode, 'onClick': () => flyout.openDelivery('delivery-1') })
   }
 })
-const EpicDetail = vue.defineComponent({
-  props: ['epicId', 'mode'],
-  setup: props => () => vue.h('section', { 'data-epic': props.epicId, 'data-mode': props.mode })
+const DeliveryDetail = vue.defineComponent({
+  props: ['parentId', 'mode'],
+  setup: props => () => vue.h('section', { 'data-delivery': props.parentId, 'data-mode': props.mode })
 })
 const AppDrawer = vue.defineComponent({
   props: ['open', 'title'],
@@ -64,7 +64,7 @@ async function render(url: string) {
   const wrapper = mount(PlanPage, {
     global: {
       plugins: [router, [VueQueryPlugin, { queryClient: testQueryClient() }]],
-      components: { AsyncTaskDetail: TaskDetail, AsyncEpicDetail: EpicDetail, PlanNewSession, PlanSheets, AppDrawer, AppPanel },
+      components: { AsyncTaskDetail: TaskDetail, AsyncDeliveryDetail: DeliveryDetail, PlanNewSession, PlanSheets, AppDrawer, AppPanel },
       stubs: { AgentAvatar: true, PlanRunnerOffline: true, PromptComposer: true, PlanDrafts: true, TaskFlyout: true }
     }
   })
@@ -82,13 +82,13 @@ it('keeps the sheet open on the parent opened from the attached task', async () 
   const { wrapper, router } = await render('/chat?task=COR-1')
   await wrapper.get('[data-drawer] [data-task="COR-1"]').trigger('click')
   await flushPromises()
-  expect(router.currentRoute.value.fullPath).toBe('/chat?epic=epic-1')
-  expect(wrapper.get('[data-drawer] [data-epic="epic-1"]').attributes('data-mode')).toBe('flyout')
+  expect(router.currentRoute.value.fullPath).toBe('/chat?delivery=delivery-1')
+  expect(wrapper.get('[data-drawer] [data-delivery="delivery-1"]').attributes('data-mode')).toBe('flyout')
   expect(wrapper.find('[data-task]').exists()).toBe(false)
 })
 
 it('closes a parent task with the sheet', async () => {
-  const { wrapper, router } = await render('/chat?epic=epic-1')
+  const { wrapper, router } = await render('/chat?delivery=delivery-1')
   await wrapper.get('[data-close]').trigger('click')
   await flushPromises()
   expect(router.currentRoute.value.fullPath).toBe('/chat')

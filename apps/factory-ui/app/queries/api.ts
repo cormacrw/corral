@@ -1,4 +1,4 @@
-import type { ApiErrorBody, CreateAgentInput, CreateMcpTokenInput, CreateProjectInput, CreateTaskInput, EndpointBody, EndpointParamName, EndpointParams, EndpointQuery, EndpointResponse, WebEndpoint, EpicReviewActionInput, FlowMetricsQuery, HumanTransitionInput, InboxActionInput, InboxReadInput, PatchAgentInput, PatchEpicInput, PatchProfileInput, PatchProjectInput, PatchTaskInput, PerfWindow } from '@corral/contracts'
+import type { ApiErrorBody, CreateAgentInput, CreateMcpTokenInput, CreateProjectInput, CreateTaskInput, EndpointBody, EndpointParamName, EndpointParams, EndpointQuery, EndpointResponse, WebEndpoint, DeliveryReviewActionInput, FlowMetricsQuery, HumanTransitionInput, InboxActionInput, InboxReadInput, PatchAgentInput, PatchDeliveryInput, PatchProfileInput, PatchProjectInput, PatchTaskInput, PerfWindow } from '@corral/contracts'
 import { ApiError, describeApiError } from './client'
 import type { FactoryEndpoint } from './endpoints'
 import type { RunFilter } from './keys'
@@ -151,15 +151,15 @@ export const api = {
     read: (input: InboxReadInput) => call('POST /inbox/read', { body: input })
   },
 
-  epics: {
-    activity: (id: string) => call('GET /epics/:id/activity', { params: { id } }),
-    getReview: (id: string) => call('GET /epics/:id/review', { params: { id } }),
-    review: (id: string, input: EpicReviewActionInput) => call('POST /epics/:id/review', { params: { id }, body: input }),
-    retrySync: (id: string) => call('POST /epics/:id/sync/retry', { params: { id } }),
-    setDependencies: (id: string, dependsOn: string[]) => call('PUT /epics/:id/dependencies', { params: { id }, body: { dependsOn } }),
-    list: (slug: string) => call('GET /projects/:slug/epics', { params: { slug } }),
-    get: (id: string) => call('GET /epics/:id', { params: { id } }),
-    history: (id: string) => call('GET /epics/:id/history', { params: { id } }),
-    patch: (id: string, input: PatchEpicInput) => call('PATCH /epics/:id', { params: { id }, body: input })
+  deliveries: {
+    activity: (id: string) => call('GET /deliveries/:id/activity', { params: { id } }),
+    getReview: (id: string) => call('GET /deliveries/:id/review', { params: { id } }),
+    review: (id: string, input: DeliveryReviewActionInput) => call('POST /deliveries/:id/review', { params: { id }, body: input }),
+    retrySync: (id: string) => call('POST /deliveries/:id/sync/retry', { params: { id } }),
+    setDependencies: (id: string, dependsOn: string[]) => call('PUT /deliveries/:id/dependencies', { params: { id }, body: { dependsOn } }),
+    list: (slug: string) => call('GET /projects/:slug/deliveries', { params: { slug } }),
+    get: (id: string) => call('GET /deliveries/:id', { params: { id } }),
+    history: (id: string) => call('GET /deliveries/:id/history', { params: { id } }),
+    patch: (id: string, input: PatchDeliveryInput) => call('PATCH /deliveries/:id', { params: { id }, body: input })
   }
 }

@@ -183,35 +183,35 @@ describe('sweep_worktrees', () => {
     expect(await sweep([], [], pmTurnRunning)).toEqual({ kind: 'sweep_worktrees', removed: [path], kept: [] })
   })
 
-  describe('epic checkouts', () => {
-    const job = (keepEpicIds?: string[]) => runSetupJob(setup(localRuns()), { kind: 'sweep_worktrees', keepTaskIds: [], keepPlanSessionIds: [], ...(keepEpicIds ? { keepEpicIds } : {}) })
-    const epicId = randomUUID()
-    async function epicWorktree() {
-      const prepared = await prepareWorkspace(dataDir, pmJob({ runId: 'e1', role: 'reviewer', planSessionId: null, taskId: null, taskRef: null, epicId, branch: 'main', headSha: 'origin/main' }))
+  describe('delivery checkouts', () => {
+    const job = (keepParentIds?: string[]) => runSetupJob(setup(localRuns()), { kind: 'sweep_worktrees', keepTaskIds: [], keepPlanSessionIds: [], ...(keepParentIds ? { keepParentIds } : {}) })
+    const parentId = randomUUID()
+    async function deliveryWorktree() {
+      const prepared = await prepareWorkspace(dataDir, pmJob({ runId: 'e1', role: 'reviewer', planSessionId: null, taskId: null, taskRef: null, parentId, branch: 'main', headSha: 'origin/main' }))
       expect(prepared.error).toBeNull()
       return prepared.workspace!.path
     }
 
-    it('removes one whose epic is off the list', async () => {
-      const path = await epicWorktree()
+    it('removes one whose delivery is off the list', async () => {
+      const path = await deliveryWorktree()
       expect(await job([])).toEqual({ kind: 'sweep_worktrees', removed: [path], kept: [] })
       expect(await exists(path)).toBe(false)
     })
 
     it('keeps one on the list', async () => {
-      const path = await epicWorktree()
-      await job([epicId])
+      const path = await deliveryWorktree()
+      await job([parentId])
       expect(await exists(path)).toBe(true)
     })
 
     it('leaves them alone for a server that sends no list', async () => {
-      const path = await epicWorktree()
+      const path = await deliveryWorktree()
       await job()
       expect(await exists(path)).toBe(true)
     })
 
     it('keeps a developer checkout with uncommitted changes', async () => {
-      const prepared = await prepareWorkspace(dataDir, pmJob({ runId: 'e2', role: 'developer', planSessionId: null, taskId: null, taskRef: null, epicId, branch: `corral/epic-${epicId}`, headSha: null }))
+      const prepared = await prepareWorkspace(dataDir, pmJob({ runId: 'e2', role: 'developer', planSessionId: null, taskId: null, taskRef: null, parentId, branch: `corral/delivery-${parentId}`, headSha: null }))
       expect(prepared.error).toBeNull()
       const path = prepared.workspace!.path
       await writeFile(join(path, 'work.txt'), 'not committed\n')

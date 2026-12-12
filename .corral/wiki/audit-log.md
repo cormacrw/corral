@@ -16,5 +16,5 @@ action, instead of writing `detail->>'to'` by hand.
 Add new shapes to `readAudit` rather than migrating stored rows.
 `GET .../history` still returns details as stored.
 
-The task Activity tab lists every row whose detail has that `epicId`, so an action
-that stores `epicId` also needs wording in `epicHistoryText` (`apps/factory-ui/app/utils/labels.ts`).
+The task Activity tab lists every row whose detail has that `parentId`, so an action
+that stores `parentId` also needs wording in `deliveryHistoryText` (`apps/factory-ui/app/utils/labels.ts`).

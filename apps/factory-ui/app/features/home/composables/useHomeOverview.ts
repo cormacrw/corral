@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/vue-query'
 import { todayStats } from '#layers/factory/app/features/agents/utils/agents'
-import { formatDuration, homeColumn, isInProgress, mergedByDay, openWork, recentEpics, weekOverWeek } from '#layers/factory/app/features/home/utils/figures'
+import { formatDuration, homeColumn, isInProgress, mergedByDay, openWork, recentDeliveries, weekOverWeek } from '#layers/factory/app/features/home/utils/figures'
 import { workspaceFlowQuery } from '#layers/factory/app/queries/projects'
 import { isWorking, projectColor, tokens } from '#layers/factory/app/utils/labels'
 import { sameDay } from '#layers/factory/app/utils/days'
 
-// The web Home (design/home.md): every project at a glance. Tasks and epics
+// The web Home (design/home.md): every project at a glance. Tasks and deliveries
 // come from the lists the shell loads, runs from the shared history, and
 // cycle time from the server, pooled across projects.
 export function useHomeOverview() {
@@ -65,7 +65,7 @@ export function useHomeOverview() {
     kpis,
     throughput: merged30,
     openWork: computed(() => openWork(projects.value, lists.tasks.value)),
-    epics: computed(() => recentEpics(projects.value, lists.epics.value, lists.tasks.value, 6)),
+    deliveries: computed(() => recentDeliveries(projects.value, lists.deliveries.value, lists.tasks.value, 6)),
     runs: history.runs,
     runsLoading: history.loading,
     now: history.now,

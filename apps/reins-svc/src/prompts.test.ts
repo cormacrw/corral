@@ -49,9 +49,9 @@ describe('pmPrompt', () => {
     { fresh: true, projectName: 'Test app', prefix: 'TA' },
     { fresh: true, projectName: null, prefix: null },
     { fresh: false, projectName: 'Test app', prefix: 'TA' }
-  ])('keeps "epic" out of the PM prompt: %o', (turn) => {
+  ])('keeps "delivery" out of the PM prompt: %o', (turn) => {
     const prompt = pmPrompt({ text: 'Hello', attachedTask: null, ...turn })
-    expect(prompt.replaceAll('corral/epic-', '')).not.toMatch(/\bepics?\b|update_epic/i)
+    expect(prompt.replaceAll('corral/delivery-', '')).not.toMatch(/\bdeliveries?\b|update_delivery/i)
   })
 })
 

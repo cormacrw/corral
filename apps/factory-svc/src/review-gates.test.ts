@@ -17,12 +17,12 @@ it('finds a human check that is dropped or cleared', () => {
   expect(lostHumanChecks([human], matchCriteria([human], [{ text: 'Reworded' }]))).toEqual([])
 })
 
-it('ranks review by the task\'s own flag first, then its epic', () => {
+it('ranks review by the task\'s own flag first, then its delivery', () => {
   const plain = { type: 'task', humanReview: false } as const
-  expect(taskReview(plain, 'epic')).toBeGreaterThan(taskReview(plain, 'direct'))
+  expect(taskReview(plain, 'parent')).toBeGreaterThan(taskReview(plain, 'direct'))
   expect(taskReview(plain, null)).toBe(taskReview(plain, 'direct'))
-  expect(taskReview({ type: 'task', humanReview: true }, null)).toBeGreaterThan(taskReview(plain, 'epic'))
+  expect(taskReview({ type: 'task', humanReview: true }, null)).toBeGreaterThan(taskReview(plain, 'parent'))
   expect(taskReview({ type: 'spike', humanReview: false }, null)).toBe(taskReview({ type: 'task', humanReview: true }, 'direct'))
-  // Leaving a retired each_task epic still lowers review
-  expect(lowersMode('each_task', 'epic')).toBe(true)
+  // Leaving a retired each_task delivery still lowers review
+  expect(lowersMode('each_task', 'parent')).toBe(true)
 })

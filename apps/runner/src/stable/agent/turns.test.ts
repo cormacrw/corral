@@ -1,7 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { AgentRunnerMessage, AgentStart } from '@corral/stable-protocol/agent'
-import { chmod, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { AgentExit, AgentRuntime } from '../agent-runtime.ts'
@@ -10,6 +10,7 @@ import { exec } from '../exec.ts'
 import { createRuntimes } from '../runtimes.ts'
 import { createTestDataDir, TEST_REPOSITORY } from '../test-repo.ts'
 import { agentCapability } from './capability.ts'
+import { IDLE_WORKSPACE_MS, sweepIdleWorkspaces } from './workspace.ts'
 
 // Stands in for `claude`. With -p it answers once and exits; with
 // --input-format stream-json it stays alive and answers each stdin message,
@@ -263,6 +264,29 @@ describe('agent turns', () => {
     expect((await calls())[1]!.cwd).toBe(call!.cwd)
     expect(await head()).toBe((await git(['rev-parse', 'main'], origin)).stdout.trim())
     expect((await git(['status', '--porcelain'], call!.cwd)).stdout).toBe('')
+  })
+
+  it('sweeps a conversation\'s kept checkout once it has been idle long enough, and not before', async () => {
+    const workspace = { kind: 'checkout' as const, repository: TEST_REPOSITORY, ref: 'main' }
+    capability.onMessage(turn({ workspace, warm: { key: 'old', idleSeconds: 0 } }))
+    await finish('t1')
+    capability.onMessage(turn({ turnId: 't2', workspace, warm: { key: 'recent', idleSeconds: 0 } }))
+    await finish('t2')
+    const [old, recent] = (await calls()).map(call => call.cwd)
+    const longAgo = new Date(Date.now() - IDLE_WORKSPACE_MS - 60_000)
+    await utimes(old!, longAgo, longAgo)
+
+    await sweepIdleWorkspaces(dataDir, 'reins', () => false)
+
+    const worktrees = (await git(['worktree', 'list', '--porcelain'], recent!)).stdout
+    expect(worktrees).not.toContain(old!)
+    expect(worktrees).toContain(recent!)
+    await expect(readdir(old!)).rejects.toThrow()
+
+    // In use, it stays however old it looks
+    await utimes(recent!, longAgo, longAgo)
+    await sweepIdleWorkspaces(dataDir, 'reins', path => path.endsWith('w-recent'))
+    expect(await readdir(recent!)).not.toEqual([])
   })
 
   it('keeps what it could not send and replays it in order once Stable welcomes the runner again', async () => {

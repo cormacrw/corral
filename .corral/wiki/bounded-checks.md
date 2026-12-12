@@ -88,6 +88,6 @@ path, never by clearing the guard or changing the real origin's configuration.
 The runner's `agent-env.test.ts` proves named-origin pushes fail while a local fixture push works.
 
 The task review-state retry case waits for the Inbox fallback to persist before
-closing its database. Retry publishes an `epic.updated` arrival whose Inbox
+closing its database. Retry publishes an `delivery.updated` arrival whose Inbox
 preparation runs asynchronously; closing PGlite during that query can hang
 inside its WASM protocol handler. Wait for the durable result, not a fixed sleep.

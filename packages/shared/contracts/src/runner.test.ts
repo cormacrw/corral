@@ -2,7 +2,7 @@ import { DEVELOPER_RUN_OUTCOMES, PM_RUN_OUTCOMES, REVIEWER_RUN_OUTCOMES, RUN_OUT
 import { describe, expect, it } from 'vitest'
 import type { z } from 'zod'
 import { runLifecycleSchema } from './agents.ts'
-import { epicReviewReportSchema, outcomeReportSchema, rebaseReviewReportSchema, reportOutcomeInput } from './outcome-report.ts'
+import { deliveryReviewReportSchema, outcomeReportSchema, rebaseReviewReportSchema, reportOutcomeInput } from './outcome-report.ts'
 import { runJobSchema, runnerMessageSchema, serverMessageSchema, type RunJob } from './runner.ts'
 
 const common = {
@@ -55,7 +55,7 @@ describe('runner protocol schemas', () => {
   it.each([
     { taskId: 'task' }, { taskRef: 'TA-1' }, { branch: 'task' },
     { headSha: 'sha' }, { taskType: 'design' }, { designPinned: true },
-    { baseBranch: 'feature' }, { epicId: 'epic' }
+    { baseBranch: 'feature' }, { parentId: 'delivery' }
   ])('rejects PM task context %j', (context) => {
     expect(runJobSchema.safeParse({ ...pm, ...context }).success).toBe(false)
   })
@@ -65,11 +65,11 @@ describe('runner protocol schemas', () => {
     const designer = { ...developer, role: 'designer', taskType: 'design', designPinned: false }
     expect(runJobSchema.parse(designer)).toEqual(designer)
   })
-  it('preserves explicit D23 epic reviews, but rejects an incomplete epic target', () => {
-    const epic = { ...developer, role: 'reviewer', taskId: null, taskRef: null, epicId: 'epic', branch: 'corral/epic', headSha: 'sha' }
-    expect(runJobSchema.safeParse({ ...epic, role: 'developer' }).success).toBe(true)
-    expect(runJobSchema.parse(epic)).toEqual(epic)
-    expect(runJobSchema.safeParse({ ...epic, headSha: null }).success).toBe(false)
+  it('preserves explicit D23 delivery reviews, but rejects an incomplete delivery target', () => {
+    const delivery = { ...developer, role: 'reviewer', taskId: null, taskRef: null, parentId: 'delivery', branch: 'corral/delivery', headSha: 'sha' }
+    expect(runJobSchema.safeParse({ ...delivery, role: 'developer' }).success).toBe(true)
+    expect(runJobSchema.parse(delivery)).toEqual(delivery)
+    expect(runJobSchema.safeParse({ ...delivery, headSha: null }).success).toBe(false)
   })
   it('validates nested events and both setup result branches', () => {
     const envelope = { type: 'run.events', runId: 'run', leaseEpoch: 3 }
@@ -80,12 +80,12 @@ describe('runner protocol schemas', () => {
     }
     expect(serverMessageSchema.parse({ type: 'tool.result', callId: 'call', ok: false, error: 'stale fence' })).toMatchObject({ error: 'stale fence' })
   })
-  it('names a cleanup by task or by epic, but not both or neither', () => {
+  it('names a cleanup by task or by delivery, but not both or neither', () => {
     const cleanup = (ids: object) => serverMessageSchema.safeParse({ type: 'job.request', jobId: 'job', job: { kind: 'cleanup_worktrees', repository: 'a/b', ...ids } }).success
     expect(cleanup({ taskId: 'task' })).toBe(true)
-    expect(cleanup({ epicId: 'epic' })).toBe(true)
+    expect(cleanup({ parentId: 'delivery' })).toBe(true)
     expect(cleanup({})).toBe(false)
-    expect(cleanup({ taskId: 'task', epicId: 'epic' })).toBe(false)
+    expect(cleanup({ taskId: 'task', parentId: 'delivery' })).toBe(false)
   })
 })
 
@@ -118,9 +118,9 @@ describe('outcome reports', () => {
     expect(issues(rebaseReviewReportSchema, { outcome: 'changes_requested', summary: 'Broken' })).toEqual([['criteria', expect.any(String)]])
   })
 
-  it('takes only verdicts on an epic review, with no criteria', () => {
-    expect(epicReviewReportSchema.safeParse({ outcome: 'approved', summary: 'Holds' }).success).toBe(true)
-    expect(issues(epicReviewReportSchema, { outcome: 'failed', summary: 'Broken' })).toEqual([['outcome', 'must be one of approved, changes_requested']])
+  it('takes only verdicts on a delivery review, with no criteria', () => {
+    expect(deliveryReviewReportSchema.safeParse({ outcome: 'approved', summary: 'Holds' }).success).toBe(true)
+    expect(issues(deliveryReviewReportSchema, { outcome: 'failed', summary: 'Broken' })).toEqual([['outcome', 'must be one of approved, changes_requested']])
   })
 
   it('agrees with the tool\'s flat input on what an agent can report', () => {
@@ -160,12 +160,12 @@ describe('role outcomes', () => {
   })
 })
 
-it('accepts optional structured epic findings and rejects malformed findings', () => {
-  expect(epicReviewReportSchema.parse({ outcome: 'approved', summary: 'Clean' }).findings).toEqual([])
+it('accepts optional structured delivery findings and rejects malformed findings', () => {
+  expect(deliveryReviewReportSchema.parse({ outcome: 'approved', summary: 'Clean' }).findings).toEqual([])
   const finding = { level: 'non_blocking', text: 'Align the docs', taskRefs: ['TA-1', 'TA-2'] }
   expect(reportOutcomeInput.parse({ outcome: 'approved', summary: 'Fits', findings: [finding] }).findings).toEqual([finding])
-  expect(epicReviewReportSchema.parse({ outcome: 'approved', summary: 'Fits', findings: [finding] }).findings).toEqual([finding])
+  expect(deliveryReviewReportSchema.parse({ outcome: 'approved', summary: 'Fits', findings: [finding] }).findings).toEqual([finding])
   for (const invalid of [{ ...finding, level: 'unknown' }, { ...finding, text: ' ' }, { ...finding, taskRefs: [''] }]) {
-    expect(epicReviewReportSchema.safeParse({ outcome: 'approved', summary: 'Fits', findings: [invalid] }).success).toBe(false)
+    expect(deliveryReviewReportSchema.safeParse({ outcome: 'approved', summary: 'Fits', findings: [invalid] }).success).toBe(false)
   }
 })

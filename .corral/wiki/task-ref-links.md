@@ -19,7 +19,7 @@ sheets when the host provides `sheets`, otherwise the task page. `PlanConversati
 provides that for its own sheets, as do `PlanSheets` and the Inbox mobile Plan thread. The new
 Plan page hosts a flyout and a sheet too, so opening an attached task, or its
 task from that sheet, keeps the composer's draft. A page whose host provides
-`sheets` must show both `?task` and `?epic`: task controls in a task sheet
+`sheets` must show both `?task` and `?delivery`: task controls in a task sheet
 swap one for the other, and `plan/index.test.ts` covers this.
 Modified clicks and middle clicks retain native browser navigation. Missing
 refs reach the existing TaskDetail error state. An Inbox item opens with the

@@ -1,12 +1,13 @@
-import type { AgentTool, AuditEntry, EpicDetail, PlanSessionDetail, Task } from '@corral/contracts'
+import type { AgentTool, AuditEntry, DeliveryDetail, PlanSessionDetail, Task } from '@corral/contracts'
 import { TASK_STATUSES } from '@corral/core'
 import { schema } from '@corral/db'
 import { and, desc, eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createTestApp, type TestApp } from './test-app.ts'
 import { FakeRunner, type TurnJob } from './fake-runner.ts'
+import { insertDeliveries } from './test-deliveries.ts'
 
-describe('PM task and epic tools', () => {
+describe('PM task and delivery tools', () => {
   let t: TestApp
   let runner: FakeRunner
   let job: TurnJob
@@ -75,22 +76,22 @@ describe('PM task and epic tools', () => {
   })
 
   it('keeps task review mode locked after PM attempts to detach PR or merged work', async () => {
-    const [epic] = await t.db.insert(schema.epics).values({ projectId, title: 'Locked review', reviewMode: 'epic', createdBy: t.actor }).returning()
-    const [other] = await t.db.insert(schema.epics).values({ projectId, title: 'Other task', createdBy: t.actor }).returning()
-    const task = (await call('create_task', { title: 'Keep on task\'s branch', type: 'task', parentId: epic!.id }) as { result: Task }).result
+    const [delivery] = await insertDeliveries(t.db, { projectId, title: 'Locked review', reviewMode: 'parent', createdBy: t.actor }).returning()
+    const [other] = await insertDeliveries(t.db, { projectId, title: 'Other task', createdBy: t.actor }).returning()
+    const task = (await call('create_task', { title: 'Keep on task\'s branch', type: 'task', parentId: delivery!.id }) as { result: Task }).result
     for (const state of [{ status: 'in_progress' as const, prNumber: 77, prUrl: 'https://github.com/cormacrw/test-app/pull/77' }, { status: 'merged' as const, prNumber: 77, prUrl: 'https://github.com/cormacrw/test-app/pull/77' }, { status: 'merged' as const, prNumber: null, prUrl: null }]) {
       await t.db.update(schema.tasks).set(state).where(eq(schema.tasks.id, task.id))
-      expect(await call('update_parent', { parentId: epic!.id, reviewMode: 'direct' })).toMatchObject({ ok: false })
+      expect(await call('update_parent', { parentId: delivery!.id, reviewMode: 'direct' })).toMatchObject({ ok: false })
       if (state.status === 'merged') {
-        expect(await request('PATCH', `/api/projects/${slug}/tasks/${task.number}`, { epicId: null })).toMatchObject({ status: 409, body: { error: { constraint: 'task_merged' } } })
+        expect(await request('PATCH', `/api/projects/${slug}/tasks/${task.number}`, { parentId: null })).toMatchObject({ status: 409, body: { error: { constraint: 'task_merged' } } })
       }
-      for (const epicId of [null, other!.id]) {
-        expect(await call('update_task', { taskRef: task.ref, parentId: epicId })).toMatchObject({ ok: false, error: expect.stringContaining('conflict') })
+      for (const parentId of [null, other!.id]) {
+        expect(await call('update_task', { taskRef: task.ref, parentId: parentId })).toMatchObject({ ok: false, error: expect.stringContaining('conflict') })
       }
-      expect(await call('update_task', { taskRef: task.ref, parentId: epic!.id, title: 'Allowed metadata' })).toMatchObject({ ok: state.status !== 'merged' })
-      expect((await get(task)).epicId).toBe(epic!.id)
-      expect(await call('update_parent', { parentId: epic!.id, reviewMode: 'direct' })).toMatchObject({ ok: false })
-      expect((await request('GET', `/api/epics/${epic!.id}`)).body).toMatchObject({ reviewMode: 'epic' })
+      expect(await call('update_task', { taskRef: task.ref, parentId: delivery!.id, title: 'Allowed metadata' })).toMatchObject({ ok: state.status !== 'merged' })
+      expect((await get(task)).parentId).toBe(delivery!.id)
+      expect(await call('update_parent', { parentId: delivery!.id, reviewMode: 'direct' })).toMatchObject({ ok: false })
+      expect((await request('GET', `/api/deliveries/${delivery!.id}`)).body).toMatchObject({ reviewMode: 'parent' })
     }
   })
 
@@ -116,13 +117,13 @@ describe('PM task and epic tools', () => {
   it('updates description, type, review, task and dependencies with the shared validations', async () => {
     const prerequisite = await t.createTask(slug)
     const task = await t.createTask(slug)
-    const [epic] = await t.db.insert(schema.epics).values({ projectId, title: 'Editable group', createdBy: t.actor }).returning()
+    const [delivery] = await insertDeliveries(t.db, { projectId, title: 'Editable group', createdBy: t.actor }).returning()
     const description = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Investigate the behavior' }] }] }
-    expect(await call('update_task', { taskRef: task.ref, description, type: 'spike', humanReview: true, parentId: epic!.id, dependsOn: [prerequisite.number] })).toMatchObject({ ok: true })
-    expect(await get(task)).toMatchObject({ description, type: 'spike', humanReview: true, epicId: epic!.id, dependsOn: [prerequisite.ref] })
+    expect(await call('update_task', { taskRef: task.ref, description, type: 'spike', humanReview: true, parentId: delivery!.id, dependsOn: [prerequisite.number] })).toMatchObject({ ok: true })
+    expect(await get(task)).toMatchObject({ description, type: 'spike', humanReview: true, parentId: delivery!.id, dependsOn: [prerequisite.ref] })
     expect(await call('update_task', { taskRef: prerequisite.ref, dependsOn: [task.number] })).toMatchObject({ ok: false })
     expect((await get(prerequisite)).dependsOn).toEqual([])
-    expect(await call('update_task', { taskRef: task.ref, dependsOn: [], parentId: null, description: null })).toMatchObject({ ok: true, result: { dependsOn: [], epicId: null, description: null } })
+    expect(await call('update_task', { taskRef: task.ref, dependsOn: [], parentId: null, description: null })).toMatchObject({ ok: true, result: { dependsOn: [], parentId: null, description: null } })
   })
 
   it('keeps the implementation plan apart from the description through create_task, update_task, PATCH and get_task', async () => {
@@ -227,51 +228,51 @@ describe('PM task and epic tools', () => {
     }
   })
 
-  describe('epic review resets', () => {
-    async function reviewedEpic() {
-      const [epic] = await t.db.insert(schema.epics).values({ projectId, title: 'Under review', createdBy: t.actor, reviewState: 'human_review', branch: `epic-${crypto.randomUUID()}`, prNumber: 7 }).returning()
+  describe('delivery review resets', () => {
+    async function reviewedDelivery() {
+      const [delivery] = await insertDeliveries(t.db, { projectId, title: 'Under review', createdBy: t.actor, reviewState: 'human_review', branch: `delivery-${crypto.randomUUID()}`, prNumber: 7 }).returning()
       const [agent] = await t.db.select().from(schema.agents).where(eq(schema.agents.role, 'reviewer'))
-      const [run] = await t.db.insert(schema.runs).values({ agentId: agent!.id, projectId, epicId: epic!.id, role: 'reviewer', state: 'running' }).returning()
-      return { epic: epic!, run: run! }
+      const [run] = await t.db.insert(schema.runs).values({ agentId: agent!.id, projectId, parentId: delivery!.id, role: 'reviewer', state: 'running' }).returning()
+      return { delivery: delivery!, run: run! }
     }
     const published = (from: number) => t.events.slice(from).flatMap((e): { type: string, id: string, state: string | null }[] => {
-      if (e.type === 'epic.updated') return [{ type: e.type, id: e.epic.id, state: e.epic.reviewState }]
+      if (e.type === 'delivery.updated') return [{ type: e.type, id: e.delivery.id, state: e.delivery.reviewState }]
       return e.type === 'run.updated' ? [{ type: e.type, id: e.run.id, state: e.run.state }] : []
     })
 
     it('publishes the reset and interrupted run when a confirmed move_task puts task work on the board', async () => {
-      const { epic, run } = await reviewedEpic()
-      const task = await t.createTask(slug, { epicId: epic.id })
+      const { delivery, run } = await reviewedDelivery()
+      const task = await t.createTask(slug, { parentId: delivery.id })
       const id = await action('move_task', { taskRef: task.ref, transition: { type: 'approve' } })
       const from = t.events.length
       expect((await resolve(id)).status).toBe(200)
-      expect(await t.db.select({ state: schema.epics.reviewState }).from(schema.epics).where(eq(schema.epics.id, epic.id))).toEqual([{ state: 'open' }])
+      expect(await t.db.select({ state: schema.deliveries.reviewState }).from(schema.deliveries).where(eq(schema.deliveries.id, delivery.id))).toEqual([{ state: 'open' }])
       expect(published(from)).toEqual(expect.arrayContaining([
-        { type: 'epic.updated', id: epic.id, state: 'open' },
+        { type: 'delivery.updated', id: delivery.id, state: 'open' },
         { type: 'run.updated', id: run.id, state: 'interrupted' }
       ]))
     })
 
     it('publishes both resets and interrupted runs when update_task moves a board task between tasks with subtasks', async () => {
-      const [first, second] = [await reviewedEpic(), await reviewedEpic()]
-      const task = await t.createTask(slug, { epicId: first.epic.id })
+      const [first, second] = [await reviewedDelivery(), await reviewedDelivery()]
+      const task = await t.createTask(slug, { parentId: first.delivery.id })
       await t.db.update(schema.tasks).set({ status: 'ready' }).where(eq(schema.tasks.id, task.id))
       const from = t.events.length
-      expect(await call('update_task', { taskRef: task.ref, parentId: second.epic.id })).toMatchObject({ ok: true })
+      expect(await call('update_task', { taskRef: task.ref, parentId: second.delivery.id })).toMatchObject({ ok: true })
       expect(published(from)).toEqual([
-        { type: 'epic.updated', id: first.epic.id, state: 'open' },
+        { type: 'delivery.updated', id: first.delivery.id, state: 'open' },
         { type: 'run.updated', id: first.run.id, state: 'interrupted' },
-        { type: 'epic.updated', id: second.epic.id, state: 'open' },
+        { type: 'delivery.updated', id: second.delivery.id, state: 'open' },
         { type: 'run.updated', id: second.run.id, state: 'interrupted' }
       ])
     })
 
     it('publishes nothing and keeps the review running when update_task rolls back', async () => {
-      const [first, second] = [await reviewedEpic(), await reviewedEpic()]
-      const task = await t.createTask(slug, { epicId: first.epic.id })
+      const [first, second] = [await reviewedDelivery(), await reviewedDelivery()]
+      const task = await t.createTask(slug, { parentId: first.delivery.id })
       await t.db.update(schema.tasks).set({ status: 'ready' }).where(eq(schema.tasks.id, task.id))
       const from = t.events.length
-      expect(await call('update_task', { taskRef: task.ref, parentId: second.epic.id, dependsOn: [99_999] })).toMatchObject({ ok: false })
+      expect(await call('update_task', { taskRef: task.ref, parentId: second.delivery.id, dependsOn: [99_999] })).toMatchObject({ ok: false })
       expect(published(from)).toEqual([])
       const [row] = await t.db.select({ state: schema.runs.state }).from(schema.runs).where(eq(schema.runs.id, first.run.id))
       expect(row!.state).toBe('running')
@@ -350,10 +351,10 @@ describe('PM task and epic tools', () => {
 
   it('locks task review mode for both PM tools and human PATCH once PR work exists', async () => {
     for (const state of ['open task PR', 'merged task', 'deleted task PR', 'task\'s PR'] as const) {
-      const [epic] = await t.db.insert(schema.epics).values({ projectId, title: state, reviewMode: 'epic', createdBy: t.actor }).returning()
-      const task = await t.createTask(slug, { title: state, description: null, epicId: epic!.id })
+      const [delivery] = await insertDeliveries(t.db, { projectId, title: state, reviewMode: 'parent', createdBy: t.actor }).returning()
+      const task = await t.createTask(slug, { title: state, description: null, parentId: delivery!.id })
       if (state === 'task\'s PR') {
-        await t.db.update(schema.epics).set({ prNumber: 301 }).where(eq(schema.epics.id, epic!.id))
+        await t.db.update(schema.deliveries).set({ prNumber: 301 }).where(eq(schema.deliveries.id, delivery!.id))
       } else {
         await t.db.update(schema.tasks).set({
           status: state === 'merged task' ? 'merged' : 'agent_review',
@@ -362,32 +363,32 @@ describe('PM task and epic tools', () => {
           deletedAt: state === 'deleted task PR' ? new Date() : null
         }).where(eq(schema.tasks.id, task.id))
       }
-      const activity = (await request('GET', `/api/epics/${epic!.id}/activity`)).body
-      expect(await call('update_parent', { parentId: epic!.id, title: 'Rejected PM edit', reviewMode: 'direct' })).toMatchObject({ ok: false })
-      expect(await request('PATCH', `/api/epics/${epic!.id}`, { title: 'Rejected human edit', reviewMode: 'direct' })).toMatchObject({
+      const activity = (await request('GET', `/api/deliveries/${delivery!.id}/activity`)).body
+      expect(await call('update_parent', { parentId: delivery!.id, title: 'Rejected PM edit', reviewMode: 'direct' })).toMatchObject({ ok: false })
+      expect(await request('PATCH', `/api/deliveries/${delivery!.id}`, { title: 'Rejected human edit', reviewMode: 'direct' })).toMatchObject({
         status: 409,
         body: { error: { code: 'invalid_input', issues: [{ message: expect.stringContaining('review mode') }] } }
       })
-      expect((await request('GET', `/api/epics/${epic!.id}`)).body).toMatchObject({ title: state, reviewMode: 'epic' })
-      expect((await request('GET', `/api/epics/${epic!.id}/activity`)).body).toEqual(activity)
-      expect(await call('update_parent', { parentId: epic!.id, reviewMode: 'parent', title: 'Allowed PM metadata' })).toMatchObject({ ok: true, result: { reviewMode: 'epic', title: 'Allowed PM metadata' } })
-      expect(await request('PATCH', `/api/epics/${epic!.id}`, { reviewMode: 'epic', title: 'Allowed human metadata' })).toMatchObject({ status: 200, body: { reviewMode: 'epic', title: 'Allowed human metadata' } })
+      expect((await request('GET', `/api/deliveries/${delivery!.id}`)).body).toMatchObject({ title: state, reviewMode: 'parent' })
+      expect((await request('GET', `/api/deliveries/${delivery!.id}/activity`)).body).toEqual(activity)
+      expect(await call('update_parent', { parentId: delivery!.id, reviewMode: 'parent', title: 'Allowed PM metadata' })).toMatchObject({ ok: true, result: { reviewMode: 'parent', title: 'Allowed PM metadata' } })
+      expect(await request('PATCH', `/api/deliveries/${delivery!.id}`, { reviewMode: 'parent', title: 'Allowed human metadata' })).toMatchObject({ status: 200, body: { reviewMode: 'parent', title: 'Allowed human metadata' } })
     }
-    const [editable] = await t.db.insert(schema.epics).values({ projectId, title: 'Before PR work', createdBy: t.actor }).returning()
-    expect(await request('PATCH', `/api/epics/${editable!.id}`, { reviewMode: 'direct' })).toMatchObject({ status: 200, body: { reviewMode: 'direct' } })
-    expect(await call('update_parent', { parentId: editable!.id, reviewMode: 'parent' })).toMatchObject({ ok: true, result: { reviewMode: 'epic' } })
+    const [editable] = await insertDeliveries(t.db, { projectId, title: 'Before PR work', createdBy: t.actor }).returning()
+    expect(await request('PATCH', `/api/deliveries/${editable!.id}`, { reviewMode: 'direct' })).toMatchObject({ status: 200, body: { reviewMode: 'direct' } })
+    expect(await call('update_parent', { parentId: editable!.id, reviewMode: 'parent' })).toMatchObject({ ok: true, result: { reviewMode: 'parent' } })
   })
 
   it('edits task metadata and dependencies atomically, audits them and refuses foreign tasks with subtasks', async () => {
-    const [first, second] = await t.db.insert(schema.epics).values(['Foundation', 'Application'].map(title => ({ projectId, title, createdBy: t.actor, reviewMode: 'direct' as const }))).returning()
-    expect(await call('update_parent', { parentId: second!.id, title: 'Application delivery', summary: 'Build on the foundation', reviewMode: 'parent', dependsOn: [first!.id] })).toMatchObject({ ok: true, result: { title: 'Application delivery', reviewMode: 'epic', dependsOn: [first!.id] } })
-    const activity = (await request('GET', `/api/epics/${second!.id}/activity`)).body as AuditEntry[]
-    expect(activity).toContainEqual(expect.objectContaining({ actor: actor(), action: 'epic.updated', detail: { epicId: second!.id, changed: expect.arrayContaining(['title', 'description', 'reviewMode']) } }))
-    expect(activity).toContainEqual(expect.objectContaining({ actor: actor(), detail: { epicId: second!.id, changed: ['dependsOn'], dependsOn: [first!.id] } }))
+    const [first, second] = await insertDeliveries(t.db, ['Foundation', 'Application'].map(title => ({ projectId, title, createdBy: t.actor, reviewMode: 'direct' as const }))).returning()
+    expect(await call('update_parent', { parentId: second!.id, title: 'Application delivery', summary: 'Build on the foundation', reviewMode: 'parent', dependsOn: [first!.id] })).toMatchObject({ ok: true, result: { title: 'Application delivery', reviewMode: 'parent', dependsOn: [first!.id] } })
+    const activity = (await request('GET', `/api/deliveries/${second!.id}/activity`)).body as AuditEntry[]
+    expect(activity).toContainEqual(expect.objectContaining({ actor: actor(), action: 'delivery.updated', detail: { parentId: second!.id, changed: expect.arrayContaining(['title', 'description', 'reviewMode']) } }))
+    expect(activity).toContainEqual(expect.objectContaining({ actor: actor(), detail: { parentId: second!.id, changed: ['dependsOn'], dependsOn: [first!.id] } }))
     expect(await call('update_parent', { parentId: first!.id, title: 'Must roll back', dependsOn: [second!.id] })).toMatchObject({ ok: false })
-    expect(((await request('GET', `/api/epics/${first!.id}`)).body as EpicDetail).title).toBe('Foundation')
+    expect(((await request('GET', `/api/deliveries/${first!.id}`)).body as DeliveryDetail).title).toBe('Foundation')
     const foreignProject = await t.createProject()
-    const [foreign] = await t.db.insert(schema.epics).values({ projectId: foreignProject.id, title: 'Foreign', createdBy: t.actor }).returning()
+    const [foreign] = await insertDeliveries(t.db, { projectId: foreignProject.id, title: 'Foreign', createdBy: t.actor }).returning()
     expect(await call('update_parent', { parentId: foreign!.id, title: 'No' })).toMatchObject({ ok: false })
     expect(await call('update_parent', { parentId: second!.id, dependsOn: [foreign!.id] })).toMatchObject({ ok: false })
   })

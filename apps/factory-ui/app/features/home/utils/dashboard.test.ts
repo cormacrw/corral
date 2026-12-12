@@ -19,10 +19,10 @@ describe('sameDay', () => {
 })
 
 describe('liveRunTitle', () => {
-  const run = { taskTitle: null, epicTitle: null, summary: null, role: 'pm' as const }
+  const run = { taskTitle: null, deliveryTitle: null, summary: null, role: 'pm' as const }
 
-  it('names the epic of a live epic review instead of Planning', () => {
-    expect(liveRunTitle({ ...run, role: 'reviewer', epicTitle: 'Saved searches' }, null)).toBe('Saved searches')
+  it('names the delivery of a live delivery review instead of Planning', () => {
+    expect(liveRunTitle({ ...run, role: 'reviewer', deliveryTitle: 'Saved searches' }, null)).toBe('Saved searches')
   })
 
   it('names the task of a task run', () => {

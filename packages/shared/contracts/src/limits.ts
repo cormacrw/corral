@@ -92,7 +92,7 @@ export const SETUP_JOB_TIMEOUTS = {
   integration_push: gitSteps(step.command + step.casPush),
   integration_inspect: gitSteps(sync + step.command),
   // The local steps, then removing the throwaway worktree and a prune
-  epic_rebase_prepare: gitSteps(sync + step.command + 2 * step.command),
-  epic_rebase_push: gitSteps(sync + step.command + step.casPush),
-  epic_rebase_inspect: gitSteps(sync + step.command)
+  delivery_rebase_prepare: gitSteps(sync + step.command + 2 * step.command),
+  delivery_rebase_push: gitSteps(sync + step.command + step.casPush),
+  delivery_rebase_inspect: gitSteps(sync + step.command)
 } as const

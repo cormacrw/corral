@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Task } from '@corral/contracts'
 import { parentStage } from '@corral/core'
-import { activeFilterCount, boardFilterGroups, matchesOverviewEpicFilter, BOARD_COLUMNS, cardAssignee, boardMove, boardColumnKey, boardView, epicOnBoard, epicWorkingAgents, filterLabel, filtersFromQuery, filtersToQuery, hasFilters, matchesEpicFilter, matchesFilter, COMPLETE_WINDOW_DAYS, NO_FILTERS, onBoard, sortColumn, swipeStep, taskAgentIds, unfinishedPrerequisites, columnEntries, matchesParentFilter } from '#layers/factory/app/features/board/utils/board.ts'
+import { activeFilterCount, boardFilterGroups, matchesOverviewDeliveryFilter, BOARD_COLUMNS, cardAssignee, boardMove, boardColumnKey, boardView, deliveryOnBoard, deliveryWorkingAgents, filterLabel, filtersFromQuery, filtersToQuery, hasFilters, matchesDeliveryFilter, matchesFilter, COMPLETE_WINDOW_DAYS, NO_FILTERS, onBoard, sortColumn, swipeStep, taskAgentIds, unfinishedPrerequisites, columnEntries, matchesParentFilter } from '#layers/factory/app/features/board/utils/board.ts'
 
 const DAY = 24 * 60 * 60 * 1000
 const now = Date.parse('2026-10-29T12:00:00Z')
@@ -96,25 +96,25 @@ describe('sortColumn', () => {
 
 describe('matchesFilter', () => {
   const tasks = [
-    { ref: 'TA-1', title: 'Login form', epicId: 'auth', status: 'ready' as const, priority: 'high' as const },
-    { ref: 'TA-2', title: 'Logout button', epicId: 'auth', status: 'in_progress' as const, priority: 'low' as const },
-    { ref: 'TA-3', title: 'Billing page', epicId: 'billing', status: 'blocked' as const, priority: 'urgent' as const },
-    { ref: 'TA-4', title: 'Login audit log', epicId: 'audit', status: 'failed' as const, priority: 'high' as const },
-    { ref: 'TA-5', title: 'Loose task', epicId: null, status: 'merged' as const, priority: 'medium' as const }
+    { ref: 'TA-1', title: 'Login form', parentId: 'auth', status: 'ready' as const, priority: 'high' as const },
+    { ref: 'TA-2', title: 'Logout button', parentId: 'auth', status: 'in_progress' as const, priority: 'low' as const },
+    { ref: 'TA-3', title: 'Billing page', parentId: 'billing', status: 'blocked' as const, priority: 'urgent' as const },
+    { ref: 'TA-4', title: 'Login audit log', parentId: 'audit', status: 'failed' as const, priority: 'high' as const },
+    { ref: 'TA-5', title: 'Loose task', parentId: null, status: 'merged' as const, priority: 'medium' as const }
   ]
-  const refs = (epics: string[], search = '') => tasks.filter(t => matchesFilter(t, { ...NO_FILTERS, epics, search })).map(t => t.ref)
+  const refs = (deliveries: string[], search = '') => tasks.filter(t => matchesFilter(t, { ...NO_FILTERS, deliveries, search })).map(t => t.ref)
   const match = (filters: Partial<typeof NO_FILTERS>, agentIds: Record<string, string[]> = {}) =>
     tasks.filter(t => matchesFilter(t, { ...NO_FILTERS, ...filters }, agentIds[t.ref] ?? [])).map(t => t.ref)
 
-  it('shows every task when no epic is selected', () => {
+  it('shows every task when no delivery is selected', () => {
     expect(refs([])).toEqual(['TA-1', 'TA-2', 'TA-3', 'TA-4', 'TA-5'])
   })
 
-  it('shows tasks from every selected epic, and none without an epic', () => {
+  it('shows tasks from every selected delivery, and none without a delivery', () => {
     expect(refs(['auth', 'audit'])).toEqual(['TA-1', 'TA-2', 'TA-4'])
   })
 
-  it('combines the epics with search', () => {
+  it('combines the deliveries with search', () => {
     expect(refs(['auth', 'audit'], 'login')).toEqual(['TA-1', 'TA-4'])
     expect(refs([], 'ta-3')).toEqual(['TA-3'])
   })
@@ -137,8 +137,8 @@ describe('matchesFilter', () => {
 
   it('combines every filter with AND', () => {
     expect(match({ priorities: ['high'], statuses: ['blocked'] })).toEqual(['TA-4'])
-    expect(match({ priorities: ['high'], epics: ['auth'], search: 'login' })).toEqual(['TA-1'])
-    expect(match({ priorities: ['high'], epics: ['billing'] })).toEqual([])
+    expect(match({ priorities: ['high'], deliveries: ['auth'], search: 'login' })).toEqual(['TA-1'])
+    expect(match({ priorities: ['high'], deliveries: ['billing'] })).toEqual([])
   })
 })
 
@@ -183,9 +183,9 @@ describe('taskAgentIds', () => {
 
 describe('filters in the URL query', () => {
   it('round-trips every filter and keeps other keys', () => {
-    const filters = { search: 'login', epics: ['e1', 'e2'], statuses: ['ready', 'blocked'], priorities: ['high' as const], agents: ['a1'] }
+    const filters = { search: 'login', deliveries: ['e1', 'e2'], statuses: ['ready', 'blocked'], priorities: ['high' as const], agents: ['a1'] }
     const query = filtersToQuery(filters, { column: 'ready' })
-    expect(query).toEqual({ column: 'ready', q: 'login', epics: 'e1,e2', status: 'ready,blocked', priority: 'high', agent: 'a1' })
+    expect(query).toEqual({ column: 'ready', q: 'login', deliveries: 'e1,e2', status: 'ready,blocked', priority: 'high', agent: 'a1' })
     expect(filtersFromQuery(query)).toEqual(filters)
   })
 
@@ -211,7 +211,7 @@ describe('filters in the URL query', () => {
   it('offers each filter the options it matches on', () => {
     const groups = boardFilterGroups([{ id: 'e1', label: 'Auth' }], [{ id: 'a1', name: 'Atlas' }])
     const values = (key: string) => groups.find(g => g.key === key)?.items.map(i => i.value)
-    expect(values('epics')).toEqual(['e1'])
+    expect(values('deliveries')).toEqual(['e1'])
     expect(values('statuses')).toEqual(BOARD_COLUMNS.map(c => c.key))
     expect(values('agents')).toEqual(['a1'])
   })
@@ -226,10 +226,10 @@ describe('filterLabel', () => {
   const names: Record<string, string> = { auth: 'Auth', billing: 'Billing' }
   const label = (id: string) => names[id]!
 
-  it('reads All epics, the epic name, or N epics', () => {
-    expect(filterLabel([], label, 'All epics', 'epics')).toBe('All epics')
-    expect(filterLabel(['billing'], label, 'All epics', 'epics')).toBe('Billing')
-    expect(filterLabel(['auth', 'billing'], label, 'All epics', 'epics')).toBe('2 epics')
+  it('reads All deliveries, the delivery name, or N deliveries', () => {
+    expect(filterLabel([], label, 'All deliveries', 'deliveries')).toBe('All deliveries')
+    expect(filterLabel(['billing'], label, 'All deliveries', 'deliveries')).toBe('Billing')
+    expect(filterLabel(['auth', 'billing'], label, 'All deliveries', 'deliveries')).toBe('2 deliveries')
   })
 })
 
@@ -261,8 +261,8 @@ describe('completed designs', () => {
     expect(onBoard(design(2), now)).toBe(true)
     expect(onBoard(design(4), now)).toBe(false)
     expect(onBoard({ ...design(4), status: 'in_progress' }, now)).toBe(true)
-    expect(matchesFilter({ ...design(1), title: '', epicId: null, priority: 'medium' }, { ...NO_FILTERS, statuses: ['complete'] })).toBe(true)
-    expect(matchesFilter({ ...design(1), status: 'in_progress', title: '', epicId: null, priority: 'medium' }, { ...NO_FILTERS, statuses: ['complete'] })).toBe(false)
+    expect(matchesFilter({ ...design(1), title: '', parentId: null, priority: 'medium' }, { ...NO_FILTERS, statuses: ['complete'] })).toBe(true)
+    expect(matchesFilter({ ...design(1), status: 'in_progress', title: '', parentId: null, priority: 'medium' }, { ...NO_FILTERS, statuses: ['complete'] })).toBe(false)
   })
 
   it('sorts approvals among merges by finish time', () => {
@@ -278,7 +278,7 @@ describe('completed designs', () => {
 
 describe('columnEntries', () => {
   const finished = (ref: string, mergedAt: string) => ({ ref, type: 'task', status: 'merged', mergedAt, updatedAt: mergedAt }) as Task
-  const card = (mergedAt: string) => ({ epic: { mergedAt, createdAt: '2020-01-01T00:00:00Z' } })
+  const card = (mergedAt: string) => ({ delivery: { mergedAt, createdAt: '2020-01-01T00:00:00Z' } })
 
   it('lists Complete by when each finished, parents and tasks together', () => {
     const { entries } = columnEntries('complete', [finished('T-1', '2026-01-03T00:00:00Z'), finished('T-2', '2026-01-01T00:00:00Z')], [card('2026-01-02T00:00:00Z')])
@@ -308,7 +308,7 @@ describe('boardView', () => {
   })
 
   it('reads saved links from before parent tasks', () => {
-    expect(boardView('epics', 'all')).toBe('top')
+    expect(boardView('deliveries', 'all')).toBe('top')
     expect(boardView('tasks', 'top')).toBe('all')
   })
 
@@ -319,144 +319,144 @@ describe('boardView', () => {
 })
 
 describe('parentStage', () => {
-  const epic = (over: Partial<Parameters<typeof parentStage>[0]> = {}) => ({
-    reviewMode: 'epic' as const, branch: 'corral/epic', reviewState: null, taskCount: 2, mergedCount: 1, ...over
+  const delivery = (over: Partial<Parameters<typeof parentStage>[0]> = {}) => ({
+    reviewMode: 'parent' as const, branch: 'corral/delivery', reviewState: null, taskCount: 2, mergedCount: 1, ...over
   })
   const merged = [{ status: 'merged' as const }, { status: 'merged' as const }]
   const allMerged = { mergedCount: 2 }
 
   it('blocks on a Blocked or Failed task, ahead of everything else', () => {
-    expect(parentStage(epic(), [{ status: 'merged' }, { status: 'blocked' }])).toBe('blocked')
-    expect(parentStage(epic({ reviewState: 'human_review' }), [{ status: 'failed' }, { status: 'merged' }])).toBe('blocked')
+    expect(parentStage(delivery(), [{ status: 'merged' }, { status: 'blocked' }])).toBe('blocked')
+    expect(parentStage(delivery({ reviewState: 'human_review' }), [{ status: 'failed' }, { status: 'merged' }])).toBe('blocked')
   })
 
-  it('is done once nothing is left, epic PR included', () => {
-    expect(parentStage(epic({ ...allMerged, reviewState: 'merged' }), merged)).toBe('done')
-    expect(parentStage(epic({ ...allMerged, branch: null }), merged)).toBe('done')
+  it('is done once nothing is left, delivery PR included', () => {
+    expect(parentStage(delivery({ ...allMerged, reviewState: 'merged' }), merged)).toBe('done')
+    expect(parentStage(delivery({ ...allMerged, branch: null }), merged)).toBe('done')
   })
 
-  it('follows the epic PR', () => {
-    expect(parentStage(epic({ ...allMerged, reviewState: 'ready_to_merge' }), merged)).toBe('ready_to_merge')
-    expect(parentStage(epic({ ...allMerged, reviewState: 'human_review' }), merged)).toBe('human_review')
+  it('follows the delivery PR', () => {
+    expect(parentStage(delivery({ ...allMerged, reviewState: 'ready_to_merge' }), merged)).toBe('ready_to_merge')
+    expect(parentStage(delivery({ ...allMerged, reviewState: 'human_review' }), merged)).toBe('human_review')
   })
 
   it('is in Agent review once all tasks merged and the PR awaits the reviewer', () => {
     for (const reviewState of [null, 'open', 'in_review'] as const) {
-      expect(parentStage(epic({ ...allMerged, reviewState }), merged)).toBe('agent_review')
+      expect(parentStage(delivery({ ...allMerged, reviewState }), merged)).toBe('agent_review')
     }
   })
 
   it('is Ready until a task starts', () => {
-    expect(parentStage(epic({ mergedCount: 0 }), [{ status: 'ready' }, { status: 'backlog' }])).toBe('ready')
+    expect(parentStage(delivery({ mergedCount: 0 }), [{ status: 'ready' }, { status: 'backlog' }])).toBe('ready')
   })
 
   it('is In progress for everything else, including changes requested', () => {
-    expect(parentStage(epic(), [{ status: 'merged' }, { status: 'ready' }])).toBe('in_progress')
-    expect(parentStage(epic({ mergedCount: 0 }), [{ status: 'human_review' }, { status: 'ready' }])).toBe('in_progress')
-    expect(parentStage(epic({ ...allMerged, reviewState: 'changes_requested' }), merged)).toBe('in_progress')
-    expect(parentStage(epic({ reviewState: 'open' }), [{ status: 'merged' }, { status: 'in_progress' }])).toBe('in_progress')
+    expect(parentStage(delivery(), [{ status: 'merged' }, { status: 'ready' }])).toBe('in_progress')
+    expect(parentStage(delivery({ mergedCount: 0 }), [{ status: 'human_review' }, { status: 'ready' }])).toBe('in_progress')
+    expect(parentStage(delivery({ ...allMerged, reviewState: 'changes_requested' }), merged)).toBe('in_progress')
+    expect(parentStage(delivery({ reviewState: 'open' }), [{ status: 'merged' }, { status: 'in_progress' }])).toBe('in_progress')
   })
 
-  it('takes a direct epic from In progress to Done with no review column', () => {
+  it('takes a direct delivery from In progress to Done with no review column', () => {
     const direct = { reviewMode: 'direct' as const, branch: null }
-    expect(parentStage(epic(direct), [{ status: 'merged' }, { status: 'in_progress' }])).toBe('in_progress')
-    expect(parentStage(epic({ ...direct, ...allMerged }), merged)).toBe('done')
+    expect(parentStage(delivery(direct), [{ status: 'merged' }, { status: 'in_progress' }])).toBe('in_progress')
+    expect(parentStage(delivery({ ...direct, ...allMerged }), merged)).toBe('done')
     for (const reviewState of ['open', 'in_review', 'human_review', 'ready_to_merge'] as const) {
-      expect(parentStage(epic({ ...direct, ...allMerged, reviewState }), merged)).toBe('done')
+      expect(parentStage(delivery({ ...direct, ...allMerged, reviewState }), merged)).toBe('done')
     }
   })
 })
 
-describe('epicOnBoard', () => {
-  const epic = (over: Partial<Parameters<typeof epicOnBoard>[0]> = {}) => ({
-    reviewMode: 'epic' as const, branch: 'corral/epic', reviewState: null, taskCount: 1, mergedCount: 1, mergedAt: null, updatedAt: new Date(now - 10 * DAY).toISOString(), ...over
+describe('deliveryOnBoard', () => {
+  const delivery = (over: Partial<Parameters<typeof deliveryOnBoard>[0]> = {}) => ({
+    reviewMode: 'parent' as const, branch: 'corral/delivery', reviewState: null, taskCount: 1, mergedCount: 1, mergedAt: null, updatedAt: new Date(now - 10 * DAY).toISOString(), ...over
   })
   const old = mergedAgo(10 * DAY)
 
-  it('keeps an epic with its PR awaiting the human after its tasks leave the window', () => {
-    expect(epicOnBoard(epic({ reviewState: 'human_review' }), [old], now)).toBe(true)
+  it('keeps a delivery with its PR awaiting the human after its tasks leave the window', () => {
+    expect(deliveryOnBoard(delivery({ reviewState: 'human_review' }), [old], now)).toBe(true)
   })
 
-  it('hides an epic with no tasks past Backlog', () => {
-    expect(epicOnBoard(epic({ taskCount: 0, mergedCount: 0, branch: null }), [], now)).toBe(false)
+  it('hides a delivery with no tasks past Backlog', () => {
+    expect(deliveryOnBoard(delivery({ taskCount: 0, mergedCount: 0, branch: null }), [], now)).toBe(false)
   })
 
-  it('shows a finished epic for the merge window', () => {
-    const direct = epic({ reviewMode: 'direct', branch: null })
-    expect(epicOnBoard(direct, [mergedAgo(DAY)], now)).toBe(true)
-    expect(epicOnBoard(direct, [old], now)).toBe(false)
+  it('shows a finished delivery for the merge window', () => {
+    const direct = delivery({ reviewMode: 'direct', branch: null })
+    expect(deliveryOnBoard(direct, [mergedAgo(DAY)], now)).toBe(true)
+    expect(deliveryOnBoard(direct, [old], now)).toBe(false)
   })
 
-  it('counts the window from the epic PR merge when that came later', () => {
+  it('counts the window from the delivery PR merge when that came later', () => {
     const merged = { reviewState: 'merged' as const }
-    expect(epicOnBoard(epic({ ...merged, mergedAt: new Date(now - DAY).toISOString() }), [old], now)).toBe(true)
-    expect(epicOnBoard(epic(merged), [old], now)).toBe(false)
+    expect(deliveryOnBoard(delivery({ ...merged, mergedAt: new Date(now - DAY).toISOString() }), [old], now)).toBe(true)
+    expect(deliveryOnBoard(delivery(merged), [old], now)).toBe(false)
   })
 
-  it('keeps a finished epic in Done for the window after a design is approved', () => {
-    const direct = epic({ reviewMode: 'direct', branch: null })
+  it('keeps a finished delivery in Done for the window after a design is approved', () => {
+    const direct = delivery({ reviewMode: 'direct', branch: null })
     const approvedAgo = (ms: number) => ({ type: 'design' as const, status: 'approved' as const, mergedAt: null, updatedAt: new Date(now - ms).toISOString() })
     expect(parentStage(direct, [approvedAgo(DAY)])).toBe('done')
-    expect(epicOnBoard(direct, [approvedAgo(DAY)], now)).toBe(true)
-    expect(epicOnBoard(direct, [old, approvedAgo(DAY)], now)).toBe(true)
-    expect(epicOnBoard(direct, [approvedAgo(4 * DAY)], now)).toBe(false)
+    expect(deliveryOnBoard(direct, [approvedAgo(DAY)], now)).toBe(true)
+    expect(deliveryOnBoard(direct, [old, approvedAgo(DAY)], now)).toBe(true)
+    expect(deliveryOnBoard(direct, [approvedAgo(4 * DAY)], now)).toBe(false)
   })
 
-  it('does not let an unfinished task hold a finished epic on the Board', () => {
-    const direct = epic({ reviewMode: 'direct', branch: null })
+  it('does not let an unfinished task hold a finished delivery on the Board', () => {
+    const direct = delivery({ reviewMode: 'direct', branch: null })
     const reopened = { type: 'task' as const, status: 'in_progress' as const, mergedAt: null, updatedAt: new Date(now).toISOString() }
-    expect(epicOnBoard(direct, [old, reopened], now)).toBe(false)
+    expect(deliveryOnBoard(direct, [old, reopened], now)).toBe(false)
   })
 })
 
 describe('unfinishedPrerequisites', () => {
-  const epic = (id: string, over = {}) => ({ id, title: id, reviewMode: 'direct' as const, branch: null, reviewState: null, taskCount: 2, mergedCount: 1, ...over })
+  const delivery = (id: string, over = {}) => ({ id, title: id, reviewMode: 'direct' as const, branch: null, reviewState: null, taskCount: 2, mergedCount: 1, ...over })
 
   it('lists only the prerequisites with work left', () => {
-    const list = [epic('a'), epic('b', { mergedCount: 2 }), epic('c')]
+    const list = [delivery('a'), delivery('b', { mergedCount: 2 }), delivery('c')]
     expect(unfinishedPrerequisites({ dependsOn: ['a', 'b'] }, list).map(e => e.id)).toEqual(['a'])
   })
 
-  it('counts a prerequisite with an unmerged epic PR', () => {
-    const list = [epic('a', { reviewMode: 'epic', branch: 'b', mergedCount: 2, reviewState: 'human_review' })]
+  it('counts a prerequisite with an unmerged delivery PR', () => {
+    const list = [delivery('a', { reviewMode: 'parent', branch: 'b', mergedCount: 2, reviewState: 'human_review' })]
     expect(unfinishedPrerequisites({ dependsOn: ['a'] }, list).map(e => e.id)).toEqual(['a'])
   })
 })
 
-describe('matchesEpicFilter', () => {
-  const epic = { id: 'e1', title: 'Billing export' }
+describe('matchesDeliveryFilter', () => {
+  const delivery = { id: 'e1', title: 'Billing export' }
 
   it('searches the title, ignoring case', () => {
-    expect(matchesEpicFilter(epic, { search: 'BILLING', epics: [] })).toBe(true)
-    expect(matchesEpicFilter(epic, { search: 'auth', epics: [] })).toBe(false)
+    expect(matchesDeliveryFilter(delivery, { search: 'BILLING', deliveries: [] })).toBe(true)
+    expect(matchesDeliveryFilter(delivery, { search: 'auth', deliveries: [] })).toBe(false)
   })
 
-  it('applies the Epic filter', () => {
-    expect(matchesEpicFilter(epic, { search: '', epics: ['e1'] })).toBe(true)
-    expect(matchesEpicFilter(epic, { search: '', epics: ['e2'] })).toBe(false)
+  it('applies the Delivery filter', () => {
+    expect(matchesDeliveryFilter(delivery, { search: '', deliveries: ['e1'] })).toBe(true)
+    expect(matchesDeliveryFilter(delivery, { search: '', deliveries: ['e2'] })).toBe(false)
   })
 })
 
-describe('epicWorkingAgents', () => {
+describe('deliveryWorkingAgents', () => {
   const agents = [{ id: 'a', name: 'Atlas' }, { id: 'b', name: 'Vera' }, { id: 'c', name: 'Tam' }] as import('@corral/contracts').Agent[]
-  const task = (epicId: string, agentId: string | null) => ({ epicId, lease: agentId ? { agentId } : null }) as Pick<Task, 'epicId' | 'lease'>
-  const run = (epicId: string, agentId: string, state = 'running') => ({ epicId, agentId, state }) as Pick<import('@corral/contracts').Run, 'epicId' | 'agentId' | 'state'>
+  const task = (parentId: string, agentId: string | null) => ({ parentId, lease: agentId ? { agentId } : null }) as Pick<Task, 'parentId' | 'lease'>
+  const run = (parentId: string, agentId: string, state = 'running') => ({ parentId, agentId, state }) as Pick<import('@corral/contracts').Run, 'parentId' | 'agentId' | 'state'>
 
-  it('unions leases with taskless epic runs once per agent in stable order', () => {
-    expect(epicWorkingAgents('epic', [task('epic', 'a'), task('epic', 'a'), task('other', 'c')], [run('epic', 'b'), run('epic', 'a'), run('other', 'c')], agents)).toEqual(agents.slice(0, 2))
+  it('unions leases with taskless delivery runs once per agent in stable order', () => {
+    expect(deliveryWorkingAgents('delivery', [task('delivery', 'a'), task('delivery', 'a'), task('other', 'c')], [run('delivery', 'b'), run('delivery', 'a'), run('other', 'c')], agents)).toEqual(agents.slice(0, 2))
   })
 
   it('includes every active state and excludes finished runs and unleased tasks', () => {
     for (const state of ['queued', 'running']) {
-      expect(epicWorkingAgents('epic', [], [run('epic', 'b', state)], agents)).toEqual([agents[1]])
+      expect(deliveryWorkingAgents('delivery', [], [run('delivery', 'b', state)], agents)).toEqual([agents[1]])
     }
-    expect(epicWorkingAgents('epic', [task('epic', null)], [run('epic', 'b', 'completed')], agents)).toEqual([])
+    expect(deliveryWorkingAgents('delivery', [task('delivery', null)], [run('delivery', 'b', 'completed')], agents)).toEqual([])
   })
 })
 
-describe('overview epic filters', () => {
-  const epic = { reviewMode: 'direct' as const, branch: null, reviewState: null, taskCount: 1, mergedCount: 0 }
-  const matches = (status: Task['status'], counts = epic) => ['open', 'in-progress', 'closed'].map(filter => matchesOverviewEpicFilter(counts, [{ status }], filter as 'open' | 'in-progress' | 'closed'))
+describe('overview delivery filters', () => {
+  const delivery = { reviewMode: 'direct' as const, branch: null, reviewState: null, taskCount: 1, mergedCount: 0 }
+  const matches = (status: Task['status'], counts = delivery) => ['open', 'in-progress', 'closed'].map(filter => matchesOverviewDeliveryFilter(counts, [{ status }], filter as 'open' | 'in-progress' | 'closed'))
 
   it.each(['draft', 'backlog', 'ready'] as const)('keeps %s only in Open', (status) => {
     expect(matches(status)).toEqual([true, false, false])
@@ -465,19 +465,19 @@ describe('overview epic filters', () => {
     expect(matches(status)).toEqual([true, true, false])
   })
   it('closes once every task has merged, with live counts', () => {
-    expect(matches('merged', { ...epic, mergedCount: 1 })).toEqual([false, false, true])
+    expect(matches('merged', { ...delivery, mergedCount: 1 })).toEqual([false, false, true])
   })
-  it('keeps empty epics open and unstarted', () => {
-    expect(matchesOverviewEpicFilter({ ...epic, taskCount: 0 }, [], 'open')).toBe(true)
-    expect(matchesOverviewEpicFilter({ ...epic, taskCount: 0 }, [], 'in-progress')).toBe(false)
-    expect(matchesOverviewEpicFilter({ ...epic, taskCount: 0 }, [], 'closed')).toBe(false)
+  it('keeps empty deliveries open and unstarted', () => {
+    expect(matchesOverviewDeliveryFilter({ ...delivery, taskCount: 0 }, [], 'open')).toBe(true)
+    expect(matchesOverviewDeliveryFilter({ ...delivery, taskCount: 0 }, [], 'in-progress')).toBe(false)
+    expect(matchesOverviewDeliveryFilter({ ...delivery, taskCount: 0 }, [], 'closed')).toBe(false)
   })
-  it.each(['open', 'in_review', 'human_review', 'ready_to_merge', 'merged'] as const)('uses the done stage for epic PR state %s', (reviewState) => {
-    const reviewing = { ...epic, reviewMode: 'epic' as const, reviewState, mergedCount: 1 }
+  it.each(['open', 'in_review', 'human_review', 'ready_to_merge', 'merged'] as const)('uses the done stage for delivery PR state %s', (reviewState) => {
+    const reviewing = { ...delivery, reviewMode: 'parent' as const, reviewState, mergedCount: 1 }
     const tasks = [{ status: 'merged' as const }]
     const done = parentStage(reviewing, tasks) === 'done'
-    expect(matchesOverviewEpicFilter(reviewing, tasks, 'closed')).toBe(done)
-    expect(matchesOverviewEpicFilter(reviewing, tasks, 'open')).toBe(!done)
-    expect(matchesOverviewEpicFilter(reviewing, tasks, 'in-progress')).toBe(!done)
+    expect(matchesOverviewDeliveryFilter(reviewing, tasks, 'closed')).toBe(done)
+    expect(matchesOverviewDeliveryFilter(reviewing, tasks, 'open')).toBe(!done)
+    expect(matchesOverviewDeliveryFilter(reviewing, tasks, 'in-progress')).toBe(!done)
   })
 })

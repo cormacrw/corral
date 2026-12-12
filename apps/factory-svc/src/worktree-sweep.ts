@@ -1,10 +1,10 @@
 import { SERVER_ACTOR } from '@corral/core'
 import { schema, type Database } from '@corral/db'
-import { and, gte, isNull, ne } from 'drizzle-orm'
+import { and, gte, isNotNull, isNull, ne } from 'drizzle-orm'
 import { appendAudit, auditEvent } from './audit.ts'
 import type { RunnerHub } from './runner-hub.ts'
 
-const { conversations, epics, tasks } = schema
+const { conversations, deliveries, tasks } = schema
 
 // How long a Plan session keeps its pm worktree after its last activity. The
 // next PM turn recreates it at the same path, so the agent session still resumes.
@@ -74,7 +74,7 @@ export class WorktreeSweep {
     await appendAudit(db, { actor: SERVER_ACTOR }, auditEvent('worktrees.swept', { removed: answers.flatMap(a => a.removed), kept: answers.flatMap(a => a.kept) }))
   }
 
-  async #keepSet(): Promise<{ keepTaskIds: string[], keepPlanSessionIds: string[], keepEpicIds: string[] }> {
+  async #keepSet(): Promise<{ keepTaskIds: string[], keepPlanSessionIds: string[], keepParentIds: string[] }> {
     const { db } = this.#d
     const cutoff = new Date(this.#d.now().getTime() - PM_WORKTREE_TTL)
     // Soft-deleted tasks stay in the table, but nothing runs on them again
@@ -83,7 +83,7 @@ export class WorktreeSweep {
     // Checkouts of Factory's PM turns from before Reins ran them (D36) go
     // once their conversation is idle; Reins' own live elsewhere on the runner
     const keptSessions = await db.select({ id: conversations.id }).from(conversations).where(gte(conversations.updatedAt, cutoff))
-    const keptEpics = await db.select({ id: epics.id }).from(epics).where(isNull(epics.mergeCommitSha))
-    return { keepTaskIds: keptTasks.map(t => t.id), keepPlanSessionIds: keptSessions.map(s => s.id), keepEpicIds: keptEpics.map(e => e.id) }
+    const keptDeliveries = await db.select({ id: deliveries.id }).from(deliveries).where(and(isNull(deliveries.mergeCommitSha), isNotNull(deliveries.reviewMode)))
+    return { keepTaskIds: keptTasks.map(t => t.id), keepPlanSessionIds: keptSessions.map(s => s.id), keepParentIds: keptDeliveries.map(e => e.id) }
   }
 }

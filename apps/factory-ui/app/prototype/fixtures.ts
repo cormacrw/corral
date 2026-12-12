@@ -1,4 +1,4 @@
-import { DEFAULT_AGENT_RUNTIME, deliveryCounts, isOnBoard, isTaskDone, needsStatusReason, parentStage, type EpicRebaseDecision } from '@corral/core'
+import { DEFAULT_AGENT_RUNTIME, deliveryCounts, isOnBoard, isTaskDone, needsStatusReason, parentStage, type DeliveryRebaseDecision } from '@corral/core'
 import corralThumbnail from '#layers/factory/app/assets/images/corral-thumbnail.svg'
 import type {
   McpSettings,
@@ -6,16 +6,16 @@ import type {
   Agent,
   AuditEntry,
   CliStatus,
-  EpicHistoryEntry,
+  DeliveryHistoryEntry,
   Comment,
   DesignVersion,
-  Epic,
-  EpicActivityItem,
-  EpicReview,
-  EpicReviewTaskRow,
+  Delivery,
+  DeliveryActivityItem,
+  DeliveryReview,
+  DeliveryReviewTaskRow,
   Evidence,
   GlobalStatus,
-  EpicFixRun,
+  DeliveryFixRun,
   FlowMetrics,
   FlowMetricsQuery,
   Inbox,
@@ -69,7 +69,7 @@ export const projects: Project[] = [
     requiredChecks: ['lint', 'test'],
     paused: false,
     humanReviewDefault: false,
-    epicReviewModeDefault: 'epic',
+    defaultReviewMode: 'parent',
     reviewRoundCap: 3,
     failedRunCap: 3,
     createdAt: ago(60 * 24 * 14),
@@ -89,7 +89,7 @@ export const projects: Project[] = [
     requiredChecks: [],
     paused: true,
     humanReviewDefault: true,
-    epicReviewModeDefault: 'direct',
+    defaultReviewMode: 'direct',
     reviewRoundCap: 3,
     failedRunCap: 3,
     createdAt: ago(60 * 24 * 3),
@@ -107,7 +107,7 @@ export const agents: Agent[] = [
   { id: 'a-rev', name: 'Rita', role: 'reviewer', runtime: DEFAULT_AGENT_RUNTIME, concurrency: 1, paused: false, wakeIntervalSeconds: null, pausedUntil: null, activeRuns: 2, avatarUrl: null }
 ]
 
-const epicRows: Omit<Epic, 'taskId' | 'taskRef' | 'mergedAt'>[] = [
+const deliveryRows: Omit<Delivery, 'taskId' | 'taskRef' | 'mergedAt'>[] = [
   {
     id: 'e-searches',
     dependsOn: [],
@@ -115,8 +115,8 @@ const epicRows: Omit<Epic, 'taskId' | 'taskRef' | 'mergedAt'>[] = [
     projectId: 'p-corral',
     title: 'Saved searches',
     description: 'Save a board search and come back to it.',
-    reviewMode: 'epic',
-    branch: 'corral/epic-e-searches-saved-searches',
+    reviewMode: 'parent',
+    branch: 'corral/delivery-e-searches-saved-searches',
     prNumber: 212,
     prUrl: 'https://github.com/cormacrw/corral/pull/212',
     prHeadSha: '6f1c2ab94d',
@@ -137,7 +137,7 @@ const epicRows: Omit<Epic, 'taskId' | 'taskRef' | 'mergedAt'>[] = [
     projectId: 'p-corral',
     title: 'Design tasks',
     description: 'Versioned, sandboxed prototypes the human approves before the build is planned (D20).',
-    reviewMode: 'epic',
+    reviewMode: 'parent',
     branch: null,
     prNumber: null,
     prUrl: null,
@@ -196,30 +196,30 @@ const epicRows: Omit<Epic, 'taskId' | 'taskRef' | 'mergedAt'>[] = [
   {
     id: 'e-exports', projectId: 'p-corral', title: 'CSV exports',
     description: 'Export the board and run history as CSV.', dependsOn: [], blocks: [],
-    reviewMode: 'epic', branch: 'corral/epic-e-exports-csv-exports', prNumber: null, prUrl: null, prHeadSha: null, approvedHeadSha: null, approvedBaseSha: null, reviewState: null, sync: null, reviewModeLocked: false,
+    reviewMode: 'parent', branch: 'corral/delivery-e-exports-csv-exports', prNumber: null, prUrl: null, prHeadSha: null, approvedHeadSha: null, approvedBaseSha: null, reviewState: null, sync: null, reviewModeLocked: false,
     taskCount: 2, mergedCount: 0, createdAt: ago(60 * 5), updatedAt: ago(40)
   },
-  // One epic in each other epic PR review state (D27), its tasks all merged
+  // One delivery in each other delivery PR review state (D27), its tasks all merged
   // but for the fix still open under changes requested
-  epicInReview('e-alerts', 'Failure alerts', 'human_review', 214),
-  epicInReview('e-webhooks', 'Webhook retries', 'open', 215),
-  epicInReview('e-audit', 'Audit trail', 'in_review', 216),
-  epicInReview('e-themes', 'Project themes', 'changes_requested', 217),
-  epicInReview('e-digest', 'Weekly digest', 'ready_to_merge', 218),
-  epicInReview('e-tags', 'Task tags', 'merged', 219),
-  // Epic review in the Inbox: a later round, checks owed and a head that moved
-  epicInReview('e-history', 'Run history export', 'human_review', 223),
-  epicInReview('e-checklist', 'Release checklist', 'human_review', 224),
-  epicInReview('e-moved', 'Keyboard shortcuts', 'human_review', 225),
-  epicInReview('e-capped', 'Bulk task moves', 'human_review', 226),
-  // A developer on the epic, with no task (D29), and two that are stopped or waiting
-  { ...epicInReview('e-search', 'Saved searches', 'ready_to_merge', 220), sync: { state: 'fixing', fix: 'conflict', reason: 'The rebase onto main conflicts in apps/factory-svc/src/search.ts.', files: ['apps/factory-svc/src/search.ts'], developer: { agentId: 'a-dev', name: 'Victor', runId: 'run-fix-1', runNumber: 3901 }, attempts: 0 } },
-  { ...epicInReview('e-feeds', 'Activity feeds', 'ready_to_merge', 221), sync: { state: 'fixing', fix: 'ci', reason: 'CI failed on the task\'s PR. ci: failed', files: [], developer: null, attempts: 1 } },
-  { ...epicInReview('e-exportpdf', 'PDF exports', 'ready_to_merge', 222), sync: { state: 'failed', fix: 'ci', error: '3 fixes for CI failure have been published and it\'s still failing. The last: CI failed on the task\'s PR. ci: failed' } }
+  deliveryInReview('e-alerts', 'Failure alerts', 'human_review', 214),
+  deliveryInReview('e-webhooks', 'Webhook retries', 'open', 215),
+  deliveryInReview('e-audit', 'Audit trail', 'in_review', 216),
+  deliveryInReview('e-themes', 'Project themes', 'changes_requested', 217),
+  deliveryInReview('e-digest', 'Weekly digest', 'ready_to_merge', 218),
+  deliveryInReview('e-tags', 'Task tags', 'merged', 219),
+  // Delivery review in the Inbox: a later round, checks owed and a head that moved
+  deliveryInReview('e-history', 'Run history export', 'human_review', 223),
+  deliveryInReview('e-checklist', 'Release checklist', 'human_review', 224),
+  deliveryInReview('e-moved', 'Keyboard shortcuts', 'human_review', 225),
+  deliveryInReview('e-capped', 'Bulk task moves', 'human_review', 226),
+  // A developer on the delivery, with no task (D29), and two that are stopped or waiting
+  { ...deliveryInReview('e-search', 'Saved searches', 'ready_to_merge', 220), sync: { state: 'fixing', fix: 'conflict', reason: 'The rebase onto main conflicts in apps/factory-svc/src/search.ts.', files: ['apps/factory-svc/src/search.ts'], developer: { agentId: 'a-dev', name: 'Victor', runId: 'run-fix-1', runNumber: 3901 }, attempts: 0 } },
+  { ...deliveryInReview('e-feeds', 'Activity feeds', 'ready_to_merge', 221), sync: { state: 'fixing', fix: 'ci', reason: 'CI failed on the task\'s PR. ci: failed', files: [], developer: null, attempts: 1 } },
+  { ...deliveryInReview('e-exportpdf', 'PDF exports', 'ready_to_merge', 222), sync: { state: 'failed', fix: 'ci', error: '3 fixes for CI failure have been published and it\'s still failing. The last: CI failed on the task\'s PR. ci: failed' } }
 ]
-export const epics: Epic[] = epicRows.map(epic => ({ ...epic, taskId: null, taskRef: null, mergedAt: epic.reviewState === 'merged' ? epic.updatedAt : null }))
+export const deliveries: Delivery[] = deliveryRows.map(delivery => ({ ...delivery, taskId: null, taskRef: null, mergedAt: delivery.reviewState === 'merged' ? delivery.updatedAt : null }))
 
-export const epicFixes: Record<string, EpicFixRun[]> = {
+export const deliveryFixes: Record<string, DeliveryFixRun[]> = {
   'e-search': [
     { runId: 'run-fix-0', runNumber: 3890, fix: 'ci', developer: 'Victor', reason: 'CI failed on the task\'s PR. ci: failed', state: 'completed', outcome: 'pr_updated', summary: 'Fixed the flaky search fixture.', behaviourChanged: false, reReviewed: false, at: ago(90) },
     { runId: 'run-fix-00', runNumber: 3872, fix: 'review', developer: 'Victor', reason: 'The filter panel and API disagree on the field name.', state: 'completed', outcome: 'pr_updated', summary: 'Renamed the field in the panel.', behaviourChanged: true, reReviewed: true, at: ago(200) }
@@ -229,11 +229,11 @@ export const epicFixes: Record<string, EpicFixRun[]> = {
   ]
 }
 
-function epicInReview(id: string, title: string, reviewState: Epic['reviewState'], prNumber: number): Omit<Epic, 'taskId' | 'taskRef' | 'mergedAt'> {
+function deliveryInReview(id: string, title: string, reviewState: Delivery['reviewState'], prNumber: number): Omit<Delivery, 'taskId' | 'taskRef' | 'mergedAt'> {
   const fixing = reviewState === 'changes_requested'
   return {
     id, projectId: 'p-corral', title, description: `${title}, reviewed as one PR.`, dependsOn: [], blocks: [],
-    reviewMode: 'epic', branch: `corral/epic-${id}`, prNumber, prUrl: `https://github.com/cormacrw/corral/pull/${prNumber}`,
+    reviewMode: 'parent', branch: `corral/delivery-${id}`, prNumber, prUrl: `https://github.com/cormacrw/corral/pull/${prNumber}`,
     prHeadSha: `${prNumber}c2ab94d`, approvedHeadSha: null, approvedBaseSha: null, reviewState, sync: null, reviewModeLocked: true,
     taskCount: fixing ? 3 : 2, mergedCount: 2, createdAt: ago(60 * 24 * 2), updatedAt: ago(prNumber - 200)
   }
@@ -256,7 +256,7 @@ export function task(project: Project, number: number, fields: Partial<Task> & P
     priority: 'medium',
     type: 'task',
     kind: 'normal',
-    epicId: null,
+    parentId: null,
     parentTask: null,
     rollup: null,
     humanReview: project.humanReviewDefault,
@@ -267,7 +267,7 @@ export function task(project: Project, number: number, fields: Partial<Task> & P
     pr: null,
     acceptanceCriteria: [],
     dependsOn: [],
-    waitingOnEpics: [],
+    waitingOnDeliveries: [],
     lease: null,
     // Filled from the runs below: null until a run of the role claims it (D15)
     developer: null,
@@ -305,15 +305,15 @@ const commitOf = (sha: string) => ({ sha, url: `https://github.com/cormacrw/corr
 
 export const tasks: Task[] = [
   task(corral, 20, { title: 'Design the agent settings experience', type: 'design', status: 'in_progress', branch: 'design/COR-20', humanReview: true, lease: { agentId: 'a-design', runId: 'r-design', role: 'designer', expiresAt: ago(-10) }, acceptanceCriteria: criteria('Agent settings work on desktop and mobile') }),
-  task(corral, 41, { title: 'Navigation design', type: 'design', status: 'human_review', epicId: 'e-design', branch: 'design/COR-41', humanReview: true }),
-  task(corral, 40, { title: 'Approved navigation prototype', type: 'design', status: 'approved', epicId: 'e-design', branch: 'design/COR-40', humanReview: true }),
-  task(corral, 1, { title: 'Design task type and versions', status: 'merged', epicId: 'e-design', pr: { number: 60, url: 'https://github.com/cormacrw/corral/pull/60' }, mergedAt: ago(60 * 20), mergeCommitSha: 'da0ebe6' }),
-  task(corral, 2, { title: 'Serve design bundles sandboxed', status: 'merged', epicId: 'e-design', dependsOn: ['COR-1'], pr: { number: 62, url: 'https://github.com/cormacrw/corral/pull/62' }, mergedAt: ago(60 * 3), mergeCommitSha: 'e5e8457' }),
+  task(corral, 41, { title: 'Navigation design', type: 'design', status: 'human_review', parentId: 'e-design', branch: 'design/COR-41', humanReview: true }),
+  task(corral, 40, { title: 'Approved navigation prototype', type: 'design', status: 'approved', parentId: 'e-design', branch: 'design/COR-40', humanReview: true }),
+  task(corral, 1, { title: 'Design task type and versions', status: 'merged', parentId: 'e-design', pr: { number: 60, url: 'https://github.com/cormacrw/corral/pull/60' }, mergedAt: ago(60 * 20), mergeCommitSha: 'da0ebe6' }),
+  task(corral, 2, { title: 'Serve design bundles sandboxed', status: 'merged', parentId: 'e-design', dependsOn: ['COR-1'], pr: { number: 62, url: 'https://github.com/cormacrw/corral/pull/62' }, mergedAt: ago(60 * 3), mergeCommitSha: 'e5e8457' }),
   task(corral, 3, {
     title: 'Static prototype build with mock data',
     status: 'in_progress',
     priority: 'high',
-    epicId: 'e-design',
+    parentId: 'e-design',
     dependsOn: ['COR-2'],
     branch: 'corral/cor-3-static-prototype',
     pr: { number: 66, url: 'https://github.com/cormacrw/corral/pull/66' },
@@ -324,7 +324,7 @@ export const tasks: Task[] = [
     title: 'Design review screen',
     status: 'agent_review',
     type: 'design',
-    epicId: 'e-design',
+    parentId: 'e-design',
     branch: 'design/COR-4',
     pr: { number: 63, url: 'https://github.com/cormacrw/corral/pull/63' },
     lease: { agentId: 'a-rev', runId: 'r-2', role: 'reviewer', expiresAt: ago(-12) },
@@ -335,7 +335,7 @@ export const tasks: Task[] = [
     title: 'Approve a design version from the inbox',
     status: 'human_review',
     humanReview: true,
-    epicId: 'e-design',
+    parentId: 'e-design',
     branch: 'corral/cor-5-approve-design',
     pr: { number: 64, url: 'https://github.com/cormacrw/corral/pull/64' },
     reviewRounds: 1,
@@ -343,18 +343,18 @@ export const tasks: Task[] = [
     acceptanceCriteria: criteria('Approve marks the version approved', 'Earlier versions are superseded', 'The approval response identifies the version', 'Diagnostic artifacts are retained').map(c => ({ ...c, met: true }))
   }),
   // Pinned to v1 of the design after v2 was approved, so it's flagged (D20)
-  task(corral, 6, { title: 'Pin build tasks to a design', status: 'ready', epicId: 'e-design', dependsOn: ['COR-5'], design: { taskRef: 'COR-4', version: 1, screens: ['review', 'review-empty'], newerVersion: 2 } }),
-  task(corral, 7, { title: 'PM drafts tasks from an approved design', status: 'ready_to_merge', epicId: 'e-design', pr: { number: 65, url: 'https://github.com/cormacrw/corral/pull/65' } }),
-  task(corral, 8, { title: 'Push notifications for Needs you', status: 'blocked', epicId: 'e-mobile', statusReason: 'Which push service should the server use: Web Push with VAPID keys, or ntfy?' }),
-  task(corral, 9, { title: 'Offline board', status: 'failed', type: 'bug', priority: 'urgent', epicId: 'e-mobile', failedRuns: 3, statusReason: 'The runner lost its worktree three times in a row.' }),
+  task(corral, 6, { title: 'Pin build tasks to a design', status: 'ready', parentId: 'e-design', dependsOn: ['COR-5'], design: { taskRef: 'COR-4', version: 1, screens: ['review', 'review-empty'], newerVersion: 2 } }),
+  task(corral, 7, { title: 'PM drafts tasks from an approved design', status: 'ready_to_merge', parentId: 'e-design', pr: { number: 65, url: 'https://github.com/cormacrw/corral/pull/65' } }),
+  task(corral, 8, { title: 'Push notifications for Needs you', status: 'blocked', parentId: 'e-mobile', statusReason: 'Which push service should the server use: Web Push with VAPID keys, or ntfy?' }),
+  task(corral, 9, { title: 'Offline board', status: 'failed', type: 'bug', priority: 'urgent', parentId: 'e-mobile', failedRuns: 3, statusReason: 'The runner lost its worktree three times in a row.' }),
   task(corral, 42, { title: 'Reuse the failed run\'s worktree on Retry', status: 'blocked', statusReason: 'Should Retry reuse the failed run\'s worktree, or start from a fresh checkout?' }),
-  task(corral, 10, { title: 'Install sheet on iOS', status: 'merged', epicId: 'e-mobile', mergedAt: ago(60 * 30) }),
+  task(corral, 10, { title: 'Install sheet on iOS', status: 'merged', parentId: 'e-mobile', mergedAt: ago(60 * 30) }),
   task(corral, 11, { title: 'Dark mode for the subtask graph', status: 'backlog', priority: 'low' }),
   task(corral, 12, { title: 'Spike: Codex reasoning effort', status: 'backlog', type: 'spike' }),
   // Drafts from the proposed plans in planSessions s-1 and s-3
-  task(corral, 13, { title: 'Design review screen', status: 'draft', type: 'design', priority: 'high', epicId: 'e-design', draftSession: { id: 's-1', title: 'Design tasks' } }),
-  task(corral, 14, { title: 'Approve a design version', status: 'draft', priority: 'urgent', epicId: 'e-design', dependsOn: ['COR-13'], draftSession: { id: 's-1', title: 'Design tasks' } }),
-  task(corral, 15, { title: 'Pin a design version to a task', status: 'draft', priority: 'low', epicId: 'e-design', dependsOn: ['COR-14'], draftSession: { id: 's-1', title: 'Design tasks' } }),
+  task(corral, 13, { title: 'Design review screen', status: 'draft', type: 'design', priority: 'high', parentId: 'e-design', draftSession: { id: 's-1', title: 'Design tasks' } }),
+  task(corral, 14, { title: 'Approve a design version', status: 'draft', priority: 'urgent', parentId: 'e-design', dependsOn: ['COR-13'], draftSession: { id: 's-1', title: 'Design tasks' } }),
+  task(corral, 15, { title: 'Pin a design version to a task', status: 'draft', priority: 'low', parentId: 'e-design', dependsOn: ['COR-14'], draftSession: { id: 's-1', title: 'Design tasks' } }),
   task(corral, 16, { title: 'Cards jump when a run starts', status: 'draft', type: 'bug', draftSession: { id: 's-3', title: 'Board polish' } }),
   task(corral, 17, { title: 'Spike: virtualise long columns', status: 'draft', type: 'spike', priority: 'low', draftSession: { id: 's-3', title: 'Board polish' } }),
   // Stopped by a human, one in each state a run can be stopped in
@@ -367,48 +367,48 @@ export const tasks: Task[] = [
     acceptanceCriteria: criteria('Undelivered webhooks are sent again after a restart')
   }),
   task(corral, 19, { title: 'Keep the run log open across reloads', status: 'in_progress', paused: true, branch: 'corral/cor-19-run-log' }),
-  ...epicTasks('e-searches', 36, ['Save a board search', 'List saved searches', 'Share a saved search']),
-  task(corral, 21, { title: 'Export the board as CSV', status: 'ready', epicId: 'e-exports' }),
-  task(corral, 22, { title: 'Export run history as CSV', status: 'ready', epicId: 'e-exports', dependsOn: ['COR-21'] }),
-  ...epicTasks('e-alerts', 23, ['Alert when a run fails', 'Alert when a runner disconnects']).map((t, i) => ({
+  ...deliveryTasks('e-searches', 36, ['Save a board search', 'List saved searches', 'Share a saved search']),
+  task(corral, 21, { title: 'Export the board as CSV', status: 'ready', parentId: 'e-exports' }),
+  task(corral, 22, { title: 'Export run history as CSV', status: 'ready', parentId: 'e-exports', dependsOn: ['COR-21'] }),
+  ...deliveryTasks('e-alerts', 23, ['Alert when a run fails', 'Alert when a runner disconnects']).map((t, i) => ({
     ...t,
     pr: null,
     humanReview: i === 0,
     acceptanceCriteria: i === 0
       ? [{ id: 'c-alert-sent', position: 0, text: 'A failed run sends one alert', checkedByHuman: false, met: true }]
       : [{ id: 'c-alert-phone', position: 0, text: 'The alert arrives on a real phone', checkedByHuman: true, met: null }],
-    submission: { sequence: 1, targetBranch: 'corral/epic-e-alerts-failure-alerts', submitted: commitOf('8f3a1c2d9e01'), approved: commitOf('8f3a1c2d9e01'), integrated: commitOf(i === 0 ? '41bd07e6c2aa' : '7ce2951fb03d'), integratedAt: ago(90) }
+    submission: { sequence: 1, targetBranch: 'corral/delivery-e-alerts-failure-alerts', submitted: commitOf('8f3a1c2d9e01'), approved: commitOf('8f3a1c2d9e01'), integrated: commitOf(i === 0 ? '41bd07e6c2aa' : '7ce2951fb03d'), integratedAt: ago(90) }
   })),
-  ...epicTasks('e-webhooks', 25, ['Queue failed webhooks', 'Back off between retries']),
-  ...epicTasks('e-audit', 27, ['Record every status change', 'Show the trail on a task']),
-  ...epicTasks('e-themes', 29, ['Pick a project colour', 'Theme the board header']),
-  ...epicTasks('e-search', 330, ['Save a search', 'List saved searches']),
-  ...epicTasks('e-feeds', 332, ['Record activity', 'Show the feed']),
-  ...epicTasks('e-exportpdf', 334, ['Render a PDF', 'Offer the download']),
-  task(corral, 31, { title: 'Fix: theme contrast on the board header', status: 'in_progress', epicId: 'e-themes' }),
-  ...epicTasks('e-digest', 32, ['Collect the week\'s merges', 'Send the digest']),
-  ...epicTasks('e-tags', 34, ['Add tags to tasks', 'Filter the Board by tag'], 60),
-  ...epicTasks('e-history', 340, ['Export runs as CSV', 'Link the export from a task']),
-  { ...task(corral, 342, { title: 'Fix integration: name the export after the project', status: 'merged', epicId: 'e-history', mergedAt: ago(60) }), kind: 'fix' },
-  ...epicTasks('e-checklist', 343, ['Add the release checklist', 'Block a release on it']).map((t, i) => ({
+  ...deliveryTasks('e-webhooks', 25, ['Queue failed webhooks', 'Back off between retries']),
+  ...deliveryTasks('e-audit', 27, ['Record every status change', 'Show the trail on a task']),
+  ...deliveryTasks('e-themes', 29, ['Pick a project colour', 'Theme the board header']),
+  ...deliveryTasks('e-search', 330, ['Save a search', 'List saved searches']),
+  ...deliveryTasks('e-feeds', 332, ['Record activity', 'Show the feed']),
+  ...deliveryTasks('e-exportpdf', 334, ['Render a PDF', 'Offer the download']),
+  task(corral, 31, { title: 'Fix: theme contrast on the board header', status: 'in_progress', parentId: 'e-themes' }),
+  ...deliveryTasks('e-digest', 32, ['Collect the week\'s merges', 'Send the digest']),
+  ...deliveryTasks('e-tags', 34, ['Add tags to tasks', 'Filter the Board by tag'], 60),
+  ...deliveryTasks('e-history', 340, ['Export runs as CSV', 'Link the export from a task']),
+  { ...task(corral, 342, { title: 'Fix integration: name the export after the project', status: 'merged', parentId: 'e-history', mergedAt: ago(60) }), kind: 'fix' },
+  ...deliveryTasks('e-checklist', 343, ['Add the release checklist', 'Block a release on it']).map((t, i) => ({
     ...t,
     pr: null,
     humanReview: i === 0,
-    submission: { sequence: 1, targetBranch: 'corral/epic-e-checklist', submitted: commitOf('7c1d2e3f4a50'), approved: commitOf('7c1d2e3f4a50'), integrated: commitOf('9e8d7c6b5a40'), integratedAt: ago(90) },
+    submission: { sequence: 1, targetBranch: 'corral/delivery-e-checklist', submitted: commitOf('7c1d2e3f4a50'), approved: commitOf('7c1d2e3f4a50'), integrated: commitOf('9e8d7c6b5a40'), integratedAt: ago(90) },
     acceptanceCriteria: i === 1 ? [{ id: 'crit-checklist', position: 0, text: 'A release on a real phone stops at the checklist', checkedByHuman: true, met: null }] : t.acceptanceCriteria
   })),
-  ...epicTasks('e-moved', 345, ['Add a shortcut sheet']),
-  ...epicTasks('e-capped', 346, ['Move tasks in bulk']),
+  ...deliveryTasks('e-moved', 345, ['Add a shortcut sheet']),
+  ...deliveryTasks('e-capped', 346, ['Move tasks in bulk']),
   task(corral, 39, {
     title: 'Spike: resilient SSE reconnects', type: 'spike', status: 'human_review',
     headSha: 'findings-spike-39',
     acceptanceCriteria: criteria('Recommend a reconnect strategy').map(c => ({ ...c, met: true }))
   }),
-  task(site, 1, { title: 'New landing page hero', status: 'ready', type: 'design', epicId: 'e-site' }),
-  task(site, 2, { title: 'Fix broken pricing link', status: 'merged', type: 'bug', epicId: 'e-shipped', mergedAt: ago(60 * 24 * 10) }),
+  task(site, 1, { title: 'New landing page hero', status: 'ready', type: 'design', parentId: 'e-site' }),
+  task(site, 2, { title: 'Fix broken pricing link', status: 'merged', type: 'bug', parentId: 'e-shipped', mergedAt: ago(60 * 24 * 10) }),
   task(site, 3, {
     title: 'Footer links open in the same tab',
-    epicId: 'e-site',
+    parentId: 'e-site',
     status: 'in_progress',
     type: 'bug',
     branch: 'corral/web-3-footer-links',
@@ -419,38 +419,38 @@ export const tasks: Task[] = [
 
 // A parent's row for its delivery record (D31), as the migration and plans
 // make one. Numbers run on from the project's own.
-function parentRow(project: Project, epic: Epic, from?: Task): Task {
+function parentRow(project: Project, delivery: Delivery, from?: Task): Task {
   project.nextTaskNumber = Math.max(project.nextTaskNumber, ...tasks.filter(t => t.projectId === project.id).map(t => t.number + 1))
-  const row = from ?? task(project, project.nextTaskNumber++, { title: epic.title, status: 'parent', statusReason: null, draftSession: null, description: doc(epic.description) })
-  const subs = tasks.filter(t => t.epicId === epic.id)
+  const row = from ?? task(project, project.nextTaskNumber++, { title: delivery.title, status: 'parent', statusReason: null, draftSession: null, description: doc(delivery.description) })
+  const subs = tasks.filter(t => t.parentId === delivery.id)
   const counted = subs.filter(t => isOnBoard(t.status))
-  const counts = { ...epic, ...deliveryCounts(subs) }
+  const counts = { ...delivery, ...deliveryCounts(subs) }
   Object.assign(row, {
-    status: 'parent', pr: epic.prNumber ? { number: epic.prNumber, url: epic.prUrl! } : null,
-    rollup: { epicId: epic.id, stage: parentStage(counts, counted), reviewMode: epic.reviewMode, done: subs.filter(isTaskDone).length, total: subs.length, planned: counted.length > 0, drafting: false }
+    status: 'parent', pr: delivery.prNumber ? { number: delivery.prNumber, url: delivery.prUrl! } : null,
+    rollup: { parentId: delivery.id, stage: parentStage(counts, counted), reviewMode: delivery.reviewMode, done: subs.filter(isTaskDone).length, total: subs.length, planned: counted.length > 0, drafting: false }
   })
-  epic.taskId = row.id
-  epic.taskRef = row.ref
+  delivery.taskId = row.id
+  delivery.taskRef = row.ref
   for (const sub of subs) sub.parentTask = { id: row.id, ref: row.ref, title: row.title }
   return row
 }
 
 // Makes a parent of a task, as adding its first sub-task does
-export function addParent(project: Project, from: Task): Epic {
-  const epic: Epic = { ...epicRows[0]!, id: `e-${from.ref.toLowerCase()}`, projectId: project.id, title: from.title, description: '', reviewMode: project.epicReviewModeDefault, branch: null, prNumber: null, prUrl: null, prHeadSha: null, reviewState: null, sync: null, reviewModeLocked: false, taskCount: 0, mergedCount: 0, dependsOn: [], blocks: [], taskId: null, taskRef: null, mergedAt: null }
-  epics.push(epic)
-  parentRow(project, epic, from)
-  return epic
+export function addParent(project: Project, from: Task): Delivery {
+  const delivery: Delivery = { ...deliveryRows[0]!, id: `e-${from.ref.toLowerCase()}`, projectId: project.id, title: from.title, description: '', reviewMode: project.defaultReviewMode, branch: null, prNumber: null, prUrl: null, prHeadSha: null, reviewState: null, sync: null, reviewModeLocked: false, taskCount: 0, mergedCount: 0, dependsOn: [], blocks: [], taskId: null, taskRef: null, mergedAt: null }
+  deliveries.push(delivery)
+  parentRow(project, delivery, from)
+  return delivery
 }
 
-for (const epic of epics) {
-  if (tasks.filter(t => t.epicId === epic.id).length < 2) continue
-  tasks.push(parentRow(projects.find(p => p.id === epic.projectId)!, epic))
+for (const delivery of deliveries) {
+  if (tasks.filter(t => t.parentId === delivery.id).length < 2) continue
+  tasks.push(parentRow(projects.find(p => p.id === delivery.projectId)!, delivery))
 }
 
-function epicTasks(epicId: string, first: number, titles: string[], mergedMinutesAgo = 60 * 24 * 5): Task[] {
+function deliveryTasks(parentId: string, first: number, titles: string[], mergedMinutesAgo = 60 * 24 * 5): Task[] {
   return titles.map((title, i) => task(corral, first + i, {
-    title, status: 'merged', epicId, pr: { number: first + 100 + i, url: `https://github.com/cormacrw/corral/pull/${first + 100 + i}` },
+    title, status: 'merged', parentId, pr: { number: first + 100 + i, url: `https://github.com/cormacrw/corral/pull/${first + 100 + i}` },
     mergedAt: ago(mergedMinutesAgo), mergeCommitSha: `${first + i}e8457`
   }))
 }
@@ -460,31 +460,31 @@ const at = (ref: string): Task => tasks.find(t => t.ref === ref)!
 export const runs: Run[] = [
   {
     runnerId: 'runner-1', runnerName: 'home-server', id: 'r-design', number: 140, agentId: 'a-design', agentName: 'Iris', agentRuntime: DEFAULT_AGENT_RUNTIME, role: 'designer', projectId: 'p-corral',
-    planSessionId: null, taskId: at('COR-20').id, taskRef: 'COR-20', taskTitle: at('COR-20').title, epicId: null, epicTitle: null, state: 'running', outcome: null, summary: null,
+    planSessionId: null, taskId: at('COR-20').id, taskRef: 'COR-20', taskTitle: at('COR-20').title, parentId: null, deliveryTitle: null, state: 'running', outcome: null, summary: null,
     error: null, headSha: null, inputTokens: 12000, cacheReadTokens: 80000, outputTokens: 3000, rateLimitResetAt: null,
     queuedAt: ago(12), startedAt: ago(11), endedAt: null, timings: null
   },
   {
     runnerId: 'runner-1', runnerName: 'home-server', id: 'r-design-done', number: 139, agentId: 'a-design', agentName: 'Iris', agentRuntime: DEFAULT_AGENT_RUNTIME, role: 'designer', projectId: 'p-corral',
-    planSessionId: null, taskId: at('COR-4').id, taskRef: 'COR-4', taskTitle: at('COR-4').title, epicId: null, epicTitle: null, state: 'completed', outcome: 'design_submitted', summary: 'Submitted the review screen prototype.',
+    planSessionId: null, taskId: at('COR-4').id, taskRef: 'COR-4', taskTitle: at('COR-4').title, parentId: null, deliveryTitle: null, state: 'completed', outcome: 'design_submitted', summary: 'Submitted the review screen prototype.',
     error: null, headSha: 'design-review-v1', inputTokens: 8000, cacheReadTokens: 60000, outputTokens: 2000, rateLimitResetAt: null,
     queuedAt: ago(120), startedAt: ago(119), endedAt: ago(100), timings: null
   },
   {
     runnerId: 'runner-1', runnerName: 'home-server', id: 'r-1', number: 128, agentId: 'a-dev2', agentName: 'Dana', agentRuntime: DEFAULT_AGENT_RUNTIME, role: 'developer', projectId: 'p-corral',
-    planSessionId: null, taskId: at('COR-3').id, taskRef: 'COR-3', taskTitle: at('COR-3').title, epicId: null, epicTitle: null, state: 'running', outcome: null, summary: null,
+    planSessionId: null, taskId: at('COR-3').id, taskRef: 'COR-3', taskTitle: at('COR-3').title, parentId: null, deliveryTitle: null, state: 'running', outcome: null, summary: null,
     error: null, headSha: null, inputTokens: 18_200, cacheReadTokens: 240_000, outputTokens: 6_100, rateLimitResetAt: null,
     queuedAt: ago(25), startedAt: ago(24), endedAt: null, timings: null
   },
   {
     runnerId: 'runner-1', runnerName: 'home-server', id: 'r-2', number: 129, agentId: 'a-rev', agentName: 'Rita', agentRuntime: DEFAULT_AGENT_RUNTIME, role: 'reviewer', projectId: 'p-corral',
-    planSessionId: null, taskId: at('COR-4').id, taskRef: 'COR-4', taskTitle: at('COR-4').title, epicId: null, epicTitle: null, state: 'running', outcome: null, summary: null,
+    planSessionId: null, taskId: at('COR-4').id, taskRef: 'COR-4', taskTitle: at('COR-4').title, parentId: null, deliveryTitle: null, state: 'running', outcome: null, summary: null,
     error: null, headSha: '9e71e28', inputTokens: 9_000, cacheWriteTokens: 12_000, sessionStart: 'resumed_warm', cacheReadTokens: 80_000, outputTokens: 1_200, rateLimitResetAt: null,
     queuedAt: ago(8), startedAt: ago(7), endedAt: null, timings: null
   },
   {
     runnerId: 'runner-1', runnerName: 'home-server', id: 'r-3', number: 127, agentId: 'a-dev', agentName: 'Victor', agentRuntime: DEFAULT_AGENT_RUNTIME, role: 'developer', projectId: 'p-corral',
-    planSessionId: null, taskId: at('COR-5').id, taskRef: 'COR-5', taskTitle: at('COR-5').title, epicId: null, epicTitle: null, state: 'completed', outcome: 'pr_opened',
+    planSessionId: null, taskId: at('COR-5').id, taskRef: 'COR-5', taskTitle: at('COR-5').title, parentId: null, deliveryTitle: null, state: 'completed', outcome: 'pr_opened',
     summary: 'Approving a version marks it approved and supersedes earlier ones.', error: null, headSha: '5b030d7',
     inputTokens: 30_000, cacheReadTokens: 400_000, outputTokens: 9_800, rateLimitResetAt: null,
     queuedAt: ago(140), startedAt: ago(139), endedAt: ago(95),
@@ -506,7 +506,7 @@ export const runs: Run[] = [
   },
   {
     runnerId: 'runner-2', runnerName: 'macbook', id: 'r-5', number: 126, agentId: 'a-rev', agentName: 'Rita', agentRuntime: DEFAULT_AGENT_RUNTIME, role: 'reviewer', projectId: 'p-corral',
-    planSessionId: null, taskId: at('COR-5').id, taskRef: 'COR-5', taskTitle: at('COR-5').title, epicId: null, epicTitle: null, state: 'completed', outcome: 'approved',
+    planSessionId: null, taskId: at('COR-5').id, taskRef: 'COR-5', taskTitle: at('COR-5').title, parentId: null, deliveryTitle: null, state: 'completed', outcome: 'approved',
     summary: 'Every criterion is met.', error: null, headSha: '5b030d7',
     inputTokens: 12_000, cacheReadTokens: 90_000, outputTokens: 2_000, rateLimitResetAt: null,
     queuedAt: ago(90), startedAt: ago(89), endedAt: ago(80), timings: null
@@ -519,7 +519,7 @@ export const runs: Run[] = [
     [124, 'failed', 'The agent was killed by SIGTERM, which came from outside Corral. Last transcript activity: 2026-10-30T11:02:55.000Z', 280]
   ] as const).map(([number, state, error, endedAgo]): Run => ({
     runnerId: null, runnerName: null, id: `r-cut-${number}`, number, agentId: 'a-dev2', agentName: 'Dana', agentRuntime: DEFAULT_AGENT_RUNTIME, role: 'developer', projectId: 'p-corral',
-    planSessionId: null, taskId: at('COR-3').id, taskRef: 'COR-3', taskTitle: at('COR-3').title, epicId: null, epicTitle: null, state, outcome: state === 'failed' ? 'failed' : null, summary: null,
+    planSessionId: null, taskId: at('COR-3').id, taskRef: 'COR-3', taskTitle: at('COR-3').title, parentId: null, deliveryTitle: null, state, outcome: state === 'failed' ? 'failed' : null, summary: null,
     error, headSha: null, inputTokens: 4_000, cacheReadTokens: 22_000, outputTokens: 900, rateLimitResetAt: null,
     queuedAt: ago(endedAgo + 22), startedAt: ago(endedAgo + 21), endedAt: ago(endedAgo), timings: null
   })),
@@ -529,35 +529,35 @@ export const runs: Run[] = [
     [120, 'interrupted', null, 'Stopped by a human', 500]
   ] as const).map(([number, state, summary, error, endedAgo]): Run => ({
     runnerId: 'runner-1', runnerName: 'home-server', id: `r-pm-${number}`, number, agentId: 'a-pm', agentName: 'Pam', agentRuntime: DEFAULT_AGENT_RUNTIME, role: 'pm', projectId: 'p-corral',
-    planSessionId: null, taskId: null, taskRef: null, taskTitle: null, epicId: null, epicTitle: null, state, outcome: null, summary,
+    planSessionId: null, taskId: null, taskRef: null, taskTitle: null, parentId: null, deliveryTitle: null, state, outcome: null, summary,
     error, headSha: null, inputTokens: 2_000, cacheReadTokens: 12_000, outputTokens: 400, rateLimitResetAt: null,
     queuedAt: ago(endedAgo + 3), startedAt: ago(endedAgo + 2), endedAt: ago(endedAgo), timings: null
   })),
   // A live Codex run, which can't take messages mid-run
   {
     runnerId: 'runner-1', runnerName: 'home-server', id: 'r-4', number: 130, agentId: 'a-dev', agentName: 'Victor', agentRuntime: DEFAULT_AGENT_RUNTIME, role: 'developer', projectId: 'p-site',
-    planSessionId: null, taskId: at('WEB-3').id, taskRef: 'WEB-3', taskTitle: at('WEB-3').title, epicId: null, epicTitle: null, state: 'running', outcome: null, summary: null,
+    planSessionId: null, taskId: at('WEB-3').id, taskRef: 'WEB-3', taskTitle: at('WEB-3').title, parentId: null, deliveryTitle: null, state: 'running', outcome: null, summary: null,
     error: null, headSha: null, inputTokens: 4_000, cacheReadTokens: 22_000, outputTokens: 900, rateLimitResetAt: null,
     queuedAt: ago(5), startedAt: ago(4), endedAt: null, timings: null
   },
-  // An epic's integration review has no task, live and finished
+  // A delivery's integration review has no task, live and finished
   {
-    runnerId: 'runner-1', runnerName: 'home-server', id: 'r-epic', number: 131, agentId: 'a-rev', agentName: 'Rita', agentRuntime: DEFAULT_AGENT_RUNTIME, role: 'reviewer', projectId: 'p-corral',
-    planSessionId: null, taskId: null, taskRef: null, taskTitle: null, epicId: 'e-searches', epicTitle: 'Saved searches', state: 'running', outcome: null, summary: null,
+    runnerId: 'runner-1', runnerName: 'home-server', id: 'r-delivery', number: 131, agentId: 'a-rev', agentName: 'Rita', agentRuntime: DEFAULT_AGENT_RUNTIME, role: 'reviewer', projectId: 'p-corral',
+    planSessionId: null, taskId: null, taskRef: null, taskTitle: null, parentId: 'e-searches', deliveryTitle: 'Saved searches', state: 'running', outcome: null, summary: null,
     error: null, headSha: '6f1c2ab94d', inputTokens: 7_000, cacheReadTokens: 50_000, outputTokens: 1_000, rateLimitResetAt: null,
     queuedAt: ago(3), startedAt: ago(2), endedAt: null, timings: null
   },
   {
-    runnerId: 'runner-1', runnerName: 'home-server', id: 'r-epic-done', number: 125, agentId: 'a-rev', agentName: 'Rita', agentRuntime: DEFAULT_AGENT_RUNTIME, role: 'reviewer', projectId: 'p-corral',
-    planSessionId: null, taskId: null, taskRef: null, taskTitle: null, epicId: 'e-searches', epicTitle: 'Saved searches', state: 'completed', outcome: 'changes_requested',
+    runnerId: 'runner-1', runnerName: 'home-server', id: 'r-delivery-done', number: 125, agentId: 'a-rev', agentName: 'Rita', agentRuntime: DEFAULT_AGENT_RUNTIME, role: 'reviewer', projectId: 'p-corral',
+    planSessionId: null, taskId: null, taskRef: null, taskTitle: null, parentId: 'e-searches', deliveryTitle: 'Saved searches', state: 'completed', outcome: 'changes_requested',
     summary: 'The UI sends the wrong search field.', error: null, headSha: '4d2be81',
     inputTokens: 11_000, cacheReadTokens: 70_000, outputTokens: 1_800, rateLimitResetAt: null,
     queuedAt: ago(200), startedAt: ago(199), endedAt: ago(190), timings: null
   },
-  // A PM turn belongs to a Plan session, not a task or an epic
+  // A PM turn belongs to a Plan session, not a task or a delivery
   {
     runnerId: 'runner-1', runnerName: 'home-server', id: 'r-pm', number: 120, agentId: 'a-pm', agentName: 'Pam', agentRuntime: DEFAULT_AGENT_RUNTIME, role: 'pm', projectId: 'p-corral',
-    planSessionId: null, taskId: null, taskRef: null, taskTitle: null, epicId: null, epicTitle: null, state: 'completed', outcome: null, summary: null,
+    planSessionId: null, taskId: null, taskRef: null, taskTitle: null, parentId: null, deliveryTitle: null, state: 'completed', outcome: null, summary: null,
     error: null, headSha: null, inputTokens: 2_000, cacheReadTokens: 10_000, outputTokens: 400, rateLimitResetAt: null,
     queuedAt: ago(300), startedAt: ago(299), endedAt: ago(297), timings: null
   }
@@ -673,7 +673,7 @@ export const evidence: Record<string, Evidence[]> = {
   ]
 }
 
-// A long file name and link, to keep the Inbox's epic review honest at phone width
+// A long file name and link, to keep the Inbox's delivery review honest at phone width
 const alertTask = at('COR-23')
 evidence[alertTask.id] = [
   fileEvidence('ev-alert-log', null, 'log', 'failed-run-alert-delivered-to-every-open-browser-session.log', 'text/plain', logUrl),
@@ -731,8 +731,8 @@ function prDetail(ref: string, body: string, fields: Partial<PullRequestDetail> 
   const t = at(ref)
   return {
     ...t.pr!, title: t.title, body, headBranch: t.branch ?? `corral/${t.ref.toLowerCase()}`, headSha: 'a1b2c3d',
-    // In an `epic` epic, a task PR's base is the epic branch (D27)
-    baseBranch: epics.find(e => e.id === t.epicId)?.branch ?? 'main',
+    // In an `delivery` delivery, a task PR's base is the delivery branch (D27)
+    baseBranch: deliveries.find(e => e.id === t.parentId)?.branch ?? 'main',
     files: approveFiles, totalFiles: approveFiles.length, truncated: false, ...fields
   }
 }
@@ -742,8 +742,8 @@ export const pullRequestDetails: PullRequestDetail[] = [
   prDetail('COR-7', '## What\n\nThe PM drafts tasks from an approved design.', { totalFiles: 34, truncated: true })
 ]
 
-// What the real epic review reads live from GitHub and the audit log
-const epicReviewExtras: Record<string, Partial<EpicReview>> = {
+// What the real delivery review reads live from GitHub and the audit log
+const deliveryReviewExtras: Record<string, Partial<DeliveryReview>> = {
   'e-history': {
     rounds: [
       {
@@ -757,7 +757,7 @@ const epicReviewExtras: Record<string, Partial<EpicReview>> = {
       }
     ],
     lastFeedback: {
-      text: 'Name the file after the project, not the epic.', at: ago(60 * 3), headSha: 'b2c3d4e5f6',
+      text: 'Name the file after the project, not the delivery.', at: ago(60 * 3), headSha: 'b2c3d4e5f6',
       fixTasks: [{ id: 't-cor-342', ref: 'COR-342', title: 'Fix integration: name the export after the project' }],
       files: approveFiles, totalFiles: approveFiles.length, truncated: false,
       diffUrl: 'https://github.com/cormacrw/corral/compare/b2c3d4e5f6...223c2ab94d'
@@ -787,12 +787,12 @@ const epicReviewExtras: Record<string, Partial<EpicReview>> = {
   }
 }
 
-// Same shape as the server's: one row per board task. Null for an unknown epic.
-export function epicReview(id: string): EpicReview | null {
-  const epic = epics.find(e => e.id === id)
-  if (!epic) return null
-  const board = tasks.filter(t => t.epicId === id && isOnBoard(t.status))
-  const rows = board.map((t): EpicReviewTaskRow => {
+// Same shape as the server's: one row per board task. Null for an unknown delivery.
+export function deliveryReview(id: string): DeliveryReview | null {
+  const delivery = deliveries.find(e => e.id === id)
+  if (!delivery) return null
+  const board = tasks.filter(t => t.parentId === id && isOnBoard(t.status))
+  const rows = board.map((t): DeliveryReviewTaskRow => {
     const human = t.humanReview && t.submission === null && t.status === 'merged'
     return {
       id: t.id, ref: t.ref, title: t.title, kind: t.kind, merged: t.status === 'merged',
@@ -807,13 +807,13 @@ export function epicReview(id: string): EpicReview | null {
     }
   })
   return {
-    epicId: id, title: epic.title, goal: epic.description, reviewMode: epic.reviewMode, state: epic.reviewState,
-    targetBranch: 'main', headSha: id === 'e-moved' && epic.reviewState === 'human_review' ? 'stale-head' : epic.prHeadSha,
-    pr: epic.prNumber === null ? null : { number: epic.prNumber, url: epic.prUrl!, title: epic.title, body: `## What\n\n${epic.description}`, baseBranch: 'main', headBranch: epic.branch!, headSha: 'e7c2a91', files: approveFiles, totalFiles: approveFiles.length, truncated: false },
+    parentId: id, title: delivery.title, goal: delivery.description, reviewMode: delivery.reviewMode, state: delivery.reviewState,
+    targetBranch: 'main', headSha: id === 'e-moved' && delivery.reviewState === 'human_review' ? 'stale-head' : delivery.prHeadSha,
+    pr: delivery.prNumber === null ? null : { number: delivery.prNumber, url: delivery.prUrl!, title: delivery.title, body: `## What\n\n${delivery.description}`, baseBranch: 'main', headBranch: delivery.branch!, headSha: 'e7c2a91', files: approveFiles, totalFiles: approveFiles.length, truncated: false },
     gateChecks: [{ name: 'lint', conclusion: 'success', url: null }, { name: 'test', conclusion: 'success', url: null }],
     targetMovedBy: 0, rounds: [], tasks: rows, seenByHuman: rows.filter(r => r.reviewedBy === 'human').length,
     lastFeedback: null, conflictPending: false,
-    mergeCommitSha: null, ...epicReviewExtras[id]
+    mergeCommitSha: null, ...deliveryReviewExtras[id]
   }
 }
 
@@ -844,35 +844,35 @@ export const pullRequests: PullRequestStatus[] = [
 export const plans: Record<string, Plan[]> = {
   's-1': [
     {
-      id: 'plan-1', sessionId: 's-1', projectId: 'p-corral', epicId: null, version: 1, title: 'Design tasks',
+      id: 'plan-1', sessionId: 's-1', projectId: 'p-corral', parentId: null, version: 1, title: 'Design tasks',
       summary: 'A design task type whose deliverable is an approved, versioned prototype.', status: 'proposed', approvedAt: null,
-      epics: [{ key: 'E1', id: 'e-design', title: 'Design tasks', reviewMode: 'epic' }],
+      deliveries: [{ key: 'E1', id: 'e-design', title: 'Design tasks', reviewMode: 'parent' }],
       tasks: [
-        { key: 'T1', change: 'added', revises: false, taskId: 't-cor-13', epicId: 'e-design', ref: 'COR-13', title: 'Design review screen', description: '', implementationPlan: '', status: 'draft', priority: 'high', humanReview: true, dependsOn: [] },
-        { key: 'T2', change: 'added', revises: false, taskId: 't-cor-14', epicId: 'e-design', ref: 'COR-14', title: 'Approve a design version', description: '', implementationPlan: '', status: 'draft', priority: 'urgent', humanReview: false, dependsOn: ['T1'] },
-        { key: 'T3', change: 'added', revises: false, taskId: 't-cor-15', epicId: 'e-design', ref: 'COR-15', title: 'Pin a design version to a task', description: '', implementationPlan: '', status: 'draft', priority: 'low', humanReview: false, dependsOn: ['T2'] }
+        { key: 'T1', change: 'added', revises: false, taskId: 't-cor-13', parentId: 'e-design', ref: 'COR-13', title: 'Design review screen', description: '', implementationPlan: '', status: 'draft', priority: 'high', humanReview: true, dependsOn: [] },
+        { key: 'T2', change: 'added', revises: false, taskId: 't-cor-14', parentId: 'e-design', ref: 'COR-14', title: 'Approve a design version', description: '', implementationPlan: '', status: 'draft', priority: 'urgent', humanReview: false, dependsOn: ['T1'] },
+        { key: 'T3', change: 'added', revises: false, taskId: 't-cor-15', parentId: 'e-design', ref: 'COR-15', title: 'Pin a design version to a task', description: '', implementationPlan: '', status: 'draft', priority: 'low', humanReview: false, dependsOn: ['T2'] }
       ],
       createdAt: ago(60 * 25)
     }
   ],
   's-3': [
     {
-      id: 'plan-3', sessionId: 's-3', projectId: 'p-corral', epicId: null, version: 1, title: 'Board polish',
+      id: 'plan-3', sessionId: 's-3', projectId: 'p-corral', parentId: null, version: 1, title: 'Board polish',
       summary: 'Steadier cards while runs start, and a look at long columns.', status: 'proposed', approvedAt: null,
-      epics: [],
+      deliveries: [],
       tasks: [
-        { key: 'T1', change: 'added', revises: false, taskId: 't-cor-16', epicId: null, ref: 'COR-16', title: 'Cards jump when a run starts', description: '', implementationPlan: '', status: 'draft', priority: 'medium', humanReview: false, dependsOn: [] },
-        { key: 'T2', change: 'added', revises: false, taskId: 't-cor-17', epicId: null, ref: 'COR-17', title: 'Spike: virtualise long columns', description: '', implementationPlan: '', status: 'draft', priority: 'low', humanReview: false, dependsOn: [] }
+        { key: 'T1', change: 'added', revises: false, taskId: 't-cor-16', parentId: null, ref: 'COR-16', title: 'Cards jump when a run starts', description: '', implementationPlan: '', status: 'draft', priority: 'medium', humanReview: false, dependsOn: [] },
+        { key: 'T2', change: 'added', revises: false, taskId: 't-cor-17', parentId: null, ref: 'COR-17', title: 'Spike: virtualise long columns', description: '', implementationPlan: '', status: 'draft', priority: 'low', humanReview: false, dependsOn: [] }
       ],
       createdAt: ago(60 * 50)
     }
   ],
   's-4': [
     {
-      id: 'plan-4', sessionId: 's-4', projectId: 'p-corral', epicId: null, version: 1, title: 'Keep the Plan conversation within a phone\'s screen width',
-      summary: 'Long tokens wrap; code blocks and tables scroll in their own box.', status: 'approved', approvedAt: ago(30), epics: [],
+      id: 'plan-4', sessionId: 's-4', projectId: 'p-corral', parentId: null, version: 1, title: 'Keep the Plan conversation within a phone\'s screen width',
+      summary: 'Long tokens wrap; code blocks and tables scroll in their own box.', status: 'approved', approvedAt: ago(30), deliveries: [],
       tasks: [
-        { key: 'T1', change: 'added', revises: false, taskId: null, epicId: null, ref: null, title: 'Wrap long tokens in messages', description: '', implementationPlan: '', status: 'draft', priority: 'high', humanReview: false, dependsOn: [] }
+        { key: 'T1', change: 'added', revises: false, taskId: null, parentId: null, ref: null, title: 'Wrap long tokens in messages', description: '', implementationPlan: '', status: 'draft', priority: 'high', humanReview: false, dependsOn: [] }
       ],
       createdAt: ago(60)
     }
@@ -904,8 +904,8 @@ export const releaseNotes: ReleaseNotesItem[] = [{
 }]
 export const resolvedInbox: Inbox['resolved'] = []
 
-// An epic rebase's question, with what became of an earlier one's approval
-const epicDecision: EpicRebaseDecision = {
+// A delivery rebase's question, with what became of an earlier one's approval
+const deliveryDecision: DeliveryRebaseDecision = {
   id: 'decision-1', runId: 'run-1', raisedAt: ago(40), answer: null,
   question: 'Should a CSV export keep filtered rows only, now that main exports everything?',
   bindingDecision: 'D31 in docs/decisions.md',
@@ -916,7 +916,7 @@ const epicDecision: EpicRebaseDecision = {
   affectedChanges: ['abc1234 on main: export every row', 'COR-41: filtered exports', 'apps/web-ui/app/utils/export.ts']
 }
 
-export const epicHistory: EpicHistoryEntry[] = [
+export const deliveryHistory: DeliveryHistoryEntry[] = [
   { id: '1', at: ago(120), actor: 'You', event: 'human_approved', text: 'You approved the task\'s PR', detail: {} },
   { id: '2', at: ago(90), actor: 'Corral', event: 'rebased', text: 'Task\'s PR rebased; CI runs again', detail: {} },
   { id: '3', at: ago(90), actor: 'Corral', event: 'approval_retained', text: 'Approval kept across the rebase: Approved 6f1c2ab94d, rebased 6f1c2ab94d to 2be07c11a3. The reviewer confirmed the resolution keeps the approved behaviour: both sides kept in export.ts.', detail: {} }
@@ -959,29 +959,29 @@ export function inbox(): Inbox {
         unread: !readItems.has(t.id)
       }
     })
-  for (const review of epics.filter(e => e.reviewState === 'human_review')) {
+  for (const review of deliveries.filter(e => e.reviewState === 'human_review')) {
     const project = projects.find(p => p.id === review.projectId)!
     const stopped = review.id === 'e-capped'
     const body = stopped ? 'The integration review failed 3 times on this head. Review it yourself, or request changes.' : 'The combined diff matches the task\'s goal. Failed runs and runner disconnects share one alert path, and the tasks agree on its payload.'
     needsYou.push({
-      id: review.id, type: 'epic_review', findings: [], reviewRounds: [], epicId: review.id, taskId: null, taskRef: null, subject: review.title,
+      id: review.id, type: 'delivery_review', findings: [], reviewRounds: [], parentId: review.id, taskId: null, taskRef: null, subject: review.title,
       project: { id: project.id, slug: project.slug, name: project.name, thumbnailColor: project.thumbnailColor, thumbnailUrl: project.thumbnailUrl },
       preview: body, body, message: body, sender: stopped ? { name: 'Corral', role: 'system' } : { name: 'Rita', role: 'reviewer' }, at: review.updatedAt,
       // The head moved after this was read, so the mock refuses any action on it
       prUrl: review.prUrl!, resolution: null, headSha: review.id === 'e-moved' ? 'stale-head' : review.prHeadSha!,
-      tasks: tasks.filter(t => t.epicId === review.id).map(task => ({ task, evidence: evidence[task.id] ?? [], humanReview: task.humanReview, humanChecks: task.submission ? task.acceptanceCriteria.filter(c => c.checkedByHuman).map(c => c.id) : [] })),
+      tasks: tasks.filter(t => t.parentId === review.id).map(task => ({ task, evidence: evidence[task.id] ?? [], humanReview: task.humanReview, humanChecks: task.submission ? task.acceptanceCriteria.filter(c => c.checkedByHuman).map(c => c.id) : [] })),
       since: null, newArtifacts: [], unread: !readItems.has(review.id)
     })
   }
-  const conflict = epics.find(e => e.sync?.state === 'deciding')
+  const conflict = deliveries.find(e => e.sync?.state === 'deciding')
   if (conflict) {
     const project = projects.find(p => p.id === conflict.projectId)!
-    const body = epicDecision.question
+    const body = deliveryDecision.question
     needsYou.push({
-      id: conflict.id, type: 'epic_conflict', epicId: conflict.id, taskId: null, taskRef: null, subject: conflict.title,
+      id: conflict.id, type: 'delivery_conflict', parentId: conflict.id, taskId: null, taskRef: null, subject: conflict.title,
       project: { id: project.id, slug: project.slug, name: project.name, thumbnailColor: project.thumbnailColor, thumbnailUrl: project.thumbnailUrl },
       preview: body, body, message: body, sender: { name: 'Corral', role: 'system' }, at: conflict.updatedAt,
-      prUrl: conflict.prUrl!, resolution: null, headSha: conflict.prHeadSha!, targetBranch: 'main', decision: epicDecision, since: null, newArtifacts: [], unread: !readItems.has(conflict.id)
+      prUrl: conflict.prUrl!, resolution: null, headSha: conflict.prHeadSha!, targetBranch: 'main', decision: deliveryDecision, since: null, newArtifacts: [], unread: !readItems.has(conflict.id)
     })
   }
   const completed = tasks.find(t => t.status === 'merged')!
@@ -999,22 +999,22 @@ export function inbox(): Inbox {
   activity.push(...releaseNotes.filter(r => !r.resolution))
   activity.sort((a, b) => b.at.localeCompare(a.at))
   const approved = { ...merged, id: 'activity-approved', body: 'You approved and merged it', preview: 'You approved and merged it', resolution: 'You approved and merged it', sender: { name: 'Rita', role: 'reviewer' as const }, unread: false }
-  const epicMoment = (id: string, epicId: string, event: string, body: string, resolution: string | null): EpicActivityItem => {
-    const epic = epics.find(e => e.id === epicId)!
-    const project = projects.find(p => p.id === epic.projectId)!
+  const deliveryMoment = (id: string, parentId: string, event: string, body: string, resolution: string | null): DeliveryActivityItem => {
+    const delivery = deliveries.find(e => e.id === parentId)!
+    const project = projects.find(p => p.id === delivery.projectId)!
     return {
-      id, type: 'epic_activity', event, epicId, taskId: null, taskRef: null, subject: epic.title, preview: body, body,
+      id, type: 'delivery_activity', event, parentId, taskId: null, taskRef: null, subject: delivery.title, preview: body, body,
       project: { id: project.id, slug: project.slug, name: project.name, thumbnailColor: project.thumbnailColor, thumbnailUrl: project.thumbnailUrl },
-      sender: resolution ? { name: 'You', role: 'system' } : { name: 'Corral', role: 'system' }, at: ago(40), prUrl: epic.prUrl, resolution, unread: !resolution && !readItems.has(id)
+      sender: resolution ? { name: 'You', role: 'system' } : { name: 'Corral', role: 'system' }, at: ago(40), prUrl: delivery.prUrl, resolution, unread: !resolution && !readItems.has(id)
     }
   }
   activity.push(
-    epicMoment('audit-e-audit', 'e-audit', 'opened', 'Task\'s PR opened', null),
-    epicMoment('audit-e-themes', 'e-themes', 'conflict', 'Task\'s PR conflict: apps/web-ui/app/pages/board.vue', null),
-    epicMoment('audit-e-tags', 'e-tags', 'merged', 'Task\'s PR merged', null)
+    deliveryMoment('audit-e-audit', 'e-audit', 'opened', 'Task\'s PR opened', null),
+    deliveryMoment('audit-e-themes', 'e-themes', 'conflict', 'Task\'s PR conflict: apps/web-ui/app/pages/board.vue', null),
+    deliveryMoment('audit-e-tags', 'e-tags', 'merged', 'Task\'s PR merged', null)
   )
-  const approvedEpic = epicMoment('audit-e-digest', 'e-digest', 'human_approved', 'You approved the task\'s PR', 'You approved the task\'s PR')
-  return { needsYou, activity, resolved: [...resolvedInbox, approved, approvedEpic, ...releaseNotes.filter(r => r.resolution)], count: needsYou.length }
+  const approvedDelivery = deliveryMoment('audit-e-digest', 'e-digest', 'human_approved', 'You approved the task\'s PR', 'You approved the task\'s PR')
+  return { needsYou, activity, resolved: [...resolvedInbox, approved, approvedDelivery, ...releaseNotes.filter(r => r.resolution)], count: needsYou.length }
 }
 
 // Different cohorts make every window visibly distinct. Marketing site has no
@@ -1052,8 +1052,8 @@ export function flowMetrics(slug: string, window: FlowMetricsQuery['window']): F
           { round: 'revision' as const, sessionStart: 'resumed_warm' as const, runs: 6 * scale, inputTokens: 18_000 * scale, cacheWriteTokens: 40_000 * scale, cacheReadTokens: 900_000 * scale, outputTokens: 30_000 * scale, costedRuns: 6 * scale, weightedCost: 1.1 * scale },
           { round: 'revision' as const, sessionStart: 'fresh' as const, runs: 4 * scale, inputTokens: 16_000 * scale, cacheWriteTokens: 240_000 * scale, cacheReadTokens: 400_000 * scale, outputTokens: 24_000 * scale, costedRuns: 4 * scale, weightedCost: 2.48 * scale }
         ],
-    fixes: { reReviewed: empty ? 0 : 2 * scale, skippedReview: empty ? 0 : 5 * scale, epicDeveloperRuns: empty ? 0 : 3 * scale },
-    epicReviews: { reviews: empty ? 0 : 5 * scale, epics: empty ? 0 : 3 * scale, perEpic: empty ? 0 : 5 / 3 },
+    fixes: { reReviewed: empty ? 0 : 2 * scale, skippedReview: empty ? 0 : 5 * scale, deliveryDeveloperRuns: empty ? 0 : 3 * scale },
+    deliveryReviews: { reviews: empty ? 0 : 5 * scale, deliveries: empty ? 0 : 3 * scale, perDelivery: empty ? 0 : 5 / 3 },
     tokens: { firstBuild: empty ? 0 : 1_400_000 * scale, followUp: empty ? 0 : 450_000 * scale },
     slowestTasks: empty
       ? []

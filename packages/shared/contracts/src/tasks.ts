@@ -1,4 +1,4 @@
-import { EVIDENCE_KINDS, RESOLVE_TARGETS, REVIEW_VERDICTS, richTextIssue, TASK_PRIORITIES, TASK_TYPES, type Actor, type AgentRole, type CriterionVerdict, type GateCheck, type EpicReviewMode, type EvidenceKind, type ParentStage, type ReasonStatus, type ReviewVerdict, type TaskKind, type TaskPriority, type TaskStatus, type TaskType } from '@corral/core'
+import { EVIDENCE_KINDS, RESOLVE_TARGETS, REVIEW_VERDICTS, richTextIssue, TASK_PRIORITIES, TASK_TYPES, type Actor, type AgentRole, type CriterionVerdict, type GateCheck, type ReviewMode, type EvidenceKind, type ParentStage, type ReasonStatus, type ReviewVerdict, type TaskKind, type TaskPriority, type TaskStatus, type TaskType } from '@corral/core'
 import { z } from 'zod'
 
 // Structural safety only; semantic Ready checks belong in core.
@@ -14,7 +14,7 @@ export const createTaskInput = z.object({
   implementationPlan: richTextDocument.nullable().default(null),
   type: z.enum(TASK_TYPES),
   priority: z.enum(TASK_PRIORITIES).default('medium'),
-  epicId: z.uuid().nullable().default(null),
+  parentId: z.uuid().nullable().default(null),
   // Defaults to the project's setting (D5)
   humanReview: z.boolean().optional(),
   acceptanceCriteria: z.array(z.union([z.string().trim().min(1), z.object({ text: z.string().trim().min(1), checkedByHuman: z.boolean().optional() })])).default([]),
@@ -30,7 +30,7 @@ export const patchTaskInput = z.object({
   implementationPlan: richTextDocument.nullable().optional(),
   priority: z.enum(TASK_PRIORITIES).optional(),
   type: z.enum(TASK_TYPES).optional(),
-  epicId: z.uuid().nullable().optional(),
+  parentId: z.uuid().nullable().optional(),
   humanReview: z.boolean().optional(),
   // Replaces the list; existing criteria keep their IDs when their text is unchanged
   acceptanceCriteria: z.array(z.object({ id: z.uuid().optional(), text: z.string().trim().min(1), checkedByHuman: z.boolean().optional() }))
@@ -105,7 +105,7 @@ export interface TaskCommit {
   url: string
 }
 
-// The latest PR-free submission of an epic task (D27), which has no task PR.
+// The latest PR-free submission of a delivery task (D27), which has no task PR.
 // Agent-approved and integrated are separate commits: integration can rewrite it.
 export interface TaskSubmissionSummary {
   sequence: number
@@ -120,9 +120,9 @@ export interface TaskSubmissionSummary {
 // every live sub-task; `planned` says whether any has left Backlog, and
 // `drafting` whether they're all still Drafts in a plan.
 export interface ParentRollup {
-  epicId: string
+  parentId: string
   stage: ParentStage
-  reviewMode: EpicReviewMode
+  reviewMode: ReviewMode
   done: number
   total: number
   planned: boolean
@@ -142,9 +142,9 @@ interface TaskFields {
   priority: TaskPriority
   type: TaskType
   kind: TaskKind
-  epicId: string | null
+  parentId: string | null
   // The parent of a sub-task, and the rollup of a parent (D31). A task in a
-  // collapsed one-task epic has neither: it's top-level.
+  // collapsed one-task delivery has neither: it's top-level.
   parentTask: { id: string, ref: string, title: string } | null
   rollup: ParentRollup | null
   humanReview: boolean
@@ -157,9 +157,9 @@ interface TaskFields {
   acceptanceCriteria: { id: string, position: number, text: string, checkedByHuman?: boolean, met: boolean | null }[]
   // Refs of the tasks this one waits on
   dependsOn: string[]
-  // Unfinished prerequisite epics, and unfinished epics of Merged dependencies
-  // in another epic, with titles for display and IDs for links.
-  waitingOnEpics: { id: string, title: string }[]
+  // Unfinished prerequisite deliveries, and unfinished deliveries of Merged dependencies
+  // in another delivery, with titles for display and IDs for links.
+  waitingOnDeliveries: { id: string, title: string }[]
   lease: Lease | null
   // The agents of the task's latest authoring (designer for design tasks) and reviewer runs. Tasks aren't
   // assigned ahead of time: a free agent claims them (D15), so these are null

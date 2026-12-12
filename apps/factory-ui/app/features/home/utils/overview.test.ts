@@ -1,6 +1,6 @@
-import type { Epic } from '@corral/contracts'
+import type { Delivery } from '@corral/contracts'
 import { describe, expect, it } from 'vitest'
-import { mergedByDay, openWork, recentEpics, weekOverWeek } from './figures'
+import { mergedByDay, openWork, recentDeliveries, weekOverWeek } from './figures'
 import { startOfDay } from '#layers/factory/app/utils/days'
 
 const now = new Date(2026, 10, 4, 15, 0).getTime()
@@ -40,15 +40,15 @@ describe('openWork', () => {
   })
 })
 
-describe('recentEpics', () => {
-  const epic = (id: string, updatedAt: string, extra: Partial<Epic> = {}) => ({ id, taskId: `t-${id}`, branch: null, updatedAt, taskCount: 0, mergedCount: 0, ...extra }) as Epic
+describe('recentDeliveries', () => {
+  const delivery = (id: string, updatedAt: string, extra: Partial<Delivery> = {}) => ({ id, taskId: `t-${id}`, branch: null, updatedAt, taskCount: 0, mergedCount: 0, ...extra }) as Delivery
   it('lists real parents newest first, with live counts, up to the limit', () => {
-    const result = recentEpics([{ id: 'a' }, { id: 'b' }], {
-      a: [epic('old', daysAgo(5)), epic('collapsed', daysAgo(0), { taskId: null })],
-      b: [epic('new', daysAgo(1)), epic('mid', daysAgo(3))]
-    }, { b: [{ epicId: 'new', status: 'merged', type: 'task' }, { epicId: 'new', status: 'ready', type: 'task' }] }, 2)
-    expect(result.map(r => r.epic.id)).toEqual(['new', 'mid'])
-    expect(result[0]!.epic).toMatchObject({ taskCount: 2, mergedCount: 1 })
+    const result = recentDeliveries([{ id: 'a' }, { id: 'b' }], {
+      a: [delivery('old', daysAgo(5)), delivery('collapsed', daysAgo(0), { taskId: null })],
+      b: [delivery('new', daysAgo(1)), delivery('mid', daysAgo(3))]
+    }, { b: [{ parentId: 'new', status: 'merged', type: 'task' }, { parentId: 'new', status: 'ready', type: 'task' }] }, 2)
+    expect(result.map(r => r.delivery.id)).toEqual(['new', 'mid'])
+    expect(result[0]!.delivery).toMatchObject({ taskCount: 2, mergedCount: 1 })
     expect(result[0]!.project).toEqual({ id: 'b' })
   })
 })

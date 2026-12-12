@@ -1,10 +1,10 @@
-import type { Agent, Comment, CreateAgentInput, CreateProjectInput, CreateTaskInput, Epic, EpicDetail, HumanTransitionInput, PatchAgentInput, PatchEpicInput, PatchProfileInput, PatchProjectInput, PatchTaskInput, Profile, Project, Task } from '@corral/contracts'
+import type { Agent, Comment, CreateAgentInput, CreateProjectInput, CreateTaskInput, Delivery, DeliveryDetail, HumanTransitionInput, PatchAgentInput, PatchDeliveryInput, PatchProfileInput, PatchProjectInput, PatchTaskInput, Profile, Project, Task } from '@corral/contracts'
 import type { Actor } from '@corral/core'
 import type { Database, ProjectRow, TaskRow } from '@corral/db'
 import { patchProfile, setAgentAvatar, setUserAvatar, type AvatarImage } from './avatars.ts'
 import type { BlobStore } from './blob-store.ts'
 import { addComment } from './comments.ts'
-import { getEpic, patchEpic, setEpicDependencies, withInvalidatedEpics } from './epics.ts'
+import { getDelivery, patchDelivery, setDeliveryDependencies, withInvalidatedDeliveries } from './deliveries.ts'
 import type { EventBus } from './events.ts'
 import type { MergeOrchestrator } from './merge.ts'
 import { createProject, patchProject, setProjectThumbnail } from './projects.ts'
@@ -27,7 +27,7 @@ interface CommandsDeps {
 }
 
 // The changes people and the PM make to projects, agents, tasks and parents.
-// Each commits, publishes what it changed (with the epics whose review it
+// Each commits, publishes what it changed (with the deliveries whose review it
 // invalidated) and wakes the scheduler where work may now start, so the HTTP
 // routes and the PM's tools do the same thing.
 export class Commands {
@@ -94,7 +94,7 @@ export class Commands {
 
   async createTask(project: ProjectRow, input: CreateTaskInput, actor: Actor): Promise<Task> {
     const { db, events } = this.#d
-    const task = await loadTask(db, await withInvalidatedEpics(db, events, invalidatedEpics => createTask(db, project, input, actor, { invalidatedEpics })))
+    const task = await loadTask(db, await withInvalidatedDeliveries(db, events, invalidatedDeliveries => createTask(db, project, input, actor, { invalidatedDeliveries })))
     events.publish({ type: 'task.created', task })
     return task
   }
@@ -102,7 +102,7 @@ export class Commands {
   // Makes a parent of the task if it isn't one yet
   async addSubtask(project: ProjectRow, taskId: string, input: CreateTaskInput, actor: Actor): Promise<Task> {
     const { db, events } = this.#d
-    const created = await loadTask(db, await withInvalidatedEpics(db, events, invalidatedEpics => addSubtask(db, project, taskId, input, actor, { invalidatedEpics })))
+    const created = await loadTask(db, await withInvalidatedDeliveries(db, events, invalidatedDeliveries => addSubtask(db, project, taskId, input, actor, { invalidatedDeliveries })))
     events.publish({ type: 'task.created', task: created })
     if (created.parentTask) events.publish({ type: 'task.updated', task: await loadTask(db, created.parentTask.id) })
     this.#d.wake([created.id])
@@ -112,7 +112,7 @@ export class Commands {
   // A D10 transition the human asked for. Approval starts work at once (flows.md step 1).
   async transitionTask(taskId: string, input: HumanTransitionInput, actor: Actor, options: { comment?: string | undefined } = {}): Promise<Task> {
     const { db, events } = this.#d
-    await withInvalidatedEpics(db, events, invalidatedEpics => transitionTask(db, taskId, input, actor, { ...options, invalidatedEpics }))
+    await withInvalidatedDeliveries(db, events, invalidatedDeliveries => transitionTask(db, taskId, input, actor, { ...options, invalidatedDeliveries }))
     return this.taskChanged(taskId)
   }
 
@@ -121,7 +121,7 @@ export class Commands {
   // refuses an edit once the task is locked.
   async patchTask(project: ProjectRow, taskId: string, input: PatchTaskInput, actor: Actor, options: { paused?: boolean | undefined, check?: (task: TaskRow) => void } = {}): Promise<Task> {
     const { db, events } = this.#d
-    const edit = await withInvalidatedEpics(db, events, invalidatedEpics => patchTask(db, project, taskId, input, actor, { ...options, invalidatedEpics, now: this.#d.now() }))
+    const edit = await withInvalidatedDeliveries(db, events, invalidatedDeliveries => patchTask(db, project, taskId, input, actor, { ...options, invalidatedDeliveries, now: this.#d.now() }))
     if (edit) await this.#d.noticeTaskEdit(taskId, edit, actor).catch(error => console.error(`Telling the run about the edit to task ${taskId} failed`, error))
     return this.taskChanged(taskId)
   }
@@ -139,34 +139,34 @@ export class Commands {
     return comment
   }
 
-  async patchEpic(epicId: string, input: PatchEpicInput, actor: Actor): Promise<Epic> {
-    const epic = await patchEpic(this.#d.db, epicId, input, actor)
-    this.#d.events.publish({ type: 'epic.updated', epic })
-    return epic
+  async patchDelivery(parentId: string, input: PatchDeliveryInput, actor: Actor): Promise<Delivery> {
+    const delivery = await patchDelivery(this.#d.db, parentId, input, actor)
+    this.#d.events.publish({ type: 'delivery.updated', delivery })
+    return delivery
   }
 
-  // Every epic of the project, whose waits may all have changed
-  async setEpicDependencies(epicId: string, dependsOn: string[], actor: Actor): Promise<Epic[]> {
-    const updated = await setEpicDependencies(this.#d.db, epicId, dependsOn, actor)
-    for (const epic of updated) this.#d.events.publish({ type: 'epic.updated', epic })
-    await this.#tasksOf(epicId)
+  // Every delivery of the project, whose waits may all have changed
+  async setDeliveryDependencies(parentId: string, dependsOn: string[], actor: Actor): Promise<Delivery[]> {
+    const updated = await setDeliveryDependencies(this.#d.db, parentId, dependsOn, actor)
+    for (const delivery of updated) this.#d.events.publish({ type: 'delivery.updated', delivery })
+    await this.#tasksOf(parentId)
     return updated
   }
 
   // A task with subtasks: its content and what it waits on, in one write
-  async updateParent(epicId: string, change: { fields: PatchEpicInput, dependsOn?: string[] | undefined }, actor: Actor): Promise<EpicDetail> {
-    const updatedEpics = await this.#d.db.transaction(async (tx) => {
-      const patched = await patchEpic(tx, epicId, change.fields, actor)
-      return change.dependsOn !== undefined ? setEpicDependencies(tx, epicId, change.dependsOn, actor) : [patched]
+  async updateParent(parentId: string, change: { fields: PatchDeliveryInput, dependsOn?: string[] | undefined }, actor: Actor): Promise<DeliveryDetail> {
+    const updatedDeliveries = await this.#d.db.transaction(async (tx) => {
+      const patched = await patchDelivery(tx, parentId, change.fields, actor)
+      return change.dependsOn !== undefined ? setDeliveryDependencies(tx, parentId, change.dependsOn, actor) : [patched]
     })
-    for (const epic of updatedEpics) this.#d.events.publish({ type: 'epic.updated', epic })
-    const detail = await getEpic(this.#d.db, epicId)
-    await this.#tasksOf(epicId, detail)
+    for (const delivery of updatedDeliveries) this.#d.events.publish({ type: 'delivery.updated', delivery })
+    const detail = await getDelivery(this.#d.db, parentId)
+    await this.#tasksOf(parentId, detail)
     return detail
   }
 
-  async #tasksOf(epicId: string, detail?: EpicDetail): Promise<void> {
-    const { tasks } = detail ?? await getEpic(this.#d.db, epicId)
+  async #tasksOf(parentId: string, detail?: DeliveryDetail): Promise<void> {
+    const { tasks } = detail ?? await getDelivery(this.#d.db, parentId)
     for (const task of tasks) this.#d.events.publish({ type: 'task.updated', task })
     this.#d.wake(tasks.map(t => t.id))
   }

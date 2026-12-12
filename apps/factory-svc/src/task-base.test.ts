@@ -6,6 +6,7 @@ import { afterAll, expect, it } from 'vitest'
 import { GitHubError } from './github.ts'
 import { createTestApp, type TestApp } from './test-app.ts'
 import { FakeRunner } from './fake-runner.ts'
+import { insertDeliveries } from './test-deliveries.ts'
 
 let t: TestApp
 let runner: FakeRunner
@@ -34,16 +35,16 @@ function integrates(result: 'integrated' | 'conflict' = 'integrated') {
   }
 }
 
-it('uses the epic base throughout claim, review, merge and dependent claims on develop', async () => {
+it('uses the delivery base throughout claim, review, merge and dependent claims on develop', async () => {
   const project = await t.createProject({ defaultBranch: 'develop' })
   t.github.setBranch(project.repository, 'develop', 'target-tip')
-  const [epic] = await t.db.insert(schema.epics).values({ projectId: project.id, createdBy: t.actor, title: 'Feature', reviewMode: 'epic' }).returning()
-  const first = await t.createTask(project.slug, { epicId: epic!.id, humanReview: false })
-  const second = await t.createTask(project.slug, { epicId: epic!.id, dependsOn: [first.number], humanReview: false })
+  const [delivery] = await insertDeliveries(t.db, { projectId: project.id, createdBy: t.actor, title: 'Feature', reviewMode: 'parent' }).returning()
+  const first = await t.createTask(project.slug, { parentId: delivery!.id, humanReview: false })
+  const second = await t.createTask(project.slug, { parentId: delivery!.id, dependsOn: [first.number], humanReview: false })
   for (const task of [first, second]) expect((await t.request('POST', `/api/projects/${project.slug}/tasks/${task.number}/transitions`, { type: 'approve' })).status).toBe(200)
   await t.orchestrator.scheduler.schedule()
   const dev = (await runner.next('run.assign', m => m.job.taskId === first.id)).job
-  const [saved] = await t.db.select().from(schema.epics).where(eq(schema.epics.id, epic!.id))
+  const [saved] = await t.db.select().from(schema.deliveries).where(eq(schema.deliveries.id, delivery!.id))
   expect(dev.baseBranch).toBe(saved!.branch)
   expect(dev.defaultBranch).toBe('develop')
   expect((await t.db.select().from(schema.tasks).where(eq(schema.tasks.id, second.id)))[0]).toMatchObject({ leaseRunId: null })
@@ -70,7 +71,7 @@ it('uses the epic base throughout claim, review, merge and dependent claims on d
   expect(next.baseBranch).toBe(dev.baseBranch)
   expect(await t.github.branchHead(project.repository, next.baseBranch!)).toBe('merge-sha')
   // The final task's normal submit/review/merge automatically opens the
-  // epic PR; no human action or separate "open epic" endpoint is involved.
+  // delivery PR; no human action or separate "open delivery" endpoint is involved.
   t.github.setBranch(project.repository, next.branch!, 'second-head')
   for (const c of second.acceptanceCriteria) await runner.call(next.runId, next.leaseEpoch, 'attach_evidence', { criterionId: c.id, kind: 'note', note: 'Second backend change' })
   expect(await runner.call(next.runId, next.leaseEpoch, 'report_outcome', { outcome: 'commit_submitted', note: 'Implemented the feature', summary: 'Second feature', headSha: 'second-head', baseSha: 'merge-sha' })).toMatchObject({ ok: true })
@@ -83,28 +84,28 @@ it('uses the epic base throughout claim, review, merge and dependent claims on d
   } finally {
     restoreSecond()
   }
-  const epicPr = [...t.github.pulls.values()].find(p => p.head === saved!.branch)!
-  expect(epicPr).toMatchObject({ head: saved!.branch, base: 'develop' })
-  expect(epicPr.body).toContain(first.ref)
-  expect(epicPr.body).toContain(second.ref)
-  const integration = (await runner.next('run.assign', m => m.job.epicId === epic!.id)).job
-  expect(integration.headSha).toBe(epicPr.headSha)
+  const deliveryPr = [...t.github.pulls.values()].find(p => p.head === saved!.branch)!
+  expect(deliveryPr).toMatchObject({ head: saved!.branch, base: 'develop' })
+  expect(deliveryPr.body).toContain(first.ref)
+  expect(deliveryPr.body).toContain(second.ref)
+  const integration = (await runner.next('run.assign', m => m.job.parentId === delivery!.id)).job
+  expect(integration.headSha).toBe(deliveryPr.headSha)
   expect(await runner.call(integration.runId, integration.leaseEpoch, 'report_outcome', { outcome: 'approved', summary: 'The API and dependent work integrate correctly.' })).toMatchObject({ ok: true })
   await t.db.update(schema.projects).set({ paused: true }).where(eq(schema.projects.id, project.id))
 })
 
-it.each(['epic', 'direct', null] as const)('routes review and conflicts correctly for %s', async (mode) => {
+it.each(['parent', 'direct', null] as const)('routes review and conflicts correctly for %s', async (mode) => {
   const project = await t.createProject({ defaultBranch: 'develop' })
   t.github.setBranch(project.repository, 'develop', 'target-tip')
-  const [epic] = mode ? await t.db.insert(schema.epics).values({ projectId: project.id, createdBy: t.actor, title: 'Review', reviewMode: mode }).returning() : []
-  const task = await t.createTask(project.slug, { epicId: epic?.id ?? null, humanReview: false })
+  const [delivery] = mode ? await insertDeliveries(t.db, { projectId: project.id, createdBy: t.actor, title: 'Review', reviewMode: mode }).returning() : []
+  const task = await t.createTask(project.slug, { parentId: delivery?.id ?? null, humanReview: false })
   await t.request('POST', `/api/projects/${project.slug}/tasks/${task.number}/transitions`, { type: 'approve' })
   await t.orchestrator.scheduler.schedule()
   const dev = (await runner.next('run.assign', m => m.job.taskId === task.id)).job
   t.github.setBranch(project.repository, dev.branch!, `head-${task.id}`)
   for (const c of task.acceptanceCriteria) await runner.call(dev.runId, dev.leaseEpoch, 'attach_evidence', { criterionId: c.id, kind: 'note', note: 'Backend change' })
-  // A subtask in `epic` mode submits a commit; the others open a PR
-  const submitted = mode === 'epic'
+  // A subtask in `delivery` mode submits a commit; the others open a PR
+  const submitted = mode === 'parent'
     ? { outcome: 'commit_submitted', headSha: `head-${task.id}`, baseSha: 'target-tip' }
     : { outcome: 'pr_opened', headSha: `head-${task.id}` }
   expect(await runner.call(dev.runId, dev.leaseEpoch, 'report_outcome', { ...submitted, note: 'Implemented the feature', summary: 'Done' })).toMatchObject({ ok: true })
@@ -114,9 +115,9 @@ it.each(['epic', 'direct', null] as const)('routes review and conflicts correctl
   const get = async () => (await t.request('GET', `/api/projects/${project.slug}/tasks/${task.number}`)).json() as Promise<Task>
   expect((await get()).status).toBe('ready_to_merge')
   const pr = [...t.github.pulls.values()].find(p => p.head === dev.branch)
-  if (mode === 'epic') expect(pr).toBeUndefined()
+  if (mode === 'parent') expect(pr).toBeUndefined()
   else expect(pr!.base).toBe('develop')
-  if (mode === 'epic') {
+  if (mode === 'parent') {
     // Its commit conflicts with the task's branch
     const restore = integrates('conflict')
     try {
@@ -135,11 +136,11 @@ it.each(['epic', 'direct', null] as const)('routes review and conflicts correctl
   await t.db.update(schema.projects).set({ paused: true }).where(eq(schema.projects.id, project.id))
 })
 
-it('interrupts the run, counting nothing, when GitHub gives no real answer about the epic branch, and waits before retrying', async () => {
+it('interrupts the run, counting nothing, when GitHub gives no real answer about the delivery branch, and waits before retrying', async () => {
   const project = await t.createProject({ defaultBranch: 'develop' })
   t.github.setBranch(project.repository, 'develop', 'target-tip')
-  const [epic] = await t.db.insert(schema.epics).values({ projectId: project.id, createdBy: t.actor, title: 'Blip', reviewMode: 'epic' }).returning()
-  const task = await t.createTask(project.slug, { epicId: epic!.id })
+  const [delivery] = await insertDeliveries(t.db, { projectId: project.id, createdBy: t.actor, title: 'Blip', reviewMode: 'parent' }).returning()
+  const task = await t.createTask(project.slug, { parentId: delivery!.id })
   const createBranch = t.github.createBranch
   t.github.createBranch = () => Promise.reject(new GitHubError(502, 'Bad gateway'))
   await t.request('POST', `/api/projects/${project.slug}/tasks/${task.number}/transitions`, { type: 'approve' })
@@ -156,26 +157,26 @@ it('interrupts the run, counting nothing, when GitHub gives no real answer about
   await t.db.update(schema.projects).set({ paused: true }).where(eq(schema.projects.id, project.id))
 })
 
-it('fails the run with the cause when the epic branch cannot be created, and keeps scheduling', async () => {
+it('fails the run with the cause when the delivery branch cannot be created, and keeps scheduling', async () => {
   const project = await t.createProject({ defaultBranch: 'develop' })
   t.github.setBranch(project.repository, 'develop', 'target-tip')
-  const [epic] = await t.db.insert(schema.epics).values({ projectId: project.id, createdBy: t.actor, title: 'Broken', reviewMode: 'epic' }).returning()
-  const epicTask = await t.createTask(project.slug, { epicId: epic!.id, priority: 'urgent' })
+  const [delivery] = await insertDeliveries(t.db, { projectId: project.id, createdBy: t.actor, title: 'Broken', reviewMode: 'parent' }).returning()
+  const deliveryTask = await t.createTask(project.slug, { parentId: delivery!.id, priority: 'urgent' })
   const plain = await t.createTask(project.slug, {})
   const createBranch = t.github.createBranch
   t.github.createBranch = () => Promise.reject(new GitHubError(403, 'GitHub said no'))
   try {
-    for (const task of [epicTask, plain]) await t.request('POST', `/api/projects/${project.slug}/tasks/${task.number}/transitions`, { type: 'approve' })
+    for (const task of [deliveryTask, plain]) await t.request('POST', `/api/projects/${project.slug}/tasks/${task.number}/transitions`, { type: 'approve' })
     await t.orchestrator.scheduler.schedule()
     await runner.next('run.assign', m => m.job.taskId === plain.id)
   } finally {
     t.github.createBranch = createBranch
   }
   // Each scheduling pass tries the task once; approvals start passes of their own
-  const failed = await t.db.select().from(schema.runs).where(eq(schema.runs.taskId, epicTask.id))
+  const failed = await t.db.select().from(schema.runs).where(eq(schema.runs.taskId, deliveryTask.id))
   expect(failed.length).toBeGreaterThan(0)
   for (const run of failed) expect(run).toMatchObject({ state: 'failed', outcome: 'failed', error: expect.stringContaining('GitHub said no') })
-  const [row] = await t.db.select().from(schema.tasks).where(eq(schema.tasks.id, epicTask.id))
+  const [row] = await t.db.select().from(schema.tasks).where(eq(schema.tasks.id, deliveryTask.id))
   expect(row).toMatchObject({ leaseRunId: null, failedRuns: failed.length })
   await t.db.update(schema.projects).set({ paused: true }).where(eq(schema.projects.id, project.id))
 })

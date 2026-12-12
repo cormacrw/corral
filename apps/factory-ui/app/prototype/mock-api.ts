@@ -1,5 +1,5 @@
 import { flowMetricsQuery } from '@corral/contracts'
-import { checkEpicDependencies, deliveryCounts, isActiveRun } from '@corral/core'
+import { checkDeliveryDependencies, deliveryCounts, isActiveRun } from '@corral/core'
 import type { Agent, Attachment, CreateTaskInput, Deployment, DraftSession, EndpointBody, EndpointParams, EndpointQuery, EndpointResponse, Profile, Project, PullRequestDetail, PullRequestGuide, ReleaseNotesItem, RunEvent, ServerEvent, Task, WebEndpoint } from '@corral/contracts'
 import { ApiError } from '#layers/factory/app/queries/client'
 import type { FactoryEndpoint } from '#layers/factory/app/queries/endpoints'
@@ -85,7 +85,7 @@ function addTask(slug: string, input: CreateTaskInput): Task {
   const number = Math.max(p.nextTaskNumber, ...f.tasks.filter(t => t.projectId === p.id).map(t => t.number + 1))
   const task = f.task(p, number, {
     title: input.title, type: input.type, description: input.description ?? null,
-    status: 'backlog', priority: input.priority ?? 'medium', epicId: input.epicId ?? null,
+    status: 'backlog', priority: input.priority ?? 'medium', parentId: input.parentId ?? null,
     humanReview: input.humanReview ?? p.humanReviewDefault,
     acceptanceCriteria: (input.acceptanceCriteria ?? []).map((text, position) => ({ id: `mock-${number}-${position}`, ...(typeof text === 'string' ? { text } : text), position, met: null })),
     dependsOn: (input.dependsOn ?? []).map(n => `${p.prefix}-${n}`)
@@ -163,7 +163,7 @@ const routes: MockRoutes = {
       prefix: body.prefix, repository: body.repository, defaultBranch: body.defaultBranch, thumbnailColor: null, thumbnailUrl: null, nextTaskNumber: 1, paused: false,
       ...(body.mergeMethod && { mergeMethod: body.mergeMethod }),
       ...(body.humanReviewDefault !== undefined && { humanReviewDefault: body.humanReviewDefault }),
-      ...(body.epicReviewModeDefault && { epicReviewModeDefault: body.epicReviewModeDefault }),
+      ...(body.defaultReviewMode && { defaultReviewMode: body.defaultReviewMode }),
       createdAt: now, updatedAt: now
     }
     f.projects.push(created)
@@ -215,8 +215,8 @@ const routes: MockRoutes = {
   'POST /projects/:slug/tasks/:number/subtasks': ({ params, body }) => {
     const p = project(params.slug)
     const parent = taskIn(params.slug, params.number)
-    const delivery = parent.rollup ? f.epics.find(e => e.id === parent.rollup!.epicId) : f.addParent(p, parent)
-    const created = addTask(p.slug, { ...body as CreateTaskInput, epicId: delivery!.id })
+    const delivery = parent.rollup ? f.deliveries.find(e => e.id === parent.rollup!.parentId) : f.addParent(p, parent)
+    const created = addTask(p.slug, { ...body as CreateTaskInput, parentId: delivery!.id })
     created.parentTask = { id: parent.id, ref: parent.ref, title: parent.title }
     parent.rollup!.total++
     emit({ type: 'task.updated', task: parent })
@@ -250,19 +250,19 @@ const routes: MockRoutes = {
   },
   'PATCH /projects/:slug/tasks/:number': ({ params, body }) => {
     const task = taskIn(params.slug, params.number)
-    const previousEpicId = task.epicId
+    const previousParentId = task.parentId
     Object.assign(task, body, { updatedAt: new Date().toISOString() })
     emit({ type: 'task.updated', task })
-    // Keep the prototype's live epic totals in step with task edits, as the
+    // Keep the prototype's live delivery totals in step with task edits, as the
     // server does after a merge.
-    for (const id of new Set([previousEpicId, task.epicId])) {
-      const epic = f.epics.find(e => e.id === id)
-      if (!epic) continue
-      Object.assign(epic, {
-        ...deliveryCounts(f.tasks.filter(t => t.epicId === id)),
+    for (const id of new Set([previousParentId, task.parentId])) {
+      const delivery = f.deliveries.find(e => e.id === id)
+      if (!delivery) continue
+      Object.assign(delivery, {
+        ...deliveryCounts(f.tasks.filter(t => t.parentId === id)),
         updatedAt: task.updatedAt
       })
-      emit({ type: 'epic.updated', epic })
+      emit({ type: 'delivery.updated', delivery })
     }
     return task
   },
@@ -314,71 +314,71 @@ const routes: MockRoutes = {
     return guide
   },
 
-  'GET /projects/:slug/epics': ({ params }) => f.epics.filter(e => e.projectId === project(params.slug).id),
-  'GET /epics/:id/review': ({ params }) => {
-    const review = f.epicReview(params.id) ?? notFound()
+  'GET /projects/:slug/deliveries': ({ params }) => f.deliveries.filter(e => e.projectId === project(params.slug).id),
+  'GET /deliveries/:id/review': ({ params }) => {
+    const review = f.deliveryReview(params.id) ?? notFound()
     if (review.reviewMode === 'direct') {
       const message = 'This task merges its subtasks straight to the target branch, so it has no task review'
       throw new ApiError(409, { code: 'invalid_input', issues: [{ message }] }, message)
     }
     return review
   },
-  'POST /epics/:id/review': ({ params, body }) => {
-    const epic = f.epics.find(e => e.id === params.id) ?? notFound()
+  'POST /deliveries/:id/review': ({ params, body }) => {
+    const delivery = f.deliveries.find(e => e.id === params.id) ?? notFound()
     const { action, headSha } = body
     if (action === 'decide') return { ok: true }
     // As on the server: a moved head loses review, so the item leaves the Inbox
     if (headSha === 'stale-head') {
-      Object.assign(epic, { reviewState: 'in_review', prHeadSha: 'moved-head' })
-      emit({ type: 'epic.updated', epic })
-      throw new ApiError(409, { code: 'conflict', constraint: 'epic_review_changed' }, 'epic_review_changed')
+      Object.assign(delivery, { reviewState: 'in_review', prHeadSha: 'moved-head' })
+      emit({ type: 'delivery.updated', delivery })
+      throw new ApiError(409, { code: 'conflict', constraint: 'delivery_review_changed' }, 'delivery_review_changed')
     }
-    epic.reviewState = action === 'approve' ? 'ready_to_merge' : action === 'request_changes' ? 'changes_requested' : 'open'
-    emit({ type: 'epic.updated', epic })
+    delivery.reviewState = action === 'approve' ? 'ready_to_merge' : action === 'request_changes' ? 'changes_requested' : 'open'
+    emit({ type: 'delivery.updated', delivery })
     return { ok: true }
   },
   // The rebase starts over; the prototype has no rebase to run
-  'POST /epics/:id/sync/retry': ({ params }) => {
-    const epic = f.epics.find(e => e.id === params.id) ?? notFound()
-    Object.assign(epic, { sync: null, updatedAt: new Date().toISOString() })
-    emit({ type: 'epic.updated', epic })
+  'POST /deliveries/:id/sync/retry': ({ params }) => {
+    const delivery = f.deliveries.find(e => e.id === params.id) ?? notFound()
+    Object.assign(delivery, { sync: null, updatedAt: new Date().toISOString() })
+    emit({ type: 'delivery.updated', delivery })
     return { ok: true }
   },
-  'PATCH /epics/:id': ({ params, body }) => {
-    const epic = f.epics.find(e => e.id === params.id) ?? notFound()
-    if (body.reviewMode && body.reviewMode !== epic.reviewMode && epic.reviewModeLocked) {
+  'PATCH /deliveries/:id': ({ params, body }) => {
+    const delivery = f.deliveries.find(e => e.id === params.id) ?? notFound()
+    if (body.reviewMode && body.reviewMode !== delivery.reviewMode && delivery.reviewModeLocked) {
       const message = 'The review mode can\'t change once a subtask has opened a PR'
       throw new ApiError(409, { code: 'invalid_input', issues: [{ message }] }, message)
     }
-    Object.assign(epic, body, { updatedAt: new Date().toISOString() })
-    emit({ type: 'epic.updated', epic })
-    return epic
+    Object.assign(delivery, body, { updatedAt: new Date().toISOString() })
+    emit({ type: 'delivery.updated', delivery })
+    return delivery
   },
-  'PUT /epics/:id/dependencies': ({ params, body }) => {
-    const epic = f.epics.find(e => e.id === params.id) ?? notFound()
-    const all = f.epics.filter(e => e.projectId === epic.projectId)
+  'PUT /deliveries/:id/dependencies': ({ params, body }) => {
+    const delivery = f.deliveries.find(e => e.id === params.id) ?? notFound()
+    const all = f.deliveries.filter(e => e.projectId === delivery.projectId)
     const dependsOn = [...new Set(body.dependsOn)]
-    const graph = new Map(all.map(e => [e.id, e.id === epic.id ? dependsOn : e.dependsOn]))
-    const problems = checkEpicDependencies(graph, f.tasks.filter(t => t.projectId === epic.projectId).map(t => ({
+    const graph = new Map(all.map(e => [e.id, e.id === delivery.id ? dependsOn : e.dependsOn]))
+    const problems = checkDeliveryDependencies(graph, f.tasks.filter(t => t.projectId === delivery.projectId).map(t => ({
       ...t, dependsOn: t.dependsOn.map(ref => f.tasks.find(x => x.ref === ref)?.id ?? ref)
     })), new Map(all.map(e => [e.id, e.title])))
     if (problems.length) {
-      const message = `Dependency cycle or deadlock: ${problems[0]!.epics.join(' → ')}`
+      const message = `Dependency cycle or deadlock: ${problems[0]!.deliveries.join(' → ')}`
       throw new ApiError(400, { code: 'invalid_input', issues: [{ message }] }, message)
     }
-    epic.dependsOn = dependsOn
+    delivery.dependsOn = dependsOn
     for (const e of all) {
       e.blocks = all.filter(x => x.dependsOn.includes(e.id)).map(x => x.id)
-      emit({ type: 'epic.updated', epic: e })
+      emit({ type: 'delivery.updated', delivery: e })
     }
-    return epic
+    return delivery
   },
-  'GET /epics/:id/activity': () => [],
-  'GET /epics/:id': ({ params }) => {
-    const epic = f.epics.find(e => e.id === params.id) ?? notFound()
-    return { ...epic, tasks: f.tasks.filter(t => t.epicId === epic.id), fixes: f.epicFixes[epic.id] ?? [] }
+  'GET /deliveries/:id/activity': () => [],
+  'GET /deliveries/:id': ({ params }) => {
+    const delivery = f.deliveries.find(e => e.id === params.id) ?? notFound()
+    return { ...delivery, tasks: f.tasks.filter(t => t.parentId === delivery.id), fixes: f.deliveryFixes[delivery.id] ?? [] }
   },
-  'GET /epics/:id/history': () => f.epicHistory,
+  'GET /deliveries/:id/history': () => f.deliveryHistory,
 
   'GET /agents': () => f.agents,
   'POST /agents': ({ body }) => {

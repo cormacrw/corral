@@ -24,7 +24,7 @@ import { testQueryClient } from '#layers/ui/app/lib/mount-with-query'
 const { setThumbnail, clearThumbnail, list, patch } = vi.hoisted(() => ({ setThumbnail: vi.fn(), clearThumbnail: vi.fn(), list: vi.fn(), patch: vi.fn() }))
 vi.mock('#layers/factory/app/queries/api', () => ({ api: { projects: { setThumbnail, clearThumbnail, list, patch } } }))
 const add = vi.fn()
-const original = { id: 'p1', slug: 'test-app', name: 'Test app', prefix: 'TA', thumbnailColor: '#64748b', thumbnailUrl: null, defaultBranch: 'main', mergeMethod: 'squash', requiredChecks: [], humanReviewDefault: false, epicReviewModeDefault: 'epic', reviewRoundCap: 5, failedRunCap: 3 } as unknown as Project
+const original = { id: 'p1', slug: 'test-app', name: 'Test app', prefix: 'TA', thumbnailColor: '#64748b', thumbnailUrl: null, defaultBranch: 'main', mergeMethod: 'squash', requiredChecks: [], humanReviewDefault: false, defaultReviewMode: 'parent', reviewRoundCap: 5, failedRunCap: 3 } as unknown as Project
 const Button = defineComponent({ props: ['label', 'disabled'], setup: (props, { attrs }) => () => h('button', { ...attrs, disabled: props.disabled }, props.label) })
 const Container = defineComponent({ setup: (_, { slots }) => () => h('div', slots.default?.()) })
 // The server's list, as the shell's query reads it

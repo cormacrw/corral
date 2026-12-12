@@ -8,8 +8,8 @@ Add wire fields there so both boundaries accept and validate them together.
 `normalizeProposedPlan` converts validated input to core's `ProposedPlan`:
 trimmed/defaulted content, uppercase refs (while preserving dependency keys),
 mandatory human review for design tasks, and empty task membership removed.
-The legacy single `epic: { title, summary }` maps to the key `main`; omitted
-`epics` otherwise means no tasks with subtasks. Nonempty task arrays take precedence.
+Omitted `parents` means no tasks with subtasks; a task's `parent` may also name
+an existing task by ref. Nonempty task arrays take precedence.
 
 Core remains independent of contracts. Its `PlanTaskContent` is shared by
 `ProposedTask` and db's `PlanRevision`; revisions retain their database task

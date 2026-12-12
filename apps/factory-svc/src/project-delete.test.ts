@@ -1,12 +1,12 @@
 import { databaseFixture } from '@corral/db/testing'
 import type { Project, ServerEvent } from '@corral/contracts'
 import { schema } from '@corral/db'
-import { eq, ne } from 'drizzle-orm'
+import { and, eq, ne, isNotNull } from 'drizzle-orm'
 import { afterAll, describe, expect, it } from 'vitest'
 import { createTestApp, type TestApp } from './test-app.ts'
 import { FakeRunner } from './fake-runner.ts'
 
-const { agents, auditLog, epics, conversations, runs, tasks } = schema
+const { agents, auditLog, deliveries, conversations, runs, tasks } = schema
 
 // design/project-settings.md, Danger zone: removing a project, on Postgres
 // with a fake runner and FakeGitHub
@@ -86,7 +86,7 @@ describe('removing a project', () => {
     expect((await t.request('GET', `/api/projects/${project.slug}`)).status).toBe(404)
     expect(await tasksOf(project)).toHaveLength(0)
     expect(await t.db.select().from(runs).where(eq(runs.projectId, project.id))).toHaveLength(0)
-    expect(await t.db.select().from(epics).where(eq(epics.projectId, project.id))).toHaveLength(0)
+    expect(await t.db.select().from(deliveries).where(and(eq(deliveries.projectId, project.id), isNotNull(deliveries.reviewMode)))).toHaveLength(0)
     expect(await t.db.select().from(conversations).where(eq(conversations.projectId, project.id))).toHaveLength(0)
     expect((await t.request('GET', `/api/projects/${project.slug}/tasks/${backlog.number}`)).status).toBe(404)
     const [audit] = await t.db.select().from(auditLog).where(eq(auditLog.action, 'project.deleted'))

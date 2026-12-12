@@ -1,18 +1,18 @@
 import { completedAt, isTaskDone } from '@corral/core'
-import type { AuditEntry, Epic, Project, Run, Task } from '@corral/contracts'
+import type { AuditEntry, Delivery, Project, Run, Task } from '@corral/contracts'
 import { useQueries, useQuery } from '@tanstack/vue-query'
 import type { ComputedRef } from 'vue'
 import { inboxQuery } from '#layers/factory/app/queries/inbox'
 import { runsQuery } from '#layers/factory/app/queries/runs'
 import { taskHistoryQuery } from '#layers/factory/app/queries/tasks'
-import { epicTitle, epicWithLiveCounts } from '#layers/factory/app/utils/labels'
+import { deliveryTitle, deliveryWithLiveCounts } from '#layers/factory/app/utils/labels'
 import { projectNeedsYou } from '#layers/factory/app/features/projects/utils/projects'
 
 interface OverviewSource {
   slug: ComputedRef<string>
   project: ComputedRef<Project | null>
   tasks: ComputedRef<Task[]>
-  epics: ComputedRef<Epic[]>
+  deliveries: ComputedRef<Delivery[]>
   loading: ComputedRef<boolean>
   error: ComputedRef<string | null>
   open: () => boolean
@@ -22,7 +22,7 @@ interface OverviewSource {
 // mobile layouts of ProjectOverview. The project parent route holds its observers, so
 // going back to Overview shows it at once. They load once for the project, stay
 // live while open, and catch up on return only if something changed in between.
-export function useProjectOverview({ slug, project, tasks, epics: epicList, loading, error: listError, open }: OverviewSource) {
+export function useProjectOverview({ slug, project, tasks, deliveries: deliveryList, loading, error: listError, open }: OverviewSource) {
   const shell = useShell()
   // The shell keeps the Inbox current, so mounting here never asks again
   const inboxState = useQuery({ ...inboxQuery(), refetchOnMount: false })
@@ -77,7 +77,7 @@ export function useProjectOverview({ slug, project, tasks, epics: epicList, load
     if (merged.length === 0) return null
     return Math.round(100 * merged.filter(t => t.reviewRounds === 0).length / merged.length)
   })
-  const waitingOnDependency = computed(() => tasks.value.filter(t => t.status === 'ready' && (t.waitingOnEpics.length > 0 || t.dependsOn.some(ref => !tasks.value.some(x => x.ref === ref && isTaskDone(x))))).length)
+  const waitingOnDependency = computed(() => tasks.value.filter(t => t.status === 'ready' && (t.waitingOnDeliveries.length > 0 || t.dependsOn.some(ref => !tasks.value.some(x => x.ref === ref && isTaskDone(x))))).length)
   // The agents of the active runs, e.g. "Atlas working" or "Atlas and Bolt
   // reviewing"; tasks aren't assigned ahead of time (D15)
   const activeAgents = (role: 'developer' | 'reviewer') => {
@@ -87,20 +87,20 @@ export function useProjectOverview({ slug, project, tasks, epics: epicList, load
   const developer = computed(() => activeAgents('developer'))
   const reviewer = computed(() => activeAgents('reviewer'))
   const pmName = computed(() => shell.agents.find(a => a.role === 'pm')?.name ?? 'the PM')
-  const epics = computed(() => {
-    const groups = new Map<string, { id: string, title: string, merged: number, total: number, epic?: Epic }>()
-    const list = epicList.value
+  const deliveries = computed(() => {
+    const groups = new Map<string, { id: string, title: string, merged: number, total: number, delivery?: Delivery }>()
+    const list = deliveryList.value
     for (const task of tasks.value) {
-      const delivering = list.find(e => e.id === task.epicId && e.branch)
-      const id = task.parentTask || delivering ? task.epicId! : 'none'
+      const delivering = list.find(e => e.id === task.parentId && e.branch)
+      const id = task.parentTask || delivering ? task.parentId! : 'none'
       const found = list.find(e => e.id === id)
-      const group = groups.get(id) ?? { id, title: id === 'none' ? 'On their own' : epicTitle(list, id, groups.size), merged: 0, total: 0, epic: found && epicWithLiveCounts(found, tasks.value) }
+      const group = groups.get(id) ?? { id, title: id === 'none' ? 'On their own' : deliveryTitle(list, id, groups.size), merged: 0, total: 0, delivery: found && deliveryWithLiveCounts(found, tasks.value) }
       group.total++
       if (isTaskDone(task)) group.merged++
       groups.set(id, group)
     }
-    for (const epic of list) {
-      if ((epic.taskId || epic.branch) && !groups.has(epic.id)) groups.set(epic.id, { id: epic.id, title: epic.title, merged: 0, total: 0, epic: epicWithLiveCounts(epic, tasks.value) })
+    for (const delivery of list) {
+      if ((delivery.taskId || delivery.branch) && !groups.has(delivery.id)) groups.set(delivery.id, { id: delivery.id, title: delivery.title, merged: 0, total: 0, delivery: deliveryWithLiveCounts(delivery, tasks.value) })
     }
     return [...groups.values()]
   })
@@ -116,7 +116,7 @@ export function useProjectOverview({ slug, project, tasks, epics: epicList, load
     return entry.action.replace('task.', '').replaceAll('.', ' ')
   }
 
-  return { project, tasks, loading, inboxLoading: inboxState.isPending, inbox, runs, history, error, load, count, needsYou, mergedThisWeek, firstPass, waitingOnDependency, developer, reviewer, pmName, epics, taskOf, actorName, taskRefOf, activityText }
+  return { project, tasks, loading, inboxLoading: inboxState.isPending, inbox, runs, history, error, load, count, needsYou, mergedThisWeek, firstPass, waitingOnDependency, developer, reviewer, pmName, deliveries, taskOf, actorName, taskRefOf, activityText }
 }
 
 export type ProjectOverview = ReturnType<typeof useProjectOverview>

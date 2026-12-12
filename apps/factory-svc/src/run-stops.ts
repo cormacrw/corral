@@ -32,7 +32,7 @@ export function keepsWork(error: string | null | undefined): boolean {
   return stoppedBy(error, STOP.human, STOP.killSwitch)
 }
 
-// A developer run on an epic that never reached a runner says nothing about the fix
+// A developer run on a delivery that never reached a runner says nothing about the fix
 export function neverStarted(error: string | null | undefined): boolean {
   return stoppedBy(error, STOP.runnerOffline, STOP.fixNotStarted)
 }

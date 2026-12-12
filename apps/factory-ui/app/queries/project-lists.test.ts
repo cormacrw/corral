@@ -23,7 +23,7 @@ describe('shared project lists', () => {
     client.setDefaultOptions({ queries: { staleTime: 30_000, retry: false, gcTime: Infinity } })
     client.setQueryData(keys.projects.list(), [project])
     client.setQueryData(keys.tasks.list(project.slug), [task()])
-    client.setQueryData(keys.epics.list(project.slug), [])
+    client.setQueryData(keys.deliveries.list(project.slug), [])
   })
   afterEach(() => {
     client.clear()
@@ -33,7 +33,7 @@ describe('shared project lists', () => {
 
   it('shares the shell cache across page mounts without a pending render', async () => {
     const fetchTasks = vi.spyOn(api.tasks, 'list').mockResolvedValue([task()])
-    vi.spyOn(api.epics, 'list').mockResolvedValue([])
+    vi.spyOn(api.deliveries, 'list').mockResolvedValue([])
     const shell = mountWithQuery(defineComponent({ setup() {
       useAllProjectLists([project])
       return () => h('div')
@@ -57,13 +57,13 @@ describe('shared project lists', () => {
     shell.wrapper.unmount()
   })
 
-  it.each(['tasks', 'epics'] as const)('keeps cached content after a failed %s background refetch', async (domain) => {
+  it.each(['tasks', 'deliveries'] as const)('keeps cached content after a failed %s background refetch', async (domain) => {
     vi.spyOn(api.tasks, 'list').mockImplementation(async () => {
       if (domain === 'tasks') throw new Error('502')
       return [task()]
     })
-    vi.spyOn(api.epics, 'list').mockImplementation(async () => {
-      if (domain === 'epics') throw new Error('502')
+    vi.spyOn(api.deliveries, 'list').mockImplementation(async () => {
+      if (domain === 'deliveries') throw new Error('502')
       return []
     })
     let lists!: ReturnType<typeof useProjectLists>
@@ -88,10 +88,10 @@ describe('shared project lists', () => {
     revisit.wrapper.unmount()
   })
 
-  it.each(['tasks', 'epics'] as const)('still exposes a %s cold-load failure without cached data', async (domain) => {
+  it.each(['tasks', 'deliveries'] as const)('still exposes a %s cold-load failure without cached data', async (domain) => {
     client.removeQueries({ queryKey: keys[domain].list(project.slug) })
     vi.spyOn(api.tasks, 'list').mockRejectedValue(new Error('502'))
-    vi.spyOn(api.epics, 'list').mockRejectedValue(new Error('502'))
+    vi.spyOn(api.deliveries, 'list').mockRejectedValue(new Error('502'))
     let lists!: ReturnType<typeof useProjectLists>
     const page = mountWithQuery(defineComponent({ setup() {
       lists = useProjectLists(project.slug)
@@ -139,7 +139,7 @@ describe('shared project lists', () => {
   it('keeps project identities correct while observers catch up with reordering or deletion', async () => {
     const second = { id: 'p2', slug: 'second' } as Project
     client.setQueryData(keys.tasks.list(second.slug), [task({ id: 't2', ref: 'TWO-1', projectId: second.id })])
-    client.setQueryData(keys.epics.list(second.slug), [])
+    client.setQueryData(keys.deliveries.list(second.slug), [])
     const projects = ref([project, second])
     let lists!: ReturnType<typeof useAllProjectLists>
     const shell = mountWithQuery(defineComponent({ setup() {

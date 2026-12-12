@@ -10,9 +10,9 @@ afterEach(() => vi.unstubAllGlobals())
 
 const render = (actor: Actor, agentName: string | null) => {
   vi.stubGlobal('computed', vue.computed)
-  const entry: AuditEntry = { id: 1, projectId: null, taskId: null, action: 'epic.updated', detail: {}, createdAt: new Date().toISOString(), actor, agentName }
+  const entry: AuditEntry = { id: 1, projectId: null, taskId: null, action: 'delivery.updated', detail: {}, createdAt: new Date().toISOString(), actor, agentName }
   const wrapper = mount(AuditActivity, {
-    props: { entry, text: 'edited the epic' },
+    props: { entry, text: 'edited the delivery' },
     global: { stubs: { NuxtLink: true, AgentAvatar: { props: ['name'], template: '<i data-testid="avatar">{{ name }}</i>' } } }
   })
   return { text: wrapper.get('[data-testid="audit-activity"]').text(), avatar: wrapper.get('[data-testid="avatar"]').text() }

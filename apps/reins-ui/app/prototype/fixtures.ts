@@ -90,9 +90,9 @@ export const grilling: Record<string, { questions: Pick<PlanMessage, 'text' | 'r
       title: 'Mobile push',
       summary: 'Web Push notifications for Needs you items, opening the Inbox item.',
       tasks: [
-        { key: 'T1', change: 'added', revises: false, taskId: null, epicId: null, ref: null, title: 'VAPID keys and push subscriptions', description: '', implementationPlan: '', status: 'draft', priority: 'urgent', humanReview: false, dependsOn: [] },
-        { key: 'T2', change: 'added', revises: false, taskId: null, epicId: null, ref: null, title: 'Send a push when an item needs you', description: '', implementationPlan: '', status: 'draft', priority: 'high', humanReview: true, dependsOn: ['T1'] },
-        { key: 'T3', change: 'added', revises: false, taskId: null, epicId: null, ref: null, title: 'Open the Inbox item from a push', description: '', implementationPlan: '', status: 'draft', priority: 'low', humanReview: false, dependsOn: ['T2'] }
+        { key: 'T1', change: 'added', revises: false, taskId: null, parentId: null, ref: null, title: 'VAPID keys and push subscriptions', description: '', implementationPlan: '', status: 'draft', priority: 'urgent', humanReview: false, dependsOn: [] },
+        { key: 'T2', change: 'added', revises: false, taskId: null, parentId: null, ref: null, title: 'Send a push when an item needs you', description: '', implementationPlan: '', status: 'draft', priority: 'high', humanReview: true, dependsOn: ['T1'] },
+        { key: 'T3', change: 'added', revises: false, taskId: null, parentId: null, ref: null, title: 'Open the Inbox item from a push', description: '', implementationPlan: '', status: 'draft', priority: 'low', humanReview: false, dependsOn: ['T2'] }
       ]
     }
   }
@@ -106,7 +106,7 @@ function threadAttention(status: PlanSession['status'], last?: PlanMessage, plan
   }
   if (status === 'needs_approval') {
     if (!plan) return null
-    const summary = { id: plan.id, version: plan.version, title: plan.title, summary: plan.summary, epicCount: plan.epics.length, taskCount: plan.tasks.filter(t => t.change !== 'removed').length }
+    const summary = { id: plan.id, version: plan.version, title: plan.title, summary: plan.summary, deliveryCount: plan.deliveries.length, taskCount: plan.tasks.filter(t => t.change !== 'removed').length }
     return { status, question: null, plan: summary, planId: plan.id, failure: null }
   }
   return status === 'failed' && last?.kind === 'error' ? { status, question: null, plan: null, planId: null, failure: last.text } : null

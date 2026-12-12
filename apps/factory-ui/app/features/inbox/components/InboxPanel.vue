@@ -43,7 +43,7 @@ const details = computed(() => openTab.value as Exclude<InboxPanelTab, 'overview
   >
     <template #header>
       <InboxItemSummary :item="ctx.item" />
-      <InboxPanelEpicContext
+      <InboxPanelDeliveryContext
         v-if="p.isReview.value"
         :task="ctx.task"
         :pr-number="p.pr.value?.number ?? null"

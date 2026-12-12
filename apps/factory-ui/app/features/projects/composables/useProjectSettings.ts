@@ -7,8 +7,8 @@ import { patchProject } from '#layers/factory/app/queries/projects'
 
 type SettingsForm = Required<Omit<PatchProjectInput, 'paused'>>
 
-// No project defaults to the retired each_task; one that did would show epic
-const formOf = (p: Project): SettingsForm => ({ name: p.name, prefix: p.prefix, thumbnailColor: p.thumbnailColor, defaultBranch: p.defaultBranch, mergeMethod: p.mergeMethod, requiredChecks: [...p.requiredChecks], humanReviewDefault: p.humanReviewDefault, epicReviewModeDefault: p.epicReviewModeDefault === 'direct' ? 'direct' : 'epic', reviewRoundCap: p.reviewRoundCap, failedRunCap: p.failedRunCap })
+// No project defaults to the retired each_task; one that did would show delivery
+const formOf = (p: Project): SettingsForm => ({ name: p.name, prefix: p.prefix, thumbnailColor: p.thumbnailColor, defaultBranch: p.defaultBranch, mergeMethod: p.mergeMethod, requiredChecks: [...p.requiredChecks], humanReviewDefault: p.humanReviewDefault, defaultReviewMode: p.defaultReviewMode === 'direct' ? 'direct' : 'parent', reviewRoundCap: p.reviewRoundCap, failedRunCap: p.failedRunCap })
 
 // Project settings (design/project-settings.md): form fields save together;
 // pause applies immediately.
@@ -18,7 +18,7 @@ export function useProjectSettings() {
   const { slug, project } = useProject()
 
   const form = reactive<SettingsForm>({
-    name: '', prefix: '', thumbnailColor: null, defaultBranch: 'main', mergeMethod: 'squash', requiredChecks: [], humanReviewDefault: false, epicReviewModeDefault: 'epic', ...DEFAULT_LIMITS
+    name: '', prefix: '', thumbnailColor: null, defaultBranch: 'main', mergeMethod: 'squash', requiredChecks: [], humanReviewDefault: false, defaultReviewMode: 'parent', ...DEFAULT_LIMITS
   })
   watch(project, (p, previous) => {
     if (!p) return

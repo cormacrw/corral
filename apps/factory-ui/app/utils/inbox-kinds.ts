@@ -14,7 +14,7 @@ export interface InboxItemKind {
 
 // Which pane shows the item. Task items share the task panel; the rest have
 // panes of their own.
-type InboxPane = 'task' | 'epic' | 'plan_thread' | 'release_notes' | 'runner_update'
+type InboxPane = 'task' | 'delivery' | 'plan_thread' | 'release_notes' | 'runner_update'
 
 interface KindEntry {
   // Before the subject in the list; empty when the subject says it already
@@ -36,9 +36,9 @@ const KINDS: Record<InboxItem['type'], KindEntry> = {
   stopped: { prefix: 'Stopped', badge: { label: 'Stopped', color: 'warning' }, kind: { label: 'Stopped', icon: 'i-hugeicons-stop-circle', color: 'text-warning' }, pane: 'task' },
   activity: { prefix: 'Activity', badge: { label: 'Activity', color: 'neutral' }, kind: ACTIVITY, pane: 'task' },
   plan_thread: { prefix: 'Plan Review', badge: { label: 'Plan', color: 'primary' }, kind: { label: 'Plan review', icon: 'i-hugeicons-task-done-01', color: 'text-brand' }, pane: 'plan_thread' },
-  epic_review: { prefix: 'Task Review', badge: { label: 'Task\'s PR', color: 'warning' }, kind: { label: 'Task review', icon: 'i-hugeicons-git-pull-request', color: 'text-brand' }, pane: 'epic' },
-  epic_conflict: { prefix: 'Conflict', badge: { label: 'Task conflict', color: 'error' }, kind: { label: 'Task conflict', icon: 'i-hugeicons-git-merge', color: 'text-destructive' }, pane: 'epic' },
-  epic_activity: { prefix: 'Activity', badge: { label: 'Task\'s PR', color: 'neutral' }, kind: { label: 'Task\'s PR', icon: 'i-hugeicons-pulse-01', color: 'text-muted-foreground' }, pane: 'epic' },
+  delivery_review: { prefix: 'Task Review', badge: { label: 'Task\'s PR', color: 'warning' }, kind: { label: 'Task review', icon: 'i-hugeicons-git-pull-request', color: 'text-brand' }, pane: 'delivery' },
+  delivery_conflict: { prefix: 'Conflict', badge: { label: 'Task conflict', color: 'error' }, kind: { label: 'Task conflict', icon: 'i-hugeicons-git-merge', color: 'text-destructive' }, pane: 'delivery' },
+  delivery_activity: { prefix: 'Activity', badge: { label: 'Task\'s PR', color: 'neutral' }, kind: { label: 'Task\'s PR', icon: 'i-hugeicons-pulse-01', color: 'text-muted-foreground' }, pane: 'delivery' },
   release_notes: { prefix: '', badge: { label: 'Release notes', color: 'neutral' }, kind: ACTIVITY, pane: 'release_notes' },
   runner_update: { prefix: 'Runner Update', badge: { label: 'Runner', color: 'error' }, kind: ACTIVITY, pane: 'runner_update' }
 }

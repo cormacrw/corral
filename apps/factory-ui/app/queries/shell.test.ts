@@ -40,7 +40,7 @@ vi.stubGlobal('useState', useState)
 const { useLive } = await import('#layers/factory/app/queries/stream')
 
 const run = { id: 'r1', projectId: 'p1', taskId: 't1' }
-const task = { id: 't1', ref: 'TA-1', projectId: 'p1', status: 'ready', epicId: null }
+const task = { id: 't1', ref: 'TA-1', projectId: 'p1', status: 'ready', parentId: null }
 
 describe('shell queries', () => {
   let client: ReturnType<typeof createQueryClient>

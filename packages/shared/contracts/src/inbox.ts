@@ -1,4 +1,4 @@
-import { RESOLVE_TARGETS, type AgentRole, type InboxAction, type AgentRuntime, type EpicFixKind, type EpicRebaseDecision, type EpicReviewFinding, type EpicReviewMode, type EpicReviewState, type TaskKind } from '@corral/core'
+import { RESOLVE_TARGETS, type AgentRole, type InboxAction, type AgentRuntime, type DeliveryFixKind, type DeliveryRebaseDecision, type DeliveryReviewFinding, type ReviewMode, type DeliveryReviewState, type TaskKind } from '@corral/core'
 import { z } from 'zod'
 import type { Deployment } from './deployments.ts'
 import type { Plan, PlanQuestion } from './plans.ts'
@@ -9,13 +9,13 @@ import type { Evidence, Task, TaskCommit } from './tasks.ts'
 
 const TASK_INBOX_ITEM_TYPES = ['human_review', 'question', 'blocked', 'failed', 'stopped', 'activity'] as const
 export type TaskInboxItemType = typeof TASK_INBOX_ITEM_TYPES[number]
-const INBOX_ITEM_TYPES = [...TASK_INBOX_ITEM_TYPES, 'plan_thread', 'epic_review', 'release_notes', 'epic_conflict', 'runner_update', 'epic_activity'] as const
+const INBOX_ITEM_TYPES = [...TASK_INBOX_ITEM_TYPES, 'plan_thread', 'delivery_review', 'release_notes', 'delivery_conflict', 'runner_update', 'delivery_activity'] as const
 
 interface InboxItemBase {
   project: { id: string, slug: string, name: string, thumbnailColor: string | null, thumbnailUrl: string | null }
   subject: string
   preview: string
-  // Short stored prose for task and epic items needing the human.
+  // Short stored prose for task and delivery items needing the human.
   message?: string
   sender: { name: string, role: AgentRole | 'system' }
   at: string
@@ -25,7 +25,7 @@ interface InboxItemBase {
 }
 
 // A developer's one-line work note, posted as a task comment. taskRef names
-// the task on an epic item, where the notes come from several tasks.
+// the task on a delivery item, where the notes come from several tasks.
 export interface InboxNote {
   text: string
   taskRef: string | null
@@ -51,7 +51,7 @@ export interface InboxArtifact {
   kind: Exclude<Evidence['kind'], 'note'> | 'design'
   name: string
   url: string
-  // The task it came from, on an epic item
+  // The task it came from, on a delivery item
   taskRef: string | null
   at: string
 }
@@ -66,7 +66,7 @@ interface ReviewChanges {
 // An item raised by a developer or reviewer run, about a task. Needs-you
 // items carry the review changes; Activity and Resolved ones don't.
 export interface TaskInboxItem extends InboxItemBase, Partial<ReviewChanges> {
-  epicId?: undefined
+  parentId?: undefined
   body: string
   // The task ID for Needs-you items; the audit entry for Activity and Resolved
   id: string
@@ -83,7 +83,7 @@ export interface TaskInboxItem extends InboxItemBase, Partial<ReviewChanges> {
 export interface PmActivityItem extends InboxItemBase {
   id: string
   type: 'activity'
-  epicId?: undefined
+  parentId?: undefined
   body: string
   taskId: null
   taskRef: null
@@ -91,11 +91,11 @@ export interface PmActivityItem extends InboxItemBase {
   resolution: null
 }
 
-// Read-only history of an epic PR, independent of the epic's tasks.
-export interface EpicActivityItem extends InboxItemBase {
+// Read-only history of a delivery PR, independent of the delivery's tasks.
+export interface DeliveryActivityItem extends InboxItemBase {
   id: string
-  type: 'epic_activity'
-  epicId: string
+  type: 'delivery_activity'
+  parentId: string
   // Keep the stored event name, including events added by newer servers.
   event: string
   taskId: null
@@ -123,7 +123,7 @@ interface PlanThreadBase extends Omit<InboxItemBase, 'project'> {
   activeRunId: string | null
 }
 
-type PlanThreadPlan = Pick<Plan, 'id' | 'version' | 'title' | 'summary'> & { epicCount: number, taskCount: number }
+type PlanThreadPlan = Pick<Plan, 'id' | 'version' | 'title' | 'summary'> & { deliveryCount: number, taskCount: number }
 
 // What the thread waits on: its status always comes with what that status
 // needs. 'failed' carries the error the PM's last turn ended with.
@@ -134,60 +134,60 @@ export type PlanThreadAttention =
 
 export type PlanThreadItem = PlanThreadBase & PlanThreadAttention
 
-export const epicReviewActionInput = z.object({
-  // `rebase` sends an epic PR conflict round the automatic rebase again.
-  // `decide` answers an epic fix's question, by alternative or in writing.
+export const deliveryReviewActionInput = z.object({
+  // `rebase` sends a delivery PR conflict round the automatic rebase again.
+  // `decide` answers a delivery fix's question, by alternative or in writing.
   action: z.enum(['approve', 'request_changes', 'rebase', 'decide']),
   headSha: z.string().min(1),
   text: z.string().trim().optional(),
   alternative: z.number().int().min(0).optional(),
   // What the human confirmed on this approval (D27, D28). The server compares
-  // these with what the epic's tasks need now, not with what the client saw.
+  // these with what the delivery's tasks need now, not with what the client saw.
   confirmedCriteria: z.array(z.uuid()).default([]),
   confirmedTasks: z.array(z.uuid()).default([])
 }).refine(input => input.action !== 'request_changes' || Boolean(input.text), { message: 'Describe the changes needed', path: ['text'] })
   .refine(input => input.action !== 'decide' || input.alternative !== undefined || Boolean(input.text), { message: 'Pick an alternative or write an answer', path: ['text'] })
-export type EpicReviewActionInput = z.input<typeof epicReviewActionInput>
+export type DeliveryReviewActionInput = z.input<typeof deliveryReviewActionInput>
 
-export interface EpicReviewRound {
+export interface DeliveryReviewRound {
   round: number
   verdict: 'approved' | 'changes_requested'
   reviewer: { id: string, name: string }
   headSha: string
   summary: string
-  findings: EpicReviewFinding[]
+  findings: DeliveryReviewFinding[]
   at: string
 }
 
-export interface EpicReviewItem extends InboxItemBase, ReviewChanges {
+export interface DeliveryReviewItem extends InboxItemBase, ReviewChanges {
   id: string
-  type: 'epic_review'
-  epicId: string
+  type: 'delivery_review'
+  parentId: string
   taskId: null
   taskRef: null
   prUrl: string
   body: string
   resolution: null
   headSha: string
-  reviewRounds: EpicReviewRound[]
-  findings: EpicReviewFinding[]
-  tasks: EpicReviewTask[]
+  reviewRounds: DeliveryReviewRound[]
+  findings: DeliveryReviewFinding[]
+  tasks: DeliveryReviewTask[]
 }
 
-// A task on the epic review. `humanReview` and `humanChecks` (criterion IDs)
-// are what the human must confirm to approve the epic. PR-free tasks skip
+// A task on the delivery review. `humanReview` and `humanChecks` (criterion IDs)
+// are what the human must confirm to approve the delivery. PR-free tasks skip
 // task-level human review, so they carry them; task-PR tasks had it already.
-export interface EpicReviewTask {
+export interface DeliveryReviewTask {
   task: Task
   evidence: Evidence[]
   humanReview: boolean
   humanChecks: string[]
 }
 
-// One board task on an epic's review. Exactly one of its PR and integrated
-// commit is set once its work reached the epic branch. `humanChecks` are
+// One board task on a delivery's review. Exactly one of its PR and integrated
+// commit is set once its work reached the delivery branch. `humanChecks` are
 // criterion IDs, with their text in `criteria`.
-export interface EpicReviewTaskRow extends Omit<EpicReviewTask, 'task'> {
+export interface DeliveryReviewTaskRow extends Omit<DeliveryReviewTask, 'task'> {
   id: string
   ref: string
   title: string
@@ -207,8 +207,8 @@ export interface EpicReviewTaskRow extends Omit<EpicReviewTask, 'task'> {
 // The human's last request for changes, and what moved since that head.
 // `files` is capped as `PullRequestDetail.files` is; the rest is at `diffUrl`.
 // A diff GitHub can't give leaves `files` empty and `truncated` true. After a
-// rebase a file's patch is its whole change on the epic, not the change since.
-export interface EpicReviewFeedback {
+// rebase a file's patch is its whole change on the delivery, not the change since.
+export interface DeliveryReviewFeedback {
   text: string
   at: string
   headSha: string | null
@@ -220,27 +220,27 @@ export interface EpicReviewFeedback {
   diffUrl: string | null
 }
 
-// GET /epics/:id/review. Actions go to POST on the same path, with `headSha`.
-export interface EpicReview {
-  epicId: string
+// GET /deliveries/:id/review. Actions go to POST on the same path, with `headSha`.
+export interface DeliveryReview {
+  parentId: string
   title: string
   goal: string
-  reviewMode: EpicReviewMode
-  state: EpicReviewState | null
+  reviewMode: ReviewMode
+  state: DeliveryReviewState | null
   targetBranch: string
   headSha: string | null
-  // Null until the epic has a PR
+  // Null until the delivery has a PR
   pr: PullRequestDetail | null
   gateChecks: PullRequestStatus['ci']['checks']
-  // Commits on the target branch that the epic branch doesn't have; null if
+  // Commits on the target branch that the delivery branch doesn't have; null if
   // GitHub couldn't say
   targetMovedBy: number | null
   // Newest first
-  rounds: EpicReviewRound[]
-  tasks: EpicReviewTaskRow[]
+  rounds: DeliveryReviewRound[]
+  tasks: DeliveryReviewTaskRow[]
   // How many of `tasks` had their own human review
   seenByHuman: number
-  lastFeedback: EpicReviewFeedback | null
+  lastFeedback: DeliveryReviewFeedback | null
   // The unfinished task resolving a rebase conflict, from before fixes ran with no task
   // A rebase conflict is waiting for the final checkpoint (D27)
   conflictPending: boolean
@@ -250,7 +250,7 @@ export interface EpicReview {
 export interface ReleaseNotesItem extends InboxItemBase {
   id: string
   type: 'release_notes'
-  epicId?: never
+  parentId?: never
   deploymentId: string
   fromSha: string | null
   toSha: string
@@ -262,15 +262,15 @@ export interface ReleaseNotesItem extends InboxItemBase {
   resolution: string | null
 }
 
-// An epic PR that couldn't rebase onto the target branch (D27)
-export interface EpicConflictItem extends InboxItemBase, ReviewChanges {
-  // An epic fix's question for the human (D29), which this item then is
-  decision?: EpicRebaseDecision
+// A delivery PR that couldn't rebase onto the target branch (D27)
+export interface DeliveryConflictItem extends InboxItemBase, ReviewChanges {
+  // A delivery fix's question for the human (D29), which this item then is
+  decision?: DeliveryRebaseDecision
   // Recovery ran out (D11, D29): why it stopped, until Retry or the merge
-  stopped?: { error: string, fix: EpicFixKind | null }
+  stopped?: { error: string, fix: DeliveryFixKind | null }
   id: string
-  type: 'epic_conflict'
-  epicId: string
+  type: 'delivery_conflict'
+  parentId: string
   taskId: null
   taskRef: null
   prUrl: string
@@ -297,18 +297,18 @@ export interface RunnerUpdateItem extends Omit<InboxItemBase, 'project'> {
   resolution: null
 }
 
-export type InboxItem = TaskInboxItem | PmActivityItem | PlanThreadItem | EpicReviewItem | ReleaseNotesItem | EpicConflictItem | RunnerUpdateItem | EpicActivityItem
+export type InboxItem = TaskInboxItem | PmActivityItem | PlanThreadItem | DeliveryReviewItem | ReleaseNotesItem | DeliveryConflictItem | RunnerUpdateItem | DeliveryActivityItem
 
 // What the human owes a decision on (D11). Everything here counts.
-export type ActionableInboxItem = Exclude<InboxItem, ReleaseNotesItem | PmActivityItem | EpicActivityItem>
+export type ActionableInboxItem = Exclude<InboxItem, ReleaseNotesItem | PmActivityItem | DeliveryActivityItem>
 
 export interface Inbox {
   // Newest first by when each began waiting
   needsYou: ActionableInboxItem[]
   // Informational, newest first: what agents and the PM did, and release notes
   // until they're dismissed
-  activity: (TaskInboxItem | PmActivityItem | EpicActivityItem | ReleaseNotesItem)[]
-  resolved: (TaskInboxItem | EpicActivityItem | ReleaseNotesItem)[]
+  activity: (TaskInboxItem | PmActivityItem | DeliveryActivityItem | ReleaseNotesItem)[]
+  resolved: (TaskInboxItem | DeliveryActivityItem | ReleaseNotesItem)[]
   // needsYou's length; every Inbox badge is this or its per-project share
   count: number
 }

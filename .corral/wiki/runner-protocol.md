@@ -11,9 +11,9 @@ are not included in diagnostic messages.
 
 Jobs are a role union inferred from the runtime schemas. PM turns require a Plan
 session and null task/branch/commit fields; task context such as baseBranch,
-epicId, designPinned and non-null taskType is rejected. Developers and task
+parentId, designPinned and non-null taskType is rejected. Developers and task
 reviewers require taskId/taskRef. D23 integration reviewers instead require
-epicId, branch and headSha with null task fields. A reviewer with neither target
+parentId, branch and headSha with null task fields. A reviewer with neither target
 is invalid. D20 designers have role=designer and taskType=design, on their own
 named schema, and report through `DESIGNER_RUN_OUTCOMES`.
 
@@ -38,7 +38,7 @@ reviews use `outcomeReportSchema`, where every verdict in `REVIEW_VERDICTS` need
 none because the earlier verdicts carry over (D24) and every other verdict still
 does. A task whose criteria are all human checks needs none either: they take no
 verdict. Integration reviews use
-`epicReviewReportSchema`, which takes verdicts only and no criteria (D23). A
+`deliveryReviewReportSchema`, which takes verdicts only and no criteria (D23). A
 failed parse comes back as `Not reported. <field>: <problem>`. Whether the
 role and task type may report that outcome is still checked after parsing.
 
@@ -63,7 +63,7 @@ finished run directly must set `endedAt`.
 ## Task integration (COR-286)
 
 Runner protocol 5 implies every capability: a runner on it takes PR-free runs,
-the `integration_*` and `epic_rebase_*` setup jobs and task fix runs, so hello
+the `integration_*` and `delivery_rebase_*` setup jobs and task fix runs, so hello
 advertises none. A runner on an older protocol is refused at hello (close 4000)
 and gets nothing. Task jobs carry optional `integrationProtocol` (missing/0 is
 the task-PR path). See [PR-free task state](pr-free-task-state.md).

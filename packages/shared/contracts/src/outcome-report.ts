@@ -1,4 +1,4 @@
-import { FINDING_LEVELS, REBASE_REVIEWS, RUN_OUTCOMES, REVIEW_VERDICTS, type EpicReviewFinding, type ReviewVerdict } from '@corral/core'
+import { FINDING_LEVELS, REBASE_REVIEWS, RUN_OUTCOMES, REVIEW_VERDICTS, type DeliveryReviewFinding, type ReviewVerdict } from '@corral/core'
 import { z } from 'zod'
 
 // What a run reports through report_outcome, and how the server reads it.
@@ -12,9 +12,9 @@ const unknownOutcome = `must be one of ${REPORTED_OUTCOMES.options.join(', ')}`
 const criterionVerdict = z.object({ criterionId: z.string(), met: z.boolean(), note: z.string().default('') })
 const missingCriteria = 'Give a verdict for every acceptance criterion'
 
-// What an epic rebase's developer or reviewer asks the human when keeping both
+// What a delivery rebase's developer or reviewer asks the human when keeping both
 // sides would mean choosing product behaviour (COR-291)
-const epicDecisionInput = z.object({
+const deliveryDecisionInput = z.object({
   question: z.string().trim().min(1).describe('One focused question for the human'),
   bindingDecision: z.string().trim().min(1).optional().describe('The binding decision that changed, if that is the cause, e.g. "D31 in docs/decisions.md"'),
   alternatives: z.array(z.object({
@@ -24,11 +24,11 @@ const epicDecisionInput = z.object({
   })).min(2, 'Give at least two alternatives').max(5),
   affectedChanges: z.array(z.string().trim().min(1)).min(1, 'Name the changes affected').describe('The commits, files or tasks on each side this decision affects')
 })
-const epicReviewFindingSchema = z.object({
+const deliveryReviewFindingSchema = z.object({
   level: z.enum(FINDING_LEVELS),
   text: z.string().trim().min(1),
   taskRefs: z.array(z.string().trim().min(1))
-}) satisfies z.ZodType<EpicReviewFinding>
+}) satisfies z.ZodType<DeliveryReviewFinding>
 
 // The developer's one-line work note, posted as a comment on every outcome
 export const MAX_NOTE_LENGTH = 200
@@ -44,13 +44,13 @@ export const reportOutcomeInput = z.object({
   behaviourChanged: z.boolean().optional().describe('Required for pr_rebased, for a round started by a CI failure, and on a task fix: true if this changes what the code does; false only if approved behaviour is unchanged, so no reviewer looks at it again'),
   note: z.string().trim().optional().describe(`Developer only, required: one line of at most ${MAX_NOTE_LENGTH} characters saying what this run did, posted as a comment on the task, e.g. "Addressed review: dropped idle-thread fixture"`),
   criteria: z.array(criterionVerdict).optional().describe('Reviewer only: a verdict per acceptance criterion'),
-  decision: epicDecisionInput.optional().describe('A developer fixing a task\'s PR only, with stuck: the question for the human, with alternatives and the changes affected. A conflict fix needs it; any other fix without it stops for a human to retry'),
-  findings: z.array(epicReviewFindingSchema).optional().describe('Task reviewer only: integration problems, marked blocking or non_blocking, with the task refs they concern')
+  decision: deliveryDecisionInput.optional().describe('A developer fixing a task\'s PR only, with stuck: the question for the human, with alternatives and the changes affected. A conflict fix needs it; any other fix without it stops for a human to retry'),
+  findings: z.array(deliveryReviewFindingSchema).optional().describe('Task reviewer only: integration problems, marked blocking or non_blocking, with the task refs they concern')
 })
 
 // Set by the runner, never the agent. headSha: the commit a developer's run
 // pushed, or the one a reviewer's checkout is at. baseSha: where a submitted
-// commit forked from its epic branch.
+// commit forked from its delivery branch.
 const reportFields = { summary: reportOutcomeInput.shape.summary, note: reportOutcomeInput.shape.note, review: reportOutcomeInput.shape.review, conflictedFiles: reportOutcomeInput.shape.conflictedFiles, behaviourChanged: reportOutcomeInput.shape.behaviourChanged, decision: reportOutcomeInput.shape.decision, headSha: z.string().optional(), baseSha: z.string().optional() }
 const taskReview = <Outcome extends z.ZodType<ReviewVerdict>>(outcome: Outcome) => z.object({ ...reportFields, outcome, criteria: z.array(criterionVerdict, { error: missingCriteria }) })
 const nonReview = z.object({ ...reportFields, outcome: NON_REVIEW_OUTCOMES })
@@ -66,10 +66,10 @@ export const rebaseReviewReportSchema = z.discriminatedUnion('outcome', [
   taskReview(REVIEW_OUTCOMES.exclude(['approved'])), nonReview
 ], { error: unknownOutcome })
 
-// D23: an integration review judges the whole epic, not one task's criteria
-export const epicReviewReportSchema = z.object({
-  ...reportFields, findings: z.array(epicReviewFindingSchema).default([]), outcome: z.enum(REVIEW_VERDICTS, { error: `must be one of ${REVIEW_VERDICTS.join(', ')}` })
+// D23: an integration review judges the whole delivery, not one task's criteria
+export const deliveryReviewReportSchema = z.object({
+  ...reportFields, findings: z.array(deliveryReviewFindingSchema).default([]), outcome: z.enum(REVIEW_VERDICTS, { error: `must be one of ${REVIEW_VERDICTS.join(', ')}` })
 })
 
 export type OutcomeReport = z.infer<typeof outcomeReportSchema> | z.infer<typeof rebaseReviewReportSchema>
-export type EpicReviewReport = z.infer<typeof epicReviewReportSchema>
+export type DeliveryReviewReport = z.infer<typeof deliveryReviewReportSchema>
