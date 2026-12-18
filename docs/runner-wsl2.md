@@ -127,6 +127,7 @@ From `~/corral`, always use this Compose file and explicit env file:
 scripts/deploy/compose.sh --env-file deploy/runner/.env -f deploy/runner/docker-compose.yml up -d --build
 docker exec -it corral-remote-runner claude
 docker exec -it corral-remote-runner codex login --device-auth
+docker exec -it corral-remote-runner agy login --no-browser
 docker exec -it corral-remote-runner gh auth login
 ```
 
@@ -139,6 +140,7 @@ Then configure Git's GitHub credential helper and check authentication:
 docker exec corral-remote-runner gh auth setup-git
 docker exec corral-remote-runner gh auth status
 docker exec corral-remote-runner codex login status
+docker exec corral-remote-runner agy login --status
 docker exec corral-remote-runner sh -c 'curl --connect-timeout 10 -i "$CORRAL_SERVER_URL/api/health"'
 docker compose --env-file deploy/runner/.env -f deploy/runner/docker-compose.yml logs --tail=100 runner
 ```

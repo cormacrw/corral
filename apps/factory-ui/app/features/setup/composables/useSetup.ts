@@ -2,7 +2,8 @@ import { prefixTaken } from '#layers/factory/app/queries/client'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import type { CliStatus, RepoCheck, RepoChoice } from '@corral/contracts'
 import { cliLoginCommand } from '@corral/contracts/client'
-import { errorText, type MergeMethod, PROJECT_PREFIX_HINT, PROJECT_PREFIX_PATTERN } from '@corral/core'
+import { errorText, type MergeMethod, PROJECT_PREFIX_HINT, PROJECT_PREFIX_PATTERN, runtimeOfCli } from '@corral/core'
+import { RUNTIME } from '#layers/factory/app/utils/labels'
 import { suggestPrefix } from '#layers/factory/app/utils/prefix'
 import { agentsQuery, patchAgent } from '#layers/factory/app/queries/agents'
 import { createProject, projectsQuery } from '#layers/factory/app/queries/projects'
@@ -119,12 +120,12 @@ export function useSetup() {
   }
 
   const { clis, cliError, scan } = useCliScan(() => step.value === 'agents')
-  // Claude Code runs the default agents; Codex runs only agents set to it
+  // Claude Code runs the default agents; Codex and Antigravity run only agents set to them
   const cliReady = computed(() => clis.value?.some(c => c.id === 'claude' && c.signedIn) ?? false)
   function cliDetail(cli: CliStatus): string {
     if (!cli.version) return `Install ${cli.name} in the runner container.`
     if (!cli.signedIn) return `${cli.version}. Sign in with: ${cliLoginCommand(cli.id)}`
-    return cli.id === 'claude' ? `${cli.version}. Signed in. Will run your PM, developer and reviewer agents.` : `${cli.version}. Signed in. Runs agents set to Codex.`
+    return cli.id === 'claude' ? `${cli.version}. Signed in. Will run your PM, developer and reviewer agents.` : `${cli.version}. Signed in. Runs agents set to ${RUNTIME[runtimeOfCli(cli.id)]}.`
   }
 
   const nameSets = [['Juno', 'Atlas', 'Vera'], ['Iris', 'Bolt', 'Sage'], ['Nova', 'Forge', 'Echo']]

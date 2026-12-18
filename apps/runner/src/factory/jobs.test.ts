@@ -32,23 +32,25 @@ describe('detect_clis', () => {
   async function countedCli(name: string, signedIn: boolean): Promise<string> {
     return fakeCli(name, `echo run >> '${join(root, 'runs')}'; echo 'Logged in'; exit ${signedIn ? 0 : 1}`)
   }
+  // The machine's own agy must never answer: each test fakes the CLIs it means
+  const noAgy = () => ({ ...loadConfig({}), antigravityBin: join(root, 'no-such-agy') })
   const runs = async () => (await readFile(join(root, 'runs'), 'utf8')).split('\n').filter(Boolean).length
 
   it('runs one detection for a hello and the server\'s check right after it', async () => {
-    const config = { ...loadConfig({}), claudeBin: await countedCli('claude', true), codexBin: await fakeCli('codex', `echo run >> '${join(root, 'runs')}'; echo 'Logged in'`) }
+    const config = { ...noAgy(), claudeBin: await countedCli('claude', true), codexBin: await fakeCli('codex', `echo run >> '${join(root, 'runs')}'; echo 'Logged in'`), antigravityBin: await countedCli('agy', true) }
     const runtimes = createRuntimes(config)
     const [first, second] = await Promise.all([runtimes.signedIn(), runSetupJob(setup(config, runtimes), { kind: 'detect_clis' })])
     const counted = await runs()
     await runtimes.signedIn()
 
-    expect(first).toEqual(['claude-code', 'codex'])
+    expect(first).toEqual(['claude-code', 'codex', 'antigravity'])
     expect(second.kind).toBe('detect_clis')
-    expect(counted).toBe(4)
-    expect(await runs()).toBe(4)
+    expect(counted).toBe(6)
+    expect(await runs()).toBe(6)
   })
 
   it('checks again each time while a CLI is signed out, so a new login shows up', async () => {
-    const runtimes = createRuntimes({ ...loadConfig({}), claudeBin: await countedCli('claude', false), codexBin: join(root, 'missing') })
+    const runtimes = createRuntimes({ ...noAgy(), claudeBin: await countedCli('claude', false), codexBin: join(root, 'missing') })
     await runtimes.signedIn()
     const counted = await runs()
     await runtimes.signedIn()
@@ -57,34 +59,46 @@ describe('detect_clis', () => {
 
   it('reports claude and codex, and a missing codex as not found without failing', async () => {
     const claudeBin = await fakeCli('claude', 'if [ "$1" = "--version" ]; then echo "2.1.312 (Claude Code)"; fi; exit 0')
-    const config = { ...loadConfig({}), claudeBin, codexBin: join(root, 'no-such-codex') }
+    const config = { ...noAgy(), claudeBin, codexBin: join(root, 'no-such-codex') }
     expect(await runSetupJob(setup(config), { kind: 'detect_clis' })).toEqual({
       kind: 'detect_clis',
       clis: [
         { id: 'claude', version: '2.1.312 (Claude Code)', signedIn: true },
-        { id: 'codex', version: null, signedIn: false }
+        { id: 'codex', version: null, signedIn: false },
+        { id: 'antigravity', version: null, signedIn: false }
       ]
     })
   })
 
   it('reads the codex version and its login from stderr', async () => {
     const codexBin = await fakeCli('codex', 'if [ "$1" = "--version" ]; then echo "codex-cli 0.165.0"; else echo "Logged in using ChatGPT" >&2; fi')
-    const config = { ...loadConfig({}), claudeBin: join(root, 'no-such-claude'), codexBin }
+    const config = { ...noAgy(), claudeBin: join(root, 'no-such-claude'), codexBin }
     const result = await runSetupJob(setup(config), { kind: 'detect_clis' })
     expect(result).toEqual({
       kind: 'detect_clis',
       clis: [
         { id: 'claude', version: null, signedIn: false },
-        { id: 'codex', version: 'codex-cli 0.165.0', signedIn: true }
+        { id: 'codex', version: 'codex-cli 0.165.0', signedIn: true },
+        { id: 'antigravity', version: null, signedIn: false }
       ]
     })
   })
 
   it('reports an installed codex that is not signed in', async () => {
     const codexBin = await fakeCli('codex', 'if [ "$1" = "--version" ]; then echo "codex-cli 0.165.0"; else echo "Not logged in" >&2; exit 1; fi')
-    const config = { ...loadConfig({}), claudeBin: join(root, 'no-such-claude'), codexBin }
+    const config = { ...noAgy(), claudeBin: join(root, 'no-such-claude'), codexBin }
     const result = await runSetupJob(setup(config), { kind: 'detect_clis' })
     expect(result.kind === 'detect_clis' && result.clis[1]).toEqual({ id: 'codex', version: 'codex-cli 0.165.0', signedIn: false })
+  })
+
+  // Only the exit code of `agy login --status` counts: its output names the account
+  it('reads agy\'s login from the exit code of login --status', async () => {
+    for (const signedIn of [true, false]) {
+      const antigravityBin = await fakeCli('agy', `if [ "$1" = "--version" ]; then echo "1.5.30"; else echo "Signed in as someone"; exit ${signedIn ? 0 : 1}; fi`)
+      const config = { ...noAgy(), claudeBin: join(root, 'no-such-claude'), codexBin: join(root, 'no-such-codex'), antigravityBin }
+      const result = await runSetupJob(setup(config), { kind: 'detect_clis' })
+      expect(result.kind === 'detect_clis' && result.clis[2]).toEqual({ id: 'antigravity', version: '1.5.30', signedIn })
+    }
   })
 })
 

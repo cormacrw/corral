@@ -11,6 +11,7 @@
 #   scripts/deploy/compose.sh up -d --build     # stamps the images, unlike plain docker compose
 #   docker exec -it corral-runner claude          # sign in to Claude, once
 #   docker exec -it corral-runner codex login --device-auth   # sign in to Codex, once
+#   docker exec -it corral-runner agy login --no-browser      # sign in to Antigravity, once
 #   docker exec -it corral-runner gh auth login   # sign in to GitHub, once
 # The logins persist on volumes. Corral never reads them (D2).
 
@@ -259,6 +260,7 @@ services:
       - runner-data:/data/runner
       - claude-config:/home/runner/.claude
       - codex-config:/home/runner/.codex
+      - antigravity-config:/home/runner/.gemini
       - gh-config:/home/runner/.config/gh
     # Sized for the configured concurrency (architecture.md, resource expectations)
     mem_limit: ${CORRAL_RUNNER_MEMORY:-6g}
@@ -293,4 +295,5 @@ volumes:
   runner-data:
   claude-config:
   codex-config:
+  antigravity-config:
   gh-config:

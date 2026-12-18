@@ -35,7 +35,7 @@ Pictures are optional; without one, an avatar shows initials. The browser crops 
 - **Needs update:** a runner whose hello speaks another protocol than the server is turned away (closed with 4000) but stays in the list with **Needs update** and "Speaks protocol {n}; this server expects protocol {m}. Update the runner to reconnect." It's listed until it reconnects on the current protocol. (The **Update now** button comes with the updater.)
 - **Reconnect** (mobile) reloads the live state and scans the logins again.
 - **Data directory:** where the runner keeps clones, worktrees and its spool. It's read-only here: it comes from the runner's configuration and is a Docker volume (D12), never a hard-coded `~/.corral`.
-- **Logins:** each CLI's version and whether `claude`, `codex` and `gh` are signed in inside the runner container, with the `docker exec -it` command to sign in (`codex login --device-auth` for Codex, shown next to it when signed out). Corral shows the state only and never reads the credentials (D2).
+- **Logins:** each CLI's version and whether `claude`, `codex`, `agy` and `gh` are signed in inside the runner container, with the `docker exec -it` command to sign in (`codex login --device-auth` for Codex, `agy login --no-browser` for Antigravity, shown next to it when signed out). Corral shows the state only and never reads the credentials (D2).
 
 ### Performance
 

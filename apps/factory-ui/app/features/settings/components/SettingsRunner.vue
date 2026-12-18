@@ -62,7 +62,7 @@ const { isMobile } = useDevice()
             </template>
           </RunnerLogins>
           <p class="mt-2 text-xs text-muted-foreground">
-            Sign in inside the runner container: <code class="font-mono">{{ cliLoginCommand('claude') }}</code>, <code class="font-mono">{{ cliLoginCommand('codex') }}</code> and <code class="font-mono">{{ GH_LOGIN_COMMAND }}</code>. Corral shows the state only and never reads the credentials.
+            Sign in inside the runner container: <code class="font-mono">{{ cliLoginCommand('claude') }}</code>, <code class="font-mono">{{ cliLoginCommand('codex') }}</code>, <code class="font-mono">{{ cliLoginCommand('antigravity') }}</code> and <code class="font-mono">{{ GH_LOGIN_COMMAND }}</code>. Corral shows the state only and never reads the credentials.
           </p>
         </div>
       </div>

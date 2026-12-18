@@ -31,6 +31,9 @@ export interface StableRunnerConfig {
   claudeConfigDir: string
   codexBin: string
   codexHome: string
+  // agy has no setting for its folder; it follows HOME
+  antigravityBin: string
+  antigravityHome: string
   // Author and committer of agent commits. No default (D12): unset leaves the
   // identity to whatever the agent's git finds
   gitAuthor: GitAuthor | null
@@ -59,6 +62,8 @@ export function loadStableRunnerConfig(env: NodeJS.ProcessEnv = process.env, res
     claudeConfigDir: env.CLAUDE_CONFIG_DIR || join(home, '.claude'),
     codexBin: env.CORRAL_CODEX_BIN || 'codex',
     codexHome: env.CODEX_HOME || join(home, '.codex'),
+    antigravityBin: env.CORRAL_ANTIGRAVITY_BIN || 'agy',
+    antigravityHome: join(home, '.gemini', 'antigravity-cli'),
     gitAuthor: env.CORRAL_GIT_AUTHOR_NAME && env.CORRAL_GIT_AUTHOR_EMAIL
       ? { name: env.CORRAL_GIT_AUTHOR_NAME, email: env.CORRAL_GIT_AUTHOR_EMAIL }
       : null,

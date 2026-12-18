@@ -26,8 +26,9 @@ export function runnerRoleFor(role: AgentRole): RunnerRole {
 // CLIs sign in inside the runner container (D12, D18); Corral never sees the credentials
 const inRunner = (command: string) => `docker exec -it corral-runner ${command}`
 export const GH_LOGIN_COMMAND = inRunner('gh auth login')
+const CLI_LOGINS: Record<CliId, string> = { claude: 'claude', codex: 'codex login --device-auth', antigravity: 'agy login --no-browser' }
 export function cliLoginCommand(id: CliId): string {
-  return inRunner(id === 'codex' ? 'codex login --device-auth' : 'claude')
+  return inRunner(CLI_LOGINS[id])
 }
 
 // A runner's id in the Inbox, kept stable so the row survives reconnects

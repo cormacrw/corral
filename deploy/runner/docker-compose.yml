@@ -40,6 +40,7 @@ services:
       - runner-data:/data/runner
       - claude-config:/home/runner/.claude
       - codex-config:/home/runner/.codex
+      - antigravity-config:/home/runner/.gemini
       - gh-config:/home/runner/.config/gh
     mem_limit: ${CORRAL_RUNNER_MEMORY:-6g}
     shm_size: 1g
@@ -50,4 +51,5 @@ volumes:
   runner-data:
   claude-config:
   codex-config:
+  antigravity-config:
   gh-config:

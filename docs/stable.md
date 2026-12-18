@@ -9,7 +9,7 @@ Stable is the network of machines that run agents for every app in this repo (D3
 3. On the new machine, which needs Docker with Compose, git and Tailscale, run that command. A fresh machine uses the clone-and-join line; one with a checkout already uses `scripts/deploy/join.sh …` on its own. The script:
    - writes `deploy/runner/.env`, taking the git author from the machine's git config
    - builds and starts the runner container
-   - waits for it to join, then prints the three sign-in commands (`claude`, `codex`, `gh`)
+   - waits for it to join, then prints the sign-in commands (`claude`, `codex`, `agy`, `gh`)
 4. Sign in to the CLIs and gh in the container as printed. The machine shows in **Stable → Machines** as soon as it joins, and its runtimes appear once the CLIs are signed in.
 
 On its first connect the runner swaps the join token for its own credential, kept in its data volume as `stable-credential` (mode 600). Stable stores only a hash. Don't run `down -v`: that deletes the credential along with the worktrees and logins, and the machine would need adding again.

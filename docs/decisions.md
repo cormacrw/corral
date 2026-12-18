@@ -109,7 +109,8 @@ Each decision has an ID so code comments, commits and PRs can refer to it (e.g. 
 - **The PM is the exception:** the runtime is picked per Plan session and **locked once it has messages**, because a session ID only works with the vendor that made it. A turn on a session whose runtime isn't available fails clearly instead of starting fresh on the other vendor.
 - **Same rules for both adapters** ([agent-runtime-and-auth.md](agent-runtime-and-auth.md)): structured output, neutral `rate_limited` outcomes, optional cost data, the same per-run MCP tools, and nothing vendor-specific in the task model, `RunJob` or the API beyond the neutral `runtime` field.
 - The runner detects which CLIs are installed and signed in and reports them; the UI only offers detected runtimes.
-- **Terms still open:** whether OpenAI's terms allow scripting `codex` with a user's ChatGPT login is unchecked. Fine for the POC; check before any hosted or paid launch. Handing work to the other vendor at a usage limit is future work.
+- **A third runtime, Antigravity:** Google's Antigravity CLI (`agy`) is a third adapter on the same rules, runtime id `antigravity`. The user signs in with `docker exec -it <runner> agy login --no-browser`, stored on the `antigravity-config` volume (`~/.gemini`). Like Codex it runs one prompt to the end (no mid-run messages, no warm PM session). Corral never sets `GEMINI_API_KEY` or `AGY_ADC_AUTH`.
+- **Terms still open:** whether OpenAI's terms allow scripting `codex` with a user's ChatGPT login is unchecked. The same is open for Google and `agy`. Fine for the POC; check before any hosted or paid launch. Handing work to the other vendor at a usage limit is future work.
 
 **Why:** A second vendor adds capacity under subscription limits and a second opinion in review. One runtime per agent keeps sessions, limits and pausing per agent.
 

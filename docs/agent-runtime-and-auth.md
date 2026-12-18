@@ -5,30 +5,32 @@ How Corral runs the AI agents, why it's set up this way, and the rules that keep
 ## The model
 
 ```
-Corral (control plane + runner)  ──starts──▶  `claude` CLI (Claude Code)  ┐  installed where the runner runs,
-                                 ──starts──▶  `codex` CLI (Codex)         ┘  each logged in by the user, with their own account
+Corral (control plane + runner)  ──starts──▶  `claude` CLI (Claude Code)  ┐
+                                 ──starts──▶  `codex` CLI (Codex)         │  installed where the runner runs,
+                                 ──starts──▶  `agy` CLI (Antigravity)     ┘  each logged in by the user, with their own account
 ```
 
-There are two `AgentRuntime` adapters in the runner, one per CLI. They differ only in how they start the CLI and read its output; everything else is shared.
+There are three `AgentRuntime` adapters in the runner, one per CLI. They differ only in how they start the CLI and read its output; everything else is shared.
 
-| | Claude Code adapter | Codex adapter |
-|---|---|---|
-| CLI | `claude` | `codex` |
-| Login, by the human, in the runner container | `docker exec -it <runner> claude` | `docker exec -it <runner> codex login --device-auth` |
-| Where the login lives | `claude-config` volume (`~/.claude`) | `codex-config` volume (`~/.codex`) |
-| Headless run | `claude -p ... --output-format stream-json` | `codex exec ... --json` |
-| Resuming a session (PM, D9) | `--resume <sessionId>` | `codex exec resume <sessionId>` |
-| Messages mid-run (`run.message`) | Developer, reviewer and warm PM processes use `--print --input-format stream-json --replay-user-messages` and read user messages from stdin | Not supported: the runner rejects the message |
-| Vendor | Anthropic | OpenAI |
+| | Claude Code adapter | Codex adapter | Antigravity adapter |
+|---|---|---|---|
+| CLI | `claude` | `codex` | `agy` |
+| Login, by the human, in the runner container | `docker exec -it <runner> claude` | `docker exec -it <runner> codex login --device-auth` | `docker exec -it <runner> agy login --no-browser` |
+| Where the login lives | `claude-config` volume (`~/.claude`) | `codex-config` volume (`~/.codex`) | `antigravity-config` volume (`~/.gemini`) |
+| Headless run | `claude -p ... --output-format stream-json` | `codex exec ... --json` | `agy --input-format stream-json --output-format stream-json ...`, one message on stdin |
+| Resuming a session (PM, D9) | `--resume <sessionId>` | `codex exec resume <sessionId>` | `--conversation <conversationId>` |
+| Messages mid-run (`run.message`) | Developer, reviewer and warm PM processes use `--print --input-format stream-json --replay-user-messages` and read user messages from stdin | Not supported: the runner rejects the message | Not supported: `agy` takes the next prompt only after the last one's result |
+| Instructions and MCP servers | `--append-system-prompt`, `--mcp-config` | `-c developer_instructions=…`, `-c mcp_servers.…` | No flags for either: `AGENTS.md` and `.agents/mcp_config.json` in the run's scratch folder, added with `--add-dir` |
+| Vendor | Anthropic | OpenAI | Google |
 
 - The user installs and logs in to each CLI **themselves**: on the laptop in development, or with `docker exec -it` in the runner container once deployed (D12). Each CLI's config lives on a volume that only that CLI reads.
-- The one thing the runner writes into those config directories is its pinned skills (`apps/runner/skills`, e.g. `grill-me`). At startup it copies them into `$CLAUDE_CONFIG_DIR/skills` (default `~/.claude/skills`) and `$CODEX_HOME/skills` (default `~/.codex/skills`), rewriting a file only when it differs. It never reads or changes anything else there, and a directory it can't write only gets a warning.
+- The one thing the runner writes into those config directories is its pinned skills (`apps/runner/skills`, e.g. `grill-me`). At startup it copies them into `$CLAUDE_CONFIG_DIR/skills` (default `~/.claude/skills`) and `$CODEX_HOME/skills` (default `~/.codex/skills`) and `~/.gemini/antigravity-cli/skills`, rewriting a file only when it differs. It never reads or changes anything else there, and a directory it can't write only gets a warning.
 - Corral's runner starts the CLI headless inside the task's worktree (or the Plan session's checkout for the PM).
-- Corral has no "Sign in with Claude" or "Sign in with ChatGPT" step. It never handles Anthropic or OpenAI tokens or API keys, and never sets `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`.
+- Corral has no "Sign in with Claude" or "Sign in with ChatGPT" step. It never handles Anthropic, OpenAI or Google tokens or API keys, and never sets `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` or `AGY_ADC_AUTH`.
 
 ## Which agent uses which runtime
 
-- **Developers and reviewers have exactly one runtime each** (D15, D18). Atlas is always Claude Code; a Codex developer or reviewer is a separate agent with its own concurrency, pause state and usage limits. A task's retries stay with the same agent, so a session never crosses vendors.
+- **Developers and reviewers have exactly one runtime each** (D15, D18). Atlas is always Claude Code; a Codex or Antigravity developer or reviewer is a separate agent with its own concurrency, pause state and usage limits. A task's retries stay with the same agent, so a session never crosses vendors.
 - **The PM can run on either.** The runtime is picked per Plan session and locked once the session has messages, because an agent session ID only works with the vendor that made it.
 - The runner reports which CLIs are installed and signed in. The UI only offers those.
 
@@ -43,6 +45,12 @@ Using the SDK to power products offered to others is governed by Anthropic's Com
 ## Background: OpenAI's terms
 
 Not checked yet (D18). Codex CLI can sign in with a ChatGPT account or an API key; Corral uses only the user's own ChatGPT login, done by the user. Whether OpenAI's terms allow a product to script the Codex CLI with a ChatGPT login, for the user or for others, has to be checked before any hosted or paid launch.
+
+## Background: Google's terms
+
+Not checked yet. `agy` signs in with a Google account (or, if the user configures it, a Gemini API key or Application Default Credentials); Corral uses only the user's own account login, done by the user. Whether Google's terms allow a product to script the Antigravity CLI with that login has to be checked before any hosted or paid launch, as for Codex.
+
+Known limitation: `agy` caches each MCP server's tool schemas under `~/.gemini/antigravity-cli/mcp/<server>/`, keyed by server name, so concurrent Antigravity runs share the `corral` entry there. Calls always reach the run's own server; only the schema files the agent may read can belong to another run's role.
 
 ## How the terms apply to Corral
 
@@ -64,8 +72,8 @@ These apply to **both** adapters, and to any later one. They keep the POC simple
 4. **Model, CLI binary and flags come from configuration, not code.** Per agent (PRD §4.4: "Model and runtime configuration").
 5. **Usage limits are reported generically.** Each adapter turns its provider's signals into a neutral outcome such as `rate_limited { resetsAt?: timestamp }`. The scheduler handles it per D3, whether it came from a subscription window or an API quota, and pauses only the agent that hit it.
 6. **Cost data is optional.** Subscription runs may report tokens but no dollar cost; API-key runs may report both. Metrics fields must allow either to be missing (PRD §11: "where available").
-7. **Parse structured output.** Use each CLI's JSON output (`claude`'s stream-JSON, `codex exec --json`) for run events and outcomes, not scraped terminal text, and map both to the same event shape.
-8. **Same tools for every runtime.** Both CLIs get the same per-run MCP server, so the agent tools and their fencing don't depend on the vendor (architecture.md).
+7. **Parse structured output.** Use each CLI's JSON output (`claude`'s stream-JSON, `codex exec --json`, `agy`'s stream-json) for run events and outcomes, not scraped terminal text, and map both to the same event shape.
+8. **Same tools for every runtime.** Every CLI gets the same per-run MCP server, so the agent tools and their fencing don't depend on the vendor (architecture.md).
 9. **Sessions don't cross vendors.** An agent session ID is stored with the runtime that made it. Never pass one adapter's session ID to the other.
 
 ## What a check script can read

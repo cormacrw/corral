@@ -6,7 +6,7 @@ import type { Tone } from '#layers/ui/app/lib/tone'
 // too, so it imports these from here rather than keeping its own.
 
 // Runtime names in the UI. Never "Claude Code" (agent-runtime-and-auth.md, branding).
-const CLI_NAMES: Record<CliId, string> = { claude: 'Claude', codex: 'Codex' }
+const CLI_NAMES: Record<CliId, string> = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' }
 export const RUNTIME = Object.fromEntries(AGENT_RUNTIME_IDS.map(runtime => [runtime, CLI_NAMES[AGENT_RUNTIMES[runtime]]])) as Record<AgentRuntime, string>
 export function runtimeLabel(runtime: string): string {
   return RUNTIME[runtime as AgentRuntime] ?? runtime

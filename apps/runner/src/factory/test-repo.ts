@@ -43,6 +43,8 @@ export function testConfig(dataDir: string, overrides: Partial<RunnerConfig> = {
     claudeConfigDir: '/nonexistent/.claude',
     codexBin: '/nonexistent/codex',
     codexHome: '/nonexistent/.codex',
+    antigravityBin: '/nonexistent/agy',
+    antigravityHome: '/nonexistent/.gemini/antigravity-cli',
     gitAuthor: null,
     pmWarmSeconds: 0,
     smallModel: 'haiku',

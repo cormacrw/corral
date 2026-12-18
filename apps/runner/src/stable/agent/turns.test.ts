@@ -107,7 +107,7 @@ describe('agent turns', () => {
     await chmod(claudeBin, 0o755)
     sent = []
     up = true
-    const runtimes = createRuntimes({ claudeBin, claudeConfigDir: '/nonexistent/.claude', codexBin: '/nonexistent/codex', codexHome: '/nonexistent/.codex' })
+    const runtimes = createRuntimes({ claudeBin, claudeConfigDir: '/nonexistent/.claude', codexBin: '/nonexistent/codex', codexHome: '/nonexistent/.codex', antigravityBin: '/nonexistent/agy', antigravityHome: '/nonexistent/.gemini/antigravity-cli' })
     const connection = {
       add(added: Capability) {
         capability = added

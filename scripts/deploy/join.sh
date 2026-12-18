@@ -77,6 +77,7 @@ for _ in $(seq 1 60); do
     echo 'Sign in once, inside the container (the logins stay on its volumes; Corral never reads them):'
     echo '  docker exec -it corral-remote-runner claude'
     echo '  docker exec -it corral-remote-runner codex login --device-auth'
+    echo '  docker exec -it corral-remote-runner agy login --no-browser'
     echo '  docker exec -it corral-remote-runner gh auth login && docker exec corral-remote-runner gh auth setup-git'
     exit 0
   fi

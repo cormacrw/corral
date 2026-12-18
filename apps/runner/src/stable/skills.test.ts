@@ -9,17 +9,19 @@ import { installSkills, pinnedSkillsDir, skillTargets } from './skills.ts'
 const targetsFor = (env: NodeJS.ProcessEnv) => skillTargets(createRuntimes(loadConfig(env)))
 
 describe('skillTargets', () => {
-  it('falls back to ~/.claude/skills and ~/.codex/skills under HOME', () => {
+  it('falls back to ~/.claude/skills, ~/.codex/skills and agy\'s skills under HOME', () => {
     expect(targetsFor({ HOME: '/home/someone' })).toEqual([
       { cli: 'claude', dir: '/home/someone/.claude/skills' },
-      { cli: 'codex', dir: '/home/someone/.codex/skills' }
+      { cli: 'codex', dir: '/home/someone/.codex/skills' },
+      { cli: 'antigravity', dir: '/home/someone/.gemini/antigravity-cli/skills' }
     ])
   })
 
   it('uses CLAUDE_CONFIG_DIR and CODEX_HOME when they are set', () => {
     expect(targetsFor({ HOME: '/home/someone', CLAUDE_CONFIG_DIR: '/config/claude', CODEX_HOME: '/config/codex' })).toEqual([
       { cli: 'claude', dir: '/config/claude/skills' },
-      { cli: 'codex', dir: '/config/codex/skills' }
+      { cli: 'codex', dir: '/config/codex/skills' },
+      { cli: 'antigravity', dir: '/home/someone/.gemini/antigravity-cli/skills' }
     ])
   })
 

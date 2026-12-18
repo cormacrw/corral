@@ -2,6 +2,7 @@ import { AGENT_RUNTIMES, RUNTIMES_TAKING_MESSAGES, type AgentRuntime as RuntimeI
 import type { AgentRuntime } from './agent-runtime.ts'
 import { claudeCodeRuntime } from './claude.ts'
 import { codexRuntime } from './codex.ts'
+import { antigravityRuntime } from './antigravity.ts'
 import type { StableRunnerConfig } from './config.ts'
 
 // This runner's agent runtimes, one adapter per CLI (D15, D18)
@@ -55,9 +56,10 @@ export class Runtimes {
 
 const CLI_DETECTION_TTL_MS = 30_000
 
-export function createRuntimes(config: Pick<StableRunnerConfig, 'claudeBin' | 'claudeConfigDir' | 'codexBin' | 'codexHome'>): Runtimes {
+export function createRuntimes(config: Pick<StableRunnerConfig, 'claudeBin' | 'claudeConfigDir' | 'codexBin' | 'codexHome' | 'antigravityBin' | 'antigravityHome'>): Runtimes {
   return new Runtimes([
     claudeCodeRuntime({ bin: config.claudeBin, configDir: config.claudeConfigDir }),
-    codexRuntime({ bin: config.codexBin, home: config.codexHome })
+    codexRuntime({ bin: config.codexBin, home: config.codexHome }),
+    antigravityRuntime({ bin: config.antigravityBin, home: config.antigravityHome })
   ])
 }

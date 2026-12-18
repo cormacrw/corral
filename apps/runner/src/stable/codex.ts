@@ -3,7 +3,7 @@ import { agentProcess, askOnce, startProcess } from './agent-process.ts'
 import type { AgentProcess, AgentRuntime, RuntimeOptions } from './agent-runtime.ts'
 import { CodexJsonParser } from './codex-json.ts'
 import { CLI_DETECT_TIMEOUT_MS, exec } from './exec.ts'
-import { exists, MAX_BRIEF_CHARS, PROJECT_DOC_FILES, readIfExists } from './util.ts'
+import { withProjectDocs } from './util.ts'
 
 // The Codex AgentRuntime adapter (agent-runtime-and-auth.md). Codex uses the
 // login in its own ~/.codex, which Corral never reads or sets (D2). It has no
@@ -76,18 +76,8 @@ export function codexArgs(options: ArgOptions): string[] {
 
 // Codex reads AGENTS.md itself but not the other project docs, so a repo
 // that only has those gets them in the instructions, as Claude would
-export async function codexInstructions(cwd: string, systemPrompt: string): Promise<string> {
-  if (await exists(join(cwd, 'AGENTS.md'))) return systemPrompt
-  const parts = [systemPrompt]
-  for (const name of PROJECT_DOC_FILES) {
-    const text = (await readIfExists(join(cwd, name)))?.trim()
-    if (!text) continue
-    const body = text.length > MAX_BRIEF_CHARS ? `${text.slice(0, MAX_BRIEF_CHARS)}\n\n[Truncated: read ${name} for the rest.]` : text
-    // The PM's project brief may already carry it (full or truncated)
-    if (systemPrompt.includes(text) || systemPrompt.includes(body)) continue
-    parts.push(`## ${name} (project instructions)\n\n${body}`)
-  }
-  return parts.join('\n\n')
+export function codexInstructions(cwd: string, systemPrompt: string): Promise<string> {
+  return withProjectDocs(cwd, systemPrompt, ['AGENTS.md'])
 }
 
 function spawnCodex(bin: string, options: RuntimeOptions): AgentProcess {

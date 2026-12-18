@@ -108,7 +108,7 @@ export async function checkRepository(db: Executor, runner: RunnerHub, repositor
   return { repository, defaultBranch: result.defaultBranch, checks, ready: checks.every(c => c.ok) }
 }
 
-const CLI_NAMES: Record<CliId, string> = { claude: 'Claude Code', codex: 'Codex CLI' }
+const CLI_NAMES: Record<CliId, string> = { claude: 'Claude Code', codex: 'Codex CLI', antigravity: 'Antigravity CLI' }
 
 export async function detectClis(runner: RunnerHub, refresh = true): Promise<CliStatus[]> {
   const result = await runner.detectClis(refresh)

@@ -44,9 +44,9 @@ describe('RunManager runtimes', () => {
     return sent.filter(m => 'runId' in m && m.runId === runId)
   }
 
-  it('registers Claude Code as claude-code and Codex as codex', () => {
+  it('registers Claude Code as claude-code, Codex as codex and Antigravity as antigravity', () => {
     const registry = createRuntimes(config).registry
-    expect([...registry.keys()]).toEqual(['claude-code', 'codex'])
+    expect([...registry.keys()]).toEqual(['claude-code', 'codex', 'antigravity'])
     expect(registry.get('claude-code')?.spawnSession).toBeTypeOf('function')
     // No streaming session: a Codex PM turn is a one-shot resume
     expect(registry.get('codex')?.spawnSession).toBeUndefined()
