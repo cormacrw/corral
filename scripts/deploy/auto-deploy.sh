@@ -78,6 +78,14 @@ report_deployment() {
   api POST /deployments "{\"repository\":$(json_string "$repo"),\"fromSha\":$from,\"toSha\":\"$remote_sha\",\"commits\":[$commits]}" >/dev/null
 }
 
+# The image a service runs. `config --images <service>` also lists the images
+# of everything the service depends on, so pick the service's own line.
+image_of() {
+  local images
+  images=$(docker compose config --images "$1") || return 1
+  grep -m1 -E "(^|/)[^/:]*[-_]$1(:[^/]*)?\$" <<<"$images" || head -n1 <<<"$images"
+}
+
 # Restarting web doesn't touch runs; restarting any other service might.
 # Anything it can't tell counts as a change, so the safe answer wins.
 needs_hold() {
@@ -89,7 +97,7 @@ needs_hold() {
     [ -n "$container" ] || continue
     [ "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$container")" \
       = "$(docker compose config --hash "$svc" | awk '{print $2}')" ] || return 0
-    want=$(docker compose config --images "$svc")
+    want=$(image_of "$svc")
     [ "$(docker inspect -f '{{.Image}}' "$container")" \
       = "$(docker image inspect -f '{{.Id}}' "$want" 2>/dev/null)" ] || return 0
   done
@@ -134,7 +142,7 @@ keep_previous_images() {
     container=$(docker compose ps -q "$svc" 2>/dev/null || true)
     [ -n "$container" ] || continue
     running=$(docker inspect -f '{{.Image}}' "$container" 2>/dev/null || true)
-    want=$(docker compose config --images "$svc" 2>/dev/null || true)
+    want=$(image_of "$svc" 2>/dev/null || true)
     [ -n "$running" ] && [ -n "$want" ] || continue
     [ "$running" != "$(docker image inspect -f '{{.Id}}' "$want" 2>/dev/null)" ] || continue
     docker image tag "$running" "${want%:*}:previous" || true
