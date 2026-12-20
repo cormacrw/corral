@@ -2,7 +2,7 @@
 import { SECTIONS, settingsSection } from '#layers/factory/app/utils/routes'
 
 // The Settings frame around every section: a page header on mobile, which
-// List, Agents and Runners replace with their own edge-to-edge layouts. On
+// List and Runners replace with their own edge-to-edge layouts. On
 // desktop the sections are in the Settings sidebar (SettingsSidebar).
 const route = useRoute()
 const { isMobile } = useDevice()

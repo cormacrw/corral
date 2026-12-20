@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { agentPath } from '#layers/factory/app/utils/routes'
 import { ROLE_LABELS } from '@corral/core'
-import type { AgentSettings } from '#layers/factory/app/features/settings/composables/useAgentSettings'
+import type { AgentSettings } from '#layers/factory/app/features/agents/composables/useAgentSettings'
 import { runtimeLabel } from '#layers/factory/app/utils/labels'
 
 const props = defineProps<{ settings: AgentSettings }>()
@@ -30,7 +31,10 @@ watch([() => route.hash, () => agents.value?.map(agent => agent.id).join(',')], 
         />
         <div class="min-w-0 flex-1">
           <h2 class="truncate font-semibold text-foreground">
-            {{ agent.name }}
+            <NuxtLink
+              :to="agentPath(agent.name)"
+              class="font-semibold text-brand hover:underline"
+            >{{ agent.name }}</NuxtLink>
           </h2>
           <div class="flex flex-wrap items-center gap-2">
             <AppBadge
@@ -38,7 +42,7 @@ watch([() => route.hash, () => agents.value?.map(agent => agent.id).join(',')], 
               variant="subtle"
               size="sm"
             />
-            <span class="text-sm text-muted-foreground">{{ runtimeLabel(agent.runtime) }}</span>
+            <span class="break-all text-sm text-muted-foreground">{{ runtimeLabel(agent.runtime) }} · {{ agent.model || 'CLI default' }}</span>
             <AppBadge
               v-if="agent.paused"
               label="Paused"

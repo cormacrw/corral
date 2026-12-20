@@ -5,7 +5,7 @@ import { agentsQuery, patchAgent as patchAgentMutation, setAgentAvatar } from '#
 import { resumeAll as resumeAllMutation, statusQuery, stopAll as stopAllMutation } from '#layers/factory/app/queries/system'
 import { detectedRuntimes, runtimeLabel } from '#layers/factory/app/utils/labels'
 
-// Settings → Agents, shared by the desktop list and the mobile cards
+// Stable → Agents, shared by the desktop list and the mobile cards
 export function useAgentSettings() {
   const { data: agents } = useQuery(agentsQuery())
   const { data: status } = useQuery(statusQuery())
@@ -26,11 +26,19 @@ export function useAgentSettings() {
 
   async function patchAgent(agent: Agent, input: PatchAgentInput) {
     try {
-      await agentPatch.mutateAsync({ id: agent.id, input })
+      const saved = await agentPatch.mutateAsync({ id: agent.id, input })
       toast.add({ title: 'Saved', color: 'success' })
+      return saved
     } catch (e) {
       toast.add({ title: 'Not saved', description: errorText(e), color: 'error' })
+      return null
     }
+  }
+  async function changeModel(agent: Agent, event: Event) {
+    const input = event.target as HTMLInputElement
+    const value = input.value
+    const saved = await patchAgent(agent, { model: value.trim() || null })
+    if (input.value === value) input.value = (saved ?? agent).model ?? ''
   }
   // A blank name is refused, so the field goes back to the one it had
   function renameAgent(agent: Agent, event: Event) {
@@ -63,7 +71,7 @@ export function useAgentSettings() {
     }
   }
 
-  return { agents, stopped, clis, cliError, runtimeItems, patchAgent, renameAgent, patchWakeInterval, saveAvatar, stopAll, resumeAll }
+  return { agents, stopped, clis, cliError, runtimeItems, patchAgent, changeModel, renameAgent, patchWakeInterval, saveAvatar, stopAll, resumeAll }
 }
 
 export type AgentSettings = ReturnType<typeof useAgentSettings>

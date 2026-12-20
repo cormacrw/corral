@@ -174,7 +174,7 @@ describe('runner capacity, runtimes and roles', () => {
 
   it('sends a codex run only to a runner signed in to codex', async () => {
     t = await createTestApp('pglite', { listen: true })
-    await t.db.update(agents).set({ runtime: 'codex' }).where(eq(agents.role, 'developer'))
+    await t.db.update(agents).set({ runtime: 'codex', model: 'custom' }).where(eq(agents.role, 'developer'))
     const a = await connect('A', { runtimes: ['claude-code'] })
     const project = await t.createProject({ repository: 'cormacrw/test-app' })
     const task = await readyTask(project)
@@ -186,6 +186,7 @@ describe('runner capacity, runtimes and roles', () => {
     const b = await connect('B', { runtimes: ['claude-code', 'codex'] })
     const job = (await b.next('run.assign', m => m.job.taskId === task.id)).job
     expect(job.runtime).toBe('codex')
+    expect(job.model).toBe('custom')
     expect(assigns(a)).toHaveLength(0)
   }, 60000)
 

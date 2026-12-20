@@ -38,6 +38,8 @@ export const createAgentInput = z.object({
 export type CreateAgentInput = z.infer<typeof createAgentInput>
 
 export const patchAgentInput = z.object({
+  role: createAgentInput.shape.role.optional(),
+  model: z.string().trim().min(1).max(200).nullable().optional(),
   name: z.string().trim().min(1).max(80).optional(),
   concurrency: z.number().int().positive().optional(),
   paused: z.boolean().optional(),
@@ -53,6 +55,7 @@ export interface Agent {
   name: string
   role: AgentRole
   runtime: string
+  model: string | null
   concurrency: number
   paused: boolean
   // The periodic tick starts work for it at most this often; events such as

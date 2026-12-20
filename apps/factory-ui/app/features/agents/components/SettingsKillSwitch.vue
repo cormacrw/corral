@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AgentSettings } from '#layers/factory/app/features/settings/composables/useAgentSettings'
+import type { AgentSettings } from '#layers/factory/app/features/agents/composables/useAgentSettings'
 
 const props = defineProps<{ settings: AgentSettings }>()
 const { stopped, stopAll, resumeAll } = props.settings
