@@ -40,7 +40,7 @@ A simple kanban of a project's **approved** work, grouped by status (D10). Backl
      - **Detail line** (`features/board/components/TaskCardMeta.vue`): the ref, the PR number when there is one, and on the right when the task last changed. Muted, and shared with task cards.
      - **Footer:** the priority on the left (Urgent in `error`, High in `warning`, others muted), and on the right the blocked icon, type icon and assignee.
      - **Type icon:** muted, so colour on the card belongs to the priority. Bug `i-hugeicons-bug-01`, Design `i-hugeicons-paint-brush-02`, Spike `i-hugeicons-test-tube`, and none for Task.
-     - **Assignee** (`features/board/components/TaskCardAssignee.vue`): the avatar only, with the full name on hover. Agent review shows `task.reviewer` and every other status shows `task.developer`, never falling back to the other role. With no agent it's a dashed circle (hover: Unassigned). The green dot shows only when the displayed agent holds the lease.
+     - **Assignee** (`features/board/components/TaskCardAssignee.vue`): the avatar only, with the full name on hover. Human review shows the human profile picture and name (or “You” if unnamed or loading), without a working dot. Agent review shows `task.reviewer` and all remaining statuses show `task.developer`, never falling back to the other role. With no agent it's a dashed circle (hover: Unassigned). The green dot shows only when the displayed agent holds the lease.
      - **Not on the card, in any status:** notes (status reasons, review round, "Waiting for you", "Merges when checks pass", "Paused"), type badge, design-changed badge and a link to the PR. They're in the flyout.
      - **Working cards glow** (shared working indicator), with a `primary` border.
      - The selected card has a `primary` border and ring.
@@ -123,7 +123,7 @@ On desktop, clicking a card opens the task in the flyout; clicking it again clos
 - A card is a `div`, so it can hold other buttons. Its title is the keyboard control: a button with `aria-pressed` when open, or a link on the mobile layout. The focus ring shows round the whole card.
 - Tab reaches the blocked button after the title. Enter opens its popover; its accessible name says what the task is waiting on.
 - The type icon is labelled with the type.
-- The assignee is labelled with the agent's name and, when the dot shows, "working", or "Unassigned". Sighted users get the name by hovering, so phones don't show it.
+- The assignee is labelled with the assignee's name and, when the dot shows, "working", or "Unassigned". Sighted users get the name by hovering, so phones don't show it.
 - The glow is decorative.
 
 ## Open questions

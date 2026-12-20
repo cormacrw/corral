@@ -13,6 +13,9 @@ obvious from it:
   button and the card emits `open`, whose click bubbles up from the title too.
 - The focus ring is drawn on the card with a `has-[...]` variant keyed on
   `data-card-title`, so a later button in the footer doesn't ring the whole card.
+- Human review shows the shared `useShell().profile` picture and name (or
+  “You” while loading or unnamed). It never shows a working dot. This only
+  changes the card, leaving agent filters and the task's recorded roles intact.
 - The green dot compares `task.lease.agentId` with the displayed agent
   (`cardAssignee` in `features/board/utils/board.ts`). A leased task can show no dot, such as an
   In progress card whose lease is held by someone other than `task.developer`.

@@ -133,7 +133,8 @@ export function taskAgentIds(task: Pick<Task, 'status' | 'lease' | 'developer' |
   return agent ? [agent.id] : []
 }
 
-export function cardAssignee(task: Pick<Task, 'status' | 'developer' | 'reviewer'>): Task['developer'] {
+export function cardAssignee(task: Pick<Task, 'status' | 'developer' | 'reviewer'>): Task['developer'] | 'human' {
+  if (task.status === 'human_review') return 'human'
   return task.status === 'agent_review' ? task.reviewer : task.developer
 }
 
