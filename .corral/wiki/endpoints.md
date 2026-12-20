@@ -4,6 +4,8 @@ Every endpoint under `/api` is one entry in `endpoints` in `packages/shared/cont
 
 The human-only PM message routes `POST /pm-messages/:id/read` and `POST /pm-messages/:id/dismiss` use `noPm`, which registers both in `pmRouteExclusions`. Sending is a direct Chat tool.
 
+`GET /inbox` is the complete Inbox. Chat uses `GET /reins/sessions` and `plan.session` events for its badge and list. The route catalogue generates the PM coverage exclusions for these routes.
+
 Three things are keyed by it:
 
 - **Server.** `apps/factory-svc/src/app.ts` passes one handler per key to `registerEndpoints` (`endpoint-routes.ts`), which registers them in table order, validates the body and query with the entry's schemas, and sends the handler's value as JSON with the entry's status. A handler can still return a whole `Response` (files, SSE, redirects). A missing or unknown key doesn't typecheck, and the handler's params, body, query and return value are typed from the entry.

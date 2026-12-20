@@ -14,7 +14,7 @@ Activity and Resolved task items leave both fields out.
 
 Needs-you task and task items now also carry `message`; `preview` is its first
 200 characters. `body` still contains the complete existing text (including
-spike findings). Plan threads, releases, Activity and Resolved keep their own
+spike findings). Releases, Activity and Resolved keep their own
 existing text.
 
 `InboxMessages` subscribes to task/task updates and scans open items at startup.

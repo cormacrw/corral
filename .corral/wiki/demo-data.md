@@ -3,11 +3,13 @@
 `pnpm dev:demo` starts web and `apps/demo-svc` (Factory with Stable, Reins,
 Library and the MCP gateway embedded, D40) on a seeded demo, so a new worktree
 shows real data at once: two projects, a task in every board column, Inbox items
-including an unread message sent through Juno’s `send_message` tool, Plan
+including an unread message sent through Juno’s `send_message` tool, Chat
 conversations, PR pages, run transcripts and evidence
 screenshots. Data lives in `.corral/demo/server`, apart from `pnpm dev`'s
 `.corral/server`. The first start seeds it (about 8 s); `pnpm dev:demo
 --reseed` starts over, and `pnpm seed:demo` rebuilds it while nothing runs on it.
+
+The Chat badge counts the formatting question, sync plan, failed export turn and two recovery questions. The Inbox lists the stopped tasks with links to Chat. It never lists the conversations themselves.
 
 **Seeded through the real flows.** `apps/factory-svc/src/demo/harness.ts` starts
 the server with `boot()` (`src/boot.ts`, the same start as `serve.ts` and the

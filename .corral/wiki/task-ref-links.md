@@ -16,7 +16,7 @@ open the flyout on desktop when the component rendering `TaskFlyout` around
 them provides a docked host (`provideFlyoutHost` in `composables/useTaskFlyout.ts`).
 Without a host they go to the task page. Mobile clicks use the thread's detail
 sheets when the host provides `sheets`, otherwise the task page. `PlanConversation`
-provides that for its own sheets, as do `PlanSheets` and the Inbox mobile Plan thread. The new
+provides that for its own sheets, as does `PlanSheets`. The new
 Plan page hosts a flyout and a sheet too, so opening an attached task, or its
 task from that sheet, keeps the composer's draft. A page whose host provides
 `sheets` must show both `?task` and `?delivery`: task controls in a task sheet

@@ -12,7 +12,7 @@ The setup middleware runs in the first navigation, before mount. Only `/` and `/
 
 Refetch on window focus is off. On return `useLive` checks the stream instead: if it isn't open, or nothing (including the server's `ping`) has arrived for two heartbeats, it reconnects, and reconnecting invalidates everything. A phone asleep can leave `readyState` open with a dead socket, which is why the heartbeat counts. Query data is shallow (`shallow: true` in the defaults, and on each `useQueries`), so replace it whole and never mutate it.
 
-`reloadShell()` refetches all of it, for a human pressing Retry or Reconnect. A thread is on screen when its session query is observed (`threadOnScreen`), which only an open conversation or Inbox pane does, through `useThreadSession`. That reads it as it opens, and `connectQueries` marks a `plan.session` for a thread on screen read before writing it, so no list shows a live reply unread.
+`reloadShell()` refetches all of it, for a human pressing Retry or Reconnect. A thread is on screen when its session query is observed (`threadOnScreen`), which only an open conversation does, through `useThreadSession`. That reads it as it opens, and `connectReins` marks a `plan.session` for a thread on screen read before writing it, so no list shows a live reply unread.
 
 ## Run transcripts
 
@@ -114,11 +114,11 @@ On SSE reconnect, everything is invalidated and active queries refetch. Inactive
 
 These live in `apps/reins-ui` with their own client and keys (`reinsKeys`); their events still come on Factory's stream and reach Reins' cache through `connectReins` (`apps/reins-ui/app/queries/events.ts`), which also reads a reply to the thread on screen before it lands. See frontend-structure.md.
 
-Plan, Inbox Plan panes, session navigation, drafts and finished turn steps now read queries. `plan.message` and `plan.updated` update the shared session detail even while its thread is unmounted. Session snapshots preserve messages, plan revisions and metadata that arrived during the request, so an older response cannot briefly hide a live reply. Conversation scrolling watches the session ID and message/transcript counts individually; read echoes and metadata updates do not move the log.
+Chat, session navigation, drafts and finished turn steps now read queries. `plan.message` and `plan.updated` update the shared session detail even while its thread is unmounted. Session snapshots preserve messages, plan revisions and metadata that arrived during the request, so an older response cannot briefly hide a live reply. Conversation scrolling watches the session ID and message/transcript counts individually; read echoes and metadata updates do not move the log.
 
 `usePlanStarts` (Reins' `queries/conversations.ts`) keeps starts in the cache under `reinsKeys.starts()` and seeds the session before navigation, so the reconciled POST result is written even after navigation away, and events update a start through the same `applyReinsEvent` writes as its session. Only starting/failed entries override the query; accepted threads use the shared session cache. Server human messages remove the temporary bubble, including when an event beats the POST response. See [optimistic-plan-starts.md](optimistic-plan-starts.md).
 
-Reading goes through one `markRead` mutation (`queries/inbox.ts`) for every item kind, a conversation's through Reins' Inbox source: it patches unread flags in place before the request, without invalidating queries, and a failure refetches the Inbox. A `plan.session` echo with the same `updatedAt` keeps the session's list position. Approvals and thread closes use mutations to invalidate Plan and Inbox queries; approval also invalidates task lists.
+Reins' `readThread` mutation clears unread in the session and list before the request. A failure refetches both. A `plan.session` echo with the same `updatedAt` keeps the session's list position. System-created conversation events refresh Factory's Inbox because dispatching and finishing triage change whether the task is listed.
 
 ## Inbox
 
