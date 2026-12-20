@@ -4,7 +4,7 @@ import type { DeliveryReview, DeliveryReviewFeedback, DeliveryReviewRound, Deliv
 import type { DeliveryInboxItem } from '#layers/factory/app/features/inbox/composables/useInboxView'
 import { DELIVERY_REVIEW_MODE, plural } from '#layers/factory/app/utils/labels'
 import { evidenceCriterion } from '#layers/factory/app/features/evidence/utils/evidenceFile'
-import { currentEvidence } from '#layers/factory/app/features/evidence/utils/evidenceRounds'
+import { evidenceRounds } from '#layers/factory/app/features/evidence/utils/evidenceRounds'
 import InboxEvidenceCarousel from '#layers/factory/app/features/inbox/components/InboxEvidenceCarousel.vue'
 
 // The Overview tab of a delivery in the Inbox (design/inbox.md): what changed
@@ -14,6 +14,7 @@ const props = defineProps<{
   item: DeliveryInboxItem
   review: DeliveryReview | null
   rows: DeliveryReviewTaskRow[]
+  requestedAt: string | null
   // Newest first
   rounds: DeliveryReviewRound[]
   feedback: DeliveryReviewFeedback | null
@@ -23,9 +24,12 @@ defineEmits<{ seeChanges: [] }>()
 
 const viewing = ref<Evidence | null>(null)
 const notes = computed(() => (props.rounds[0]?.findings ?? []).filter(f => f.level === 'non_blocking'))
-const screenshots = computed(() => props.rows.flatMap(row => currentEvidence(row.evidence)
-  .filter(e => e.url && e.contentType?.startsWith('image/'))
-  .map(evidence => ({ evidence, caption: `${row.ref} · ${evidenceCriterion(evidence, row.criteria)}` }))))
+const screenshots = computed(() => props.rows
+  .map(row => ({ row, items: evidenceRounds(row.evidence, props.requestedAt).ordered }))
+  .sort((a, b) => Number(b.items.some(e => e.state === 'new')) - Number(a.items.some(e => e.state === 'new')))
+  .flatMap(({ row, items }) => items
+    .filter(e => e.url && e.contentType?.startsWith('image/'))
+    .map(evidence => ({ evidence, caption: `${row.ref} · ${evidenceCriterion(evidence, row.criteria)}` }))))
 const screenshotFiles = computed(() => screenshots.value.map(s => s.evidence))
 const screenshotCaptions = computed(() => Object.fromEntries(screenshots.value.map(s => [s.evidence.id, s.caption])))
 const conflict = computed(() => props.item.type === 'delivery_conflict' ? props.item : null)

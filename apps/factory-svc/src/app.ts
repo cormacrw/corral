@@ -40,7 +40,7 @@ import { evidenceHeaders } from './evidence-file.ts'
 import type { Orchestrator } from './orchestrator.ts'
 import type { RunnerHub } from './runner-hub.ts'
 import { PullRequestGuides } from './pull-request-guides.ts'
-import { getRun, listAgents, listEvidence, listReviews, listRuns, readEvidenceFile, readRunTranscript } from './runs.ts'
+import { getRun, listAgents, listReviews, taskEvidence, listRuns, readEvidenceFile, readRunTranscript } from './runs.ts'
 import type { Transcripts } from './transcripts.ts'
 import { checkRepository, detectClis, RepoCatalog } from './setup.ts'
 import { listComments } from './comments.ts'
@@ -296,7 +296,7 @@ export function createApp({ db, events, actor, runner, orchestrator, github, blo
     'GET /projects/:slug/tasks/:number/comments': async ({ params }) => listComments(db, await taskIdOf(params)),
     'POST /projects/:slug/tasks/:number/comments': async ({ params, body }) => orchestrator.commands.addComment(await taskIdOf(params), body, actor),
     'GET /projects/:slug/tasks/:number/history': async ({ params }) => listHistory(db, await taskIdOf(params)),
-    'GET /projects/:slug/tasks/:number/evidence': async ({ params }) => listEvidence(db, await taskIdOf(params)),
+    'GET /projects/:slug/tasks/:number/evidence': async ({ params }) => taskEvidence(db, await taskIdOf(params)),
     'GET /projects/:slug/tasks/:number/reviews': async ({ params }) => listReviews(db, await taskIdOf(params)),
     'GET /evidence/:id/file': async ({ params }, c) => {
       const found = await readEvidenceFile(db, blobs, params.id)

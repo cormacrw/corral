@@ -50,6 +50,7 @@ describe('inbox changes since the last review', () => {
     await t.db.update(tasks).set(set).where(eq(tasks.id, created.id))
     return created
   }
+  const evidenceFor = async (number: number) => (await t.request('GET', `/api/projects/${project.slug}/tasks/${number}/evidence`)).json()
   const names = (item: { newArtifacts?: { name: string }[] }) => item.newArtifacts?.map(a => a.name)
 
   it('has no since on a first review, and lists every file but no written note', async () => {
@@ -66,7 +67,7 @@ describe('inbox changes since the last review', () => {
   })
 
   it('carries the feedback and the notes after it, and only files attached after it', async () => {
-    const { id } = await task('Changes requested')
+    const { id, number } = await task('Changes requested')
     await file(id, 'before.png', earlier)
     await t.db.insert(comments).values({ taskId: id, author: developer, body: 'First attempt', createdAt: earlier })
     expect((await act(id, { action: 'request_changes', text: 'Make the button bigger' })).status).toBe(200)
@@ -85,6 +86,7 @@ describe('inbox changes since the last review', () => {
     expect(item.since).toMatchObject({ text: 'Make the button bigger', notes: [{ text: 'Made the button bigger', taskRef: null }], fixTasks: [] })
     expect(item.since!.at < later.toISOString()).toBe(true)
     expect(names(item)).toEqual(['after.png'])
+    expect(await evidenceFor(number)).toMatchObject(Array(3).fill({ changesRequestedAt: item.since!.at }))
   })
 
   it('lists the new design version and its preview link, not the earlier one', async () => {
@@ -173,6 +175,7 @@ describe('inbox changes since the last review', () => {
     const [fix] = await t.db.select().from(tasks).where(eq(tasks.parentId, delivery!.id)).then(rows => rows.filter(r => r.kind === 'fix'))
     expect(fix!.kind).toBe('fix')
     const feedback = (await t.db.select().from(auditLog).where(eq(auditLog.action, 'delivery.pr'))).find(row => (row.detail as { parentId?: string }).parentId === delivery!.id)
+    expect(await evidenceFor(member.number)).toMatchObject(Array(2).fill({ changesRequestedAt: feedback!.createdAt.toISOString() }))
     expect(feedback!.detail).toMatchObject({ event: 'human_changes_requested', headSha: 'head-1', summary: body.text, fixTasks: [{ id: fix!.id, ref: `${project.prefix}-${fix!.number}`, title: fix!.title }] })
     expect(feedback!.createdAt).toBeInstanceOf(Date)
     await capture('human-feedback-record.json', { environment: 'Isolated PGlite API fixture; GitHub simulated; no remote writes', request: { method: 'POST', path, body }, status: requested.status, response, persistedAuditRecord: feedback })

@@ -351,6 +351,24 @@ describe('InboxDeliveryPanel', () => {
     expect(wrapper.get('[data-diff]').text()).toBe('whole.ts')
   })
 
+  it('marks each subtask by its attachment time in the carousel and Tasks tab', async () => {
+    const tasks = later.tasks.map((task, index) => ({
+      ...task,
+      evidence: [{ id: task.id, runId: task.id, criterionId: null, kind: 'screenshot', contentType: 'image/png', fileName: task.id, url: '/' + task.id, round: 0,
+        createdAt: new Date(Date.parse(base.at) + (index ? 1000 : -1000)).toISOString() }]
+    }))
+    getReview.mockResolvedValue({ ...later, tasks })
+    const wrapper = render(waiting)
+    await flushPromises()
+    const state = (id: string) => wrapper.get(`img[src="/${id}"]`).element.closest('button')!.querySelector('[data-evidence-state]')?.getAttribute('data-evidence-state')
+    expect(state('t2')).toBe('new')
+    expect(state('t1')).toBe('before-request')
+    await open(wrapper, 'tasks')
+    expect(state('t2')).toBe('new')
+    expect(state('t1')).toBe('before-request')
+    expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false)
+  })
+
   it('leads a later round with the feedback and opens only the changes since', async () => {
     getReview.mockResolvedValue(later)
     const wrapper = render(waiting)

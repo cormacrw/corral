@@ -22,6 +22,7 @@ const emit = defineEmits<{ resolved: [] }>()
 
 const r = useInboxDeliveryReview(props)
 const { review, loading, rows, merged, rounds, canAct, feedback } = r
+const requestedAt = computed(() => review.value?.lastFeedback?.at ?? (props.item.type === 'delivery_review' ? props.item.since?.at : null) ?? null)
 const tab = ref<Tab>('overview')
 const { ctx, confirmedCriteria, confirmedTasks, obligations, confirmed } = useInboxDeliveryActions(props, r, {
   showTasks: () => {
@@ -134,6 +135,7 @@ const skeleton = computed(() => loading.value && (['pr', 'diff'].includes(openTa
         :item="item"
         :review="review"
         :rows="rows"
+        :requested-at="requestedAt"
         :rounds="rounds"
         :feedback="feedback"
         :since-unavailable="r.sinceUnavailable.value"
@@ -145,6 +147,7 @@ const skeleton = computed(() => loading.value && (['pr', 'diff'].includes(openTa
       v-model:confirmed-criteria="confirmedCriteria"
       v-model:confirmed-tasks="confirmedTasks"
       :rows="rows"
+      :requested-at="requestedAt"
       :can-tick="canAct"
       :obligations="obligations"
       :confirmed="confirmed"
