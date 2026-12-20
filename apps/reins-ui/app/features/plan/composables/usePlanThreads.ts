@@ -37,32 +37,36 @@ export function useOpenPlanSessions() {
   const route = useRoute()
   const { threads, add, remove, prune } = usePlanThreads()
 
+  // A start may still be in flight. Once listed, the server's session
+  // takes precedence over the start retained in the cache.
+  const byId = computed(() => {
+    const all = new Map(planSessions.value.map(s => [s.id, s]))
+    for (const { session } of Object.values(pending.entries.value)) {
+      if (!all.has(session.id)) all.set(session.id, session)
+    }
+    return all
+  })
   const active = computed(() => typeof route.params.sessionId === 'string' ? route.params.sessionId : null)
-  watch(active, (id) => {
+  // A link can display a closed conversation without persisting it as an
+  // open tab. Wait for the list on reload before deciding whether to add it.
+  watch(() => active.value && byId.value.get(active.value)?.closed === false ? active.value : null, (id) => {
     if (id) add(id)
-  }, { immediate: true })
-  // Only against a full load: a session you just started may not have arrived yet
+  }, { immediate: true, flush: 'sync' })
   watch(() => query.isSuccess.value, (loaded) => {
-    if (loaded) prune([...planSessions.value.filter(s => !s.closed || s.id === active.value).map(s => s.id), ...Object.keys(pending.entries.value)])
+    if (loaded) prune([...byId.value.values()].filter(s => !s.closed).map(s => s.id))
   }, { immediate: true })
 
   const sessions = computed(() => {
-    const byId = new Map(planSessions.value.map(s => [s.id, s]))
-    for (const entry of Object.values(pending.entries.value)) if (!byId.has(entry.session.id)) byId.set(entry.session.id, entry.session)
-    const tabs = threads.value.map(id => byId.get(id)).filter((s): s is PlanSession => s !== undefined)
+    const tabs = threads.value.map(id => byId.value.get(id)).filter((s): s is PlanSession => s !== undefined)
     const openIds = new Set(threads.value)
     return [...tabs, ...waitingThreads(planSessions.value).filter(s => !openIds.has(s.id))]
   })
 
-  // Compare snapshots so read acknowledgements for a reopened, still-closed
-  // session don't remove it again. Only the transition to closed removes it.
-  watch(() => planSessions.value, (next, previous) => {
-    const before = new Map(previous.map(s => [s.id, s]))
+  // Remove live closures even when the conversation isn't on screen.
+  watch(planSessions, (next, previous) => {
+    const wasOpen = new Set(previous.filter(s => !s.closed).map(s => s.id))
     for (const session of next) {
-      const old = before.get(session.id)
-      if (!old) continue
-      if (session.closed && !old.closed) remove(session.id)
-      else if (!session.closed && old.closed && session.id === active.value) add(session.id)
+      if (session.closed && wasOpen.has(session.id)) remove(session.id)
     }
   }, { flush: 'sync' })
 

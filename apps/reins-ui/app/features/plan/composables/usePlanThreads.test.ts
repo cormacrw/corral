@@ -93,9 +93,11 @@ describe('open Plan threads', () => {
     expect(second.sessions.value.map(s => s.id)).not.toContain('a')
     expect(route.params.sessionId).toBe('a')
     expect(state.value.planSessions.some(s => s.id === 'a')).toBe(true)
-    route.params.sessionId = 'closed'
+    route.params.sessionId = 'b'
     await nextTick()
-    expect(first.sessions.value.map(s => s.id)).toContain('closed')
+    route.params.sessionId = 'a'
+    await nextTick()
+    expect(first.sessions.value.map(s => s.id)).toEqual(['b', 'a'])
   })
 
   it('removes a closing session live, stays on its page, and reopens when a message reactivates it', async () => {
@@ -109,13 +111,34 @@ describe('open Plan threads', () => {
     expect(threads.sessions.value.map(s => s.id)).toContain('a')
   })
 
-  it('keeps an explicitly reopened closed session through read acknowledgements', async () => {
+  it.each(['a', 'b', undefined])('keeps a closed tab out after remount on %s', async (sessionId) => {
+    route.params.sessionId = 'a'
+    await setup()
     state.value.loaded = true
+    await nextTick()
+    state.value.planSessions = [session('a', true), session('b')]
+    wrappers.pop()!.unmount()
+    route.params = sessionId ? { sessionId } : {}
+    await setup()
+    expect(stored.value).toEqual(['b'])
+  })
+
+  it('drops a closed thread even if its original start is still cached', async () => {
+    client.setQueryData(reinsKeys.starts(), { closed: { session: session('closed'), state: 'accepted' } })
     route.params.sessionId = 'closed'
-    const threads = await setup()
+    state.value.loaded = true
+    await setup()
+    expect(stored.value).toEqual(['a', 'b'])
+  })
+
+  it('does not persist a closed link while loading or on read acknowledgements', async () => {
+    stored.value = []
+    route.params.sessionId = 'closed'
+    await setup()
+    expect(stored.value).toEqual([])
     state.value.loaded = true
     await nextTick()
     state.value.planSessions = state.value.planSessions.map(s => ({ ...s, unread: false }))
-    expect(threads.sessions.value.map(s => s.id)).toContain('closed')
+    expect(stored.value).toEqual([])
   })
 })
