@@ -209,7 +209,7 @@ describe('delivery scheduling', () => {
       const claim = await claimNextTask(t.db, dev.id, new Date(), [second.id])
       expect(claim?.taskId).toBe(second.id)
       await t.db.update(schema.runs).set({ state: 'completed', endedAt: new Date() }).where(eq(schema.runs.id, claim!.runId))
-      await t.db.update(tasks).set({ leaseRunId: null, leaseRole: null, leaseExpiresAt: null }).where(eq(tasks.id, second.id))
+      await t.db.update(tasks).set({ status: 'ready', leaseRunId: null, leaseRole: null, leaseExpiresAt: null }).where(eq(tasks.id, second.id))
     }
     await t.db.update(tasks).set({ status: 'blocked', statusReason: 'Waiting for a decision', deletedAt: new Date() }).where(eq(tasks.id, first.id))
     expect((await claimNextTask(t.db, dev.id, new Date(), [second.id]))?.taskId).toBe(second.id)
