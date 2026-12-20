@@ -1,5 +1,6 @@
 import { AGENT_ROLES, INBOX_ACTIONS, RESOLVE_TARGETS, RUN_STATES, TASK_STATUSES } from '@corral/core'
 import { z } from 'zod'
+import { PM_MESSAGE_BODY_MAX, PM_MESSAGE_TITLE_MAX } from './limits.ts'
 import { agentRuntime } from './agent-runtimes.ts'
 import { createAgentInput, patchAgentInput, runMessageInput } from './agents.ts'
 import { patchDeliveryInput } from './deliveries.ts'
@@ -246,9 +247,18 @@ export const pmDirectTools = {
     description: 'Lift the update hold so work starts again, while this turn can still run. Once PM turns queue, ask the human to use Lift in the updating banner.',
     input: {}
   },
+  send_message: {
+    confirmRequired: false,
+    description: 'Send a message to the human’s Inbox immediately. It stays until they dismiss it. Use ask_question for a decision.',
+    input: {
+      title: z.string().trim().min(1).max(PM_MESSAGE_TITLE_MAX),
+      body: z.string().trim().min(1).max(PM_MESSAGE_BODY_MAX).describe('Markdown'),
+      project: z.string().trim().min(1).optional().describe('Project slug. Omit for a global message.')
+    }
+  },
   list_inbox: {
     confirmRequired: false,
-    description: 'The Needs you list of the Inbox, across all projects: the same items the Inbox page shows, newest first, each with its type, task and what is being asked.',
+    description: 'The Needs you list of the Inbox, across all projects: the same items the Inbox page shows, newest first, including messages only the human can dismiss.',
     input: {}
   },
   list_agents: {

@@ -2,11 +2,12 @@ import { PM_PROJECT_LIST_MAX, PM_RUN_LIST_MAX, TOOL_CALL_TIMEOUT_MS, toolName, t
 import { clip } from '@corral/core'
 import { schema, type Database } from '@corral/db'
 import { eq } from 'drizzle-orm'
+import type { EventBus } from './events.ts'
 import type { Commands } from './commands.ts'
 import type { Controls } from './controls.ts'
 import type { HumanActions } from './human-actions.ts'
 import { loadInbox } from './inbox.ts'
-import { LIST_TEXT_MAX, taskByAnyRef, type PmToolHandlers } from './pm-tools.ts'
+import { inConversation, LIST_TEXT_MAX, taskByAnyRef, type PmToolHandlers } from './pm-tools.ts'
 import { findProjectBySlug, listProjects, toProject } from './projects.ts'
 import type { RunnerHub } from './runner-hub.ts'
 import type { ReinsLink } from '@corral/contracts/app-links'
@@ -29,6 +30,7 @@ const TOOL_OUTPUT_MAX = 500
 
 interface PmDirectToolsDeps {
   db: Database
+  events: EventBus
   runner: RunnerHub
   reins: Pick<ReinsLink, 'triage'>
   transcripts: Transcripts
@@ -74,7 +76,7 @@ export function transcriptExcerpt(events: RunEvent[], limit: number, ended = fal
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
 
 type DirectTool = 'list_projects' | 'get_project' | 'create_project'
-  | 'list_runs' | 'get_run' | 'message_run' | 'get_status' | 'clear_update_hold' | 'list_inbox' | 'list_agents' | 'update_agent' | 'create_agent'
+  | 'list_runs' | 'get_run' | 'message_run' | 'get_status' | 'clear_update_hold' | 'send_message' | 'list_inbox' | 'list_agents' | 'update_agent' | 'create_agent'
 
 export function pmDirectTools(deps: PmDirectToolsDeps): Pick<PmToolHandlers, DirectTool> {
   const { db, runner, reins, transcripts, controls, human, commands } = deps
@@ -175,6 +177,18 @@ export function pmDirectTools(deps: PmDirectToolsDeps): Pick<PmToolHandlers, Dir
         return { result: controls.status, summary: held ? 'Lifted the update hold' : 'Tried to lift the update hold, which was already off' }
       }
     },
+    send_message: {
+      goal: 'send an Inbox message',
+      async run({ input: { title, body, project }, conversation, runId }) {
+        if (!runId) throw new Error('Sending a message requires a running conversation')
+        const projectId = project ? (await findProjectBySlug(db, project)).id : null
+        const [message] = await db.insert(schema.pmMessages)
+          .values({ projectId, sessionId: inConversation(conversation).id, runId, title, body })
+          .returning({ id: schema.pmMessages.id })
+        deps.events.publish({ type: 'pm_message.updated', id: message!.id })
+        return { result: message, projectId, summary: `Sent Inbox message: ${title}` }
+      }
+    },
     list_inbox: {
       goal: 'read the Inbox',
       async run() {
@@ -212,6 +226,7 @@ export function pmDirectTools(deps: PmDirectToolsDeps): Pick<PmToolHandlers, Dir
 function toolItem(item: ActionableInboxItem) {
   const common = { id: item.id, type: item.type, project: item.project?.slug ?? null, taskRef: item.taskRef, subject: item.subject, from: item.sender.name, at: item.at, prUrl: item.prUrl }
   switch (item.type) {
+    case 'pm_message': return { ...common, sessionId: item.sessionId, body: item.body, unread: item.unread }
     case 'plan_thread': return { ...common, sessionId: item.sessionId, status: item.status, asking: item.question?.text ?? item.plan?.title ?? item.failure ?? item.preview }
     case 'delivery_review':
     case 'delivery_conflict': return { ...common, parentId: item.parentId, asking: item.body }

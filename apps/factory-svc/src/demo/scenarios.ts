@@ -708,6 +708,11 @@ async function planConversations(t: Seeder, notes: Project): Promise<void> {
 
   // A global conversation, across projects
   const status = await t.planSession({ text: 'What did the team get done this week?' })
+  await t.started(status.job)
+  await t.call(status.job, 'send_message', {
+    title: 'Storefront product images now load faster',
+    body: 'The **largest contentful paint** on category pages fell from **3.1 s to 1.7 s**.\n\nSHOP-1 now loads images below the fold as shoppers scroll.'
+  })
   await t.pmReply(status.job, 'This week on **Storefront**: lazy-loaded product images (LCP 3.1 s → 1.7 s), the review summary, the email currency fix after a second review round, and the whole Wishlist task, whose PR is waiting for you in the Inbox. Apple Pay failed three times on domain verification and needs someone with Stripe dashboard access, and the warehouse sync is blocked on which credentials to use.\n\n```chart\n{"type":"bar","title":"Tasks by day","labels":["Mon","Tue","Wed","Thu","Fri"],"series":[{"name":"Merged","values":[2,1,3,2,4]},{"name":"Needed you","values":[1,2,0,1,2]}],"stacked":true}\n```\n\nThe Wishlist went in this order, so the button and the page could run side by side:\n\n```mermaid\nflowchart TD\n  store[useWishlist store] --> button[Heart button on product cards]\n  store --> page[Wishlist page]\n  button --> review[Integration review]\n  page --> review\n  review --> pr[One PR for you]\n```\n\nOn **Field Notes**: the Expo setup and search are merged, design v2 of the notes screens is ready for you, and the CRDT spike recommends Yjs. I\'ve drafted the offline sync plan from it.')
   await t.request('POST', `/api/reins/sessions/${status.session.id}/read`)
   await t.advance('30m')

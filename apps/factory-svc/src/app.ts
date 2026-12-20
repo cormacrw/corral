@@ -31,7 +31,7 @@ import { checkAvatar, getProfile, readAvatar } from './avatars.ts'
 import { getDeliveryReview } from './delivery-review.ts'
 import { deliveryHistory, getDelivery, listDeliveryHistory, listDeliveries } from './deliveries.ts'
 import type { EventBus } from './events.ts'
-import { loadInbox, markInboxRead } from './inbox.ts'
+import { loadInbox, markInboxRead, updatePmMessage } from './inbox.ts'
 import type { GitHubClient } from './github.ts'
 import { listPullRequests, readPullRequest } from './pull-requests.ts'
 import { findProjectBySlug, listProjects, toProject } from './projects.ts'
@@ -405,6 +405,8 @@ export function createApp({ db, events, actor, runner, orchestrator, github, blo
       }
       return c.json(deployment, created ? 201 : 200)
     },
+    'POST /pm-messages/:id/read': ({ params }) => updatePmMessage(db, events, params.id),
+    'POST /pm-messages/:id/dismiss': ({ params }) => updatePmMessage(db, events, params.id, true),
     'POST /deployments/:id/read': ({ params }) => updateDeploymentInbox(db, events, params.id),
     'POST /deployments/:id/dismiss': ({ params }) => updateDeploymentInbox(db, events, params.id, true),
 

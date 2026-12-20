@@ -1,5 +1,7 @@
-import type { AuditAction, AuditDetails, DeliveryActivityItem, InboxArtifact, InboxSince, ReleaseNotesItem, RunnerInfo, RunnerUpdateItem, TransitionEventName } from '@corral/contracts'
+import type { AuditAction, AuditDetails, DeliveryActivityItem, InboxArtifact, InboxSince, PmMessageItem, ReleaseNotesItem, RunnerInfo, RunnerUpdateItem, TransitionEventName } from '@corral/contracts'
 import { runnerItemId, runnerUpdateProblem } from '@corral/contracts/client'
+import { ApiFailure } from './errors.ts'
+import type { EventBus } from './events.ts'
 import { readAudit, type AuditView } from './audit.ts'
 import { deliveryEventText } from './deliveries.ts'
 import { deliveryInboxItems } from './inbox-deliveries.ts'
@@ -8,7 +10,7 @@ import type { ActionableInboxItem, Comment, Evidence, Inbox, InboxItem, InboxRea
 import { arrivalKey, storedMessages, withMessages, type PreparedItem } from './inbox-message.ts'
 import { actorLabel, designPreviewUrl, humanCheckTally, INBOX_TASK_STATUSES, isUuid, richBlocksToText, richTextToPlainText, shortSha, statusWords, STOPPED_TASK_STATUSES, taskRef, type Actor, type CriterionVerdict, type TaskStatus } from '@corral/core'
 import { schema, type Executor } from '@corral/db'
-import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import { actorNames } from './actor-names.ts'
 import { isFindingsComment } from './outcome-text.ts'
 import { projectTag } from './projects.ts'
@@ -20,7 +22,7 @@ import { listEvidenceFor } from './runs.ts'
 import { idleStop, idleStopFilter, REPETITION_REASON, stopOf } from './retry-recovery.ts'
 import { listCommentsFor } from './comments.ts'
 
-const { agents, conversations, deployments, auditLog, inboxReads, projects, reviews, runs, tasks, deliveries } = schema
+const { agents, conversations, deployments, pmMessages, auditLog, inboxReads, projects, reviews, runs, tasks, deliveries } = schema
 
 // The most Activity and Resolved items listed
 const INBOX_LIMIT = 100
@@ -31,16 +33,28 @@ const HUMAN_ACTIONS: readonly string[] = ['human_request_changes', 'resolve', 'r
 const RESOLVING_ACTIONS: readonly string[] = ['resolve', 'release_stop', 'human_approve', 'human_request_changes', 'send_back'] satisfies readonly TransitionEventName[]
 const ACTIVITY_EVENTS: readonly string[] = ['pr_opened', 'pr_updated', 'pr_rebased', 'commit_submitted', 'integrated', 'findings_reported', 'design_submitted', 'changes_requested', 'merged', 'ci_failed', 'base_conflict', 'head_moved'] satisfies readonly TransitionEventName[]
 
-// The Inbox (D11, design/inbox.md): Needs you holds only decisions the human
-// owes (a task, a delivery or a Plan session waiting on them), and Activity and
-// Resolved hold what's informational. Items are derived from tasks, Plan
-// sessions, the audit log, deployments and the runners connected now; only
-// their short conversational prose is stored.
+export async function updatePmMessage(db: Executor, events: EventBus, id: string, dismiss = false): Promise<void> {
+  if (!isUuid(id)) throw new ApiFailure(404, { code: 'not_found' })
+  const [row] = await db.update(pmMessages).set({
+    readAt: sql`coalesce(${pmMessages.readAt}, now())`,
+    ...(dismiss && { dismissedAt: sql`coalesce(${pmMessages.dismissedAt}, now())` })
+  }).where(eq(pmMessages.id, id)).returning({ id: pmMessages.id })
+  if (!row) throw new ApiFailure(404, { code: 'not_found' })
+  events.publish(dismiss ? { type: 'pm_message.updated', id } : { type: 'inbox.read', itemType: 'pm_message', id })
+}
+
+// Needs you holds decisions and explicit PM messages. Bound only history,
+// so an unread or read message stays listed until the human dismisses it.
 export async function loadInbox(db: Executor, runner: Pick<RunnerHub, 'status'>, reins: Pick<ReinsLink, 'triage'>): Promise<Inbox> {
-  const [taskItems, deliveryItems, pm, recent, reads, entries, rawDeliveryEntries, rawPmCalls] = await Promise.all([
+  const [taskItems, deliveryItems, pm, messages, recent, reads, entries, rawDeliveryEntries, rawPmCalls] = await Promise.all([
     taskMessageItems(db, reins),
     deliveryInboxItems(db),
     findPmAgent(db),
+    db.select({ message: pmMessages, project: projectColumns }).from(pmMessages)
+      .leftJoin(projects, eq(projects.id, pmMessages.projectId))
+      .where(or(isNull(pmMessages.dismissedAt), inArray(pmMessages.id,
+        db.select({ id: pmMessages.id }).from(pmMessages).where(isNotNull(pmMessages.dismissedAt))
+          .orderBy(desc(pmMessages.createdAt)).limit(INBOX_LIMIT)))),
     db.select({ deployment: deployments, project: projectColumns }).from(deployments)
       .innerJoin(projects, eq(projects.id, deployments.projectId))
       .orderBy(desc(deployments.createdAt), desc(deployments.id)).limit(20),
@@ -102,6 +116,12 @@ export async function loadInbox(db: Executor, runner: Pick<RunnerHub, 'status'>,
   })
   const sessionById = new Map(pmSessions.map(s => [s.id, s]))
   const pmTaskById = new Map(pmTasks.map(t => [t.id, t]))
+  const sent: PmMessageItem[] = messages.map(({ message: m, project }) => ({
+    id: m.id, type: 'pm_message', project: project ? projectTag(project) : null, sessionId: m.sessionId,
+    subject: m.title, preview: m.body.slice(0, 200), body: m.body, sender: { name: pm?.name ?? 'PM', role: 'pm' },
+    at: m.createdAt.toISOString(), unread: !m.readAt, taskId: null, taskRef: null, prUrl: null,
+    resolution: m.dismissedAt ? 'You dismissed this message' : null
+  }))
   const releases: ReleaseNotesItem[] = recent.map(({ deployment: d, project }) => ({
     id: d.id, type: 'release_notes', deploymentId: d.id, project: projectTag(project),
     subject: 'Release notes', preview: d.notesStatus === 'pending' ? 'Writing release notes…' : d.notes ?? '',
@@ -111,7 +131,7 @@ export async function loadInbox(db: Executor, runner: Pick<RunnerHub, 'status'>,
     resolution: d.dismissedAt ? 'You dismissed these release notes' : null
   }))
   // One list, newest first by when each item began waiting (D11)
-  const needsYou = ([...taskItems, ...deliveryItems, ...runnerUpdateItems(runner.status().runners)] as ActionableInboxItem[]).sort((a, b) => b.at.localeCompare(a.at))
+  const needsYou = ([...sent.filter(m => !m.resolution), ...taskItems, ...deliveryItems, ...runnerUpdateItems(runner.status().runners)] as ActionableInboxItem[]).sort((a, b) => b.at.localeCompare(a.at))
 
   const senderOf = await actorSenders(db, [...entries, ...deliveryEvents].map(r => r.entry.actor))
 
@@ -153,7 +173,7 @@ export async function loadInbox(db: Executor, runner: Pick<RunnerHub, 'status'>,
     if (project && task && (detail.input as { taskRef?: string } | undefined)?.taskRef) activity.push({ ...base, project: tag, taskId: task.id, taskRef: taskRef(project.prefix, task.number) })
     else activity.push({ ...base, project: tag, taskId: null, taskRef: null })
   }
-  resolved.push(...releases.filter(d => d.resolution))
+  resolved.push(...sent.filter(m => m.resolution), ...releases.filter(d => d.resolution))
   activity.sort((a, b) => b.at.localeCompare(a.at))
   resolved.sort((a, b) => b.at.localeCompare(a.at))
   const readAt = new Map(reads.map(r => [r.key, r.readAt.toISOString()]))
@@ -168,8 +188,8 @@ function plainPreview<T extends { preview: string }>(item: T): T {
   return preview === item.preview ? item : { ...item, preview }
 }
 
-// Plan threads and release notes are read through their session or deployment
-const OWN_READ_STATE = new Set<InboxItem['type']>(['plan_thread', 'release_notes'])
+// Items with their own read routes
+const OWN_READ_STATE = new Set<InboxItem['type']>(['plan_thread', 'pm_message', 'release_notes'])
 
 const inboxReadKey = (item: Pick<InboxItem, 'type' | 'id'>) => `${item.type}:${item.id}`
 

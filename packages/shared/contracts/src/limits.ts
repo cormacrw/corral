@@ -32,6 +32,9 @@ export const EVIDENCE_TOO_LARGE = `Evidence files are limited to ${megabytes(EVI
 export const DESIGN_VERSION_MAX_BYTES = 25 * 1024 * 1024
 export const DESIGN_TOO_LARGE = `Not submitted. A design version is limited to ${megabytes(DESIGN_VERSION_MAX_BYTES)}.`
 
+export const PM_MESSAGE_TITLE_MAX = 160
+export const PM_MESSAGE_BODY_MAX = 20_000
+
 // How long the runner waits for the server's answer to an agent's tool call
 export const TOOL_CALL_TIMEOUT_MS = 120_000
 

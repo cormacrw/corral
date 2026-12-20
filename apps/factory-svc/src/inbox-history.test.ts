@@ -137,7 +137,7 @@ describe('inbox over stored audit rows', () => {
     const stored = await t.db.select().from(auditLog).orderBy(asc(auditLog.id))
     const result = await inbox()
     const activity = result.activity.filter(i => i.project.id === project.id)
-    const resolved = result.resolved.filter(i => i.project.id === project.id)
+    const resolved = result.resolved.filter(i => i.project?.id === project.id)
     const history = [...activity, ...resolved].filter(i => i.type === 'delivery_activity')
     expect(history).toHaveLength(events.length + actions.length)
     for (const item of history) {

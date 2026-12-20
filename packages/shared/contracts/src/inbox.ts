@@ -9,7 +9,7 @@ import type { Evidence, Task, TaskCommit } from './tasks.ts'
 
 const TASK_INBOX_ITEM_TYPES = ['human_review', 'question', 'blocked', 'failed', 'stopped', 'activity'] as const
 export type TaskInboxItemType = typeof TASK_INBOX_ITEM_TYPES[number]
-const INBOX_ITEM_TYPES = [...TASK_INBOX_ITEM_TYPES, 'plan_thread', 'delivery_review', 'release_notes', 'delivery_conflict', 'runner_update', 'delivery_activity'] as const
+const INBOX_ITEM_TYPES = [...TASK_INBOX_ITEM_TYPES, 'plan_thread', 'delivery_review', 'pm_message', 'release_notes', 'delivery_conflict', 'runner_update', 'delivery_activity'] as const
 
 interface InboxItemBase {
   project: { id: string, slug: string, name: string, thumbnailColor: string | null, thumbnailUrl: string | null }
@@ -20,7 +20,8 @@ interface InboxItemBase {
   sender: { name: string, role: AgentRole | 'system' }
   at: string
   // Not opened since it arrived (`at`). Plan threads follow their session's
-  // flag and release notes their deployment's; Resolved items are always read.
+  // flag. PM messages and release notes store their own read timestamps.
+  // Resolved items are always read.
   unread: boolean
 }
 
@@ -247,6 +248,18 @@ export interface DeliveryReview {
   mergeCommitSha: string | null
 }
 
+export interface PmMessageItem extends Omit<InboxItemBase, 'project'> {
+  id: string
+  type: 'pm_message'
+  project: InboxItemBase['project'] | null
+  sessionId: string | null
+  body: string
+  taskId: null
+  taskRef: null
+  prUrl: null
+  resolution: string | null
+}
+
 export interface ReleaseNotesItem extends InboxItemBase {
   id: string
   type: 'release_notes'
@@ -297,9 +310,9 @@ export interface RunnerUpdateItem extends Omit<InboxItemBase, 'project'> {
   resolution: null
 }
 
-export type InboxItem = TaskInboxItem | PmActivityItem | PlanThreadItem | DeliveryReviewItem | ReleaseNotesItem | DeliveryConflictItem | RunnerUpdateItem | DeliveryActivityItem
+export type InboxItem = PmMessageItem | TaskInboxItem | PmActivityItem | PlanThreadItem | DeliveryReviewItem | ReleaseNotesItem | DeliveryConflictItem | RunnerUpdateItem | DeliveryActivityItem
 
-// What the human owes a decision on (D11). Everything here counts.
+// Decisions and undismissed PM messages (D11). Everything here counts.
 export type ActionableInboxItem = Exclude<InboxItem, ReleaseNotesItem | PmActivityItem | DeliveryActivityItem>
 
 export interface Inbox {
@@ -308,15 +321,15 @@ export interface Inbox {
   // Informational, newest first: what agents and the PM did, and release notes
   // until they're dismissed
   activity: (TaskInboxItem | PmActivityItem | DeliveryActivityItem | ReleaseNotesItem)[]
-  resolved: (TaskInboxItem | DeliveryActivityItem | ReleaseNotesItem)[]
+  resolved: (PmMessageItem | TaskInboxItem | DeliveryActivityItem | ReleaseNotesItem)[]
   // needsYou's length; every Inbox badge is this or its per-project share
   count: number
 }
 
-// POST /inbox/read: the human opened an item. Plan threads and release notes
+// POST /inbox/read: the human opened an item. Plan threads, PM messages and release notes
 // have their own read routes.
 export const inboxReadInput = z.object({
-  type: z.enum(INBOX_ITEM_TYPES).exclude(['plan_thread', 'release_notes']),
+  type: z.enum(INBOX_ITEM_TYPES).exclude(['plan_thread', 'pm_message', 'release_notes']),
   id: z.string().min(1)
 })
 export type InboxReadInput = z.infer<typeof inboxReadInput>
