@@ -410,7 +410,7 @@ export function createApp({ db, events, actor, runner, orchestrator, github, blo
     'POST /deployments/:id/read': ({ params }) => updateDeploymentInbox(db, events, params.id),
     'POST /deployments/:id/dismiss': ({ params }) => updateDeploymentInbox(db, events, params.id, true),
 
-    'GET /runs': ({ query: { agentId, taskId, since, active } }) => listRuns(db, { ...(agentId && { agentId }), ...(taskId && { taskId }), ...(since && { since }), active }),
+    'GET /runs': ({ query: { runnerId, agentId, taskId, since, active } }) => listRuns(db, { ...(runnerId && { runnerId }), ...(agentId && { agentId }), ...(taskId && { taskId }), ...(since && { since }), active }),
     'GET /runs/:id': ({ params }) => getRun(db, params.id),
     // A Reins turn's too, while the web still asks here for them (D36)
     'GET /runs/:id/transcript': async ({ params }) => await readRunTranscript(db, transcripts, params.id).catch(async (error: unknown) => {

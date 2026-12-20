@@ -57,13 +57,16 @@ export const withComment = (comments: Comment[], comment: Comment): Comment[] =>
 // A history window (`since`) returns up to RUN_HISTORY_LIMIT instead.
 const RUN_LIST_LIMIT = 50
 const RUN_HISTORY_LIMIT = 2000
-const runMatches = (run: Run, { agentId, taskId, active, since }: RunFilter) =>
-  (!agentId || run.agentId === agentId) && (!taskId || run.taskId === taskId) && (!active || (ACTIVE_RUN_STATES as readonly string[]).includes(run.state))
+const runMatches = (run: Run, { runnerId, agentId, taskId, active, since }: RunFilter) =>
+  (!runnerId || run.runnerId === runnerId)
+  && (!agentId || run.agentId === agentId) && (!taskId || run.taskId === taskId) && (!active || (ACTIVE_RUN_STATES as readonly string[]).includes(run.state))
   && (!since || Date.parse(run.queuedAt) >= Date.parse(since))
 const placeRun = (run: Run, filter: RunFilter): Update<Run[]> => (runs) => {
   if (!runs) return runs
   if (!runMatches(run, filter)) return runs.some(r => r.id === run.id) ? runs.filter(r => r.id !== run.id) : runs
-  return runs.some(r => r.id === run.id) ? upsert(runs, run) : [run, ...runs].slice(0, filter.since ? RUN_HISTORY_LIMIT : RUN_LIST_LIMIT)
+  if (runs.some(r => r.id === run.id)) return upsert(runs, run)
+  const next = [run, ...runs]
+  return filter.active ? next : next.slice(0, filter.since ? RUN_HISTORY_LIMIT : RUN_LIST_LIMIT)
 }
 
 const taskDeliveries = (task: Task, cache: EventCache): string[] =>
@@ -185,6 +188,7 @@ export const eventDependencies: EventDependencies = {
   },
   'run.updated': {
     write: ({ run }, cache) => {
+      cache.set<Run>(keys.runs.detail(run.id), previous => previous && run)
       for (const key of cache.runLists()) cache.set<Run[]>(key, placeRun(run, key.at(-1) as RunFilter))
     },
     // Lists take the run above. Lease changes show as counts on agents, a run's
@@ -266,6 +270,9 @@ export function clearProject(client: QueryClient, projectId: string): void {
     .filter(([, data]) => data?.projectId === projectId)
     .map(([key]) => key)
   const runs = client.getQueriesData<Run[]>({ queryKey: keys.runs.lists() }).flatMap(([, list]) => list ?? [])
+  for (const [, detail] of client.getQueriesData<Run>({ queryKey: keys.runs.details() })) {
+    if (detail) runs.push(detail)
+  }
   const removed = [
     ...(slug ? projectData.bySlug(slug) : []),
     ...cachedTasks(client).filter(task => task.projectId === projectId).map(task => keys.tasks.detail(task.ref)),

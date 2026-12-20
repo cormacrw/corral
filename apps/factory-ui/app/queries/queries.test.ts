@@ -429,6 +429,8 @@ describe('removing a project', () => {
     client.setQueryData(keys.deliveries.list('corral'), [])
     client.setQueryData(keys.deliveries.detail('e-1'), { id: 'e-1', projectId: 'p-1' } as Delivery)
     client.setQueryData(keys.runs.transcript('r-1'), [])
+    client.setQueryData(keys.runs.detail('older'), { ...goneRun, id: 'older' })
+    client.setQueryData(keys.runs.transcript('older'), [])
     client.setQueryData(keys.runs.list({ active: true }), [goneRun, keptRun])
     client.setQueryData(keys.drafts.project('corral'), [])
     client.setQueryData(keys.tasks.list('other'), [task({ id: 't-9', ref: 'OTH-1', projectId: 'p-2' })])
@@ -612,6 +614,22 @@ describe('run.updated', () => {
     expect(client.getQueryData(keys.runs.list({ agentId: 'a-2' }))).toEqual([])
     expect(client.getQueryData(keys.runs.list({ agentId: 'a-1' }))).toBeUndefined()
     expect(stale).not.toContainEqual(keys.runs.lists())
+  })
+
+  it('keeps machine activity separate as a live run ends', () => {
+    const client = testQueryClient()
+    const active = keys.runs.list({ runnerId: 'north', active: true })
+    const recent = keys.runs.list({ runnerId: 'north' })
+    const elsewhere = keys.runs.list({ runnerId: 'south' })
+    for (const key of [active, recent, elsewhere]) client.setQueryData(key, [])
+    const live = run({ runnerId: 'north' })
+    applyEvent(client, event(live))
+    expect(client.getQueryData(active)).toEqual([live])
+    const ended = run({ runnerId: 'north', state: 'completed' })
+    applyEvent(client, event(ended))
+    expect(client.getQueryData(active)).toEqual([])
+    expect(client.getQueryData(recent)).toEqual([ended])
+    expect(client.getQueryData(elsewhere)).toEqual([])
   })
 
   it('drops an ended run from active lists and keeps it in the others', () => {

@@ -1,6 +1,7 @@
 import type { FlowMetricsQuery, PerfWindow } from '@corral/contracts'
 
 export interface RunFilter {
+  runnerId?: string
   agentId?: string
   taskId?: string
   active?: boolean
@@ -59,6 +60,8 @@ export const keys = {
     all: () => ['runs'] as const,
     lists: () => [...keys.runs.all(), 'list'] as const,
     list: (filter: RunFilter = {}) => [...keys.runs.lists(), filter] as const,
+    details: () => [...keys.runs.all(), 'detail'] as const,
+    detail: (id: string) => [...keys.runs.details(), id] as const,
     transcript: (id: string) => [...keys.runs.all(), 'transcript', id] as const
   },
   // A project's Drafts, by the Reins conversation that proposed them. Reins'
@@ -88,7 +91,7 @@ export const projectData = {
   // Entities that name it by projectId (task details and run transcripts are
   // found through the cached tasks and runs). Reins clears its own
   // conversations on project.deleted.
-  owned: [keys.deliveries.details()],
+  owned: [keys.deliveries.details(), keys.runs.details()],
   // Lists across projects, which lose its rows and stay
   spanning: [keys.runs.lists()],
   // Refetched once it's gone: a fetch in flight started before the removal and

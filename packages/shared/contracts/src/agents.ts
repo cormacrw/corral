@@ -80,6 +80,7 @@ export const runMessageInput = z.object({
 // GET /runs. `since` is an ISO time: every run queued since then, for the
 // Agents page's history. `active=1` keeps only live runs.
 export const runListQuery = z.object({
+  runnerId: z.string().optional(),
   agentId: z.string().optional(),
   taskId: z.string().optional(),
   since: z.string().optional().refine(text => !text || !Number.isNaN(new Date(text).getTime()), 'Expected an ISO time')
