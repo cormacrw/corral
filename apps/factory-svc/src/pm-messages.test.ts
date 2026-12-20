@@ -19,9 +19,32 @@ describe.each(['pglite', 'postgres'] as const)('PM Inbox messages on %s', (drive
     await t?.close()
   })
 
+  const inbox = async () => (await t.request('GET', '/api/inbox')).json() as Promise<Inbox>
+
+  it('keeps a newly dismissed older message available to reopen in a full Resolved history', async () => {
+    const { pmMessages } = schema
+    const message = { runId: crypto.randomUUID(), title: 'Report', body: '**Results**' }
+    const createdAt = new Date('2025-01-01')
+    const [old] = await t.db.insert(pmMessages).values({ ...message, createdAt }).returning()
+    const later = new Date('2025-02-01')
+    await t.db.insert(pmMessages).values(Array.from({ length: 100 }, () => ({
+      ...message, createdAt: later, readAt: later, dismissedAt: later
+    })))
+
+    const before = await inbox()
+    expect(before.resolved).toHaveLength(100)
+    expect(before.needsYou.find(i => i.id === old!.id)?.at).toBe(createdAt.toISOString())
+    expect((await t.request('POST', `/api/pm-messages/${old!.id}/dismiss`)).status).toBe(204)
+
+    const after = await inbox()
+    expect(after.count).toBe(before.count - 1)
+    expect(after.resolved).toHaveLength(100)
+    expect(after.resolved[0]).toMatchObject({ id: old!.id, type: 'pm_message', unread: false, body: message.body })
+    expect((await inbox()).resolved.find(i => i.id === old!.id)).toEqual(after.resolved[0])
+  })
+
   it('sends directly, counts until human dismissal and keeps the message after conversation deletion', async () => {
     const project = await t.createProject()
-    const inbox = async () => (await t.request('GET', '/api/inbox')).json() as Promise<Inbox>
     const session = await (await t.request('POST', '/api/reins/sessions', { text: 'Send me the results', projectId: project.id })).json() as PlanSessionDetail
     const job = await runner.nextTurn(m => m.planSessionId === session.id)
     await t.runStarted(runner, job, 'pm-message')

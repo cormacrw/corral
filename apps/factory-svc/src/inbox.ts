@@ -54,7 +54,7 @@ export async function loadInbox(db: Executor, runner: Pick<RunnerHub, 'status'>,
       .leftJoin(projects, eq(projects.id, pmMessages.projectId))
       .where(or(isNull(pmMessages.dismissedAt), inArray(pmMessages.id,
         db.select({ id: pmMessages.id }).from(pmMessages).where(isNotNull(pmMessages.dismissedAt))
-          .orderBy(desc(pmMessages.createdAt)).limit(INBOX_LIMIT)))),
+          .orderBy(desc(pmMessages.dismissedAt), desc(pmMessages.id)).limit(INBOX_LIMIT)))),
     db.select({ deployment: deployments, project: projectColumns }).from(deployments)
       .innerJoin(projects, eq(projects.id, deployments.projectId))
       .orderBy(desc(deployments.createdAt), desc(deployments.id)).limit(20),
@@ -119,7 +119,7 @@ export async function loadInbox(db: Executor, runner: Pick<RunnerHub, 'status'>,
   const sent: PmMessageItem[] = messages.map(({ message: m, project }) => ({
     id: m.id, type: 'pm_message', project: project ? projectTag(project) : null, sessionId: m.sessionId,
     subject: m.title, preview: m.body.slice(0, 200), body: m.body, sender: { name: pm?.name ?? 'PM', role: 'pm' },
-    at: m.createdAt.toISOString(), unread: !m.readAt, taskId: null, taskRef: null, prUrl: null,
+    at: (m.dismissedAt ?? m.createdAt).toISOString(), unread: !m.readAt, taskId: null, taskRef: null, prUrl: null,
     resolution: m.dismissedAt ? 'You dismissed this message' : null
   }))
   const releases: ReleaseNotesItem[] = recent.map(({ deployment: d, project }) => ({

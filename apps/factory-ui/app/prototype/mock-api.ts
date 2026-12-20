@@ -454,6 +454,7 @@ const routes: MockRoutes = {
   'POST /pm-messages/:id/dismiss': ({ params }) => {
     const item = f.pmMessages.find(m => m.id === params.id) ?? notFound()
     item.unread = false
+    if (!item.resolution) item.at = new Date().toISOString()
     item.resolution = 'You dismissed this message'
     emit({ type: 'pm_message.updated', id: item.id })
   },
