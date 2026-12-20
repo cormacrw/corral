@@ -57,7 +57,9 @@ export const dashboard: LibraryDashboard = {
   projects: [{ project: 'corral', name: 'corral', pages: 16, words: 14_450 }, { project: null, name: 'Top level', pages: 1, words: 370 }],
   reads: {
     total: 412, window: 388, previous: 24, searches: 151, emptySearches: 17,
-    byDay: Array.from({ length: 30 }, (_, i) => ({ date: day(29 - i), inCorral: Math.round(4 + i * 0.6 + (i % 3)), outside: Math.round(i / 6 + (i % 4 === 0 ? 2 : 0)) }))
+    byDay: Array.from({ length: 30 }, (_, i) => ({ date: day(29 - i), inCorral: Math.round(4 + i * 0.6 + (i % 3)), outside: Math.round(i / 6 + (i % 4 === 0 ? 2 : 0)) })),
+    // 151 searches, 17 of them unanswered, fewer as the librarian fills the gaps
+    searchesByDay: Array.from({ length: 30 }, (_, i) => ({ date: day(29 - i), answered: 3 + (i % 5 === 0 ? 2 : 1) + (i > 21 ? 1 : 0), unanswered: i < 12 ? 1 : i % 4 === 0 ? 1 : 0 }))
   },
   mostRead: [
     { project: 'corral', path: 'architecture/stable', title: 'Stable: the runner network', reads: 64 }, { project: 'corral', path: 'flows/task-integration', title: 'Delivering tasks with subtasks', reads: 41 },

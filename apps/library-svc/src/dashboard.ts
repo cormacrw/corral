@@ -21,7 +21,13 @@ export async function libraryDashboard(db: Database, days: LibraryDashboardWindo
   const [rows, projectRows, daily, totalsRows, mostRead, empty, changes, staged, turnCountRows] = await Promise.all([
     db.select({ project: pages.project, path: pages.path, title: pages.title, summary: pages.summary, sections: pages.sections }).from(pages),
     db.select({ key: projects.key, name: projects.name }).from(projects),
-    db.select({ day, outside: sql<number>`count(*) filter (where ${reads.caller}->>'kind' = 'external')::int`, all: count() })
+    db.select({
+      day,
+      outside: sql<number>`count(*) filter (where ${reads.caller}->>'kind' = 'external')::int`,
+      all: count(),
+      searches: sql<number>`count(*) filter (where ${reads.tool} = 'library_search')::int`,
+      unanswered: sql<number>`count(*) filter (where ${reads.tool} = 'library_search' and ${foundNothing})::int`
+    })
       .from(reads).where(and(byReaders, gte(reads.createdAt, since))).groupBy(day),
     db.select({
       total: count(),
@@ -94,6 +100,11 @@ export async function libraryDashboard(db: Database, days: LibraryDashboardWindo
         const row = dailyByDate.get(date)
         const outside = Number(row?.outside ?? 0)
         return { date, inCorral: Number(row?.all ?? 0) - outside, outside }
+      }),
+      searchesByDay: dates.map((date) => {
+        const row = dailyByDate.get(date)
+        const unanswered = Number(row?.unanswered ?? 0)
+        return { date, answered: Number(row?.searches ?? 0) - unanswered, unanswered }
       })
     },
     mostRead: mostRead.map(row => ({ project: row.project, path: row.path!, title: titles.get(`${row.project ?? ''}:${row.path}`) ?? null, reads: row.n })),
