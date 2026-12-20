@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The module rail: one labelled icon per registered module, left of the
-// module's own sidebar (.corral/wiki/frontend-structure.md), with Settings at
+// module's own sidebar (Library: frontend), with Settings at
 // its foot. Going back to a module opens the page you left it on; its own
 // icon, once you're in it, opens its start. With the sidebar collapsed,
 // hovering the rail slides it out.

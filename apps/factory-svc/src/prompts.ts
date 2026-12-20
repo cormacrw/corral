@@ -60,7 +60,9 @@ export interface PinnedDesign {
 
 const ALWAYS_REPORT = `Always finish by calling \`${tool('report_outcome')}\`.`
 const NO_PUSH = 'Do not push and do not use `gh`.'
-const PROJECT_BRIEF = 'Look in the Library first when you have its tools, then use the supplied project brief and open relevant pages from its wiki file list when needed.'
+const PROJECT_BRIEF = 'Look in the Library first when you have its tools, then use the supplied project brief and read the code you will change.'
+// The Library learns why the code is the way it is from PR descriptions (D38)
+const EXPLAIN_WHY = 'why the change is shaped the way it is: the decisions made, the trade-offs and the options rejected'
 
 // How every task review ends
 const REPORT_VERDICTS = `Call \`${tool('report_outcome')}\` with outcome "${outcome('approved')}" or "${outcome('changes_requested')}" and a \`criteria\` verdict for every criterion ID above (met true/false with a note).`
@@ -145,6 +147,9 @@ export interface ReviewTask extends PromptTask {
   prUrl: string | null
   evidence: { id: string, criterionId: string | null, kind: string, note: string, fileName: string | null }[]
   previousFeedback: string | null
+  // What the developer last reported: the PR description, or the account of a
+  // PR-free submission. The reviewer checks it explains the why (D38)
+  developerSummary?: string | null
   // PR-free submissions, oldest first; the last is the one under review (D27)
   submissions?: TaskSubmission[]
   // A spike's latest findings, which are what's under review
@@ -186,6 +191,7 @@ export function reviewerPrompt(task: ReviewTask & { underReview?: DesignUnderRev
     taskSections(task),
     section('Acceptance criteria', criteriaList(task)),
     section('Evidence the developer attached (this round)', evidence),
+    task.developerSummary?.trim() ? section(task.prFree ? 'The developer\'s summary' : 'The developer\'s summary (the PR description)', task.developerSummary.trim()) : '',
     task.previousFeedback ? section('Your feedback last round', task.previousFeedback) : '',
     submissionHistory(task),
     commentsSection(task, 'reviewer'),
@@ -196,7 +202,8 @@ export function reviewerPrompt(task: ReviewTask & { underReview?: DesignUnderRev
 - You are in a read-only checkout of the commit under review. Do not edit, commit or push. ${submission
   ? `Run \`git diff ${submission.baseSha}...HEAD\` or \`git log ${submission.baseSha}..HEAD\` to see the change. Your verdict applies to exactly this commit: Corral rejects it if your checkout or the task branch has moved.`
   : `Run \`git diff ${task.defaultBranch}...HEAD\` or \`git log\` to see the change; \`origin/${task.defaultBranch}\` is available locally.`}
-- ${PROJECT_BRIEF} Check the wiki was updated where behaviour changed.
+- ${PROJECT_BRIEF}
+- Check the developer's summary${task.prFree ? '' : ', which is the PR description,'} explains ${EXPLAIN_WHY}. The Library learns the reasoning from there, so request changes when a change with real decisions in it gives none.
 - Judge every acceptance criterion: is it implemented, and does the evidence actually show it? Use \`${tool('get_evidence')}\` to list items and fetch screenshots by ID. Reproduce at least one criterion yourself when you can (a targeted test, the app).
 - Review the diff for security, efficiency and logic problems, and raise each one as specific, actionable feedback with the file and line. ${CACHED_RESULT_IS_NOT_VERIFICATION}
 - ${CRITERION_NOTES}
@@ -515,12 +522,12 @@ export function developerPrompt(task: PromptTask, agentName: string): string {
 - ${task.prFree
   ? `This is a subtask with no task PR. Stay on this branch: only Corral writes to the task's shared branch. ${NO_PUSH} Corral pushes your branch and starts review of your commit when you report your outcome.`
   : `${NO_PUSH} Corral pushes the branch and opens the PR when you report your outcome.`}
-- ${PROJECT_BRIEF} Update the wiki in the same branch when behaviour changes.
+- ${PROJECT_BRIEF}
 - ${checksInstruction(task.checkScope, !!task.ciFailures)}
 - ${EVIDENCE_RULE}
 - ${rereadTask()}
 - When the work is committed and evidenced, call \`${tool('report_outcome')}\` with outcome "${workOutcome(task)}" and a summary. If anything is missing, the call fails and tells you what to fix.
-- The summary ${task.prFree ? 'describes your commits for' : 'becomes the pull request description, read by'} someone reviewing the code. Write it in markdown: one or two sentences on what changed and why, then a short bulleted list of how you verified it. Describe the change as a whole, not this run: don't mention comments, run numbers or earlier attempts, and don't list commit hashes.
+- The summary ${task.prFree ? 'describes your commits for' : 'becomes the pull request description, read by'} someone reviewing the code. Write it in markdown: one or two sentences on what changed, then ${EXPLAIN_WHY}, then a short bulleted list of how you verified it. That reasoning is where the Library learns the why, so don't leave it only in code comments or your head; a change with no real decisions needs a sentence, not an essay. Describe the change as a whole, not this run: don't mention comments, run numbers or earlier attempts, and don't list commit hashes.
 ${WORK_NOTE}
 - ${HUMAN_DECISIONS_NOTE}
 - ${STUCK_RULE}

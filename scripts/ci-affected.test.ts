@@ -36,8 +36,8 @@ describe('the tests CI selects for this repository', () => {
     expect(jobOutputs(selection)).toMatchObject({ factory: 'true', db: 'true' })
   })
 
-  it('runs no tests for docs and wiki changes', () => {
-    const selection = select('docs/decisions.md', '.corral/wiki/bounded-checks.md', 'README.md')
+  it('runs no tests for docs and .corral changes', () => {
+    const selection = select('docs/decisions.md', '.corral/agents/developer.md', 'README.md')
     expect(selection).toMatchObject({ all: false, packages: [] })
     expect(jobOutputs(selection)).toMatchObject({ any: 'false', factory: 'false', db: 'false', rest: '' })
   })

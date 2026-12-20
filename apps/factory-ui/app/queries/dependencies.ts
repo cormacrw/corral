@@ -9,7 +9,7 @@ import { isPendingId, keys, projectData, type RunFilter } from './keys'
 export { defineMutation, invalidateKeys, merge, upsert, writeQuery, type Update }
 
 // What depends on what: the single place that says which queries an event or
-// a mutation affects (wiki: query-layer).
+// a mutation affects (Library: frontend/query-layer).
 
 // How an event reaches the cache. Every read goes through here so `write` and
 // `invalidates` stay declarative.

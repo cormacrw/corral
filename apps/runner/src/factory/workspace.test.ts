@@ -179,11 +179,22 @@ describe('readProjectBrief', () => {
     expect(brief).not.toContain('### CORRAL.md')
   })
 
-  it('reports missing docs, wiki and dependencies when none exist', async () => {
+  it('reports missing docs and dependencies when none exist', async () => {
     await writeFile(join(worktree, 'README.md'), '# App\n')
     const brief = await readProjectBrief(worktree)
     expect(brief).toContain('No project brief file')
-    expect(brief).toContain('.corral/wiki/ does not exist; dependencies (node_modules) are not installed in this worktree.')
+    expect(brief).toContain('dependencies (node_modules) are not installed in this worktree.')
+  })
+
+  it('says nothing about a wiki when the repository has none', async () => {
+    await writeFile(join(worktree, 'CORRAL.md'), 'Brief\n')
+    const brief = await readProjectBrief(worktree)
+    expect(brief).toContain('### CORRAL.md\n\nBrief')
+    expect(brief).not.toMatch(/wiki/i)
+  })
+
+  it('says nothing about a wiki when there is no brief file either', async () => {
+    expect(await readProjectBrief(worktree)).not.toMatch(/wiki/i)
   })
 
   it('reports an empty wiki and installed dependencies, including symlinked directories', async () => {

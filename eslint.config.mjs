@@ -5,7 +5,7 @@ import js from '@eslint/js'
 import stylistic from '@stylistic/eslint-plugin'
 import tseslint from 'typescript-eslint'
 
-// Values with one home in @corral/core, re-typed by hand (.corral/wiki/shared-vocabulary.md).
+// Values with one home in @corral/core, re-typed by hand.
 // A package config that sets no-restricted-syntax itself must include these.
 export const sharedVocabulary = [
   {

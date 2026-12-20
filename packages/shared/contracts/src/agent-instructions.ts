@@ -35,7 +35,7 @@ export const STUCK_RULE = `If you cannot continue without a human decision, ${re
 
 const agentBrowser = (use: string) => `start the app and use agent-browser: run \`agent-browser skills get core\` once to learn the CLI, ${use}, then run \`agent-browser close\` so no browser is left running.`
 
-const FOLLOW_CONVENTIONS = '- To understand the project, start in the Library when you have its tools (`library_search`, then `library_read`), before searching the repository. Then read the code you will change, and follow the project\'s own conventions from the supplied project brief and the repository\'s README. Open relevant wiki pages from the supplied list when the Library doesn\'t cover something.'
+const FOLLOW_CONVENTIONS = '- To understand the project, start in the Library when you have its tools (`library_search`, then `library_read`), before searching the repository. Then read the code you will change, and follow the project\'s own conventions from the supplied project brief and the repository\'s README.'
 const KEEP_GIT_IDENTITY = '- Don\'t set or change the git identity (user.name, user.email); the runner sets the author of your commits.'
 
 // Used when the repo has no .corral/agents/<role>.md on the branch (D13).

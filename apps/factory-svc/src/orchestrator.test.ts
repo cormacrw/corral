@@ -535,7 +535,7 @@ describe('orchestrator', () => {
         criterionId: criterion.id, kind: 'screenshot', note: 'the page', fileName: 'shot.png', contentType: 'image/png', dataBase64: Buffer.from('png-bytes').toString('base64')
       })
     }
-    const result = await runner.call(job.runId, job.leaseEpoch, 'report_outcome', { outcome: 'pr_opened', note: 'Did the work', summary: 'Implemented', headSha: 'abc123' })
+    const result = await runner.call(job.runId, job.leaseEpoch, 'report_outcome', { outcome: 'pr_opened', note: 'Did the work', summary: 'Kept the session cookie: tokens broke SSO', headSha: 'abc123' })
     expect(result).toMatchObject({ ok: true })
     await runner.next('run.stop', m => m.runId === job.runId)
     return { project, task: full, developer: job }
@@ -565,6 +565,8 @@ describe('orchestrator', () => {
     expect(review).toMatchObject({ role: 'reviewer', runtime: 'claude-code', headSha: 'abc123', branch: task.branch, leaseEpoch: 2 })
     expect(review.prompt).toContain('abc123')
     expect(review.prompt).toContain('shot.png')
+    // The reviewer judges whether the PR description explains the why (D38)
+    expect(review.prompt).toContain('Kept the session cookie: tokens broke SSO')
     expect(await taskRow(task.id)).toMatchObject({ status: 'agent_review', leaseRole: 'reviewer', leaseRunId: review.runId })
 
     const list = await runner.call(review.runId, review.leaseEpoch, 'get_evidence', {})

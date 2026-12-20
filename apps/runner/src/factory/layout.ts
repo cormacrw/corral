@@ -128,7 +128,7 @@ export function turboCacheDir(dataDir: string): string {
 // One Turbo cache per project on this runner, shared by its worktrees, so a
 // new task's unchanged packages replay lint, typecheck and build. Keyed by
 // project, so one project's entries never replay in another
-// (.corral/wiki/turbo-cache.md).
+// (Library: architecture/runner).
 export function turboCachePath(dataDir: string, projectId: string): string {
   return join(turboCacheDir(dataDir), projectId)
 }

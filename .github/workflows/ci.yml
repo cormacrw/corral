@@ -27,7 +27,7 @@ concurrency:
 # `affected` picks the test jobs, which then run at the same time as `static`,
 # each on its own 4 vCPU runner, so a run takes as long as its slowest job. The
 # last job, `ci`, is the project's required check: it reports for all of them
-# (.corral/wiki/bounded-checks.md).
+# (Library: development/checks-and-ci).
 jobs:
   # Which packages' tests this run needs: the ones the branch changed since it
   # left main and everything that depends on them, or all of them when that
@@ -71,7 +71,7 @@ jobs:
 
       # Lint, typecheck and build replay for packages this push didn't touch.
       # A run restores the newest entry from its own branch, else from main,
-      # and saves under its own commit (.corral/wiki/turbo-cache.md).
+      # and saves under its own commit.
       - name: Turbo cache
         uses: actions/cache@v6
         with:
@@ -193,7 +193,7 @@ jobs:
           CORRAL_DATABASE_URL: postgres://corral:corral@localhost:5432/corral
           CORRAL_CHECK_CPUS: 4
 
-  # The exit-status probes (.corral/wiki/test-exit-status.md), whenever any
+  # The exit-status probes, whenever any
   # package's tests run: a test job's green means nothing if a failing test
   # can exit 0. They probe every package, whichever were selected.
   test-exit-codes:

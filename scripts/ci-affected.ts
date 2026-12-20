@@ -1,6 +1,6 @@
 // Works out which packages' tests a CI run needs, from what the branch changed
 // since it left main. ci.yml's `affected` job runs it before anything is
-// installed, so it imports only Node (.corral/wiki/bounded-checks.md).
+// installed, so it imports only Node (Library: development/checks-and-ci).
 //
 //   node scripts/ci-affected.ts
 //

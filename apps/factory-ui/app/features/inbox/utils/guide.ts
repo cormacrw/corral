@@ -1,7 +1,7 @@
 import type { PullRequestDetail, PullRequestGuide, Task } from '@corral/contracts'
 import { splitPatchHunks } from '@corral/contracts/client'
 
-// Guided code review (COR-525, .corral/wiki/pr-guides.md): the guide's steps
+// Guided code review (COR-525, Library: architecture/factory/github-and-merge): the guide's steps
 // resolved against the PR's capped diff. A hunk is one `@@` block of a file's
 // patch. Hunks no step covers go to a last "Other changes" step, so every hunk
 // of the shown diff is in exactly one step.

@@ -140,7 +140,7 @@ const callSchema = z.object({
 export type AppToolCall = z.input<typeof callSchema>
 
 // One call as its app saw it, for an app that logs who calls what (the
-// living wiki audits its queries this way)
+// Library logs its reads this way)
 export interface ToolCallRecord {
   tool: string
   toolset: string | null

@@ -19,7 +19,7 @@ import type { ParsedLine } from './parsed-line.ts'
 // `extra` is the exception: variables about this run that an app sets, such as
 // Factory's CORRAL_CHECK_SCOPE (docs/agent-runtime-and-auth.md). `defaults` are
 // set only where the operator's environment has none, such as Factory's
-// TURBO_CACHE_DIR (.corral/wiki/turbo-cache.md). `strip` is what the adapter's
+// TURBO_CACHE_DIR (Library: architecture/runner). `strip` is what the adapter's
 // CLI must not inherit.
 export function agentEnv(base: NodeJS.ProcessEnv = process.env, gitAuthor: GitAuthor | null = null, extra: Record<string, string> = {}, defaults: Record<string, string> = {}, strip: readonly string[] = []): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...base }

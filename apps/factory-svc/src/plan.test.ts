@@ -1000,12 +1000,12 @@ describe('plan sessions', () => {
   it('creates flag_stale_docs tasks with type task', async () => {
     const project = await t.createProject()
     await t.db.update(schema.projects).set({ paused: true }).where(eq(schema.projects.id, project.id))
-    await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'The wiki is out of date' })
+    await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'The docs are out of date' })
     const job = await runner.nextTurn(m => m.repository === project.repository)
-    const flagged = await runner.call(job.runId, job.leaseEpoch, 'flag_stale_docs', { title: 'Update the wiki', description: 'The runner page is stale' })
+    const flagged = await runner.call(job.runId, job.leaseEpoch, 'flag_stale_docs', { title: 'Update the docs', description: 'The runner page is stale' })
     expect(flagged).toMatchObject({ ok: true })
     const rows = await t.db.select().from(tasks).where(eq(tasks.projectId, project.id))
-    expect(rows.map(r => [r.title, r.type])).toEqual([['Update the wiki', 'task']])
+    expect(rows.map(r => [r.title, r.type])).toEqual([['Update the docs', 'task']])
     await endTurn(job, 'Flagged.')
   })
 

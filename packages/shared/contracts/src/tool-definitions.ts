@@ -111,7 +111,7 @@ const generalTools = {
   flag_stale_docs: {
     pm: true,
     projectScoped: true,
-    description: 'Create a documentation task when the wiki or CORRAL.md no longer matches the code.',
+    description: 'Create a documentation task when the project docs (CORRAL.md, docs/) no longer match the code.',
     input: { title: z.string().min(1), description: z.string().min(1) }
   },
   get_evidence: {

@@ -11,7 +11,7 @@ import { taskCriteria } from './criteria.ts'
 
 const { pullRequestGuides, tasks } = schema
 
-// Guided code review (COR-525, .corral/wiki/pr-guides.md). A guide is made
+// Guided code review (COR-525, Library: architecture/factory/github-and-merge). A guide is made
 // only when a reviewer asks: the server reads the PR's diff, the runner's small
 // model orders its hunks into steps, and the server keeps only refs that exist.
 

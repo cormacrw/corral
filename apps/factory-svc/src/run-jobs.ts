@@ -224,6 +224,11 @@ export class RunJobs {
     const [rebase] = task.rebaseOnly
       ? await db.select().from(runs).where(and(eq(runs.taskId, task.id), eq(runs.outcome, 'pr_rebased'), eq(runs.headSha, task.headSha!))).orderBy(desc(runs.number)).limit(1)
       : []
+    // The developer's account of the change, which is the PR description
+    const [submitted] = spike || design || task.rebaseOnly
+      ? []
+      : await db.select({ summary: runs.summary }).from(runs)
+          .where(and(eq(runs.taskId, task.id), inArray(runs.outcome, ['pr_opened', 'pr_updated', 'commit_submitted']))).orderBy(desc(runs.number)).limit(1)
     const pin = await this.#pinnedDesign(ctx.project!.prefix, task.id)
     const rebaseCheckFailures = task.rebaseOnly ? await latestRebaseCheckFailures(db, task.id) : []
     const prFree = isPrFree(task)
@@ -247,6 +252,7 @@ export class RunJobs {
         branch: spike ? null : task.branch,
         spike,
         findings: reported?.summary ?? null,
+        developerSummary: submitted?.summary ?? null,
         rebaseReport: rebase ? { review: rebase.review, conflictedFiles: rebase.conflictedFiles } : null,
         design: design ? { version: version?.version ?? null } : null,
         pin,

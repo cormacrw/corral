@@ -2,7 +2,7 @@ import { QueryClient } from '@tanstack/vue-query'
 import { HttpError } from './http'
 
 // One query client for every module: each keeps its own keys under it, and
-// its own client for the server it talks to (.corral/wiki/query-layer.md).
+// its own client for the server it talks to (Library: frontend/query-layer).
 //
 // SSE events keep Factory and Reins caches current, so queries stay fresh
 // until an event, mutation or reconnect invalidates them (never refetching
