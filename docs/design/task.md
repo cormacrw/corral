@@ -113,8 +113,9 @@ link. File cards still open the existing viewer. A video shows a **Download**
 link under its player, for a file the browser can't play.
 
 Test output, logs, text and other files sit under a native **Agent artifacts (n)**
-disclosure for each criterion and for the task as a whole. It opens by
-default for items with a change-request or replacement badge.
+disclosure for each criterion and for the task as a whole. It stays closed
+by default, including after resubmission. The summary shows the state and
+round for labelled files, and each file repeats them when expanded.
 Artifact-only criteria have no evidence placeholder in their main area.
 
 The latest submission appears first. After a human change request, each

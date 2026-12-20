@@ -16,6 +16,8 @@ const human = computed(() => {
 })
 const notes = computed(() => props.evidence.filter(e => e.kind === 'note'))
 const artifacts = computed(() => props.evidence.filter(e => e.kind !== 'note' && !HUMAN_KINDS.includes(e.kind)))
+// Each group is one submission or a single outdated round.
+const artifact = computed(() => artifacts.value[0])
 </script>
 
 <template>
@@ -45,12 +47,14 @@ const artifacts = computed(() => props.evidence.filter(e => e.kind !== 'note' &&
     No evidence attached.
   </p>
   <details
-    v-if="artifacts.length"
-    :open="artifacts.some(item => item.state)"
+    v-if="artifact"
+    :key="artifact.runId"
     class="mt-2"
   >
-    <summary class="tap-target flex cursor-pointer items-center rounded-md text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary">
-      Agent artifacts ({{ artifacts.length }})
+    <summary class="tap-target flex cursor-pointer flex-wrap items-center gap-1.5 rounded-md text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary">
+      <span>Agent artifacts ({{ artifacts.length }})</span>
+      <EvidenceBadge :item="artifact" />
+      <span v-if="artifact.state && artifact.state !== 'outdated'">Round {{ artifact.round + 1 }}</span>
     </summary>
     <EvidenceFiles
       :evidence="artifacts"

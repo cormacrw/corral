@@ -95,6 +95,24 @@ describe('EvidenceList across runs', () => {
     }
   })
 
+  it('keeps resubmitted artifacts closed with their state and round visible', () => {
+    const submissions = twoRuns.map(item => ({ ...item, round: item.round + 4 }))
+    const artifacts = submissions.map((item): Evidence => ({
+      ...item, id: item.id + '-output', kind: 'test_output', fileName: item.id + '.txt', contentType: 'text/plain', url: '/' + item.id + '.txt'
+    }))
+    const wrapper = renderRuns([...submissions, ...artifacts], at(5))
+    expect(wrapper.findAll('details')).toHaveLength(3)
+    for (const [id, state, round] of [['a1', 'outdated', '5'], ['a2', 'new', '6'], ['b1', 'before-request', '5']] as const) {
+      const disclosure = wrapper.findAll('details').find(d => d.text().includes(id + '.txt'))!
+      expect(disclosure.element.open).toBe(false)
+      expect(disclosure.get('summary [data-evidence-state]').attributes('data-evidence-state')).toBe(state)
+      expect(disclosure.get('summary').text()).toContain(round)
+      disclosure.element.open = true
+      expect(disclosure.get('button [data-evidence-state]').attributes('data-evidence-state')).toBe(state)
+      expect(disclosure.get('button').text()).toContain(round)
+    }
+  })
+
   it('flips directly from the replacement to its earlier file with the matching caption state', async () => {
     const wrapper = renderRuns(twoRuns, at(5))
     await wrapper.get('img[src="/a2"]').trigger('click')

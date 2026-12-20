@@ -18,6 +18,8 @@ viewer. The task tab counts all items, even when older rounds are folded.
   Inbox `since` on a single task can also describe a resolve. Delivery rows use
   the review's `lastFeedback.at`, falling back to the delivery item's `since.at`.
   Agent reads and reviewer eligibility are unchanged.
+- Agent artifacts stay collapsed by default under D21. A labelled group shows
+  its badge and round on the summary and on each file when expanded.
 - The list shows current evidence first, with the latest visible outdated
   screenshots beside it on desktop and below it on phones. With more than two
   outdated rounds, only the most recent stays open initially. The viewer and
