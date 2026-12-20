@@ -83,7 +83,10 @@ selected and not selected.
 knows `package.json` dependencies. A test, fixture or config that imports or
 reads another package's files needs either that package as a workspace
 dependency, or the paths as `$TURBO_ROOT$/` `inputs` on a `<package>#test` task
-in `turbo.json`, which the script reads. A package task replaces the `test` task
+in `turbo.json`, which the script reads. An input inside another package's
+folder also makes that package a dependency, so a change to what it depends on
+selects the reader: `@corral/db` changes run the runner's tests, because they
+read `scripts/deploy` and `@corral/scripts` depends on `@corral/db`. A package task replaces the `test` task
 rather than adding to it, so repeat `cache: false` and `env`
 (`scripts/ci-affected.test.ts` fails on a cached test task). Declared so far:
 

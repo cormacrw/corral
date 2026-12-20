@@ -115,6 +115,15 @@ describe('selectTests', () => {
     expect(selectTests(['docs/other.md'], workspace, config).packages).toEqual([])
   })
 
+  it('selects a package when what the folder it reads depends on changes', () => {
+    // alone's tests read top's source, and top depends on base through mid
+    const config: TurboConfig = { tasks: { 'alone#test': { inputs: ['$TURBO_ROOT$/apps/top/src/**'] } } }
+    expect(selectTests(['packages/base/a.ts'], workspace, config).packages).toEqual(['alone', 'base', 'top'])
+    // A glob that names no one package adds no dependency
+    const wide: TurboConfig = { tasks: { 'alone#test': { inputs: ['$TURBO_ROOT$/apps/*/src/**'] } } }
+    expect(selectTests(['packages/base/a.ts'], workspace, wide).packages).toEqual(['base', 'top'])
+  })
+
   it('runs everything for a global dependency turbo.json names', () => {
     expect(selectTests(['tools/shared.ts'], workspace, { globalDependencies: ['tools/shared.ts'] }).all).toBe(true)
   })

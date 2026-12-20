@@ -96,12 +96,21 @@ export function selectTests(changed: string[] | null, packages: WorkspacePackage
     if (!owner && !readers.length && !matchesAny(file, NO_TESTS)) return everything(`${file} changed, which is outside every package`)
   }
 
+  // A package whose tests read a folder of another package depends on it too,
+  // so what that package depends on reaches the tests that read it
+  const reads = new Map([...inputs].map(([name, globs]) => [name, globs.flatMap((glob) => {
+    const folder = glob.split(/[*?[{]/)[0]!
+    const read = byDepth.find(pkg => folder.startsWith(`${pkg.dir}/`))
+    return read && read.name !== name ? [read.name] : []
+  })]))
+  const dependsOn = (pkg: WorkspacePackage) => [...pkg.deps, ...(reads.get(pkg.name) ?? [])]
+
   // Everything that depends on a touched package, however far up
   const affected = new Set(touched)
   for (let grew = true; grew;) {
     grew = false
     for (const pkg of packages) {
-      if (!affected.has(pkg.name) && pkg.deps.some(dep => affected.has(dep))) {
+      if (!affected.has(pkg.name) && dependsOn(pkg).some(dep => affected.has(dep))) {
         affected.add(pkg.name)
         grew = true
       }
