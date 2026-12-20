@@ -74,6 +74,7 @@ const placeholder = computed(() => {
           </template>
           <template #send-tools>
             <AppSelectMenu
+              v-if="!device.isMobile.value"
               :model-value="runtime"
               :items="runtimeItems"
               value-key="value"

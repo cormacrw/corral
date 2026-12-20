@@ -6,6 +6,7 @@ import * as vue from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { useTaskFlyout } from '#layers/factory/app/composables/useTaskFlyout'
 import { testQueryClient } from '#layers/ui/app/lib/mount-with-query'
+import PlanModelPicker from '#layers/reins/app/features/plan/components/PlanModelPicker.vue'
 import PlanNewSession from '#layers/reins/app/features/plan/components/PlanNewSession.vue'
 import PlanSheets from '#layers/reins/app/features/plan/components/PlanSheets.vue'
 import PlanPage from './index.vue'
@@ -64,8 +65,8 @@ async function render(url: string) {
   const wrapper = mount(PlanPage, {
     global: {
       plugins: [router, [VueQueryPlugin, { queryClient: testQueryClient() }]],
-      components: { AsyncTaskDetail: TaskDetail, AsyncDeliveryDetail: DeliveryDetail, PlanNewSession, PlanSheets, AppDrawer, AppPanel },
-      stubs: { AgentAvatar: true, PlanRunnerOffline: true, PromptComposer: true, PlanDrafts: true, TaskFlyout: true }
+      components: { AsyncTaskDetail: TaskDetail, AsyncDeliveryDetail: DeliveryDetail, PlanNewSession, PlanModelPicker, PlanSheets, AppDrawer, AppPanel },
+      stubs: { AgentAvatar: true, PlanRunnerOffline: true, PromptComposer: { template: '<div><slot name="send-tools" /></div>' }, AppSelectMenu: { template: '<button role="combobox" />' }, PlanDrafts: true, TaskFlyout: true }
     }
   })
   mounted.push(wrapper)
@@ -94,9 +95,9 @@ it('closes a parent task with the sheet', async () => {
   expect(router.currentRoute.value.fullPath).toBe('/chat')
 })
 
-it('keeps the project picker off phones', async () => {
+it('offers model selection on phones while keeping the last runtime and project', async () => {
   const { wrapper } = await render('/chat')
-  expect(wrapper.find('prompt-composer-stub').exists()).toBe(true)
-  expect(wrapper.find('[data-testid="plan-start-options"]').exists()).toBe(false)
+  expect(wrapper.find('[aria-label="Model"]').exists()).toBe(true)
+  expect(wrapper.find('[aria-label="Runtime"]').exists()).toBe(false)
   expect(wrapper.find('[aria-label="Project"]').exists()).toBe(false)
 })
