@@ -39,7 +39,7 @@ const plan = {
   tasks: [{ key: 'T1', change: 'added', revises: false, taskId: 't-1', parentId: null, ref: 'COR-13', title: 'Send push', description: '', implementationPlan: '', status: 'draft', priority: 'medium', humanReview: false, dependsOn: [] }]
 } as unknown as Plan
 const session = (id: string): PlanSession => ({
-  id, projectId: 'p-1', title: `Thread ${id}`, runtime: 'claude-code', preview: '', unread: false, closed: false,
+  id, projectId: 'p-1', title: `Thread ${id}`, runtime: 'claude-code', model: null, preview: '', unread: false, closed: false,
   status: 'needs_approval', activeRunId: null, createdAt: at, updatedAt: at
 }) as PlanSession
 // A plan waiting on approval, then a question

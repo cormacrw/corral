@@ -15,7 +15,7 @@ const props = defineProps<{ tagline: string, initialProjectId?: string }>()
 const shell = useShell()
 const device = useDevice()
 const { pm, offline, unavailable } = usePlanRunner()
-const { projectId, project, runtime, runtimeItems, lastRuntime, restoredImages, text, taskRef, busy, start } = usePlanStart(() => props.initialProjectId)
+const { projectId, project, runtime, model, runtimeItems, lastRuntime, restoredImages, text, taskRef, busy, start } = usePlanStart(() => props.initialProjectId)
 // The attached task and its delivery open beside the composer, or over it on
 // phones, which keeps the draft that going to the task's page would lose
 provideFlyoutHost({ sheets: true, docked: () => !device.isMobile.value })
@@ -72,10 +72,7 @@ const placeholder = computed(() => {
               @remove="taskRef = null"
             />
           </template>
-          <template
-            v-if="!device.isMobile.value"
-            #send-tools
-          >
+          <template #send-tools>
             <AppSelectMenu
               :model-value="runtime"
               :items="runtimeItems"
@@ -90,12 +87,14 @@ const placeholder = computed(() => {
               class="w-auto max-w-40 rounded-full"
               @update:model-value="lastRuntime = $event as AgentRuntime"
             />
+            <PlanModelPicker
+              v-model="model"
+              :runtime="runtime"
+            />
           </template>
         </PromptComposer>
 
-        <!-- Where it runs, as pills under the prompt rather than in its toolbar.
-             Phones have neither, so Open threads and Drafts sit right under
-             the prompt; the scope is the last one picked. -->
+        <!-- Phones keep the last project picked. -->
         <div
           v-if="!device.isMobile.value"
           class="-mt-3 flex flex-wrap items-center gap-2"

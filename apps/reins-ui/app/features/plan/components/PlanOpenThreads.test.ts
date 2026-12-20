@@ -41,7 +41,7 @@ afterEach(() => {
 
 const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
 const session = (id: string, patch: Partial<PlanSession>): PlanSession => ({
-  id, projectId: 'p-1', title: id, runtime: 'claude-code', preview: '', unread: false, closed: false,
+  id, projectId: 'p-1', title: id, runtime: 'claude-code', model: null, preview: '', unread: false, closed: false,
   status: 'none', activeRunId: null, createdAt: at(100), updatedAt: at(10), ...patch
 })
 const sessions = [

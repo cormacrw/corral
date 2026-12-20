@@ -61,20 +61,26 @@ type Routes = { [K in ReinsEndpoint]: (request: ReinsEndpoints[K]['request']) =>
 const routes: Routes = {
   'GET /sessions': () => f.planSessions,
   'POST /sessions': ({ body }) => {
-    const { id = crypto.randomUUID(), projectId = null, text = '', runtime = DEFAULT_AGENT_RUNTIME, taskRef } = body
+    const { id = crypto.randomUUID(), projectId = null, text = '', runtime = DEFAULT_AGENT_RUNTIME, model = null, taskRef } = body
     const existing = f.planSessions.find(s => s.id === id)
     if (existing) {
       if (existing.projectId !== projectId) throw new ApiError(409, { code: 'conflict', constraint: 'plan_session_project' }, 'Session belongs to another project')
       return session(id)
     }
     const now = new Date().toISOString()
-    f.planSessions.unshift({ id, projectId, runtime, title: text.split('\n')[0]!.slice(0, 60) || 'New session', preview: text, unread: false, closed: false, status: 'none', activeRunId: null, createdAt: now, updatedAt: now })
+    f.planSessions.unshift({ id, projectId, runtime, model, title: text.split('\n')[0]!.slice(0, 60) || 'New session', preview: text, unread: false, closed: false, status: 'none', activeRunId: null, createdAt: now, updatedAt: now })
     postMessage(id, { role: 'human', kind: 'message', text: text || `Refine ${taskRef}` })
     emit({ type: 'plan.session', session: f.planSessions[0]! })
     setTimeout(() => {
       postMessage(id, { role: 'pm', kind: 'message', text: 'I will help you work through this plan.' })
     }, 1800)
     return session(id)
+  },
+  'PATCH /sessions/:id': ({ params, body }) => {
+    const saved = f.planSessions.find(s => s.id === params.id) ?? notFound()
+    saved.model = body.model
+    emit({ type: 'plan.session', session: saved })
+    return saved
   },
   'GET /sessions/:id': ({ params }) => session(params.id),
   // The fixtures' turns are Factory's runs, so the client falls back to them

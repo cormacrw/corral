@@ -94,7 +94,7 @@ it('closes a parent task with the sheet', async () => {
   expect(router.currentRoute.value.fullPath).toBe('/chat')
 })
 
-it('offers no start options or project picker on phones', async () => {
+it('keeps the project picker off phones', async () => {
   const { wrapper } = await render('/chat')
   expect(wrapper.find('prompt-composer-stub').exists()).toBe(true)
   expect(wrapper.find('[data-testid="plan-start-options"]').exists()).toBe(false)

@@ -55,7 +55,7 @@ const retryStart = vi.fn()
 const restored = vue.ref(null)
 const at = '2026-11-01T12:00:00.000Z'
 const session = (id: string, title: string): PlanSession => ({
-  id, projectId: 'p-1', title, runtime: 'claude-code', preview: '', unread: true, closed: false,
+  id, projectId: 'p-1', title, runtime: 'claude-code', model: null, preview: '', unread: true, closed: false,
   status: 'none', activeRunId: null, createdAt: at, updatedAt: at
 })
 const message = (sessionId: string, id: string, role: 'human' | 'pm', text: string): PlanMessage =>

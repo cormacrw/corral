@@ -12,11 +12,13 @@ interface StartConversation {
   text: string
   taskRef?: string
   runtime?: AgentRuntime
+  model?: string | null
 }
 
 export interface ReinsEndpoints {
   'GET /sessions': { request: undefined, response: PlanSession[] }
   'POST /sessions': { request: { body: StartConversation }, response: PlanSessionDetail }
+  'PATCH /sessions/:id': { request: { params: { id: string }, body: { model: string | null } }, response: PlanSession }
   'GET /sessions/:id': { request: { params: { id: string } }, response: PlanSessionDetail }
   'POST /sessions/:id/messages': { request: { params: { id: string }, body: { text: string, taskRef?: string } }, response: PlanMessage }
   // A confirm card's answer (D30)

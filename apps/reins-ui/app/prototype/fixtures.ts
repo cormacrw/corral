@@ -8,37 +8,37 @@ import { agents, ago, LONG_BLOCK, LONG_CODE, LONG_PATH, LONG_URL, plans, project
 
 export const planSessions: PlanSession[] = [
   {
-    id: 's-idle', projectId: 'p-corral', title: 'Explore keyboard shortcuts', runtime: 'codex',
+    id: 's-idle', projectId: 'p-corral', title: 'Explore keyboard shortcuts', runtime: 'codex', model: null,
     preview: 'We can pick this up when you are ready.', unread: false, closed: false,
     status: 'none', activeRunId: null, createdAt: ago(120), updatedAt: ago(90)
   },
   {
-    id: 's-1', projectId: 'p-corral', title: 'Design tasks', runtime: DEFAULT_AGENT_RUNTIME,
+    id: 's-1', projectId: 'p-corral', title: 'Design tasks', runtime: DEFAULT_AGENT_RUNTIME, model: null,
     preview: 'Here is a plan with six tasks. Approve it to put them on the board.',
     unread: true, closed: false, status: 'needs_approval', activeRunId: null, createdAt: ago(60 * 26), updatedAt: ago(60 * 25)
   },
   {
-    id: 's-2', projectId: 'p-corral', title: 'Mobile push', runtime: DEFAULT_AGENT_RUNTIME,
+    id: 's-2', projectId: 'p-corral', title: 'Mobile push', runtime: DEFAULT_AGENT_RUNTIME, model: null,
     preview: 'Which push service should we use?', unread: false, closed: false, status: 'question', activeRunId: null,
     createdAt: ago(60 * 4), updatedAt: ago(60 * 3)
   },
   {
-    id: 's-3', projectId: 'p-corral', title: 'Board polish', runtime: DEFAULT_AGENT_RUNTIME,
+    id: 's-3', projectId: 'p-corral', title: 'Board polish', runtime: DEFAULT_AGENT_RUNTIME, model: null,
     preview: 'Here is a plan with two tasks. Approve it to put them on the board.', unread: false, closed: false, status: 'needs_approval', activeRunId: null,
     createdAt: ago(60 * 51), updatedAt: ago(60 * 50)
   },
   {
-    id: 's-4', projectId: 'p-corral', title: 'Long tokens', runtime: DEFAULT_AGENT_RUNTIME,
+    id: 's-4', projectId: 'p-corral', title: 'Long tokens', runtime: DEFAULT_AGENT_RUNTIME, model: null,
     preview: 'Here is what widens the thread.', unread: false, closed: false, status: 'none', activeRunId: 'r-plan-2',
     createdAt: ago(60 * 2), updatedAt: ago(5)
   },
   {
-    id: 's-5', projectId: 'p-corral', title: 'Flaky CI', runtime: DEFAULT_AGENT_RUNTIME,
+    id: 's-5', projectId: 'p-corral', title: 'Flaky CI', runtime: DEFAULT_AGENT_RUNTIME, model: null,
     preview: 'The flaky test is the SSE reconnect one.', unread: true, closed: false, status: 'none', activeRunId: null,
     createdAt: ago(60 * 7), updatedAt: ago(60 * 6)
   },
   {
-    id: 's-6', projectId: 'p-corral', title: 'Review screen design', runtime: DEFAULT_AGENT_RUNTIME,
+    id: 's-6', projectId: 'p-corral', title: 'Review screen design', runtime: DEFAULT_AGENT_RUNTIME, model: null,
     preview: 'Approve v2 of COR-4: Design review screen. Note: Start with the mobile layout', unread: false, closed: false, status: 'none', activeRunId: null,
     createdAt: ago(60 * 3), updatedAt: ago(60 * 2)
   }
