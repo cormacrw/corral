@@ -42,7 +42,11 @@ export async function startDemoRunner(serverUrl: string, repositories: () => Pro
       const { turnId: runId, epoch: leaseEpoch } = message
       active.set(runId, leaseEpoch)
       safeSend({ type: 'run.started', runId, leaseEpoch, agentSessionId: null })
-      safeSend({ type: 'run.events', runId, leaseEpoch, events: [{ type: 'message', text: PM_REPLY }] })
+      safeSend({ type: 'run.events', runId, leaseEpoch, events: [
+        ...message.workspace.kind === 'checkout' ? [{ type: 'system' as const, text: `Checking out ${message.workspace.repository} at ${message.workspace.ref}` }] : [],
+        { type: 'system', text: `Session started (${message.model ?? message.runtime})` },
+        { type: 'message', text: PM_REPLY }
+      ] })
       const timer = setTimeout(() => {
         timers.delete(runId)
         if (!active.delete(runId)) return
