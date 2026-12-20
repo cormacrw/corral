@@ -2,7 +2,7 @@
 import type { RunEvent } from '@corral/contracts'
 
 // The PM's turn in progress, at the end of the log
-defineProps<{ setup: string[], events: RunEvent[], pmName: string, working: string }>()
+defineProps<{ setup: string[], events: RunEvent[], pmName: string, working: string, roleLabel?: string }>()
 </script>
 
 <template>
@@ -17,7 +17,7 @@ defineProps<{ setup: string[], events: RunEvent[], pmName: string, working: stri
       size="sm"
     />
     <div class="flex min-w-0 flex-1 flex-col gap-2">
-      <span class="text-xs text-muted-foreground">{{ pmName }} · PM</span>
+      <span class="text-xs text-muted-foreground">{{ pmName }} · {{ roleLabel ?? 'PM' }}</span>
       <RunTranscript
         :events="events"
         live

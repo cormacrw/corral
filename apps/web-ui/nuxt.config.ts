@@ -16,7 +16,7 @@ const serverUrl = process.env.CORRAL_SERVER_URL || DEFAULT_SERVER_URL
 
 export default defineNuxtConfig({
   // Earlier layers win where they overlap. Adding a module is adding its layer here.
-  extends: ['../library-ui', '../reins-ui', '../factory-ui', '../stable-ui', '../../packages/frontend/ui'],
+  extends: ['../design-ui', '../library-ui', '../reins-ui', '../factory-ui', '../stable-ui', '../../packages/frontend/ui'],
 
   // UI only; all data is live from the servers (docs/architecture.md)
   ssr: false,

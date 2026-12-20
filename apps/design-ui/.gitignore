@@ -1,0 +1,5 @@
+# Each layer is prepared on its own for lint and editor types; builds run in apps/web-ui
+.nuxt
+.output
+.data
+node_modules

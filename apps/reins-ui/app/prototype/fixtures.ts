@@ -41,10 +41,20 @@ export const planSessions: PlanSession[] = [
     id: 's-6', projectId: 'p-corral', title: 'Review screen design', runtime: DEFAULT_AGENT_RUNTIME, model: null,
     preview: 'Approve v2 of COR-4: Design review screen. Note: Start with the mobile layout', unread: false, closed: false, status: 'none', activeRunId: null,
     createdAt: ago(60 * 3), updatedAt: ago(60 * 2)
+  },
+  // Opened by Send to Factory in the Design module (D41)
+  {
+    id: 's-design-alert', projectId: 'p-corral', title: 'Build: Compact alerts', runtime: DEFAULT_AGENT_RUNTIME, model: null,
+    preview: 'I read v1 of Compact alerts. I\'ll propose two build tasks, each pinned to v1.', unread: false, closed: false, status: 'none', activeRunId: null,
+    createdAt: ago(60 * 24 * 4), updatedAt: ago(60 * 24 * 4 - 3)
   }
 ]
 
 export const planMessages: Record<string, PlanMessage[]> = {
+  's-design-alert': [
+    { id: 'm-d1', sessionId: 's-design-alert', role: 'human', kind: 'message', text: 'Build design v1 of “Compact alerts” (AppAlert).\n\nCompact, one-line alerts for banners. Build the horizontal layout first.', recommendation: null, options: null, planId: null, runId: null, createdAt: ago(60 * 24 * 4) },
+    { id: 'm-d2', sessionId: 's-design-alert', role: 'pm', kind: 'message', text: 'I read v1 of Compact alerts with `get_design`: it covers AppAlert\'s **Compact** and **Error with retry** stories. I\'ll propose two build tasks, each pinned to v1 and the stories it covers.', recommendation: null, options: null, planId: null, runId: null, createdAt: ago(60 * 24 * 4 - 3) }
+  ],
   's-idle': [
     { id: 'm-idle', sessionId: 's-idle', role: 'pm', kind: 'message', text: 'We can pick this up when you are ready.', recommendation: null, options: null, planId: null, runId: null, createdAt: ago(90) }
   ],

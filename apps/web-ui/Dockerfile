@@ -17,6 +17,7 @@ COPY patches patches
 COPY packages/shared/tsconfig packages/shared/tsconfig
 # The shell is built from its module layers (apps/*-ui, packages/frontend/ui), each its own package
 COPY apps/factory-ui/package.json apps/factory-ui/
+COPY apps/design-ui/package.json apps/design-ui/
 COPY apps/library-ui/package.json apps/library-ui/
 COPY apps/reins-ui/package.json apps/reins-ui/
 COPY apps/stable-ui/package.json apps/stable-ui/
@@ -30,6 +31,7 @@ RUN --mount=type=cache,id=corral-pnpm,target=/pnpm/store,sharing=locked \
   pnpm install --store-dir /pnpm/store --frozen-lockfile --filter @corral/web-ui...
 
 COPY apps/factory-ui apps/factory-ui
+COPY apps/design-ui apps/design-ui
 COPY apps/library-ui apps/library-ui
 COPY apps/reins-ui apps/reins-ui
 COPY apps/stable-ui apps/stable-ui
