@@ -134,3 +134,14 @@ it('keeps activity through a failed background refetch and retries only a cold f
   expect(overview.error.value).toBeNull()
   expect(overview.history.value).toEqual([entry])
 })
+
+it('names recent activity by the agent each entry is credited to, and Corral for the server', async () => {
+  const at = '2026-10-01T00:00:00Z'
+  api.tasks.history.mockResolvedValue([
+    { id: 1, taskId: 'a', action: 'task.transition', detail: { event: 'pr_opened', from: 'in_progress', to: 'agent_review' }, createdAt: at, actor: { kind: 'agent', role: 'developer', runId: 'r9' }, agentName: 'Atlas' },
+    { id: 2, taskId: 'a', action: 'task.transition', detail: { event: 'merged', from: 'merging', to: 'done' }, createdAt: at, actor: { kind: 'system', component: 'server' }, agentName: null }
+  ])
+  const { overview } = setup(true)
+  await flushPromises()
+  expect(overview.history.value.map(entry => [entry.detail.event, overview.actorName(entry)])).toEqual(expect.arrayContaining([['pr_opened', 'Atlas'], ['merged', 'Corral']]))
+})

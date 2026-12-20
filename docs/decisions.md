@@ -380,6 +380,8 @@ A status says whose turn it is. Whether a run is active is shown by the lease. T
 
 All transitions go through `packages/shared/core` and are enforced by the server; anything not in this table is rejected. The PM can propose any human transition on a confirm card, and it runs on the human's click with the human as actor (D30). Merged work can't be edited, by the PM or the human (`409 task_merged`, COR-240).
 
+The Actor column is who is authorized and what the audit log stores. Where the server or scheduler acted on an agent's work (a claim, a submission, a review verdict, a report of blocked or stuck), the app shows the entry under that agent's name; what they did on their own (merging, CI failures, conflicts, failed runs) stays Corral's (`.corral/wiki/audit-log.md`).
+
 #### Blocked vs Failed
 
 | Blocked: an agent needs a decision | Failed: the system broke |

@@ -2,7 +2,7 @@ import type { AuditAction, AuditDetails, AuditEntry, AuditEvent } from '@corral/
 import type { Actor } from '@corral/core'
 import { schema, type Executor } from '@corral/db'
 import { asc, eq, sql, type SQL } from 'drizzle-orm'
-import { actorNames } from './actor-names.ts'
+import { shownActors } from './actor-names.ts'
 
 const { auditLog } = schema
 
@@ -49,9 +49,11 @@ export function readAudit(detail: unknown): AuditView {
   return { ...stored, event: name, to: event?.to ?? stored.to ?? null, ...(event?.feedback && { feedback: event.feedback }) }
 }
 
+// Entries as they are shown: the actor is the agent whose work caused an
+// entry the server recorded for it (shownActors). The stored row is unchanged.
 export async function toAuditEntries(db: Executor, rows: (typeof auditLog.$inferSelect)[]): Promise<AuditEntry[]> {
-  const nameOf = await actorNames(db, rows.map(r => r.actor))
-  return rows.map(row => ({ id: row.id, projectId: row.projectId, taskId: row.taskId, actor: row.actor, agentName: nameOf(row.actor), action: row.action, detail: row.detail as Record<string, unknown>, createdAt: row.createdAt.toISOString() }))
+  const shown = await shownActors(db, rows)
+  return rows.map(row => ({ id: row.id, projectId: row.projectId, taskId: row.taskId, ...shown(row), action: row.action, detail: row.detail as Record<string, unknown>, createdAt: row.createdAt.toISOString() }))
 }
 
 // PRD §14: every claim, transition, review and merge decision, readable per task

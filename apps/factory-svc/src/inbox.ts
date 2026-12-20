@@ -8,10 +8,10 @@ import { deliveryInboxItems } from './inbox-deliveries.ts'
 import { fileArtifacts, isNew, workNotes } from './inbox-changes.ts'
 import type { ActionableInboxItem, Comment, Evidence, Inbox, InboxItem, InboxReadInput, TaskInboxItem, TaskInboxItemType } from '@corral/contracts'
 import { arrivalKey, storedMessages, withMessages, type PreparedItem } from './inbox-message.ts'
-import { actorLabel, designPreviewUrl, humanCheckTally, INBOX_TASK_STATUSES, isUuid, richBlocksToText, richTextToPlainText, shortSha, statusWords, STOPPED_TASK_STATUSES, taskRef, type Actor, type CriterionVerdict, type TaskStatus } from '@corral/core'
+import { actorLabel, designPreviewUrl, humanCheckTally, INBOX_TASK_STATUSES, isUuid, richBlocksToText, richTextToPlainText, shortSha, statusWords, STOPPED_TASK_STATUSES, taskRef, type CriterionVerdict, type TaskStatus } from '@corral/core'
 import { schema, type Executor } from '@corral/db'
 import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
-import { actorNames } from './actor-names.ts'
+import { shownActors, type AuditRow } from './actor-names.ts'
 import { isFindingsComment } from './outcome-text.ts'
 import { projectTag } from './projects.ts'
 import { pullRequestUrl } from './github.ts'
@@ -133,7 +133,7 @@ export async function loadInbox(db: Executor, runner: Pick<RunnerHub, 'status'>,
   // One list, newest first by when each item began waiting (D11)
   const needsYou = ([...sent.filter(m => !m.resolution), ...taskItems, ...deliveryItems, ...runnerUpdateItems(runner.status().runners)] as ActionableInboxItem[]).sort((a, b) => b.at.localeCompare(a.at))
 
-  const senderOf = await actorSenders(db, [...entries, ...deliveryEvents].map(r => r.entry.actor))
+  const senderOf = await actorSenders(db, [...entries.map(r => r.entry), ...deliveryEvents.map(r => ({ ...r.entry, action: 'delivery.pr' }))])
 
   // Undismissed release notes are informational: Activity, until dismissed
   const activity: Inbox['activity'] = releases.filter(d => !d.resolution)
@@ -148,14 +148,14 @@ export async function loadInbox(db: Executor, runner: Pick<RunnerHub, 'status'>,
     }
     if (entry.action === 'review.recorded' || entry.action === 'rebase.verified' || (entry.action === 'task.transition' && (ACTIVITY_EVENTS.includes(event ?? '') || (event === 'human_approve' && task.type === 'design')))) {
       const text = activityText(entry.action, event, detail, task.prNumber, task.type)
-      activity.push({ ...base, type: 'activity', preview: text, body: text, sender: senderOf(entry.actor), resolution: null, unread: true })
+      activity.push({ ...base, type: 'activity', preview: text, body: text, sender: senderOf(entry), resolution: null, unread: true })
     }
     if (activity.length >= INBOX_LIMIT + releases.length && resolved.length >= INBOX_LIMIT) break
   }
   for (const { entry, delivery, project } of deliveryEvents) {
     const detail = readAudit(entry.detail)
     const body = deliveryEventText(detail)
-    const item: DeliveryActivityItem = { id: `delivery-${entry.id}`, type: 'delivery_activity', event: detail.event ?? '', parentId: delivery.id, project: projectTag(project), taskId: null, taskRef: null, subject: delivery.title, preview: body, body, sender: senderOf(entry.actor), at: entry.createdAt.toISOString(), prUrl: delivery.prNumber ? pullRequestUrl(project.repository, delivery.prNumber) : null, resolution: entry.actor.kind === 'human' ? body : null, unread: entry.actor.kind !== 'human' }
+    const item: DeliveryActivityItem = { id: `delivery-${entry.id}`, type: 'delivery_activity', event: detail.event ?? '', parentId: delivery.id, project: projectTag(project), taskId: null, taskRef: null, subject: delivery.title, preview: body, body, sender: senderOf({ ...entry, action: 'delivery.pr' }), at: entry.createdAt.toISOString(), prUrl: delivery.prNumber ? pullRequestUrl(project.repository, delivery.prNumber) : null, resolution: entry.actor.kind === 'human' ? body : null, unread: entry.actor.kind !== 'human' }
     if (entry.actor.kind === 'human') resolved.push(item)
     else activity.push(item)
   }
@@ -289,7 +289,8 @@ async function openTasks(db: Executor, reins: Pick<ReinsLink, 'triage'>, taskId?
     const triaged = stop?.sessionId && triage(stop.sessionId)?.placed !== false
     // Triage began when its conversation did
     const triageStart = stop?.sessionId ? recovery.get(stop.sessionId)?.createdAt ?? null : null
-    return { task, project, history, type, at, triageStart, arrival: triaged ? `${arrival}:recovery-${stop.sessionId}` : arrival }
+    // A stop arrived with no status change, so no entry brought it here
+    return { task, project, history, entered: idle ? undefined : entered, type, at, triageStart, arrival: triaged ? `${arrival}:recovery-${stop.sessionId}` : arrival }
   })
 }
 
@@ -314,7 +315,9 @@ async function prepareTaskItems(db: Executor, open: Open[]): Promise<PreparedIte
   const inReview = open.filter(o => o.task.status === 'human_review').map(o => o.task)
   const pullRequests = inReview.filter(t => t.type !== 'spike' && t.type !== 'design').map(t => t.id)
   const designs = open.filter(o => o.task.type === 'design').map(o => o.task.id)
-  const [lastRuns, evidence, comments, versions, approvals, humanCriteria] = await Promise.all([
+  const arrivalRow = (o: Open): AuditRow[] => o.entered ? [{ ...o.entered, action: 'task.transition' }] : []
+  const [arrivalSender, lastRuns, evidence, comments, versions, approvals, humanCriteria] = await Promise.all([
+    actorSenders(db, open.flatMap(arrivalRow)),
     // The last run on the task is the sender
     db.selectDistinctOn([runs.taskId], { taskId: runs.taskId, name: agents.name, role: agents.role }).from(runs).innerJoin(agents, eq(agents.id, runs.agentId))
       .where(inArray(runs.taskId, ids)).orderBy(runs.taskId, desc(runs.number)),
@@ -337,7 +340,11 @@ async function prepareTaskItems(db: Executor, open: Open[]): Promise<PreparedIte
   const versionsOf = Map.groupBy(versions, v => v.taskId)
   const approvalOf = new Map(approvals.map(r => [r.taskId, r]))
   const humanCriteriaOf = Map.groupBy(humanCriteria, c => c.taskId)
-  return open.map(({ task, project, type, at, triageStart, arrival }) => {
+  return open.map((o) => {
+    const { task, project, type, at, triageStart, arrival } = o
+    // The agent whose report brought the task here, as its Activity shows it;
+    // otherwise the last agent to work on it
+    const reporter = arrivalRow(o).map(arrivalSender).find(s => s.role !== 'system')
     const notes = comments.get(task.id) ?? []
     const taskVersions = versionsOf.get(task.id) ?? []
     // PR reviews get a short note; spikes show their findings. The
@@ -356,7 +363,7 @@ async function prepareTaskItems(db: Executor, open: Open[]): Promise<PreparedIte
       subject: task.title,
       preview: (body || richTextToPlainText(task.description)).slice(0, 200),
       body,
-      sender: senders.get(task.id) ?? { name: 'Corral', role: 'system' },
+      sender: reporter ?? senders.get(task.id) ?? { name: 'Corral', role: 'system' },
       at,
       prUrl: task.prUrl,
       resolution: null,
@@ -436,12 +443,13 @@ function pmActivityText(action: string, summary: string): string {
 
 const projectColumns = { id: projects.id, slug: projects.slug, name: projects.name, prefix: projects.prefix, thumbnailColor: projects.thumbnailColor, thumbnailBlob: projects.thumbnailBlob }
 
-// The agent that acted, or its role label when it can't be found
-async function actorSenders(db: Executor, actors: Actor[]): Promise<(actor: Actor) => TaskInboxItem['sender']> {
-  const nameOf = await actorNames(db, actors)
-  return (actor) => {
-    if (actor.kind === 'human' && actor.viaPm) return { name: nameOf(actor) ?? 'PM', role: 'pm' }
-    if (actor.kind === 'agent') return { name: nameOf(actor) ?? actorLabel(actor), role: actor.role }
+// The agent an entry is shown under, or its role label when it can't be found
+async function actorSenders(db: Executor, rows: AuditRow[]): Promise<(row: AuditRow) => TaskInboxItem['sender']> {
+  const shown = await shownActors(db, rows)
+  return (row) => {
+    const { actor, agentName } = shown(row)
+    if (actor.kind === 'human' && actor.viaPm) return { name: agentName ?? 'PM', role: 'pm' }
+    if (actor.kind === 'agent') return { name: agentName ?? actorLabel(actor), role: actor.role }
     return { name: actorLabel(actor), role: 'system' }
   }
 }

@@ -130,14 +130,14 @@ export function useProjectOverview({ slug, project, tasks, deliveries: deliveryL
     return [...groups.values()]
   })
   const taskOf = (run: Run) => run.taskId ? tasksById.value.get(run.taskId) : undefined
-  const actorName = (entry: AuditEntry) => entry.actor.kind === 'human' ? 'You' : entry.actor.kind === 'agent' ? (entry.actor.role === 'pm' ? pmAgentName.value ?? 'PM' : runAgents.value.get(entry.actor.runId) ?? (entry.actor.role === 'developer' ? 'Developer' : entry.actor.role === 'designer' ? 'Designer' : 'Reviewer')) : entry.actor.kind === 'external' ? entry.actor.tokenName : 'Corral'
+  const actorName = (entry: AuditEntry) => entry.actor.kind === 'human' ? 'You' : entry.actor.kind === 'agent' ? (entry.actor.role === 'pm' ? pmAgentName.value ?? 'PM' : entry.agentName ?? runAgents.value.get(entry.actor.runId) ?? (entry.actor.role === 'developer' ? 'Developer' : entry.actor.role === 'designer' ? 'Designer' : 'Reviewer')) : entry.actor.kind === 'external' ? entry.actor.tokenName : 'Corral'
   const taskRefOf = (entry: AuditEntry) => entry.taskId ? tasksById.value.get(entry.taskId)?.ref ?? '' : ''
   const activityText = (entry: AuditEntry) => {
     const d = entry.detail
     if (entry.action === 'task.transition') return `${String(d.from).replaceAll('_', ' ')} → ${String(d.to).replaceAll('_', ' ')}`
     if (entry.action === 'review.recorded') return String(d.verdict).replaceAll('_', ' ')
     if (entry.action === 'task.claimed') return 'claimed'
-    if (entry.action === 'run.ended') return `run ended ${String(d.state)}`
+    if (entry.action === 'run.ended') return entry.actor.kind === 'agent' ? 'finished a run' : `run ended ${String(d.state)}`
     return entry.action.replace('task.', '').replaceAll('.', ' ')
   }
 
