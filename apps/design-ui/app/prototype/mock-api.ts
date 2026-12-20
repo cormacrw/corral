@@ -104,7 +104,7 @@ const routes: Routes = {
     s.latestVersion = { id: version.id, number, sentAt: version.sentAt, planSessionId }
     s.changedSinceVersion = false
     // The Plan session it opens in Chat, with the human's message linking the version
-    const text = `Build design v${number} of “${s.title}” (${version.covers.map(c => c.title).join(', ')}).${body.note ? `\n\n${body.note}` : ''}`
+    const text = `Build [design v${number} of “${s.title}”](#/design/sessions/${s.id}) (${version.covers.map(c => c.title).join(', ')}).${body.note ? `\n\n${body.note}` : ''}`
     reins.planSessions.unshift({ id: planSessionId, projectId: 'p-corral', title: `Build: ${s.title}`, runtime: DEFAULT_AGENT_RUNTIME, model: null, preview: text, unread: false, closed: false, status: 'none', activeRunId: null, createdAt: now(), updatedAt: now() })
     reins.planMessages[planSessionId] = [{ id: `${planSessionId}-m1`, sessionId: planSessionId, role: 'human', kind: 'message', text, recommendation: null, options: null, planId: null, runId: null, createdAt: now() }]
     return version

@@ -2,7 +2,7 @@
 import { useMutation, useQuery } from '@tanstack/vue-query'
 import type { PlanMessage } from '@corral/contracts'
 import { planThreadPath } from '#layers/factory/app/utils/routes'
-import { designSessionQuery, sendDesignMessage } from '#layers/design/app/queries/design'
+import { designProjectsQuery, designSessionQuery, sendDesignMessage } from '#layers/design/app/queries/design'
 import { DESIGN_PATH, designComponentPath, designProjectPath } from '#layers/design/app/utils/design-routes'
 import { sessionStatus, timeAgo } from '#layers/design/app/features/design-module/utils/design'
 import type { DesignTurn } from '#layers/design/app/queries/types'
@@ -18,6 +18,8 @@ const device = useDevice()
 const id = computed(() => String(route.params.id))
 const query = useQuery(computed(() => designSessionQuery(id.value)))
 const session = computed(() => query.data.value ?? null)
+const projects = useQuery(designProjectsQuery())
+const projectName = computed(() => projects.data.value?.find(p => p.key === session.value?.project)?.name ?? session.value?.project ?? '')
 useSeoMeta({ title: () => session.value ? `${session.value.title} · Design` : 'Design' })
 
 // The conversation in turns: each turn's messages, then what its rebuild did
@@ -95,7 +97,7 @@ watch(() => [session.value?.messages.length, session.value?.status], () => nextT
         class="flex shrink-0 flex-col gap-2 border-b border-border px-4 py-3"
         data-testid="design-session-header"
       >
-        <AppBreadcrumb :items="[{ label: 'Design', to: DESIGN_PATH }, { label: 'Corral', to: designProjectPath(session.project) }, { label: 'Session' }]" />
+        <AppBreadcrumb :items="[{ label: 'Design', to: DESIGN_PATH }, { label: projectName, to: designProjectPath(session.project) }, { label: 'Session' }]" />
         <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
           <div class="flex min-w-0 flex-1 basis-56 flex-col">
             <h1 class="truncate font-semibold">
@@ -220,10 +222,10 @@ watch(() => [session.value?.messages.length, session.value?.status], () => nextT
           aria-label="Preview"
           data-testid="design-session-preview"
         >
-          <div class="flex flex-wrap items-center gap-2">
+          <div class="flex flex-col gap-2">
             <nav
               aria-label="Stories touched in this session"
-              class="flex min-w-0 flex-1 basis-full flex-wrap gap-1"
+              class="flex min-w-0 flex-wrap gap-1"
               data-testid="design-session-stories"
             >
               <button

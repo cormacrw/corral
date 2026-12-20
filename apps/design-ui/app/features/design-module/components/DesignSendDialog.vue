@@ -2,6 +2,7 @@
 import { useMutation } from '@tanstack/vue-query'
 import { errorText } from '@corral/core'
 import { planThreadPath } from '#layers/factory/app/utils/routes'
+import { usePlanRunner } from '#layers/reins/app/features/plan/composables/usePlanRunner'
 import { sendToFactory } from '#layers/design/app/queries/design'
 import type { DesignSession, DesignVersion } from '#layers/design/app/queries/types'
 
@@ -11,6 +12,7 @@ import type { DesignSession, DesignVersion } from '#layers/design/app/queries/ty
 const props = defineProps<{ session: DesignSession }>()
 const open = defineModel<boolean>('open', { default: false })
 const send = useMutation(sendToFactory)
+const { pm } = usePlanRunner()
 const note = ref('')
 const error = ref<string | null>(null)
 const sent = ref<DesignVersion | null>(null)
@@ -72,7 +74,7 @@ async function confirm() {
               Plan session opened in Chat
             </p>
             <p class="text-muted-foreground">
-              Juno reads v{{ sent.number }} and proposes the build tasks. Each task pins this version and the stories it covers. Nothing is built until you approve the plan.
+              {{ pm?.name ?? 'The PM' }} reads v{{ sent.number }} and proposes the build tasks. Each task pins this version and the stories it covers. Nothing is built until you approve the plan.
             </p>
           </div>
         </div>

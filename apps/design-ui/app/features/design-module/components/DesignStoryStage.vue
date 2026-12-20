@@ -20,6 +20,8 @@ import RunSystemDivider from '#layers/factory/app/features/runs/components/RunSy
 const props = defineProps<{ componentId: string, story: CatalogStory }>()
 const COMPONENTS: Record<string, Component> = {
   'app-alert': AppAlert, 'app-avatar': AppAvatar, 'app-badge': AppBadge, 'app-button': AppButton, 'app-input': AppInput, 'app-switch': AppSwitch, 'app-tabs': AppTabs,
+  // The Mobile app's fixture components, drawn with the nearest Corral one
+  'primary-button': AppButton, 'trip-status-badge': AppBadge, 'rider-avatar': AppAvatar,
   'agent-avatar': AgentAvatar, 'stat-tile': StatTile, 'status-badge': StatusBadge, 'run-system-divider': RunSystemDivider
 }
 const is = computed(() => COMPONENTS[props.componentId])

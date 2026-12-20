@@ -52,7 +52,7 @@ export const planSessions: PlanSession[] = [
 
 export const planMessages: Record<string, PlanMessage[]> = {
   's-design-alert': [
-    { id: 'm-d1', sessionId: 's-design-alert', role: 'human', kind: 'message', text: 'Build design v1 of “Compact alerts” (AppAlert).\n\nCompact, one-line alerts for banners. Build the horizontal layout first.', recommendation: null, options: null, planId: null, runId: null, createdAt: ago(60 * 24 * 4) },
+    { id: 'm-d1', sessionId: 's-design-alert', role: 'human', kind: 'message', text: 'Build [design v1 of “Compact alerts”](#/design/sessions/ds-alert) (AppAlert).\n\nCompact, one-line alerts for banners. Build the horizontal layout first.', recommendation: null, options: null, planId: null, runId: null, createdAt: ago(60 * 24 * 4) },
     { id: 'm-d2', sessionId: 's-design-alert', role: 'pm', kind: 'message', text: 'I read v1 of Compact alerts with `get_design`: it covers AppAlert\'s **Compact** and **Error with retry** stories. I\'ll propose two build tasks, each pinned to v1 and the stories it covers.', recommendation: null, options: null, planId: null, runId: null, createdAt: ago(60 * 24 * 4 - 3) }
   ],
   's-idle': [

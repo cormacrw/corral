@@ -70,8 +70,8 @@ On phones a session is two tabs, `?tab=chat` (default) and `?tab=preview`; the s
 - **Conversation:** Chat's own `PlanMessages`, one group per turn, with `PlanLiveTurn` (the live transcript) while the designer works and `PromptComposer` to reply. The composer is disabled while a turn runs or its preview rebuilds; one turn at a time.
 - **Rebuild indicator per turn** (`DesignTurnBuild`, under each designer turn): "Rebuilding the preview from `<commit>`…" with a spinner; then "Preview rebuilt · commit · seconds · stories changed", with "In the preview" on the turn whose bundle is showing.
 - **Failed rebuild:** under the turn, an error alert saying the preview still shows the earlier turn and the changes are on the branch, the build log behind a disclosure, and **Ask for a fix**, which fills the composer. The preview pane repeats it above the frame, so it can't be read as the latest. Send to Factory is blocked until a turn builds.
-- **Preview:** the stories touched in the session as chips (green dot added, amber changed); the choice is in the URL (`?story=component/story`). The frame's `src` is under `/api/design/sessions/:id/preview/`, one address per session. While a turn runs or rebuilds, a strip on the frame says which turn it still shows. Under it: turn, commit and age, and "Compare with the catalog" for a changed story.
-- **Room for hot reload:** the label beside the story chips, "Updates after each turn", is the preview's update mode. A live mode would change that label and drop the stale strip; nothing else moves, since the frame already holds one address per session. Not designed here.
+- **Preview:** the stories touched in the session as chips that wrap onto more lines (green dot added, amber changed); the choice is in the URL (`?story=component/story`). The frame's `src` is under `/api/design/sessions/:id/preview/`, one address per session. While a turn runs or rebuilds, a strip on the frame says which turn it still shows. Under it: turn, commit and age, and "Compare with the catalog" for a changed story.
+- **Room for hot reload:** the label on its own line under the story chips, "Updates after each turn", is the preview's update mode. A live mode would change that label and drop the stale strip; nothing else moves, since the frame already holds one address per session. Not designed here.
 - **Queued:** a divider "Waiting for a free designer" at the end of the conversation (not in the fixtures).
 
 ### Send to Factory
@@ -79,7 +79,7 @@ On phones a session is two tabs, `?tab=chat` (default) and `?tab=preview`; the s
 - The button is primary until the session is sent, then outline and "Send v2 to Factory".
 - **Dialog:** the components and stories the version covers, by stable id, each marked added or changed; the branch and commit it freezes; an optional note for the build. Confirm is "Freeze v1 and send".
 - **Blocked:** a warning in the dialog and a disabled confirm when a turn is running, the preview is rebuilding, there is no preview, or the last turn's build failed.
-- **Done:** the same dialog says the Plan session opened in Chat, what was frozen (version, screenshots, branch and commit, coverage), and that nothing is built until the plan is approved. "Open the Plan session" goes to `/chat/<id>`, where the human's message linking the version is the first message.
+- **Done:** the same dialog says the Plan session opened in Chat, what was frozen (version, screenshots, branch and commit, coverage), and that nothing is built until the plan is approved. "Open the Plan session" goes to `/chat/<id>`. Its first message is the human's: "Build **design v1 of “<session title>”** (components)" and the note, where the bold part is a link to the session in Design (`/design/sessions/<id>`), which shows the sent version in its strip. The PM is named from the PM agent (Pam in the fixtures), never hard-coded.
 - **Afterwards:** the session keeps a strip under its header with the version, when it was sent, its build tasks and their statuses, and the Plan session link. Replying after sending marks the session "Changed since v1". The component lists the session with "v1 sent to Factory", and once the build merges, the component's origin strip links back to the version.
 
 ## Components used
@@ -155,11 +155,12 @@ interface DesignVersion {
 
 Endpoints under `/api/design`: `GET /projects`, `GET /projects/:project/catalog`, `POST /projects/:project/builds`, `GET /projects/:project/components/:component`, `GET /sessions`, `POST /sessions`, `GET /sessions/:id`, `POST /sessions/:id/messages`, `POST /sessions/:id/versions`. The prototype polls every 2 s where a build or turn can change; the mock plays a turn, its rebuild and a catalog build on timers.
 
-Fixtures: five projects, one per catalog state (`corral` ready, `mobile-app` failed with an earlier catalog, `docs-site` first build, `billing` empty, `marketing-site` not set up); eleven real Corral components in three groups; five sessions (`ds-button` idle, `ds-badge` running, `ds-tabs` rebuilding, `ds-icon` build failed, `ds-alert` sent).
+Fixtures: five projects, one per catalog state (`corral` ready, `mobile-app` failed with an earlier catalog, `docs-site` first build, `billing` empty, `marketing-site` not set up); eleven real Corral components in three groups, and three of the Mobile app's own (`PrimaryButton`, `TripStatusBadge`, `RiderAvatar`, with `src/components` paths and MOB refs); five sessions (`ds-button` idle, `ds-badge` running, `ds-tabs` rebuilding, `ds-icon` build failed, `ds-alert` sent).
 
 ## What the prototype stands in for
 
 - **The preview frame.** The build renders a story as a sandboxed iframe on the catalog or session bundle. The prototype has no bundle to load, and it is itself shown under D20's CSP (`frame-src 'none'`), so `DesignStoryFrame` mounts the real component with the story's props (`DesignStoryStage`) when `import.meta.prototype` is set. The frame's chrome is the same either way.
+- **The Mobile app's components** are drawn with the nearest Corral component.
 - **Task refs** are plain text; the build uses `TaskLink`.
 - **Session changes** to a component (a new prop, say) are shown by changing the story's props, since the real component hasn't changed.
 - **Not run:** lint and unit tests for the new layer. The prototype build and the shell's typecheck pass.

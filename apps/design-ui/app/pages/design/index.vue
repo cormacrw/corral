@@ -38,7 +38,7 @@ const open = computed(() => (sessions.data.value ?? []).filter(s => !s.latestVer
         <h2 class="text-sm font-semibold text-muted-foreground">
           Catalogs
         </h2>
-        <ul class="grid gap-2 sm:grid-cols-2">
+        <ul class="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <li
             v-for="project in projects.data.value"
             :key="project.key"

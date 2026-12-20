@@ -162,10 +162,38 @@ export const components: CatalogComponent[] = [
   }
 ]
 
+// The Mobile app's own components. The stand-in viewer draws them with the
+// nearest Corral component (DesignStoryStage).
+const MOBILE = 'src/components'
+export const mobileComponents: CatalogComponent[] = [
+  {
+    id: 'primary-button', title: 'PrimaryButton', group: 'Controls', source: `${MOBILE}/PrimaryButton.tsx`,
+    notes: 'The one main action on a screen. Full width at the bottom of a sheet.',
+    props: [prop('label', 'string', null, 'The button\'s text'), prop('loading', 'boolean', 'false', 'Shows a spinner and blocks taps')],
+    stories: [story('primary-button', 'default', 'Default', { label: 'Book this trip', size: 'lg' }), story('primary-button', 'loading', 'Loading', { label: 'Booking', size: 'lg', loading: true })]
+  },
+  {
+    id: 'trip-status-badge', title: 'TripStatusBadge', group: 'Trips', source: `${MOBILE}/TripStatusBadge.tsx`,
+    notes: 'A trip\'s status: on time, delayed or cancelled.',
+    props: [prop('status', '\'on_time\' | \'delayed\' | \'cancelled\'', null, 'The trip\'s status')],
+    stories: [
+      story('trip-status-badge', 'on-time', 'On time', { label: 'On time', color: 'success', variant: 'subtle' }),
+      story('trip-status-badge', 'delayed', 'Delayed', { label: 'Delayed 12 min', color: 'warning', variant: 'subtle' }),
+      story('trip-status-badge', 'cancelled', 'Cancelled', { label: 'Cancelled', color: 'error', variant: 'subtle' })
+    ]
+  },
+  {
+    id: 'rider-avatar', title: 'RiderAvatar', group: 'Trips', source: `${MOBILE}/RiderAvatar.tsx`,
+    notes: 'The rider\'s picture, or their initials.',
+    props: [prop('name', 'string', null, 'The rider\'s name'), prop('size', '\'md\' | \'xl\'', '\'md\'', 'The box')],
+    stories: [story('rider-avatar', 'initials', 'Initials', { text: 'MK' }), story('rider-avatar', 'large', 'Large', { text: 'MK', size: 'xl' })]
+  }
+]
+
 // Which of them each project's current catalog holds
 export const manifests: Record<string, CatalogManifest> = {
   'corral': { version: 1, components },
-  'mobile-app': { version: 1, components: components.filter(c => ['app-button', 'app-badge', 'app-avatar'].includes(c.id)) },
+  'mobile-app': { version: 1, components: mobileComponents },
   'billing': { version: 1, components: [] }
 }
 
@@ -181,7 +209,10 @@ export const origins: Record<string, DesignOrigin> = {
   'status-badge': origin('0151e875', 60 * 24 * 4, 'COR-545', 'Shared status vocabulary'),
   'agent-avatar': origin('18b92962', 60 * 24 * 5, 'COR-544', 'Working dot on avatars'),
   'stat-tile': origin('5e0b77c1', 60 * 24 * 12, 'COR-489', 'Flow metrics'),
-  'run-system-divider': origin('18b92962', 60 * 24 * 5, 'COR-544', 'Turn setup events above the agent bubble')
+  'run-system-divider': origin('18b92962', 60 * 24 * 5, 'COR-544', 'Turn setup events above the agent bubble'),
+  'primary-button': origin('3b7e11c0', 60 * 24 * 14, 'MOB-22', 'Booking sheet'),
+  'trip-status-badge': origin('8c41d2aa', 60 * 30, 'MOB-31', 'Trip list empty state'),
+  'rider-avatar': origin('f20c6d71', 60 * 24 * 40, 'MOB-9', 'Rider profile')
 }
 
 const touched = (componentId: string, storyId: string, change: 'added' | 'changed', props?: Record<string, unknown>, title?: string): DesignSession['stories'][number] => {

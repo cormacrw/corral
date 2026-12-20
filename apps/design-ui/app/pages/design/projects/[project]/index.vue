@@ -2,6 +2,7 @@
 import { useMutation, useQuery } from '@tanstack/vue-query'
 import { designCatalogQuery, rebuildCatalog } from '#layers/design/app/queries/design'
 import { DESIGN_PATH, designComponentPath } from '#layers/design/app/utils/design-routes'
+import { usePlanRunner } from '#layers/reins/app/features/plan/composables/usePlanRunner'
 import { catalogState, timeAgo } from '#layers/design/app/features/design-module/utils/design'
 
 // A project's component catalog (D41): its components grouped and searchable,
@@ -15,6 +16,7 @@ const project = computed(() => catalog.data.value?.project ?? null)
 useSeoMeta({ title: () => project.value ? `${project.value.name} · Design` : 'Design' })
 const state = computed(() => project.value ? catalogState(project.value) : null)
 const rebuild = useMutation(rebuildCatalog)
+const { pm } = usePlanRunner()
 
 const search = ref('')
 const groups = computed(() => {
@@ -108,7 +110,7 @@ const groups = computed(() => {
         </p>
         <div>
           <AppButton
-            label="Ask Juno to set it up"
+            :label="`Ask ${pm?.name ?? 'the PM'} to set it up`"
             icon="i-hugeicons-bubble-chat"
             to="/chat"
           />
@@ -125,7 +127,7 @@ const groups = computed(() => {
         <!-- The first build is still running, or failed: no catalog to show -->
         <div
           v-if="state === 'first_build'"
-          class="grid gap-2 sm:grid-cols-2"
+          class="grid grid-cols-1 gap-2 sm:grid-cols-2"
           aria-hidden="true"
           data-testid="design-first-build"
         >
@@ -177,14 +179,14 @@ const groups = computed(() => {
             <h2 class="text-sm font-semibold text-muted-foreground">
               {{ group.name }} <span class="font-normal tabular-nums">{{ group.components.length }}</span>
             </h2>
-            <ul class="grid gap-2 sm:grid-cols-2">
+            <ul class="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <li
                 v-for="component in group.components"
                 :key="component.id"
               >
                 <NuxtLink
                   :to="designComponentPath(project.key, component.id)"
-                  class="flex h-full flex-col gap-1 rounded-lg border border-border p-3 hover:bg-muted/50"
+                  class="flex h-full min-w-0 flex-col gap-1 rounded-lg border border-border p-3 hover:bg-muted/50"
                   data-testid="design-component-card"
                 >
                   <span class="flex items-center gap-2">
@@ -201,7 +203,7 @@ const groups = computed(() => {
                       size="sm"
                     />
                   </span>
-                  <span class="text-sm text-muted-foreground">{{ component.stories }} {{ component.stories === 1 ? 'story' : 'stories' }} · changed {{ timeAgo(component.origin.mergedAt) }}<template v-if="component.origin.taskRef"> by {{ component.origin.taskRef }}</template></span>
+                  <span class="truncate text-sm text-muted-foreground">{{ component.stories }} {{ component.stories === 1 ? 'story' : 'stories' }} · changed {{ timeAgo(component.origin.mergedAt) }}<template v-if="component.origin.taskRef"> by {{ component.origin.taskRef }}</template></span>
                   <span class="truncate font-mono text-xs text-muted-foreground">{{ component.source }}</span>
                 </NuxtLink>
               </li>
