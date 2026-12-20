@@ -117,6 +117,7 @@ function choose(value: Value) {
               v-for="option in options"
               :key="option.key"
               :value="option.label"
+              :data-checked="selectedSet.has(option.value)"
               @select="choose(option.value)"
             >
               <slot
@@ -129,11 +130,6 @@ function choose(value: Value) {
                 />
               </slot>
               <span class="min-w-0 flex-1 truncate">{{ option.label }}</span>
-              <Icon
-                v-if="selectedSet.has(option.value)"
-                name="i-hugeicons-tick-02"
-                class="ms-auto size-4"
-              />
             </CommandItem>
           </CommandGroup>
         </CommandList>
