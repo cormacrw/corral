@@ -13,7 +13,7 @@ const ITEM_TASK: Partial<Record<InboxItem['type'], { status: TaskStatus, stopped
   question: { status: 'blocked', stopped: false },
   blocked: { status: 'blocked', stopped: false },
   failed: { status: 'failed', stopped: false },
-  stopped: { status: 'in_progress', stopped: true }
+  stopped: { status: 'ready', stopped: true }
 }
 
 // The actions an Inbox item offers, those core says apply to its task

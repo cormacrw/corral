@@ -35,6 +35,7 @@ export type TransitionDetail =
   | { event: 'run_failed', runId: string, error: string }
   | { event: 'blocked' | 'stuck', runId: string }
   | { event: 'dependency_deleted', dependency: string }
+  | { event: 'release', runId: string }
   | { event: 'release_stop' }
 
 // The event name a transition's entry is read back by: a human transition's

@@ -25,7 +25,7 @@ export function useInboxItem() {
   const client = useQueryClient()
   const acting = useMutation({ ...actOnInboxItem, ...holdsInbox })
   const action = ref<InboxActionInput['action'] | null>(null)
-  const resolveTo = ref<ResolveTo>('in_progress')
+  const resolveTo = ref<ResolveTo>('ready')
   // One draft at a time: switching items clears it, leaving and coming back doesn't
   const draftKey = `inbox:${selectedId.value}`
   clearDraftsExcept('inbox:', draftKey)

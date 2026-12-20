@@ -66,14 +66,14 @@ export function parentHolds(delivery: DeliveryRecord, subtasks: readonly Subtask
 
 // The one stage a parent is in. The checks are ordered. `direct` parents have
 // no PR of their own, so their review state never counts.
-export function parentStage(delivery: ParentDelivery, tasks: readonly { status: TaskStatus }[]): ParentStage {
+export function parentStage(delivery: ParentDelivery, tasks: readonly { status: TaskStatus, started?: boolean }[]): ParentStage {
   const review = delivery.reviewMode === 'direct' ? null : delivery.reviewState
   if (tasks.some(t => t.status === 'blocked' || t.status === 'failed')) return 'blocked'
   if (delivery.taskCount > 0 && !deliveryInProgress(delivery)) return 'done'
   if (review === 'ready_to_merge') return 'ready_to_merge'
   if (review === 'human_review') return 'human_review'
   if (delivery.taskCount > 0 && delivery.mergedCount === delivery.taskCount && (review === null || review === 'open' || review === 'in_review')) return 'agent_review'
-  if (tasks.every(t => isNotStarted(t.status))) return 'ready'
+  if (tasks.every(t => isNotStarted(t.status) && !t.started)) return 'ready'
   return 'in_progress'
 }
 

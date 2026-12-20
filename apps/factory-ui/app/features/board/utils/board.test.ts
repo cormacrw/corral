@@ -242,8 +242,8 @@ describe('boardMove', () => {
 
   it('offers the existing human resolution and request-changes actions', () => {
     expect(boardMove(task('blocked'), 'ready')).toEqual({ type: 'resolve', to: 'ready' })
-    expect(boardMove(task('failed'), 'in_progress')).toEqual({ type: 'resolve', to: 'in_progress' })
-    expect(boardMove(task('human_review'), 'in_progress')).toEqual({ type: 'human_request_changes' })
+    expect(boardMove(task('failed'), 'ready')).toEqual({ type: 'resolve', to: 'ready' })
+    expect(boardMove(task('human_review'), 'ready')).toEqual({ type: 'human_request_changes' })
   })
 
   it('cannot claim, submit, merge, or repeat the current status by dragging', () => {
@@ -254,7 +254,7 @@ describe('boardMove', () => {
   })
 
   it('keeps approved-design changes in the feedback action', () => {
-    expect(boardMove(task('approved', 'design'), 'in_progress')).toBeNull()
+    expect(boardMove(task('approved', 'design'), 'ready')).toBeNull()
   })
 })
 

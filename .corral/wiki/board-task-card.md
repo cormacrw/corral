@@ -32,3 +32,9 @@ obvious from it:
   those refs in `unlisted`, and the popover shows them as ref-only rows. The
   list also leaves out soft-deleted tasks, but deleting a task moves its
   dependents to Blocked, so those don't reach this rule.
+
+A Ready card shows its latest return reason from `task.reworkReason`. The server
+records review changes, human feedback, failed CI or a base conflict when
+returning work and clears it on submission or a move to Backlog. Home counts
+these tasks in Ready. A parent with previously claimed subtasks still counts
+as started, even if all those subtasks are waiting in Ready again.

@@ -125,6 +125,16 @@ describe('concurrent claims on postgres', () => {
     return project
   }
 
+  it('grants only one new lease for a kicked-back Ready task', async () => {
+    const project = await readyTasks(1)
+    const [task] = await t.db.update(tasks).set({ leaseEpoch: 2, reviewRounds: 1, branch: 'fix', prNumber: 7, prUrl: 'https://example.org/7' })
+      .where(eq(tasks.projectId, project.id)).returning()
+    const authors = await t.db.insert(agents).values(['A', 'B'].map(name => ({ name, role: 'developer' as const }))).returning()
+    const claims = await Promise.all(authors.map(a => claimNextTask(t.db, a.id)))
+    expect(claims.filter(Boolean)).toEqual([expect.objectContaining({ taskId: task!.id, leaseEpoch: 3 })])
+    expect(await t.db.select().from(tasks).where(eq(tasks.id, task!.id))).toMatchObject([{ status: 'in_progress', branch: 'fix', prNumber: 7, reviewRounds: 1, leaseRunId: claims.find(Boolean)!.runId }])
+  })
+
   it('never gives one task to two claims', async () => {
     const project = await readyTasks(10)
     const agentIds = await Promise.all([1, 2, 3, 4, 5].map(async (i) => {

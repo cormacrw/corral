@@ -171,9 +171,11 @@ describe('spikes deliver findings instead of a PR', () => {
     // Approving with a criterion unanswered is refused
     expect(await runner.call(reviewer.runId, reviewer.leaseEpoch, 'report_outcome', { outcome: 'approved', summary: 'Fine', criteria: verdicts(task, [true, false]) }))
       .toMatchObject({ ok: false })
+    await pause(project)
     expect(await runner.call(reviewer.runId, reviewer.leaseEpoch, 'report_outcome', { outcome: 'changes_requested', summary: 'No follow-up work named.', criteria: verdicts(task, [true, false]) }))
       .toMatchObject({ ok: true })
-    expect(await taskRow(task.id)).toMatchObject({ status: 'in_progress', reviewRounds: 1 })
+    expect(await taskRow(task.id)).toMatchObject({ status: 'ready', reviewRounds: 1, leaseRunId: null })
+    await t.db.update(schema.projects).set({ paused: false }).where(eq(schema.projects.id, project.id))
     await runner.next('run.stop', m => m.runId === reviewer.runId)
 
     // The developer gets the feedback, still on no branch, and reports again
@@ -215,7 +217,7 @@ describe('spikes deliver findings instead of a PR', () => {
     await runner.next('run.stop', m => m.runId === reviewer.runId)
     const feedback = 'Please compare session locks too.'
     expect((await t.request('POST', `/api/inbox/${task.id}/actions`, { action: 'request_changes', text: feedback })).status).toBe(200)
-    expect(await taskRow(task.id)).toMatchObject({ status: 'in_progress' })
+    expect(t.events).toContainEqual(expect.objectContaining({ type: 'task.updated', task: expect.objectContaining({ id: task.id, status: 'ready', reworkReason: 'human_request_changes', lease: null }) }))
     expect((await nextJob(task, 'developer')).prompt).toContain(feedback)
     await pause(project)
   })

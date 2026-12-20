@@ -32,7 +32,7 @@ describe('type-aware completion (D19/D20)', () => {
     expect(transition(design, { type: 'human_approve' }, server).ok).toBe(false)
     expect(transition({ ...design, status: 'approved' }, { type: 'human_request_changes' }, human).ok).toBe(false)
     expect(transition({ ...design, status: 'approved' }, { type: 'human_request_changes', feedback: 'Add a mobile layout' }, human))
-      .toMatchObject({ ok: true, task: { status: 'in_progress' } })
+      .toMatchObject({ ok: true, task: { status: 'ready' } })
     expect(transition(design, { type: 'merged_outside' }, server).ok).toBe(false)
   })
 

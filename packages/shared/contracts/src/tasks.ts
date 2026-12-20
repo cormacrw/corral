@@ -1,4 +1,4 @@
-import { EVIDENCE_KINDS, RESOLVE_TARGETS, REVIEW_VERDICTS, richTextIssue, TASK_PRIORITIES, TASK_TYPES, type Actor, type AgentRole, type CriterionVerdict, type GateCheck, type ReviewMode, type EvidenceKind, type ParentStage, type ReasonStatus, type ReviewVerdict, type TaskKind, type TaskPriority, type TaskStatus, type TaskType } from '@corral/core'
+import { EVIDENCE_KINDS, RESOLVE_TARGETS, REVIEW_VERDICTS, richTextIssue, TASK_PRIORITIES, TASK_TYPES, type Actor, type AgentRole, type CriterionVerdict, type GateCheck, type ReworkReason, type ReviewMode, type EvidenceKind, type ParentStage, type ReasonStatus, type ReviewVerdict, type TaskKind, type TaskPriority, type TaskStatus, type TaskType } from '@corral/core'
 import { z } from 'zod'
 
 // Structural safety only; semantic Ready checks belong in core.
@@ -148,6 +148,8 @@ interface TaskFields {
   parentTask: { id: string, ref: string, title: string } | null
   rollup: ParentRollup | null
   humanReview: boolean
+  started?: boolean
+  reworkReason?: ReworkReason | null
   reviewRounds: number
   failedRuns: number
   paused: boolean

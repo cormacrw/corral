@@ -125,7 +125,7 @@ it.each(['parent', 'direct', null] as const)('routes review and conflicts correc
     } finally {
       restore()
     }
-    expect((await get()).status).toBe('in_progress')
+    expect((await get()).status).toBe('ready')
     const notes = await t.db.select().from(schema.comments).where(eq(schema.comments.taskId, task.id))
     expect(notes.at(-1)!.body).toContain(dev.baseBranch!)
   } else {

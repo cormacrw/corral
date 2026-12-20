@@ -19,8 +19,7 @@ old rows are inconsistent; it does not invent reasons or discard data.
 An operator must repair those rows before retrying the migration. No existing
 migration is changed.
 
-There is no status-to-lease constraint: an In progress task can wait for a
-retry without a lease (D10). Merged tasks need no PR: spikes, designs and
+Author work waits in Ready and only holds In progress during a lease (D10). Merged tasks need no PR: spikes, designs and
 task conflict work can finish without one. Board links and task properties
 read the grouped PR object. Task detail displays the current Blocked/Failed
 reason, and the board uses its existing error note.

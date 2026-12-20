@@ -34,11 +34,11 @@ async function approve() {
   }
 }
 // The feedback goes to the designer as a pinned comment, kept on the
-// version too, and the task goes back to In progress (D20)
+// version too, and the task goes back to Ready (D20)
 async function requestChanges(text: string): Promise<boolean> {
   try {
     if (reopenable.value) {
-      await transition.mutateAsync({ task: { ...props.task, slug: props.slug }, input: { type: 'human_request_changes', feedback: text }, status: 'in_progress' })
+      await transition.mutateAsync({ task: { ...props.task, slug: props.slug }, input: { type: 'human_request_changes', feedback: text }, status: 'ready' })
     } else {
       await act.mutateAsync({ taskId: props.task.id, input: { action: 'request_changes', text } })
     }

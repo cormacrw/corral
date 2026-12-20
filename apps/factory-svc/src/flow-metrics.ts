@@ -43,7 +43,7 @@ export function cycleStart(created: number, history: Transition[]): number | nul
 }
 
 const transitionsOf = (db: Executor, ids: string[]) => db.select({ taskId: schema.auditLog.taskId, createdAt: schema.auditLog.createdAt, from: auditText('task.transition', 'from'), to: auditText('task.transition', 'to') }).from(schema.auditLog)
-  .where(and(inArray(schema.auditLog.taskId, ids), eq(schema.auditLog.action, 'task.transition')))
+  .where(and(inArray(schema.auditLog.taskId, ids), inArray(schema.auditLog.action, ['task.transition', 'task.claimed'])))
   .orderBy(asc(schema.auditLog.createdAt), asc(schema.auditLog.id))
 
 // Cycle time across every project (Home), for the window and the one before

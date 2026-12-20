@@ -367,7 +367,7 @@ export const tasks: Task[] = [
     pr: { number: 67, url: 'https://github.com/cormacrw/corral/pull/67' },
     acceptanceCriteria: criteria('Undelivered webhooks are sent again after a restart')
   }),
-  task(corral, 19, { title: 'Keep the run log open across reloads', status: 'in_progress', paused: true, branch: 'corral/cor-19-run-log' }),
+  task(corral, 19, { title: 'Keep the run log open across reloads', status: 'ready', started: true, paused: true, branch: 'corral/cor-19-run-log' }),
   ...deliveryTasks('e-searches', 36, ['Save a board search', 'List saved searches', 'Share a saved search']),
   task(corral, 21, { title: 'Export the board as CSV', status: 'ready', parentId: 'e-exports' }),
   task(corral, 22, { title: 'Export run history as CSV', status: 'ready', parentId: 'e-exports', dependsOn: ['COR-21'] }),
@@ -386,7 +386,7 @@ export const tasks: Task[] = [
   ...deliveryTasks('e-search', 330, ['Save a search', 'List saved searches']),
   ...deliveryTasks('e-feeds', 332, ['Record activity', 'Show the feed']),
   ...deliveryTasks('e-exportpdf', 334, ['Render a PDF', 'Offer the download']),
-  task(corral, 31, { title: 'Fix: theme contrast on the board header', status: 'in_progress', parentId: 'e-themes' }),
+  task(corral, 31, { title: 'Fix: theme contrast on the board header', status: 'ready', parentId: 'e-themes' }),
   ...deliveryTasks('e-digest', 32, ['Collect the week\'s merges', 'Send the digest']),
   ...deliveryTasks('e-tags', 34, ['Add tags to tasks', 'Filter the Board by tag'], 60),
   ...deliveryTasks('e-history', 340, ['Export runs as CSV', 'Link the export from a task']),

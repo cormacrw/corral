@@ -50,7 +50,7 @@ export const askQuestionInput = z.object({
 })
 
 export const listTasksInput = z.object({
-  status: z.union([z.enum(TASK_STATUSES), z.array(z.enum(TASK_STATUSES)).min(1)]).optional().describe('Only tasks in this status, or in any of these. Naming merged returns Merged tasks without includeMerged.'),
+  status: z.union([z.enum(TASK_STATUSES), z.array(z.enum(TASK_STATUSES)).min(1)]).optional().describe('Only tasks in this status, or in any of these. Ready includes rework. In progress requires a developer or designer lease. Naming merged returns Merged tasks without includeMerged.'),
   parent: z.string().trim().min(1).optional().describe('Only the subtasks of this task, by its ref'),
   query: z.string().trim().min(1).optional().describe('Only tasks whose ref or title contains this, ignoring case'),
   includeMerged: z.boolean().default(false).describe('Also return Merged tasks; they are left out by default')
@@ -143,7 +143,7 @@ export const pmActionTools = {
   },
   act_on_inbox: {
     confirmRequired: (input: unknown) => (input as { action?: unknown } | null)?.action !== 'clarify',
-    description: 'Act on a task item from list_inbox, by its taskRef. `clarify` answers a developer\'s question on a Blocked task, and acts straight away: the text is pinned for the developer and the task goes back In progress. Every other action is a decision: it posts a confirm card and nothing happens until the human clicks Confirm. `retry` releases a Stopped item, which `resolve`, `send_back` and `delete` also apply to. `approve` and `request_changes` (with text) are for Human review; `resolve` (with `to`) moves a Blocked or Failed task, as Retry does with in_progress; `send_back` returns it to the Backlog; `delete` deletes it. For a design, use approve_design to approve. Integration reviews are separate Inbox items: this tool doesn\'t act on them.',
+    description: 'Act on a task item from list_inbox, by its taskRef. `clarify` answers a developer\'s question on a Blocked task, and acts straight away: the text is pinned for the developer and the task goes back to Ready. Every other action is a decision: it posts a confirm card and nothing happens until the human clicks Confirm. `retry` releases a Stopped item, which `resolve`, `send_back` and `delete` also apply to. `approve` and `request_changes` (with text) are for Human review; `resolve` (with `to`) moves a Blocked or Failed task, to Ready to continue or Backlog to defer; `send_back` returns it to the Backlog; `delete` deletes it. For a design, use approve_design to approve. Integration reviews are separate Inbox items: this tool doesn\'t act on them.',
     input: {
       taskRef: z.string().trim().min(1),
       action: z.enum(INBOX_ACTIONS),

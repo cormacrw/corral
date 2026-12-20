@@ -40,9 +40,9 @@ export async function hasCapacity(tx: Executor, agent: AgentRow, now: Date): Pro
 // Atomically gives an agent the next task to work on, or null if there's
 // nothing eligible or the agent is at capacity (flows.md step 2).
 //
-// Developer and designer runs pick up their own task types in Ready
-// (→ In progress) and In progress with no lease, e.g. after changes were requested (D10). Priority wins first,
-// then In progress before Ready, then oldest createdAt and id. Reviewer runs pick
+// Developers and designers claim Ready work of their own task types.
+// Priority wins first, then previously claimed work before new tasks,
+// then oldest createdAt and id. Reviewer runs pick
 // up Agent review tasks with no verdict since their latest submission (flows.md
 // step 6). Two claims can't take the same task: the candidate row is locked
 // with SKIP LOCKED, so a parallel claim moves on to the next task instead of
@@ -78,7 +78,7 @@ export async function claimNextTask(db: Executor, agentId: string, now = new Dat
     const author = isAuthoringRole(agent.role)
     const eligible = author
       ? and(
-          inArray(tasks.status, ['ready', 'in_progress']),
+          eq(tasks.status, 'ready'),
           agent.role === 'designer' ? eq(tasks.type, 'design') : ne(tasks.type, 'design'),
           // Every dependency finished for its type (D19/D20). Work in another
           // delivery is only on the target branch once that delivery is done (D27)
@@ -109,10 +109,10 @@ export async function claimNextTask(db: Executor, agentId: string, now = new Dat
         only && inArray(tasks.id, [...only]),
         skip.length > 0 ? notInArray(tasks.id, [...skip]) : undefined
       ))
-      // Priority enum: urgent first. The explicit status rank avoids enum order;
-      // createdAt and id keep each status group stable across placement pages.
+      // Priority enum: urgent first. The epoch survives every lease release;
+      // createdAt and id keep each group stable across placement pages.
       .orderBy(asc(tasks.priority), ...(author
-        ? [asc(sql`case when ${tasks.status} = 'in_progress' then 0 else 1 end`)]
+        ? [asc(sql`case when ${tasks.leaseEpoch} > 0 then 0 else 1 end`)]
         : []), asc(tasks.createdAt), asc(tasks.id))
       .limit(place ? PLACE_BATCH : 1)
       .offset(offset)
@@ -146,7 +146,7 @@ export async function claimNextTask(db: Executor, agentId: string, now = new Dat
     if (!task) return null
 
     // Ready → In progress goes through core like every status change; an
-    // In progress or Agent review task keeps its status and just gets a lease
+    // Agent review task keeps its status and just gets a lease
     let status = task.status
     if (task.status === 'ready') {
       // The query only returns tasks whose dependencies are all finished

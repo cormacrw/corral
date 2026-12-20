@@ -15,6 +15,13 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ open: [] }>()
 
+const reworkLabels = {
+  changes_requested: 'Changes requested',
+  human_request_changes: 'Your feedback',
+  ci_failed: 'CI failed',
+  base_conflict: 'Base conflict'
+}
+
 const typeIcon = computed(() => cardTypeIcon(props.task.type))
 const priorityClass = computed(() => priorityText(props.task))
 
@@ -62,6 +69,10 @@ function onClick(event: MouseEvent) {
         v-if="delivery"
         class="truncate text-xs text-muted-foreground"
       >{{ delivery }}</span>
+      <span
+        v-if="task.status === 'ready' && task.reworkReason"
+        class="text-xs font-medium text-warning"
+      >{{ reworkLabels[task.reworkReason] }}</span>
       <TaskCardMeta
         :task-ref="task.ref"
         :pr-number="task.pr?.number ?? null"

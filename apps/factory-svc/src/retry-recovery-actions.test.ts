@@ -50,8 +50,7 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
 
   it.each([
     ['backlog', 'backlog'],
-    ['in_progress', 'in_progress'],
-    ['ready', 'in_progress']
+    ['ready', 'ready']
   ] as const)('resolves an idle stop to %s, clearing it', async (to, status) => {
     const { task, pm } = await stopped()
     await finishPm(pm)
@@ -77,7 +76,7 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     await finishPm(pm)
     const { failedRuns } = await row(task.id)
     expect((await act(task.id, { action: 'clarify', text: 'Read the configured target branch instead.' })).status).toBe(200)
-    expect(await row(task.id)).toMatchObject({ status: 'in_progress', failedRuns, retryStop: null })
+    expect(await row(task.id)).toMatchObject({ status: 'ready', failedRuns, retryStop: null })
     await t.orchestrator.scheduler.schedule()
     expect((await runner.next('run.assign', m => m.job.taskId === task.id && m.job.role === 'developer')).job.prompt).toContain('Read the configured target branch instead.')
   })

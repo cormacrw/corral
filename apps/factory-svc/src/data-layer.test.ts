@@ -70,7 +70,7 @@ describe.each(['pglite', 'postgres'] as const)('the data layer on %s', (driver) 
     expect(await pinned('Use Postgres')).toEqual([['Use Postgres', true]])
   })
 
-  it.each(['backlog', 'ready', 'in_progress'] as const)('retries a failed task into %s with optional human instructions', async (to) => {
+  it.each(['backlog', 'ready'] as const)('retries a failed task into %s with optional human instructions', async (to) => {
     for (const text of [undefined, '   ', 'Use the existing API; do not add a new service.']) {
       const task = await t.createTask(project.slug)
       await setStatus(task.id, 'failed', 'in_progress')

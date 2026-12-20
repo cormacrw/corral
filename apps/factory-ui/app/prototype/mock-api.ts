@@ -236,7 +236,8 @@ const routes: MockRoutes = {
   },
   'POST /projects/:slug/tasks/:number/transitions': ({ params, body }) => {
     const task = taskIn(params.slug, params.number)
-    const to = { approve: 'ready', send_back: 'backlog', human_request_changes: 'in_progress' } as const
+    const to = { approve: 'ready', send_back: 'backlog', human_request_changes: 'ready' } as const
+    if (body.type === 'human_request_changes') task.reworkReason = 'human_request_changes'
     Object.assign(task, { status: body.type === 'resolve' ? body.to : to[body.type as keyof typeof to], statusReason: null, updatedAt: new Date().toISOString() })
     emit({ type: 'task.updated', task })
     return task
@@ -484,7 +485,7 @@ const routes: MockRoutes = {
     const task = f.tasks.find(t => t.id === params.taskId) ?? notFound()
     if (input.action !== 'approve' && input.action !== 'request_changes') {
       if (input.action === 'delete') f.tasks.splice(f.tasks.indexOf(task), 1)
-      else task.status = input.action === 'send_back' ? 'backlog' : input.action === 'resolve' ? input.to : 'in_progress'
+      else task.status = input.action === 'send_back' ? 'backlog' : input.action === 'resolve' ? input.to : 'ready'
       emit(input.action === 'delete' ? { type: 'task.deleted', taskId: task.id, projectId: task.projectId } : { type: 'task.updated', task })
       return { task: input.action === 'delete' ? null : task }
     }
@@ -495,8 +496,9 @@ const routes: MockRoutes = {
     const accepted = input.action === 'approve'
     const now = new Date().toISOString()
     const approvedDesign = accepted && task.type === 'design'
-    Object.assign(task, { status: approvedDesign ? 'approved' : accepted ? 'merged' : 'in_progress', mergedAt: accepted && !approvedDesign ? now : null, updatedAt: now })
+    Object.assign(task, { status: approvedDesign ? 'approved' : accepted ? 'merged' : 'ready', mergedAt: accepted && !approvedDesign ? now : null, updatedAt: now })
     if (input.action === 'request_changes') {
+      task.reworkReason = 'human_request_changes'
       const comment = { id: `cm-${Date.now()}`, taskId: task.id, author: { kind: 'human' as const, userId: f.profile.id }, body: input.text, pinned: false, createdAt: now }
       ;(f.comments[task.id] ??= []).push(comment)
       emit({ type: 'comment.created', comment })

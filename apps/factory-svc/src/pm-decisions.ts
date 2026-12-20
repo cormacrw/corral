@@ -81,7 +81,7 @@ export function pmDecisions(deps: PmDecisionsDeps): Pick<PmToolHandlers, 'act_on
         const { task, project, ref: answered } = await target(ref)
         if (action !== 'clarify' || !text) throw new Error('clarify needs text: your answer for the developer')
         await human.clarify(task.id, text, actor)
-        return { result: { ref: answered, status: 'in_progress' }, projectId: project.id, target: { taskId: task.id, taskRef: answered }, summary: `Answered ${answered}: ${clip(text, LIST_TEXT_MAX)}` }
+        return { result: { ref: answered, status: 'ready' }, projectId: project.id, target: { taskId: task.id, taskRef: answered }, summary: `Answered ${answered}: ${clip(text, LIST_TEXT_MAX)}` }
       },
       async prepare({ input }) {
         const { task, project, ref } = await target(input.taskRef)

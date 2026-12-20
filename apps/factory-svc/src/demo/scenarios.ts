@@ -39,9 +39,7 @@ export async function seedDemo(t: Seeder): Promise<void> {
   await planConversations(t, notes)
   await inFlight(t, shop, notes)
   await backlogs(t, shop, notes)
-  // Released without a schedule: the work held back in inFlight waits for
-  // runners the demo doesn't have
-  await t.db.update(schema.agents).set({ paused: false }).where(eq(schema.agents.role, 'developer'))
+  // Let the waiting review run once the demo starts.
   await t.db.update(schema.projects).set({ paused: false }).where(eq(schema.projects.id, notes.id))
 
   const active = await t.db.select({ id: schema.runs.id, role: schema.runs.role, taskId: schema.runs.taskId, state: schema.runs.state, runnerId: schema.runs.runnerId, lease: schema.runs.leaseExpiresAt }).from(schema.runs)
@@ -555,7 +553,7 @@ async function inFlight(t: Seeder, shop: Project, notes: Project): Promise<void>
   })
   await t.advance('30m')
 
-  // In progress: the reviewer asked for changes and the developer hasn't
+  // Ready: the reviewer asked for changes and the developer hasn't
   // picked it up yet
   const sizes = await t.task(shop, {
     title: 'Size guide on product pages',
@@ -571,11 +569,11 @@ async function inFlight(t: Seeder, shop: Project, notes: Project): Promise<void>
     files: [patch('src/components/SizeGuideModal.vue', ['+<Dialog :open="open" @close="emit(\'close\')">', '+  <SizeChart :category="product.category" />', '+</Dialog>'], 'added')]
   })
   await t.advance('6m')
-  // The developer's next round waits, unassigned, for a developer runner the
-  // demo doesn't have. Paused until the story ends, so no later schedule hands
-  // it to the seeding runner.
   await t.db.update(schema.agents).set({ paused: true }).where(eq(schema.agents.role, 'developer'))
   await review(t, sizes, 'changes_requested', 'The modal opens with the right chart, but focus stays inside the closed dialog after Escape, so keyboard users lose their place.', [{ met: true, note: 'Charts per category' }, { met: false, note: 'Focus isn\'t returned to the link' }])
+  // Keep this revision waiting in Ready even when the demo runner takes jobs.
+  await t.db.update(schema.tasks).set({ paused: true }).where(eq(schema.tasks.id, sizes.id))
+  await t.db.update(schema.agents).set({ paused: false }).where(eq(schema.agents.role, 'developer'))
   await t.advance('1h')
 }
 

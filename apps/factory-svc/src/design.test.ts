@@ -240,7 +240,7 @@ describe('design tasks submit versions instead of a PR', () => {
     // The human sends it back with feedback
     const res = await t.request('POST', `/api/inbox/${task.id}/actions`, { action: 'request_changes', text: 'Make the error state red, and add a forgot-password link.' })
     expect(res.status).toBe(200)
-    expect(await taskRow(task.id)).toMatchObject({ status: 'in_progress' })
+    expect(await taskRow(task.id)).toMatchObject({ status: 'ready' })
     expect((await versionsOf(task))[0]).toMatchObject({ version: 1, status: 'changes_requested', feedback: 'Make the error state red, and add a forgot-password link.' })
 
     // The same agent session resumes on the same branch, told about the feedback
@@ -394,7 +394,7 @@ describe('design tasks submit versions instead of a PR', () => {
       // The human reopens the design and v2 is submitted and reviewed
       const reopened = await t.request('POST', `/api/projects/${project.slug}/tasks/${design.number}/transitions`, { type: 'human_request_changes', feedback: 'Revise the design for v2' })
       expect(reopened.status).toBe(200)
-      expect(await taskRow(design.id)).toMatchObject({ status: 'in_progress' })
+      expect(await taskRow(design.id)).toMatchObject({ status: 'ready' })
       expect((await versionsOf(design))[0]).toMatchObject({ status: 'approved' })
       const feedback = await t.request('GET', `/api/projects/${project.slug}/tasks/${design.number}/comments`).then(r => r.json())
       expect(feedback).toContainEqual(expect.objectContaining({ body: 'Revise the design for v2', pinned: true }))

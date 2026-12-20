@@ -7,6 +7,25 @@ import { requireDatabase } from './testing.ts'
 describe('migrations', () => {
   const { cleanup, open, startServerOn } = migrationFixture()
 
+  it.for(['pglite', 'postgres'] as const)('queues only unleased author work on %s', { timeout: 60_000 }, async (driver, context) => {
+    requireDatabase(driver, context)
+    const before = await migrationsBefore('0079_overconfident_jack_murdock')
+    cleanup.push(() => rm(before, { recursive: true, force: true }))
+    const { db } = await startServerOn(driver, before, async (seeded) => {
+      await seeded.execute(sql`insert into projects (name, slug, prefix, repository, default_branch) values ('Test app', 'test-app', 'TA', 'cormacrw/test-app', 'main')`)
+      await seeded.execute(sql`insert into tasks (project_id, number, title, type, status, created_by, lease_epoch, review_rounds, branch)
+        select id, n, 'Work', 'task', 'in_progress', '{"kind":"human","userId":"u"}', 3, 1, 'fix' from projects cross join generate_series(1,2) n`)
+      await seeded.execute(sql`insert into agents (name, role) values ('Author', 'developer')`)
+      await seeded.execute(sql`insert into runs (agent_id, project_id, task_id, role, lease_epoch)
+        select a.id, t.project_id, t.id, 'developer', 3 from agents a, tasks t where t.number = 2`)
+      await seeded.execute(sql`update tasks set lease_run_id = runs.id, lease_role = 'developer', lease_expires_at = now() + interval '1 hour' from runs where tasks.id = runs.task_id`)
+    })
+    expect((await db.execute(sql`select number, status, branch, review_rounds, lease_epoch, lease_run_id from tasks order by number`)).rows).toEqual([
+      { number: 1, status: 'ready', branch: 'fix', review_rounds: 1, lease_epoch: 3, lease_run_id: null },
+      { number: 2, status: 'in_progress', branch: 'fix', review_rounds: 1, lease_epoch: 3, lease_run_id: expect.any(String) }
+    ])
+  })
+
   it.for([
     { driver: 'pglite' as const },
     { driver: 'postgres' as const }
@@ -31,7 +50,7 @@ describe('migrations', () => {
       ) as v(t, d, pr, c, rs, b, n, m)`))
       await seeded.execute(sql.raw(`insert into tasks (project_id, number, title, type, status, created_by, epic_id, deleted_at, pr_number, pr_url, integration_protocol)
       select p.id, n, t, 'task', s::task_status, '${human}', e.id, x::timestamptz, pn, pu, ip from projects p, (values
-        (1, 'Active', 'in_progress', 'Two', null, 11, 'https://pr/11', 0),
+        (1, 'Active', 'agent_review', 'Two', null, 11, 'https://pr/11', 0),
         (2, 'Merged', 'merged', 'Two', null, null, null, 0),
         (3, 'Done a', 'merged', 'Merged', null, null, null, 0),
         (4, 'Done b', 'merged', 'Merged', null, null, null, 0),

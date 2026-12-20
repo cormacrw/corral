@@ -1,6 +1,7 @@
-import { ACTIVE_RUN_STATES, SERVER_ACTOR, type DeliveryFixKind, type RebaseReview, type RunOutcome } from '@corral/core'
+import { ACTIVE_RUN_STATES, SERVER_ACTOR, transition, type DeliveryFixKind, type RebaseReview, type RunOutcome } from '@corral/core'
 import { schema, type Executor } from '@corral/db'
 import { and, eq, inArray, type SQL } from 'drizzle-orm'
+import { toTaskState } from './task-rows.ts'
 import { appendAudit, auditEvent } from './audit.ts'
 
 const { runs, tasks } = schema
@@ -37,8 +38,17 @@ export async function endRunIn(tx: Executor, run: EndingRun, end: RunEnd, endedA
   const [ended] = await tx.update(runs).set(runEndValues(end, endedAt))
     .where(and(eq(runs.id, run.id), inArray(runs.state, [...ACTIVE_RUN_STATES]))).returning({ id: runs.id })
   if (run.taskId) {
-    await tx.update(tasks).set({ leaseRunId: null, leaseRole: null, leaseExpiresAt: null, leaseHeartbeatAt: null, updatedAt: endedAt })
-      .where(and(eq(tasks.id, run.taskId), eq(tasks.leaseRunId, run.id)))
+    const [released] = await tx.update(tasks).set({ leaseRunId: null, leaseRole: null, leaseExpiresAt: null, leaseHeartbeatAt: null, updatedAt: endedAt })
+      .where(and(eq(tasks.id, run.taskId), eq(tasks.leaseRunId, run.id))).returning()
+    // Failed attempts go through run_failed in failAttempt in this transaction.
+    // Submissions and blocks already moved the task before ending the run.
+    if (released?.status === 'in_progress' && end.state !== 'failed') {
+      const result = transition(toTaskState(released), { type: 'release' }, SERVER_ACTOR)
+      if (!result.ok) throw new Error(result.error.code)
+      await tx.update(tasks).set({ status: result.task.status }).where(eq(tasks.id, released.id))
+      await appendAudit(tx, { projectId: released.projectId, taskId: released.id, actor: SERVER_ACTOR },
+        auditEvent('task.transition', { event: 'release', runId: run.id, from: released.status, to: result.task.status }))
+    }
   }
   if (ended) {
     await appendAudit(tx, { projectId: run.projectId, taskId: run.taskId, actor: SERVER_ACTOR }, auditEvent('run.ended', {

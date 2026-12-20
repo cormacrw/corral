@@ -112,7 +112,7 @@ export function useInboxDeliveryActions(
 
   const ctx: InboxComposerContext = reactive({
     item: computed(() => props.item), taskLoading: false, taskLoadFailed: false, actions, action,
-    resolveTo: 'in_progress' as const, text, draftKey,
+    resolveTo: 'ready' as const, text, draftKey,
     busy: computed(() => reviewing.isPending.value || !!props.gone),
     actionError: computed(() => props.gone ? MOVED : refused.value),
     placeholder: computed(() => action.value === 'clarify' ? 'Your answer' : 'What should change? It becomes a fix subtask'),

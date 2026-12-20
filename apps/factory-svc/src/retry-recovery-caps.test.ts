@@ -45,7 +45,7 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     it('keeps a stop visible and releases it on human input', async () => withoutPm(async () => {
       const project = await t.createProject()
       const task = await t.createTask(project.slug)
-      await t.db.update(tasks).set({ status: 'in_progress', statusReason: null, retryStop: { runId: null, target: null, human: 'earlier', status: 'in_progress', capped: false, sessionId: null } }).where(eq(tasks.id, task.id))
+      await t.db.update(tasks).set({ status: 'ready', statusReason: null, retryStop: { runId: null, target: null, human: 'earlier', status: 'ready', capped: false, sessionId: null } }).where(eq(tasks.id, task.id))
       expect(await mine(project.id)).toMatchObject([{ id: task.id, type: 'stopped' }])
       await t.orchestrator.scheduler.schedule()
       expect((await row(task.id)).retryStop).toBeNull()
@@ -55,7 +55,7 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
       const project = await t.createProject()
       const task = await t.createTask(project.slug)
       t.github.setBranch(project.repository, project.defaultBranch, 'new-target')
-      await t.db.update(tasks).set({ status: 'in_progress', retryStop: { runId: null, target: 'old-target', human: await humanInput(t.db, task.id), status: 'in_progress', capped: false, sessionId: null } }).where(eq(tasks.id, task.id))
+      await t.db.update(tasks).set({ status: 'ready', retryStop: { runId: null, target: 'old-target', human: await humanInput(t.db, task.id), status: 'ready', capped: false, sessionId: null } }).where(eq(tasks.id, task.id))
       await t.orchestrator.scheduler.schedule()
       expect((await row(task.id)).retryStop).toBeNull()
     }))
@@ -78,7 +78,7 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     await finishPm(pm)
     expect((await t.request('POST', `/api/reins/sessions/${stop.sessionId}/messages`, { text: 'Retry' })).status).toBe(201)
     await t.orchestrator.scheduler.schedule()
-    expect(await row(task.id)).toMatchObject({ status: 'in_progress', failedRuns: 0, retryStop: null })
+    expect(await row(task.id)).toMatchObject({ status: 'in_progress', leaseRunId: expect.any(String), failedRuns: 0, retryStop: null })
     expect((await runner.next('run.assign', m => m.job.taskId === task.id)).job.role).toBe('developer')
   })
 

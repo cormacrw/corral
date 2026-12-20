@@ -233,7 +233,7 @@ describe('design versions in the task view', () => {
     expect(inbox.resolved.some(i => i.taskId === task.id)).toBe(true)
     const reopened = await t.request('POST', `/api/inbox/${task.id}/actions`, { action: 'request_changes', text: 'Please make the controls larger.' })
     expect(reopened.status).toBe(200)
-    expect(await reopened.json()).toMatchObject({ task: { type: 'design', status: 'in_progress' } })
+    expect(await reopened.json()).toMatchObject({ task: { type: 'design', status: 'ready' } })
 
     // A superseded version can't be approved
     const again = await t.request('POST', `/api/projects/${project.slug}/tasks/${task.number}/designs/1/approve`)

@@ -64,7 +64,7 @@ export type TaskEvent =
   // In progress → Agent review: a pr_opened / pr_updated / pr_rebased / commit_submitted
   // outcome, a spike's findings_reported or a design's design_submitted
   | { type: 'submit', branchAtExpectedCommit: boolean, evidenceComplete: boolean }
-  // Agent review → In progress, or Blocked once the review-round cap is
+  // Agent review → Ready, or Blocked once the review-round cap is
   // reached or when the feedback repeats the previous round's. `similarity`
   // compares it with the previous round's change request (feedbackSimilarity);
   // absent when there was none.
@@ -80,7 +80,7 @@ export type TaskEvent =
   | { type: 'human_approve' }
   // A human adds a new human-only check after agent approval.
   | { type: 'require_human_check' }
-  // Ready to merge → In progress: CI failed or the branch conflicts with the base
+  // Ready to merge → Ready: CI failed or the branch conflicts with the base
   | { type: 'ci_failed' }
   | { type: 'base_conflict', approvedHeadSha: string }
   // Ready to merge → Agent review: a new commit (not a base update) needs a fresh review
@@ -92,17 +92,19 @@ export type TaskEvent =
   | { type: 'integrated', confirmedOnDeliveryBranch: boolean }
   // → Merged: GitHub shows the PR merged outside Corral. A fact, not a request.
   | { type: 'merged_outside' }
-  // Human review, Ready to merge or Approved → In progress. A design keeps the
+  // Human review, Ready to merge or Approved → Ready. A design keeps the
   // feedback on the version it sends back (D20).
   | { type: 'human_request_changes', feedback?: string | undefined }
   | { type: 'block', reason: string }
   | { type: 'fail', reason: string }
-  // A run ended Failed. Keeps the status for a retry, or → Failed at the cap.
+  // The author lost or released the lease without submitting.
+  | { type: 'release' }
+  // A failed run queues a retry or reaches the cap.
   | { type: 'run_failed' }
-  // Blocked → In progress: the PM answered for the human (D30). It keeps the
+  // Blocked → Ready: the PM answered for the human (D30). It keeps the
   // counters, so an answer can't lift the review-round cap the way resolve does.
   | { type: 'answer' }
-  // Blocked or Failed → Backlog, Ready or In progress (In progress keeps the branch and PR)
+  // Blocked or Failed → Backlog or Ready
   | { type: 'resolve', to: ResolveTarget }
   // A no-progress stop is not a status: the task keeps it, or goes to Backlog.
   // The server only applies this to an idle stopped task (never a human API input).
@@ -111,7 +113,7 @@ export type TaskEvent =
 export type TaskEventType = TaskEvent['type']
 
 // Where the human can send a Blocked or Failed task
-export const RESOLVE_TARGETS = ['backlog', 'ready', 'in_progress'] as const satisfies readonly TaskStatus[]
+export const RESOLVE_TARGETS = ['backlog', 'ready'] as const satisfies readonly TaskStatus[]
 export type ResolveTarget = typeof RESOLVE_TARGETS[number]
 
 interface Rule {
@@ -139,10 +141,12 @@ export const TRANSITION_RULES: Readonly<Record<TaskEventType, Rule>> = {
   human_request_changes: { from: ['human_review', 'ready_to_merge', 'approved'], actors: ['human'] },
   block: { from: ['ready', 'in_progress', 'agent_review', 'human_review', 'ready_to_merge'], actors: ['server'] },
   fail: { from: ['in_progress', 'agent_review', 'ready_to_merge'], actors: ['server'] },
-  run_failed: { from: ['in_progress', 'agent_review'], actors: ['server'] },
+  release: { from: ['in_progress'], actors: ['server'] },
+  // Ready also admits a failure replayed after lease reconciliation.
+  run_failed: { from: ['ready', 'in_progress', 'agent_review'], actors: ['server'] },
   answer: { from: ['blocked'], actors: ['pm'] },
   resolve: { from: ['blocked', 'failed'], actors: ['human'] },
-  release_stop: { from: ['in_progress', 'agent_review'], actors: ['human'] }
+  release_stop: { from: ['ready', 'in_progress', 'agent_review'], actors: ['human'] }
 }
 
 export type TransitionError =
@@ -210,6 +214,8 @@ export function transition(
     }
 
     case 'send_back':
+      return ok({ ...task, status: 'backlog', rebaseOnly: false, approvedHeadSha: null })
+
     case 'accept':
       return ok({ ...task, status: 'backlog' })
 
@@ -239,11 +245,11 @@ export function transition(
       if (event.similarity !== undefined && isRepeatedFeedback(event.similarity)) {
         return ok({ ...task, reviewRounds, status: 'blocked', reason: REPEATED_FEEDBACK_REASON })
       }
-      return ok({ ...task, reviewRounds, status: 'in_progress' })
+      return ok({ ...task, reviewRounds, status: 'ready' })
     }
 
     case 'base_conflict':
-      return ok({ ...task, status: 'in_progress', rebaseOnly: true, approvedHeadSha: event.approvedHeadSha })
+      return ok({ ...task, status: 'ready', rebaseOnly: true, approvedHeadSha: event.approvedHeadSha })
 
     case 'ci_failed':
     case 'human_request_changes':
@@ -251,7 +257,7 @@ export function transition(
         ...task,
         ...(task.rebaseOnly && { rebaseOnly: false }),
         ...(task.approvedHeadSha !== undefined && { approvedHeadSha: null }),
-        status: 'in_progress'
+        status: 'ready'
       })
 
     // D5: the task's flag sends it to a human, which the server also sets for
@@ -298,29 +304,34 @@ export function transition(
       if (failedRuns >= limits.failedRunCap) {
         return ok({ ...task, failedRuns, status: 'failed', reason: `Failed-run cap reached (${limits.failedRunCap})` })
       }
-      return ok({ ...task, failedRuns })
+      return ok({ ...task, failedRuns, status: task.status === 'agent_review' ? 'agent_review' : 'ready' })
     }
 
+    case 'release':
     case 'answer':
-      return ok({ ...task, status: 'in_progress', reason: null })
+      return ok({ ...task, status: 'ready', reason: null })
 
     case 'resolve':
       // D10: resolving Failed resets the failed-run counter; resolving
-      // Blocked resets the review-round counter. Sending back to Backlog/Ready
+      // Blocked resets the review-round counter. Sending back to Backlog
       // also drops any unfinished rebase-only round.
       return ok({
         ...task,
         status: event.to,
         reason: null,
-        ...(event.to !== 'in_progress' && task.rebaseOnly && { rebaseOnly: false }),
-        ...(event.to !== 'in_progress' && task.approvedHeadSha !== undefined && { approvedHeadSha: null }),
+        ...(event.to === 'backlog' && task.rebaseOnly && { rebaseOnly: false }),
+        ...(event.to === 'backlog' && task.approvedHeadSha !== undefined && { approvedHeadSha: null }),
         failedRuns: task.status === 'failed' ? 0 : task.failedRuns,
         reviewRounds: task.status === 'blocked' ? 0 : task.reviewRounds
       })
 
     case 'release_stop':
       // The failed-run counter stays: only resolving Failed resets it (D10)
-      return ok({ ...task, status: event.to ?? task.status, reason: null })
+      return ok({
+        ...task,
+        status: event.to ?? (task.status === 'agent_review' ? 'agent_review' : 'ready'),
+        ...(event.to === 'backlog' && { rebaseOnly: false, approvedHeadSha: null })
+      })
   }
 }
 

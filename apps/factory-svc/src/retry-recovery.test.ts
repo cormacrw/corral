@@ -70,7 +70,7 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     expect(await mine(task.projectId)).toEqual([])
     await finishPm(pm)
     for (let i = 0; i < 3; i++) await t.orchestrator.scheduler.schedule()
-    expect(await row(task.id)).toMatchObject({ status: 'in_progress', leaseRunId: null, retryStop: { capped: false } })
+    expect(await row(task.id)).toMatchObject({ status: 'ready', leaseRunId: null, retryStop: { capped: false } })
     const items = await mine(task.projectId)
     expect(items).toMatchObject([{ id: task.id, taskId: task.id, type: 'stopped', body: expect.stringContaining('The parser uses the wrong field') }])
     expect(items).toHaveLength(1)

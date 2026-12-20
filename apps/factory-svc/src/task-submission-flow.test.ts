@@ -53,7 +53,7 @@ async function conflictRound() {
   await submit(dev, project.repository, task, 'head-1')
   const review = await assigned(task, 'reviewer')
   await runner.call(review.runId, review.leaseEpoch, 'report_outcome', verdict(task, 'approved', 'head-1'))
-  await t.db.update(schema.tasks).set({ status: 'in_progress', rebaseOnly: true, approvedHeadSha: 'head-1' }).where(eq(schema.tasks.id, task.id))
+  await t.db.update(schema.tasks).set({ status: 'ready', rebaseOnly: true, approvedHeadSha: 'head-1' }).where(eq(schema.tasks.id, task.id))
   t.github.setBranch(project.repository, dev.baseBranch, 'delivery-tip-2')
   const file = (filename: string, patch: string) => ({ filename, status: 'modified', sha: patch, additions: 1, deletions: 0, patch })
   t.github.setComparison('delivery-tip-2', 'head-1', { mergeBase: 'delivery-tip', files: [file('a.ts', '+a'), file('app.ts', '+mine')] })
@@ -146,7 +146,7 @@ it('binds an approved rebase review to the new commit and carries the approval t
   await submit(dev, project.repository, task, 'head-1')
   const review = await assigned(task, 'reviewer')
   await runner.call(review.runId, review.leaseEpoch, 'report_outcome', verdict(task, 'approved', 'head-1'))
-  await t.db.update(schema.tasks).set({ status: 'in_progress', rebaseOnly: true, approvedHeadSha: 'head-1' }).where(eq(schema.tasks.id, task.id))
+  await t.db.update(schema.tasks).set({ status: 'ready', rebaseOnly: true, approvedHeadSha: 'head-1' }).where(eq(schema.tasks.id, task.id))
 
   const rebase = await assigned(task, 'developer')
   expect(rebase.prompt).toContain('commit_submitted')
@@ -170,7 +170,7 @@ it('leaves a human check open through a rebase review, for the task approval', a
   const review = await assigned(task, 'reviewer')
   await runner.call(review.runId, review.leaseEpoch, 'report_outcome', verdict(task, 'approved', 'head-1'))
   expect(await row(task)).toMatchObject({ status: 'ready_to_merge' })
-  await t.db.update(schema.tasks).set({ status: 'in_progress', rebaseOnly: true, approvedHeadSha: 'head-1' }).where(eq(schema.tasks.id, task.id))
+  await t.db.update(schema.tasks).set({ status: 'ready', rebaseOnly: true, approvedHeadSha: 'head-1' }).where(eq(schema.tasks.id, task.id))
 
   await submit(await assigned(task, 'developer'), project.repository, task, 'head-2', 'delivery-tip', 'commit_submitted', runner, conflictFix('needs_review'))
   const check = await assigned(task, 'reviewer')

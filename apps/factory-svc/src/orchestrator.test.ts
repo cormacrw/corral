@@ -201,7 +201,7 @@ describe('orchestrator', () => {
     // An older runner sends no timings
     const run = await t.request('GET', `/api/runs/${job.runId}`).then(r => r.json()) as Run
     expect(run).toMatchObject({ state: 'interrupted', timings: null })
-    expect(await taskRow(task.id)).toMatchObject({ status: 'in_progress', leaseRunId: null, failedRuns: 0 })
+    expect(await taskRow(task.id)).toMatchObject({ status: 'ready', leaseRunId: null, failedRuns: 0 })
     await runner.next('run.stop', m => m.runId === job.runId)
     // A heartbeat for the dead run is told to stop
     runner.send({ type: 'heartbeat', activeRuns: [{ runId: job.runId, leaseEpoch: job.leaseEpoch }] })
@@ -292,7 +292,7 @@ describe('orchestrator', () => {
     const [atlas] = await t.db.select().from(agents).where(eq(agents.role, 'developer'))
     await eventually(async () => {
       expect(await runRow(job.runId)).toMatchObject({ state: 'completed', outcome: 'rate_limited', rateLimitResetAt: new Date('2030-01-01T15:00:00Z') })
-      expect(await taskRow(task.id)).toMatchObject({ status: 'in_progress', leaseRunId: null, failedRuns: 0 })
+      expect(await taskRow(task.id)).toMatchObject({ status: 'ready', leaseRunId: null, failedRuns: 0 })
       const [paused] = await t.db.select().from(agents).where(eq(agents.id, atlas!.id))
       expect(paused!.pausedUntil).toEqual(new Date('2030-01-01T15:00:00Z'))
     })
@@ -313,6 +313,7 @@ describe('orchestrator', () => {
     ] as const
     for (const { exit, state, error } of cases) {
       const { project, task, job } = await assigned()
+      await pause(project)
       runner.send({ type: 'run.ended', runId: job.runId, leaseEpoch: job.leaseEpoch, exit, headSha: null, lastActivityAt })
       await eventually(async () => {
         const run = await runRow(job.runId)
@@ -322,7 +323,7 @@ describe('orchestrator', () => {
         const history = await t.request('GET', `/api/projects/${project.slug}/tasks/${task.number}/history`).then(r => r.json()) as { action: string, detail: { error?: string } }[]
         expect(history.find(e => e.action === 'run.ended')?.detail.error).toBe(run.error)
       })
-      await pause(project)
+      expect(await taskRow(task.id)).toMatchObject({ status: 'ready', leaseRunId: null })
     }
   })
 
@@ -464,7 +465,7 @@ describe('orchestrator', () => {
       })
       const row = await taskRow(task.id)
       if (attempt < 3) {
-        expect(row.status).toBe('in_progress')
+        expect(row.status).toBe('ready')
         await t.orchestrator.scheduler.schedule()
         job = (await runner.next('run.assign', m => m.job.taskId === task.id)).job
         expect(job.leaseEpoch).toBe(attempt + 1)
@@ -657,13 +658,14 @@ describe('orchestrator', () => {
   })
 
   it('posts changes requested as feedback and sends the task back to the developer', async () => {
-    const { project, task, review } = await underReview()
+    const { project, task, review, developer } = await underReview()
+    await pause(project)
     const criterion = task.acceptanceCriteria[0]!
     const result = await runner.call(review.runId, review.leaseEpoch, 'report_outcome', {
       outcome: 'changes_requested', summary: 'The error message is missing', criteria: [{ criterionId: criterion.id, met: false, note: 'No message shown' }]
     })
     expect(result).toMatchObject({ ok: true })
-    expect(await taskRow(task.id)).toMatchObject({ status: 'in_progress', reviewRounds: 1, leaseRunId: null })
+    expect(await taskRow(task.id)).toMatchObject({ status: 'ready', reviewRounds: 1, leaseRunId: null })
     expect(await runRow(review.runId)).toMatchObject({ state: 'completed', outcome: 'changes_requested', headSha: 'abc123' })
     await runner.next('run.stop', m => m.runId === review.runId)
 
@@ -672,9 +674,12 @@ describe('orchestrator', () => {
     const updated = await t.request('GET', `/api/projects/${project.slug}/tasks/${task.number}`).then(r => r.json()) as Task
     expect(updated.acceptanceCriteria[0]!.met).toBe(false)
     expect(updated.latestReview?.verdict).toBe('changes_requested')
+    expect(updated).toMatchObject({ status: 'ready', branch: developer.branch, pr: { number: expect.any(Number) }, headSha: 'abc123', reworkReason: 'changes_requested', lease: null })
+    await t.request('PATCH', `/api/projects/${project.slug}`, { paused: false })
 
     // The next developer run sees the feedback and is asked for pr_updated
     const next = (await runner.next('run.assign', m => m.job.taskId === task.id && m.job.role === 'developer')).job
+    expect(next.branch).toBe(developer.branch)
     expect(next.prompt).toContain('No message shown')
     expect(next.prompt).toContain('"pr_updated"')
   })
@@ -700,7 +705,7 @@ describe('orchestrator', () => {
     await runner.next('run.stop', m => m.runId === review.runId)
     if (unblock) {
       expect(await taskRow(task.id)).toMatchObject({ status: 'blocked', reviewRounds: 1 })
-      const resolved = await t.request('POST', `/api/projects/${project.slug}/tasks/${task.number}/transitions`, { type: 'resolve', to: 'in_progress' })
+      const resolved = await t.request('POST', `/api/projects/${project.slug}/tasks/${task.number}/transitions`, { type: 'resolve', to: 'ready' })
       expect(resolved.status).toBe(200)
       expect(await taskRow(task.id)).toMatchObject({ reviewRounds: 0 })
     }
@@ -776,7 +781,7 @@ describe('orchestrator', () => {
     await runner.call(review.runId, review.leaseEpoch, 'report_outcome', {
       outcome: 'changes_requested', summary: 'The message shows now, but the README still describes the old command', criteria: [{ criterionId: criterion.id, met: false, note: 'Update the README' }]
     })
-    expect(await taskRow(task.id)).toMatchObject({ status: 'in_progress', reviewRounds: 2, statusReason: null })
+    expect(await taskRow(task.id)).toMatchObject({ status: 'ready', reviewRounds: 2, statusReason: null })
     const audit = await reviewAudit(task.id)
     expect((audit[1]!.detail as { similarity: number }).similarity).toBeLessThan(0.8)
   })
@@ -802,6 +807,6 @@ describe('orchestrator', () => {
     expect(res.status).toBe(200)
     await runner.next('run.stop', m => m.runId === job.runId)
     expect(await runRow(job.runId)).toMatchObject({ state: 'interrupted' })
-    expect(await taskRow(task.id)).toMatchObject({ status: 'in_progress', paused: true, leaseRunId: null })
+    expect(await taskRow(task.id)).toMatchObject({ status: 'ready', paused: true, leaseRunId: null })
   })
 })

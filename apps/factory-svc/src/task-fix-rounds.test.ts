@@ -122,7 +122,7 @@ describe('a round started by a CI failure', () => {
     const { dev, task } = await ciRound()
     const failedOn = (await taskRow(task.id)).headSha
     expect(await runner.call(dev.runId, dev.leaseEpoch, 'report_outcome', { outcome: 'pr_updated', behaviourChanged: false, note: 'Nothing to change', summary: 'No change', headSha: failedOn })).toMatchObject({ ok: false, error: expect.stringContaining('still at the commit CI failed on') })
-    expect(await taskRow(task.id)).toMatchObject({ status: 'in_progress', headSha: failedOn })
+    expect(await taskRow(task.id)).toMatchObject({ status: 'in_progress', leaseRunId: dev.runId, headSha: failedOn })
     expect((await taskRow(task.id)).ciFix).not.toBeNull()
   })
 
@@ -205,7 +205,7 @@ describe('a rebase-only round', () => {
     await t.db.insert(schema.reviews).values({ taskId: task.id, runId: run!.id, round: 0, headSha: head, verdict: 'approved', summary: 'Checked', criteria, author: t.actor })
     await t.db.insert(schema.evidence).values(criteria.map(c => ({ taskId: task.id, runId: run!.id, criterionId: c.criterionId, round: 0, kind: 'note' as const, size: 0, note: 'Proof' })))
     t.github.setBranch(project.repository, branch, head)
-    await t.db.update(schema.tasks).set({ status: 'in_progress', branch, headSha: head, approvedHeadSha: head, rebaseOnly: true }).where(eq(schema.tasks.id, task.id))
+    await t.db.update(schema.tasks).set({ status: 'ready', branch, headSha: head, approvedHeadSha: head, rebaseOnly: true }).where(eq(schema.tasks.id, task.id))
     await t.db.update(schema.projects).set({ paused: false }).where(eq(schema.projects.id, project.id))
     await t.orchestrator.scheduler.schedule()
     const dev = (await runner.next('run.assign', m => m.job.taskId === task.id && m.job.role === 'developer')).job

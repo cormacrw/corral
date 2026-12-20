@@ -116,7 +116,7 @@ async function mountItem({ selected, data = inbox(), mobile = false, docked = nu
 
 describe('a failed item', () => {
   it.each([
-    [undefined, '', 'in_progress'],
+    [undefined, '', 'ready'],
     ['backlog', '', 'backlog'],
     ['ready', 'Use the existing API', 'ready']
   ] as const)('retries into %s with its optional note', async (to, note, sent) => {

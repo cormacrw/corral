@@ -163,7 +163,7 @@ export function pmCalls(deps: PmCallsDeps): Pick<PmToolHandlers, CallTool> {
     move_task: {
       prepare: call => taskCard(call, 'Move', () => undefined, async (task) => {
         const event = call.input.transition
-        const destination = event.type === 'resolve' ? event.to : event.type === 'approve' ? 'ready' : event.type === 'human_request_changes' ? 'in_progress' : 'backlog'
+        const destination = event.type === 'resolve' ? event.to : event.type === 'approve' || event.type === 'human_request_changes' ? 'ready' : 'backlog'
         return ` to ${statusWords(destination)}: ${task.title}${event.type === 'human_request_changes' && event.feedback ? ` — Feedback: ${event.feedback}` : ''}${event.type === 'resolve' ? resetNote(task) : ''}`
       }),
       async execute({ input, actor }, prepared) {

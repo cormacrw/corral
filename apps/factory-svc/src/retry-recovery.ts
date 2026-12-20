@@ -17,8 +17,7 @@ export const REPETITION_REASON = 'Two consecutive failures left the head unchang
 // Retry recovery owns a task's stop (its `retryStop`): only the functions
 // here write it, and other modules read it through them.
 
-// A no-progress stop leaves the task in its working status with nothing to
-// claim it, so it waits on the human once its triage has ended.
+// A no-progress stop keeps Ready or Agent review work from being claimed.
 export function idleStop(task: Pick<TaskRow, 'status' | 'retryStop' | 'leaseRunId'>): boolean {
   return Boolean(task.retryStop) && !task.leaseRunId && STOPPED_TASK_STATUSES.includes(task.status)
 }
@@ -89,7 +88,7 @@ export async function retryContext(deps: { db: Executor, github: GitHubClient },
 
 // A stop on a task whose triage hasn't been queued yet
 function retryStop(runId: string | null, target: string | null, human: string, from: TaskStatus, capped: boolean): RetryStop {
-  return { runId, target, human, status: from === 'agent_review' ? 'agent_review' : 'in_progress', capped, sessionId: null }
+  return { runId, target, human, status: from === 'agent_review' ? 'agent_review' : 'ready', capped, sessionId: null }
 }
 
 // Called under the task lock, after the failure counter is updated. Transport
@@ -113,7 +112,7 @@ export async function triageBlocked(tx: Executor, run: Pick<RunRow, 'id' | 'retr
 // Failed or Blocked, under its lock. There may be no run to point at.
 export async function triageCap(tx: Executor, taskId: string, capped: boolean): Promise<void> {
   const [run] = await tx.select({ id: runs.id }).from(runs).where(and(eq(runs.taskId, taskId), ne(runs.role, 'pm'))).orderBy(desc(runs.number)).limit(1)
-  await tx.update(tasks).set({ retryStop: retryStop(run?.id ?? null, null, await humanInput(tx, taskId), 'in_progress', capped) })
+  await tx.update(tasks).set({ retryStop: retryStop(run?.id ?? null, null, await humanInput(tx, taskId), 'ready', capped) })
     .where(and(eq(tasks.id, taskId), isNull(tasks.retryStop)))
 }
 
@@ -138,7 +137,7 @@ export async function answerRecovery(db: Database, events: EventBus, sessionId: 
     const comment = await db.transaction(async (tx) => {
       const { task: current, project } = await lockTask(tx, task.id)
       if (current.retryStop?.sessionId !== sessionId || current.retryStop.retryQuestion?.id !== questionId || !current.retryStop.retryQuestion.options.includes(text.trim())) return null
-      if (current.status === 'blocked' || current.status === 'failed') await applyTransition(tx, current, project, { type: 'resolve', to: 'in_progress' }, actor, { event: { type: 'resolve', to: 'in_progress' } })
+      if (current.status === 'blocked' || current.status === 'failed') await applyTransition(tx, current, project, { type: 'resolve', to: 'ready' }, actor, { event: { type: 'resolve', to: 'ready' } })
       const comment = await addComment(tx, task.id, { body: `Human recovery answer: ${text}`, pinned: true }, actor)
       await endStop(tx, task.id)
       return comment
