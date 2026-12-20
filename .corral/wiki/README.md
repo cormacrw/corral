@@ -12,6 +12,7 @@ Short implementation notes written while building. Not binding: `docs/README.md`
 - [Agent headers and run tags](agent-run-tags.md)
 - [Audit log](audit-log.md)
 - [Bounded checks](bounded-checks.md)
+- [Chat: the cursor on arrival](chat-arrival-focus.md)
 - [Shared Turbo cache](turbo-cache.md)
 - [Shared vocabulary: where statuses, limits and tool names live](shared-vocabulary.md)
 - [Developer claim order](claim-order.md)

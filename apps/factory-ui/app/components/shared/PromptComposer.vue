@@ -142,7 +142,7 @@ onBeforeUnmount(() => {
 
 // Lets a page put the cursor in the composer (e.g. Other… on a question)
 const box = ref<{ $el: HTMLElement } | null>(null)
-defineExpose({ focus: () => box.value?.$el.querySelector('textarea')?.focus(), send, uploading, hasImages: computed(() => images.value.length > 0) })
+defineExpose({ focus: (options?: FocusOptions) => box.value?.$el.querySelector('textarea')?.focus(options), send, uploading, hasImages: computed(() => images.value.length > 0) })
 
 // A header slot can render nothing (e.g. no attached task), so the row above
 // the textarea shows only when it has something in it

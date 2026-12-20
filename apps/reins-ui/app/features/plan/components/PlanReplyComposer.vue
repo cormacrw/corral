@@ -23,8 +23,8 @@ const taskRef = defineModel<string | null>('taskRef', { required: true })
 const device = useDevice()
 const { pm, offline, unavailable } = usePlanRunner()
 const placeholder = computed(() => offline.value && device.isMobile.value ? unavailable.value : `Reply to ${pm.value?.name ?? 'the PM'}…`)
-const composer = ref<{ focus: () => void } | null>(null)
-defineExpose({ focus: () => composer.value?.focus() })
+const composer = ref<{ focus: (options?: FocusOptions) => void } | null>(null)
+defineExpose({ focus: (options?: FocusOptions) => composer.value?.focus(options) })
 </script>
 
 <template>

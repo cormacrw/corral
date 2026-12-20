@@ -5,6 +5,7 @@ import { computed, ref, watch } from 'vue'
 import { useElementSize } from '@vueuse/core'
 import { provideFlyoutHost } from '#layers/factory/app/composables/useTaskFlyout'
 import { STOP_ASKING } from '#layers/reins/app/features/plan/utils/plan-questions'
+import { usePlanArrivalFocus } from '#layers/reins/app/features/plan/composables/usePlanArrivalFocus'
 import { usePlanThread } from '#layers/reins/app/features/plan/composables/usePlanThread'
 import { useRestoredStart } from '#layers/reins/app/features/plan/composables/usePlanStart'
 import { usePlanThreadScroll } from '#layers/reins/app/features/plan/composables/usePlanThreadScroll'
@@ -32,7 +33,7 @@ const mobilePage = computed(() => ({
   dot: project.value ? projectColor(project.value) : null
 }))
 const load = () => detail.refetch()
-const composer = ref<{ focus: () => void } | null>(null)
+const composer = ref<{ focus: (options?: FocusOptions) => void } | null>(null)
 useSeoMeta({ title: () => `${session.value?.title ?? 'Plan'} · Corral` })
 
 async function backToPrompt() {
@@ -63,6 +64,15 @@ watch([() => latest.value?.id, () => columnWidth.value > 0], ([planId, measured]
 watch([beside, flyout.plan], ([shown, inFlyout]) => {
   if (shown && inFlyout) void flyout.close()
 }, { immediate: true })
+
+// Arriving on a thread puts the cursor in the reply, unless a flyout is open
+// or the watch above is about to open the plan in it. That is only known once
+// the session has loaded and the column is measured.
+usePlanArrivalFocus(composer, {
+  id,
+  ready: () => Boolean(session.value) && columnWidth.value > 0,
+  overlay: () => Boolean(flyout.ref.value || flyout.delivery.value) || (!beside.value && (flyout.plan.value || latest.value?.status === 'proposed'))
+})
 
 const { log, content, onLogScroll } = usePlanThreadScroll(() => {
   const last = session.value?.messages.at(-1)
