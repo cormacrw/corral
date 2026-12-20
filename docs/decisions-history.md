@@ -38,7 +38,7 @@ Until 2026-11-09, `decisions.md` was written as a log: each decision kept its or
 | D31 | Not recorded | COR-439 | COR-520 (vocabulary) |
 | D32 | Not recorded | — | 2026-11-02 (Hugeicons), 2026-11-03 (`reka-nova`) |
 | D33 | 2026-11-04 | — | — |
-| D38 | 2026-11-21 | — | — |
+| D38 | 2026-11-21 | — | COR-564 (2026-12-20: the repository wiki retired) |
 | D39 | 2026-11-25 | — | — |
 | D41 | 2026-12-20 | COR-560 | Amends D9 (sending a component version starts a Plan turn), D13 (the catalog is per project), D23 (designers also run Design sessions and catalog builds) |
 | D37 | 2026-11-21 | — | Amends D8 (agents outside Corral through the gateway), D12 (the gateway is exposed), D35 (Stable's registry replaces `CORRAL_APP_TOOLS`) |
@@ -183,6 +183,10 @@ Original wordings and dated changes, by decision. Each entry says what the text 
 ### D33
 
 - The Inbox listed agent progress, the PM's actions and undismissed release notes under an Activity tab (D11, D30, COR-129). Cormac removed it on 2026-11-04.
+
+### D38
+
+- **2026-12-20 (COR-564):** D38 originally ended "The repository's own `.corral/wiki/` stays where it is: it's code, so the librarian reads it like the rest." Corral's repository kept about 80 short implementation-note pages there, the developer's prompt said "Update the wiki in the same branch when behaviour changes", the reviewer's said "Check the wiki was updated where behaviour changed", and the runner's project brief always reported whether `.corral/wiki/` existed. The folder was deleted once the Library covered it: two copies of the same notes drifted, and agents were asked to keep both. The reasoning the wiki pages held now goes in PR descriptions, which the librarian reads. PRD §7.10 (the repository wiki) is overridden for Corral's own repository; the pages are in git history before that change.
 
 ## Removed mechanisms
 
