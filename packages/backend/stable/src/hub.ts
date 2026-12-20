@@ -507,11 +507,13 @@ export class StableHub implements ToolRegistry {
     this.#send(runner, { type: 'runner.drain', updateRequested: runner.status.updateRequested })
   }
 
-  // Takes an offline machine off the list and revokes its credential
+  // Takes an offline machine off the list, revokes its credential and drops
+  // its pause, so one that joins again under the same ID takes work
   forget(runnerId: string): void {
     const runner = this.#runners.get(runnerId)
     if (runner?.socket) throw new RunnerOnline()
     this.#runners.delete(runnerId)
+    this.#paused.delete(runnerId)
     this.#enroller?.forget(runnerId)
     this.#publish()
   }

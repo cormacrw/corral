@@ -132,6 +132,11 @@ export class Enrollment implements Enroller {
     const before = this.#data.machines.length
     this.#data.machines = this.#data.machines.filter(m => m.runnerId !== runnerId)
     if (this.#data.machines.length !== before) this.#save()
+    // Gone from memory at once; the stored row follows behind any pause still being written
+    this.#paused.delete(runnerId)
+    this.#saving = this.setPaused(runnerId, false).catch((error: unknown) => {
+      console.error(`Could not clear the pause of forgotten machine ${runnerId}`, error)
+    })
   }
 
   enrolled(runnerId: string): boolean {

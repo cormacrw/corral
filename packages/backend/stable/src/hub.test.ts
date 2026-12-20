@@ -68,6 +68,37 @@ describe('StableHub', () => {
     expect(paused.size).toBe(0)
   })
 
+  it.for(['stored', 'in memory'] as const)('drops a forgotten machine\'s pause, so it takes work when it joins again (%s)', async (kind) => {
+    const paused = new Set<string>()
+    const storage = {
+      load: async () => ({ machines: [], joinTokens: [] }), save: async () => {},
+      pausedIds: async () => [...paused],
+      setPaused: async (id: string, value: boolean) => {
+        if (value) paused.add(id)
+        else paused.delete(id)
+      }
+    }
+    const open = async () => kind === 'stored' ? new StableHub({ enroller: await Enrollment.open(storage) }) : new StableHub()
+    const connect = async (hub: StableHub) => {
+      const peer = hub.connect(socket().socket, { kind: 'open' })
+      await peer.onMessage(JSON.stringify(hello({})))
+      return peer
+    }
+    const hub = await open()
+    const peer = await connect(hub)
+    await hub.pause('m1')
+    peer.onClose()
+    hub.forget('m1')
+    expect(hub.status().runners).toEqual([])
+    await connect(hub)
+    expect(hub.status().runners[0]).toMatchObject({ online: true, paused: false })
+    if (kind === 'in memory') return
+    await vi.waitFor(() => expect(paused.size).toBe(0))
+    const fresh = await open()
+    await connect(fresh)
+    expect(fresh.status().runners[0]).toMatchObject({ paused: false })
+  })
+
   it('refreshes logins and host usage without reconnecting and tolerates malformed fields', async () => {
     const hub = new StableHub()
     const peer = hub.connect(socket().socket, { kind: 'open' })

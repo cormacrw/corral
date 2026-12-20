@@ -273,12 +273,12 @@ export class RunnerHub {
 
   send(message: ServerMessage, runnerId: string | null): boolean {
     if (!runnerId || !this.#session) return false
-    if (message.type === 'job.request' && 'prompt' in message.job && this.#status.runners.some(r => r.id === runnerId && r.paused)) return false
-    if (message.type === 'run.assign' || (message.type === 'job.request'
-      && (message.job.kind.startsWith('integration_') || message.job.kind.startsWith('delivery_rebase_')))) {
-      const runner = this.#status.runners.find(r => r.id === runnerId)
-      if (!runner || runner.paused || runner.draining || runner.toolContractReason) return false
-    }
+    const runner = this.#status.runners.find(r => r.id === runnerId)
+    // A paused runner starts nothing new. The push or inspect of an operation
+    // it already built is work in flight, so it still goes through.
+    if (message.type === 'job.request' && runner?.paused
+      && ('prompt' in message.job || message.job.kind === 'integration_prepare' || message.job.kind === 'delivery_rebase_prepare')) return false
+    if (message.type === 'run.assign' && (!runner || runner.paused || runner.draining || runner.toolContractReason)) return false
     return this.#session.send(runnerId, message)
   }
 

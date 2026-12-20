@@ -49,9 +49,13 @@ beforeAll(async () => {
   project = await t.createProject({ repository: TEST_REPOSITORY })
   t.github.branchHead = async (_, branch) => git('rev-parse', '--verify', '--quiet', `refs/heads/${branch}`).catch(() => null)
   t.github.deleteBranch = async (_, branch) => void await git('branch', '-D', branch)
-  runner = await FakeRunner.connect(t.server!.url)
-  const fallback = runner.onJob
-  runner.onJob = async (job) => {
+  await reconnect()
+})
+
+// Answers integration jobs with the runner's real git code
+function serve(peer: FakeRunner, intercept: () => typeof faults = () => null) {
+  const fallback = peer.onJob
+  peer.onJob = async (job) => {
     const real = async () => {
       switch (job.kind) {
         case 'integration_prepare': return prepareIntegration(dataDir, null, job)
@@ -60,9 +64,17 @@ beforeAll(async () => {
         default: return fallback(job)
       }
     }
-    return (faults ? await faults(job, real) : await real()) as Awaited<ReturnType<FakeRunner['onJob']>>
+    const fault = intercept()
+    return (fault ? await fault(job, real) : await real()) as Awaited<ReturnType<FakeRunner['onJob']>>
   }
-})
+}
+
+// A new runner process in the same place, which is what clears a drain
+async function reconnect() {
+  runner?.close()
+  runner = await FakeRunner.connect(t.server!.url)
+  serve(runner, () => faults)
+}
 afterAll(async () => {
   runner?.close()
   await t?.close()
@@ -456,6 +468,43 @@ describe('while the kill switch or update hold is on', () => {
   afterEach(() => {
     stop(false)
     vi.restoreAllMocks()
+  })
+
+  // The candidate's runner stops taking new work while the candidate waits.
+  // Another runner is online, so integration carries on.
+  it.for(['paused', 'draining'] as const)('pushes a built candidate from its runner after that runner is %s', async (state) => {
+    const delivery = await createDelivery()
+    const task = await approved(delivery, 'a.txt')
+    const other = await FakeRunner.connect(t.server!.url, [], 'other')
+    const onOther: string[] = []
+    serve(other, () => async (job, real) => {
+      onOther.push(job.kind)
+      return real()
+    })
+    try {
+      record('integration_prepare')
+      await tick()
+      await tick()
+      const [held] = await ops(delivery.id)
+      expect(held).toMatchObject({ state: 'running', runnerId: 'r1', resultHeadSha: expect.any(String) })
+      if (state === 'paused') await t.request('POST', '/api/stable/machines/r1/pause')
+      else t.runner.drain('r1')
+      expect(t.runner.jobRunner()).toBe('other')
+      if (state === 'paused') expect(t.runner.send({ type: 'job.request', jobId: 'new-work', job: { kind: 'integration_prepare', repository: TEST_REPOSITORY, targetBranch: delivery.branch, expectedTargetSha: delivery.base, submissionId: task.submissionId, headSha: task.head, baseSha: delivery.base, message: 'Work', committedAt: new Date().toISOString(), candidateRef: null } }, 'r1')).toBe(false)
+
+      stop(false)
+      await tick()
+      expect(pushes()).toBe(1)
+      expect(onOther).not.toContain('integration_prepare')
+      expect(onOther).not.toContain('integration_push')
+      expect(await ops(delivery.id)).toMatchObject([{ id: held!.id, state: 'succeeded', resultHeadSha: held!.resultHeadSha }])
+      expect(await row(task)).toMatchObject({ status: 'merged', mergeCommitSha: held!.resultHeadSha })
+      expect(await git('rev-parse', delivery.branch)).toBe(held!.resultHeadSha)
+    } finally {
+      other.close()
+      if (state === 'paused') await t.request('POST', '/api/stable/machines/r1/resume')
+      else await reconnect()
+    }
   })
 
   it('holds a candidate that finished preparing as the stop began, then pushes that same candidate', async () => {

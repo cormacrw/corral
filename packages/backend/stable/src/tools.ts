@@ -19,13 +19,13 @@ export function stableTools(hub: StableHub): AppTool[] {
   return [
     defineTool({
       name: 'stable_list_machines',
-      description: 'Every machine on the Stable runner network: online or not, its slots and how many are in use across all apps, the roles and agent runtimes it takes, and whether it is paused, behind, draining or updating.',
+      description: 'Every machine on the Stable runner network: online or not, its slots and how many are in use across all apps, the roles and agent runtimes it takes, which CLIs are signed out on it, and whether it is paused, behind, draining or updating.',
       input: z.object({}),
       confirm: 'never',
       toolset: 'stable.read',
       run: async () => hub.status().runners.map(r => ({
         id: r.id, name: r.name, online: r.online, slots: r.slots, slotsInUse: r.slotsInUse, roles: r.roles, runtimes: r.runtimes,
-        paused: r.paused, slotsInUseByApp: r.slotsInUseByApp, host: r.host, clis: r.clis, autoUpdate: r.autoUpdate, enrolled: r.enrolled,
+        paused: r.paused, slotsInUseByApp: r.slotsInUseByApp, signedOut: r.clis?.filter(c => !c.signedIn).map(c => c.id), autoUpdate: r.autoUpdate, enrolled: r.enrolled,
         commit: r.commit, serverCommit: r.serverCommit, protocol: r.protocol, needsUpdate: r.needsUpdate,
         apps: r.apps ?? [], behind: r.behind, draining: r.draining, updateRequested: r.updateRequested, updateState: r.updateState || null,
         problem: r.toolContractReason ?? null, lastHeartbeatAt: r.lastHeartbeatAt
