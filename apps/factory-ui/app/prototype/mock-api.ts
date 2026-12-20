@@ -411,10 +411,12 @@ const routes: MockRoutes = {
   },
 
   'GET /runs': ({ query }) => f.runs.filter(r =>
-    (!query.agentId || r.agentId === query.agentId)
+    (!query?.runnerId || r.runnerId === query.runnerId)
+    && (!query.agentId || r.agentId === query.agentId)
     && (!query.taskId || r.taskId === query.taskId)
     && (query.active !== '1' || isActiveRun(r.state))
     && (!query.since || Date.parse(r.queuedAt) >= Date.parse(query.since))),
+  'GET /runs/:id': ({ params }) => f.runs.find(run => run.id === params.id) ?? notFound(),
   'GET /runs/:id/transcript': ({ params }) => f.runEvents[params.id] ?? [],
   // Interrupted, holding its task until the human resumes it
   'POST /runs/:id/stop': ({ params }) => {

@@ -21,10 +21,10 @@ runner-only compose defaults auto-update off until the host timer is installed;
 set CORRAL_RUNNER_AUTO_UPDATE=true and recreate the runner to enable it.
 
 The host atomically writes `updater-result.json` (target, state, error, attempt). The runner
-polls it even while disconnected and publishes `runner.update-status` to Settings;
+polls it even while disconnected and publishes `runner.update-status` to Stable;
 a failed build clears draining and updateRequested so the old process takes work.
 The files have separate writers. A new process ignores results for its own commit.
-Settings shares `RunnerUpdate` on desktop/mobile, including retry, remaining runs,
+Stable shares `MachineUpdate` on desktop/mobile, including retry, remaining runs,
 waiting/building, offline replacement, failure and the online commit. Prototype
 fixtures expose each state. See `docs/runner-wsl2.md` for root service installation,
 checkout ownership, journald and the Windows startup task needed to boot WSL.

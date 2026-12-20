@@ -240,6 +240,24 @@ describe('the librarian', () => {
     }
   })
 
+  it('allows GitHub reads but places no librarian turn on a paused runner', async () => {
+    const hub = new StableHub({ commit: 'abc' })
+    const library = new Library({ db: database.db, syncMinutes: 0 })
+    await library.init()
+    library.librarian.embed(hub)
+    const runner = fakeRunner(hub, fakeGitHub().github)
+    await runner.hello()
+    await hub.pause('m1')
+    expect(await library.librarian.read(`repos/${REPO}`)).toMatchObject({ full_name: REPO })
+    const request = { repository: REPO, branch: 'main', runtime: 'claude-code', tools: [], prompt: '', systemPrompt: '', itemCount: 1 }
+    expect(await library.librarian.start(request)).toBeNull()
+    expect(runner.started).toHaveLength(0)
+    await hub.resume('m1')
+    expect(await library.librarian.start(request)).toBeTruthy()
+    expect(runner.started).toHaveLength(1)
+    library.stop()
+  })
+
   it('syncs through a runner, then takes a turn that turns staged items into pages', async () => {
     const hub = new StableHub({ commit: 'abc' })
     const library = new Library({ db: database.db, syncMinutes: 0 })

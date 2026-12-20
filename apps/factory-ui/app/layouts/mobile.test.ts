@@ -32,7 +32,7 @@ afterEach(() => {
 })
 
 describe('mobile layout', () => {
-  it.each(['/settings', '/settings/runner'])('selects the Settings tab on %s', (path) => {
+  it.each(['/settings', '/settings/performance'])('selects the Settings tab on %s', (path) => {
     route.path = route.fullPath = path
     const wrapper = mount(MobileLayout, { global, slots: { default: () => h(AppPanel, () => h(MobilePageHeader)) } })
     expect(wrapper.get('nav [aria-current="page"]').attributes('href')).toBe('/settings')

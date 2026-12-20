@@ -19,6 +19,8 @@ const ASSETS = join(import.meta.dirname, 'assets')
 const asset = (name: string) => readFileSync(join(ASSETS, name))
 
 export async function seedDemo(t: Seeder): Promise<void> {
+  // Seed once so a later Resume also survives restarting the demo.
+  await t.services.runner.embedded!.enrollment!.setPaused('studio', true)
   await t.request('PATCH', '/api/me', { name: 'Sam Rivera' })
   const shop = await t.project({ name: 'Storefront', prefix: 'SHOP', repository: 'acme/storefront' })
   await t.request('PATCH', `/api/projects/${shop.slug}`, { requiredChecks: ['ci'], thumbnailColor: '#f97316' })

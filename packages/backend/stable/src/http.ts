@@ -178,6 +178,16 @@ export function mountStable(root: Hono, upgradeWebSocket: UpgradeWebSocket, opti
 export function stableApi(options: StableHttpOptions): Hono {
   const api = new Hono()
   api.get('/status', context => context.json(options.hub.status()))
+  for (const action of ['pause', 'resume'] as const) {
+    api.post(`/machines/:id/${action}`, async (context) => {
+      try {
+        return context.json(await options.hub[action](context.req.param('id')))
+      } catch (error) {
+        if (error instanceof RunnerOffline) return context.json({ error: { code: 'not_found' } }, 404)
+        throw error
+      }
+    })
+  }
   api.post('/runners/:runnerId/update', (context) => {
     try {
       return context.json(options.hub.drain(context.req.param('runnerId'), true))

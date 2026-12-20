@@ -69,8 +69,9 @@ function toRun({ run, agentName, agentRuntime, prefix, taskNumber, taskTitle, de
 // many, so a dashboard's chart isn't cut at the default page of 50
 const RUN_HISTORY_LIMIT = 2000
 
-export async function listRuns(db: Executor, filter: { agentId?: string, taskId?: string, projectId?: string, role?: AgentRole, state?: RunState, active?: boolean, since?: Date }, limit?: number): Promise<Run[]> {
+export async function listRuns(db: Executor, filter: { runnerId?: string, agentId?: string, taskId?: string, projectId?: string, role?: AgentRole, state?: RunState, active?: boolean, since?: Date }, limit?: number): Promise<Run[]> {
   const where: SQL[] = []
+  if (filter.runnerId) where.push(eq(runs.runnerId, filter.runnerId))
   if (filter.agentId) where.push(eq(runs.agentId, filter.agentId))
   if (filter.taskId) where.push(eq(runs.taskId, filter.taskId))
   if (filter.projectId) where.push(eq(runs.projectId, filter.projectId))

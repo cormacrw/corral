@@ -5,6 +5,7 @@ export const STABLE_PATH = '/stable'
 
 export const DASHBOARD = { label: 'Dashboard', icon: 'i-hugeicons-dashboard-square-02', to: `${STABLE_PATH}/dashboard`, exact: true } as const
 export const AGENTS = { label: 'Agents', icon: 'i-hugeicons-user-multiple', to: `${STABLE_PATH}/agents`, exact: false } as const
+export const machinePath = (id: string) => `${STABLE_PATH}/machines/${encodeURIComponent(id)}`
 
 export const STABLE_SECTIONS = [
   DASHBOARD,

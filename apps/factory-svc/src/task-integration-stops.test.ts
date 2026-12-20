@@ -1,7 +1,9 @@
 import { schema } from '@corral/db'
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { approved, createDelivery, git, integrator, ops, project, row, setFaults, t, tick, trailers, useTaskIntegration, type Job } from './task-integration-fixture.ts'
+import { TEST_REPOSITORY } from '../../../apps/runner/src/factory/test-repo.ts'
+import { FakeRunner } from './fake-runner.ts'
+import { approved, createDelivery, git, integrator, ops, project, reconnect, row, serve, setFaults, t, tick, trailers, useTaskIntegration, type Job } from './task-integration-fixture.ts'
 
 // Integration while the kill switch or update hold is on (see task-integration.test.ts)
 
@@ -36,6 +38,43 @@ describe('while the kill switch or update hold is on', () => {
   afterEach(() => {
     stop(false)
     vi.restoreAllMocks()
+  })
+
+  // The candidate's runner stops taking new work while the candidate waits.
+  // Another runner is online, so integration carries on.
+  it.for(['paused', 'draining'] as const)('pushes a built candidate from its runner after that runner is %s', async (state) => {
+    const delivery = await createDelivery()
+    const task = await approved(delivery, 'a.txt')
+    const other = await FakeRunner.connect(t.server!.url, [], 'other')
+    const onOther: string[] = []
+    serve(other, () => async (job, real) => {
+      onOther.push(job.kind)
+      return real()
+    })
+    try {
+      record('integration_prepare')
+      await tick()
+      await tick()
+      const [held] = await ops(delivery.id)
+      expect(held).toMatchObject({ state: 'running', runnerId: 'r1', resultHeadSha: expect.any(String) })
+      if (state === 'paused') await t.request('POST', '/api/stable/machines/r1/pause')
+      else t.runner.drain('r1')
+      expect(t.runner.jobRunner()).toBe('other')
+      if (state === 'paused') expect(t.runner.send({ type: 'job.request', jobId: 'new-work', job: { kind: 'integration_prepare', repository: TEST_REPOSITORY, targetBranch: delivery.branch, expectedTargetSha: delivery.base, submissionId: task.submissionId, headSha: task.head, baseSha: delivery.base, message: 'Work', committedAt: new Date().toISOString(), candidateRef: null } }, 'r1')).toBe(false)
+
+      stop(false)
+      await tick()
+      expect(pushes()).toBe(1)
+      expect(onOther).not.toContain('integration_prepare')
+      expect(onOther).not.toContain('integration_push')
+      expect(await ops(delivery.id)).toMatchObject([{ id: held!.id, state: 'succeeded', resultHeadSha: held!.resultHeadSha }])
+      expect(await row(task)).toMatchObject({ status: 'merged', mergeCommitSha: held!.resultHeadSha })
+      expect(await git('rev-parse', delivery.branch)).toBe(held!.resultHeadSha)
+    } finally {
+      other.close()
+      if (state === 'paused') await t.request('POST', '/api/stable/machines/r1/resume')
+      else await reconnect()
+    }
   })
 
   it('holds a candidate that finished preparing as the stop began, then pushes that same candidate', async () => {

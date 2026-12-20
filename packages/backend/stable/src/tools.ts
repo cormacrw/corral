@@ -19,16 +19,37 @@ export function stableTools(hub: StableHub): AppTool[] {
   return [
     defineTool({
       name: 'stable_list_machines',
-      description: 'Every machine on the Stable runner network: online or not, its slots and how many are in use across all apps, the roles and agent runtimes it takes, and whether it is behind, draining or updating.',
+      description: 'Every machine on the Stable runner network: online or not, its slots and how many are in use across all apps, the roles and agent runtimes it takes, which CLIs are signed out on it, and whether it is paused, behind, draining or updating.',
       input: z.object({}),
       confirm: 'never',
       toolset: 'stable.read',
       run: async () => hub.status().runners.map(r => ({
         id: r.id, name: r.name, online: r.online, slots: r.slots, slotsInUse: r.slotsInUse, roles: r.roles, runtimes: r.runtimes,
+        paused: r.paused, slotsInUseByApp: r.slotsInUseByApp, signedOut: r.clis?.filter(c => !c.signedIn).map(c => c.id), autoUpdate: r.autoUpdate, enrolled: r.enrolled,
+        commit: r.commit, serverCommit: r.serverCommit, protocol: r.protocol, needsUpdate: r.needsUpdate,
         apps: r.apps ?? [], behind: r.behind, draining: r.draining, updateRequested: r.updateRequested, updateState: r.updateState || null,
         problem: r.toolContractReason ?? null, lastHeartbeatAt: r.lastHeartbeatAt
       }))
     }),
+    ...(['pause', 'resume'] as const).map(action => defineTool({
+      name: `stable_${action}_machine`,
+      description: action === 'pause' ? 'Stop new work on a machine until resumed. Running work finishes.' : 'Allow a paused machine to take new work again.',
+      input: z.object({ machine }),
+      confirm: 'always',
+      toolset: 'stable.act',
+      card: async (input) => {
+        const target = find(hub, input.machine)
+        const count = Math.max(target.slotsInUse, target.activeRunCount ?? 0)
+        const summary = `${action === 'pause' ? 'Pause' : 'Resume'} ${target.name}. It will finish ${count} current run${count === 1 ? '' : 's'} and ${action === 'pause' ? 'take no new work until resumed' : 'accept new work when available'}`
+        return { summary, prepared: target.id }
+      },
+      run: async (input, _context, call) => {
+        const target = find(hub, input.machine)
+        if (target.id !== call.prepared) throw new Error('The machine changed. Ask again to confirm the new target.')
+        const result = await hub[action](target.id)
+        return `${result.name} is now ${result.paused ? 'paused' : 'resumed'}.`
+      }
+    })),
     defineTool({
       name: 'stable_update_machine',
       description: 'Drain a machine and ask its host updater to rebuild it at Stable\'s commit. Its runs finish first; it takes no new work meanwhile. Takes a confirm card.',

@@ -41,7 +41,6 @@ export type ProjectPage = typeof PROJECT_PAGES[number]['page']
 // themselves out edge to edge instead of under a page header.
 export const SETTINGS_SECTIONS = [
   { section: 'profile', label: 'Profile', icon: 'i-hugeicons-user', fullBleed: false },
-  { section: 'runner', label: 'Runners', icon: 'i-hugeicons-server-stack-01', fullBleed: true },
   { section: 'performance', label: 'Performance', icon: 'i-hugeicons-dashboard-speed-02', fullBleed: false },
   { section: 'mcp', label: 'MCP', icon: 'i-hugeicons-plug-socket', fullBleed: true },
   { section: 'appearance', label: 'Appearance', icon: 'i-hugeicons-paint-board', fullBleed: false }
