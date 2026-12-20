@@ -229,14 +229,34 @@ describe('delivery dependencies', () => {
       const { project, delivery, parent, a, b } = await parentSetup()
       for (const sub of [a, b]) await t.db.update(tasks).set({ deletedAt: new Date() }).where(eq(tasks.id, sub.id))
       await t.db.update(deliveries).set({ branch: 'corral/delivery-x' }).where(eq(deliveries.id, delivery.id))
+      t.github.setBranch(project.repository, 'corral/delivery-x', 'unmerged')
+      t.github.behind.set(project.defaultBranch, 1)
       const refused = await t.request('DELETE', `/api/projects/${project.slug}/tasks/${parent.number}`)
       expect(refused.status).toBe(409)
-      expect(await refused.text()).toContain('corral/delivery-x')
-      await t.db.update(deliveries).set({ branch: null }).where(eq(deliveries.id, delivery.id))
+      expect(await refused.json()).toMatchObject({ error: { code: 'conflict', constraint: expect.stringContaining('corral/delivery-x') } })
+      t.github.behind.delete(project.defaultBranch)
+      expect(await t.github.branchHead(project.repository, 'corral/delivery-x')).toBe('unmerged')
+      await t.github.deleteBranch(project.repository, 'corral/delivery-x')
       await t.db.insert(comments).values({ taskId: parent.id, author: t.actor, body: 'Keep me' })
       expect((await t.request('DELETE', `/api/projects/${project.slug}/tasks/${parent.number}`)).status).toBeLessThan(300)
       expect((await t.db.select().from(tasks).where(eq(tasks.id, parent.id)))[0]!.deletedAt).toBeInstanceOf(Date)
       expect(await t.db.select().from(comments).where(eq(comments.taskId, parent.id))).toHaveLength(1)
+    })
+
+    it('leaves the task and branch alone if GitHub cannot verify the PR or reports it merged', async () => {
+      const { project, delivery, parent, a, b } = await parentSetup()
+      for (const sub of [a, b]) await t.db.update(tasks).set({ deletedAt: new Date() }).where(eq(tasks.id, sub.id))
+      const branch = 'corral/delivery-pr'
+      t.github.setBranch(project.repository, branch, 'target-tip')
+      const pr = await t.github.openPullRequest(project.repository, { head: branch, base: project.defaultBranch, title: parent.title, body: '' })
+      const path = `/api/projects/${project.slug}/tasks/${parent.number}`
+      await t.db.update(deliveries).set({ branch, prNumber: pr.number + 100 }).where(eq(deliveries.id, delivery.id))
+      expect((await t.request('DELETE', path)).status).toBe(409)
+      await t.db.update(deliveries).set({ prNumber: pr.number }).where(eq(deliveries.id, delivery.id))
+      t.github.pulls.get(pr.number)!.merged = true
+      expect((await t.request('DELETE', path)).status).toBe(409)
+      expect((await t.request('GET', path)).status).toBe(200)
+      expect(await t.github.branchHead(project.repository, branch)).toBe('target-tip')
     })
 
     it('gives a subtask\'s run its task\'s pinned comments', async () => {

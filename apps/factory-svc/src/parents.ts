@@ -18,7 +18,7 @@ import { schema, type DeliveryRow, type Executor, type ProjectRow, type TaskRow 
 import { and, asc, eq, inArray, isNotNull, isNull, max, ne, sql } from 'drizzle-orm'
 import { appendAudit, auditEvent } from './audit.ts'
 import { ApiFailure } from './errors.ts'
-import { pullRequestUrl } from './github.ts'
+import { pullRequestUrl, type GitHubClient } from './github.ts'
 import { allocateTaskNumber } from './projects.ts'
 
 const { acceptanceCriteria, auditLog, comments, deliveryDependencies, deliveries, runs, taskDependencies, taskDesignPins, taskSubmissions, tasks } = schema
@@ -115,20 +115,51 @@ export async function collapseUnstartedParent(tx: Executor, parentId: string): P
   await tx.update(tasks).set({ number: null, updatedAt: new Date() }).where(eq(tasks.id, parentId))
 }
 
+async function requireEmptyParent(db: Executor, task: TaskRow) {
+  const [sub] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.parentId, task.id), isNull(tasks.deletedAt))).limit(1)
+  if (sub) throw new ApiFailure(409, { code: 'conflict', constraint: 'parent_has_subtasks' })
+  if (task.deliveryReviewState === 'merged') throw new ApiFailure(409, { code: 'conflict', constraint: 'parent_delivered' })
+}
+
+export type CheckedDelivery = { defaultBranch: string, branch: string | null, prNumber: number | null, head: string | null }
+
+// taskBase creates a branch at the target tip before any work lands. Check
+// GitHub outside the transaction, then bind the result to the locked row.
+export async function checkParentDeletion(db: Executor, github: GitHubClient, project: ProjectRow, task: TaskRow): Promise<CheckedDelivery | null> {
+  const { deliveryBranch: branch, deliveryPrNumber: prNumber } = task
+  if (!isParent(task) || (!branch && !prNumber)) return null
+  await requireEmptyParent(db, task)
+  const { repository, defaultBranch } = project
+  if (branch === defaultBranch) throw new ApiFailure(409, { code: 'conflict', constraint: 'cannot_delete_target_branch' })
+  try {
+    if (prNumber && (await github.getPullRequest(repository, prNumber)).merged) {
+      throw new ApiFailure(409, { code: 'conflict', constraint: 'parent_delivered' })
+    }
+    const head = branch ? await github.branchHead(repository, branch) : null
+    // How many commits on the task branch are missing from the target?
+    if (head && await github.behindBy(repository, head, defaultBranch) !== 0) {
+      throw new ApiFailure(409, { code: 'conflict', constraint: `${branch} has unmerged work. Save the work, close its PR and delete the branch first.` })
+    }
+    return { defaultBranch, branch, prNumber, head }
+  } catch (error) {
+    if (error instanceof ApiFailure) throw error
+    throw new ApiFailure(409, { code: 'conflict', constraint: 'Could not verify the task branch on GitHub. Check access and retry.' })
+  }
+}
+
 // Deleting a parent (D10 "Deleting", D31): it goes once it has nothing left,
 // so its sub-tasks are deleted first, and never with unmerged work on its
 // branch. Returns whether the row is kept: for its history, or because a
 // soft-deleted sub-task that submitted commits still belongs to it
 // (tasks_integration_protocol). Null for any other task.
-export async function parentDeletion(tx: Executor, task: TaskRow): Promise<{ keepRow: boolean } | null> {
+export async function parentDeletion(tx: Executor, task: TaskRow, defaultBranch: string, checked?: CheckedDelivery | null): Promise<{ keepRow: boolean } | null> {
   if (!isParent(task)) return null
-  const [delivery] = await tx.select().from(deliveries).where(eq(deliveries.id, task.id)).for('update')
-  if (!delivery) return null
-  const [sub] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.parentId, delivery.id), isNull(tasks.deletedAt))).limit(1)
-  if (sub) throw new ApiFailure(409, { code: 'conflict', constraint: 'parent_has_subtasks' })
-  if (delivery.reviewState === 'merged') throw new ApiFailure(409, { code: 'conflict', constraint: 'parent_delivered' })
-  if (delivery.branch) throw new ApiFailure(409, { code: 'invalid_input', issues: [{ message: `${delivery.branch} isn't merged, so deleting this task would lose its work. Close its PR and delete the branch first.` }] })
-  const [kept] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.parentId, delivery.id), sql`${tasks.integrationProtocol} > 0`)).limit(1)
+  await requireEmptyParent(tx, task)
+  if (task.deliveryBranch !== (checked?.branch ?? null) || task.deliveryPrNumber !== (checked?.prNumber ?? null)
+    || (checked && checked.defaultBranch !== defaultBranch)) {
+    throw new ApiFailure(409, { code: 'conflict', constraint: 'Task branch or PR changed. Retry deletion.' })
+  }
+  const [kept] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.parentId, task.id), sql`${tasks.integrationProtocol} > 0`)).limit(1)
   return { keepRow: Boolean(kept) || await hasHistory(tx, task.id) }
 }
 

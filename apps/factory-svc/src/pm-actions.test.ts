@@ -1,25 +1,28 @@
-import type { Inbox, PlanSessionDetail } from '@corral/contracts'
+import type { Inbox, PlanSessionDetail, Project, Task } from '@corral/contracts'
+import { databaseFixture } from '@corral/db/testing'
 import { schema } from '@corral/db'
 import { and, eq } from 'drizzle-orm'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
+import { taskBase } from './task-base.ts'
 import { createTestApp, type TestApp } from './test-app.ts'
 import { FakeRunner, type TurnJob } from './fake-runner.ts'
 
 const { auditLog, tasks } = schema
 
-describe('confirm-required PM actions', () => {
+describe.each(['pglite', 'postgres'] as const)('confirm-required PM actions on %s', (driver) => {
   const pmName = 'Planning agent'
   let t: TestApp
   let runner: FakeRunner
   let job: TurnJob
   let session: PlanSessionDetail
   let slug: string
+  let project: Project
 
-  beforeAll(async () => {
-    t = await createTestApp('pglite', { listen: true })
+  databaseFixture(driver, async () => {
+    t = await createTestApp(driver, { listen: true })
     await t.db.update(schema.reinsAgent).set({ name: pmName })
     runner = await FakeRunner.connect(t.server!.url)
-    const project = await t.createProject()
+    project = await t.createProject({ defaultReviewMode: 'parent' })
     await t.request('PATCH', `/api/projects/${project.slug}`, { paused: true })
     slug = project.slug
     const response = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Clean up old tasks' })
@@ -128,6 +131,38 @@ describe('confirm-required PM actions', () => {
     expect((await detail()).messages.find(m => m.id === waitingId)?.pendingAction?.status).toBe('pending')
     expect((await t.request('GET', `/api/projects/${slug}/tasks/${target.number}`)).status).toBe(200)
     expect(await (await resolve(id, 'confirm')).json()).toMatchObject({ pendingAction: { status: 'failed' } })
+  })
+
+  it.each(['card', 'board'])('deletes a task through the %s after all started subtasks are deleted', async (via) => {
+    const parent = await t.createTask(slug)
+    const path = `/api/projects/${slug}/tasks`
+    const [row] = await t.db.select().from(schema.projects).where(eq(schema.projects.id, project.id))
+    const children: Task[] = []
+    for (let i = 0; i < 2; i++) {
+      const res = await t.request('POST', `${path}/${parent.number}/subtasks`, { title: 'Work', type: 'task' })
+      expect(res.status).toBe(201)
+      children.push(await res.json() as Task)
+    }
+    const started = await t.db.update(tasks).set({ status: 'in_progress', integrationProtocol: 1 }).where(eq(tasks.parentId, parent.id)).returning()
+    expect(started).toHaveLength(2)
+    const branch = await taskBase(t.db, started[0]!, row!, t.github)
+    expect(branch).not.toBe(project.defaultBranch)
+    const pr = via === 'board' ? await t.github.openPullRequest(project.repository, { head: branch, base: project.defaultBranch, title: parent.title, body: '' }) : null
+    if (pr) await t.db.update(tasks).set({ deliveryPrNumber: pr.number, deliveryReviewState: 'open' }).where(eq(tasks.id, parent.id))
+    const confirm = async () => (await resolve(await propose(parent.ref), 'confirm')).json()
+    expect(await confirm()).toMatchObject({ pendingAction: { status: 'failed', error: expect.stringContaining('has subtasks') } })
+    if (pr) expect((await t.github.getPullRequest(project.repository, pr.number)).state).toBe('open')
+    for (const child of children) expect((await t.request('DELETE', `${path}/${child.number}`)).status).toBe(204)
+    const board = async () => (await (await t.request('GET', `${path}?view=board`)).json() as Task[]).map(task => task.id)
+    expect(await board()).toContain(parent.id)
+    if (via === 'card') expect(await confirm()).toMatchObject({ pendingAction: { status: 'confirmed' } })
+    else expect((await t.request('DELETE', `${path}/${parent.number}`)).status).toBe(204)
+    expect(await board()).not.toContain(parent.id)
+    expect(await t.github.branchHead(project.repository, branch)).toBeNull()
+    if (pr) expect((await t.github.getPullRequest(project.repository, pr.number)).state).toBe('closed')
+    expect((await t.db.select().from(tasks).where(eq(tasks.id, parent.id)))[0]).toMatchObject({
+      deletedAt: expect.any(Date), deliveryBranch: null, deliveryPrNumber: null, deliveryReviewState: null
+    })
   })
 
   it('delivers confirmation and cancellation results on the next warm and cold PM turn', async () => {

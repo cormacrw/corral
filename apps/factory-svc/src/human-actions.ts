@@ -7,6 +7,7 @@ import type { Commands } from './commands.ts'
 import { publishDependents } from './dependent-tasks.ts'
 import { approveDesign } from './design-approval.ts'
 import { ApiFailure, notFound, requireHuman, ToolError } from './errors.ts'
+import { checkParentDeletion } from './parents.ts'
 import { endStop, idleStop, releaseStop, stuckQuestion } from './retry-recovery.ts'
 import { applyTransition, deleteTaskRows, setTaskPaused, type TaskContentEdit } from './tasks.ts'
 import type { EventBus } from './events.ts'
@@ -253,6 +254,7 @@ export class HumanActions {
     const { task, project } = row
     if (task.status === 'merged') throw new ApiFailure(409, { code: 'conflict', constraint: 'merged_tasks_are_immutable' })
 
+    const checkedDelivery = await checkParentDeletion(db, github, project, task)
     // Nothing new is claimed while the PR closes, which can take a while, and
     // the run's ending pokes the scheduler. The lease is read after that.
     const wasPaused = task.paused
@@ -270,11 +272,23 @@ export class HumanActions {
     }
     let dependentIds: string[]
     try {
-      dependentIds = await deleteTaskRows(db, taskId, actor, reason)
+      dependentIds = await deleteTaskRows(db, taskId, actor, reason, { checkedDelivery })
     } catch (error) {
       // Restore paused state if deletion was rejected (e.g. parent has subtasks)
       if (!wasPaused) await db.update(tasks).set({ paused: false }).where(and(eq(tasks.id, taskId), isNull(tasks.deletedAt))).catch(() => {})
       throw error
+    }
+    if (checkedDelivery) {
+      const { branch, prNumber, head } = checkedDelivery
+      try {
+        if (prNumber) await github.closePullRequest(project.repository, prNumber)
+        // Leave a branch that moved after the safety check alone.
+        if (branch && head && await github.branchHead(project.repository, branch) === head) {
+          await github.deleteBranch(project.repository, branch)
+        }
+      } catch (error) {
+        console.error(`Cleaning up delivery for task ${taskId} failed`, error)
+      }
     }
     // Worktrees with uncommitted work are kept (PRD §7.4)
     if (task.status !== 'backlog') void this.#d.merges.cleanup(taskId).catch(error => console.error(`Worktree cleanup for task ${taskId} failed`, error))
