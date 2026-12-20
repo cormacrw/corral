@@ -42,8 +42,8 @@ export interface AppChannel {
 }
 
 interface ConnectionHandlers {
-  // Read on every connect, so a CLI signed in since then is advertised
-  capacity(): Promise<RunnerCapacity>
+  // Read on connect and once a minute while connected
+  capacity(refresh?: boolean): Promise<RunnerCapacity>
   onStatus(status: 'connected' | 'disconnected', detail?: string): void
 }
 
@@ -70,6 +70,8 @@ export class StableConnection {
   #capabilities = new Map<string, Capability>()
   #socket: WebSocket | null = null
   #heartbeat: NodeJS.Timeout | null = null
+  #runtimePoll: NodeJS.Timeout | null = null
+  #lastRuntimes: string[] = []
   #lastUpdateSent = ''
   #updatePoll: NodeJS.Timeout | null = null
   #polling = false
@@ -125,6 +127,22 @@ export class StableConnection {
     this.#updatePoll = setInterval(() => void this.#pollUpdateStatus(), 1000)
   }
 
+  // Settings and the periodic check share the same per-connection baseline.
+  reportRuntimes(runtimes: string[]): void {
+    if (!this.connected || !this.#runtimePoll) return
+    if (runtimes.length === this.#lastRuntimes.length && runtimes.every(id => this.#lastRuntimes.includes(id))) return
+    if (this.#send({ type: 'runner.capacity', runtimes })) this.#lastRuntimes = runtimes
+  }
+
+  async #pollRuntimes(socket: WebSocket): Promise<void> {
+    try {
+      const { runtimes } = await this.#handlers.capacity(true)
+      if (this.#socket === socket) this.reportRuntimes(runtimes)
+    } catch (error) {
+      console.warn(`Could not refresh this runner's runtimes: ${errorText(error)}`)
+    }
+  }
+
   async #pollUpdateStatus(): Promise<void> {
     // A stalled disk mustn't stack up polls
     if (this.#polling) return
@@ -167,7 +185,7 @@ export class StableConnection {
     this.#updatePoll = null
     if (this.#retry) clearTimeout(this.#retry)
     this.#retry = null
-    this.#stopHeartbeat()
+    this.#stopConnectionTimers()
     if (this.#socket?.readyState === WebSocket.CONNECTING) this.#socket.terminate()
     else this.#socket?.close()
   }
@@ -205,6 +223,10 @@ export class StableConnection {
           // refused has to keep backing off
           this.#backoff = MIN_BACKOFF_MS
           this.#welcomed = true
+          // Older protocol 6 servers don't understand runner.capacity.
+          if (message.runtimeUpdates && !this.#runtimePoll) {
+            this.#runtimePoll = setInterval(() => void this.#pollRuntimes(socket), 60_000)
+          }
           if (message.credential) void this.#credentials.save(message.credential).catch(error => console.error(`Could not save this machine's credential: ${errorText(error)}`))
           this.updateStatus.server(message.commit)
           if (message.draining) this.updateStatus.drain(message.updateRequested)
@@ -231,7 +253,7 @@ export class StableConnection {
     })
     socket.on('close', (code, reason) => {
       if (this.#socket !== socket) return
-      this.#stopHeartbeat()
+      this.#stopConnectionTimers()
       const refusal = code === STABLE_CLOSE_CODES.protocol ? parseRefusal(reason.toString()) : null
       if (refusal) this.updateStatus.refused(refusal.commit)
       void this.refreshUpdateStatus()
@@ -276,6 +298,7 @@ export class StableConnection {
       ...capacity,
       apps: this.#apps()
     } satisfies RunnerToStable))
+    this.#lastRuntimes = capacity.runtimes
     this.#helloSent = true
     this.#heartbeat = setInterval(() => {
       // A half-open connection stays OPEN until the kernel gives up, so silence
@@ -305,7 +328,9 @@ export class StableConnection {
     this.#backoff = Math.min(this.#backoff * 2, MAX_BACKOFF_MS)
   }
 
-  #stopHeartbeat(): void {
+  #stopConnectionTimers(): void {
+    if (this.#runtimePoll) clearInterval(this.#runtimePoll)
+    this.#runtimePoll = null
     if (this.#heartbeat) clearInterval(this.#heartbeat)
     this.#heartbeat = null
   }

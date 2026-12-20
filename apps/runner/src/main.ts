@@ -25,7 +25,7 @@ const credentials = await Credentials.load(config.dataDir, { joinToken: config.j
 
 let announced = false
 const connection = new StableConnection(config.stableUrl, { runnerId, name: config.name }, {
-  capacity: async () => ({ slots: config.slots, slotSource: config.slotSource, roles: config.roles, runtimes: await runtimes.signedIn() }),
+  capacity: async refresh => ({ slots: config.slots, slotSource: config.slotSource, roles: config.roles, runtimes: await runtimes.signedIn(refresh) }),
   onStatus(status, detail) {
     if (status === 'connected') {
       printReady('Corral runner connected', {

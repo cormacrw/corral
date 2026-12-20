@@ -27,9 +27,9 @@ export function codexRuntime(config: CodexConfig): AgentRuntime {
     // Never runs `codex login`: the human signs in inside the container (D2)
     async detect() {
       const version = await exec(config.bin, ['--version'], { timeoutMs: CLI_DETECT_TIMEOUT_MS })
-      if (version.code !== 0) return { version: null, signedIn: false }
+      if (version.code !== 0) return { version: null, signedIn: version.code === null ? null : false }
       const status = await exec(config.bin, ['login', 'status'], { timeoutMs: CLI_DETECT_TIMEOUT_MS })
-      return { version: version.stdout.trim(), signedIn: codexSignedIn(`${status.stdout}\n${status.stderr}`) }
+      return { version: version.stdout.trim(), signedIn: status.code === null ? null : codexSignedIn(`${status.stdout}\n${status.stderr}`) }
     },
     ask: (prompt, { model, timeoutMs }) => askOnce(config.bin, [
       'exec', '--skip-git-repo-check', '--ephemeral', '--sandbox', 'read-only', ...(model ? ['--model', model] : []), '-'

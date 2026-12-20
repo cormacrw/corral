@@ -31,7 +31,10 @@ export async function startFactory(connection: StableConnection, config: RunnerC
       const message = parsed.data
       if (message.type === 'job.request') {
         runSetupJob({ config, runtimes, runs }, message.job).then(
-          result => channel.send({ type: 'job.result', jobId: message.jobId, ok: true, result }),
+          (result) => {
+            if (result.kind === 'detect_clis') connection.reportRuntimes(runtimes.available)
+            channel.send({ type: 'job.result', jobId: message.jobId, ok: true, result })
+          },
           (error: unknown) => channel.send({ type: 'job.result', jobId: message.jobId, ok: false, error: errorText(error) })
         )
         return

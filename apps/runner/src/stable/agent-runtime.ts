@@ -92,7 +92,8 @@ export interface AgentLauncher {
 
 interface CliDetection {
   version: string | null
-  signedIn: boolean
+  // null means the CLI failed to answer (timeout or missing binary)
+  signedIn: boolean | null
 }
 
 interface AskOptions {

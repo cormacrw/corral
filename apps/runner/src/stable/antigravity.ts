@@ -46,9 +46,9 @@ export function antigravityRuntime(config: AntigravityConfig): AgentRuntime {
     // Only the exit code is used; the status line names the account.
     async detect() {
       const version = await exec(config.bin, ['--version'], { timeoutMs: CLI_DETECT_TIMEOUT_MS })
-      if (version.code !== 0) return { version: null, signedIn: false }
+      if (version.code !== 0) return { version: null, signedIn: version.code === null ? null : false }
       const status = await exec(config.bin, ['login', '--status'], { timeoutMs: CLI_DETECT_TIMEOUT_MS })
-      return { version: version.stdout.trim(), signedIn: status.code === 0 }
+      return { version: version.stdout.trim(), signedIn: status.code === null ? null : status.code === 0 }
     },
     // No flag turns agy's tools off; without --dangerously-skip-permissions a
     // headless run is refused anything that needs approval
