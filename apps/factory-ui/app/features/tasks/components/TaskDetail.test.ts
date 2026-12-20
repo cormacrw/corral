@@ -3,11 +3,12 @@ import { VueQueryPlugin } from '@tanstack/vue-query'
 import { enableAutoUnmount, flushPromises, mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as vue from 'vue'
-import type { Comment, Run, Task } from '@corral/contracts'
+import type { AuditEntry, Comment, Run, Task } from '@corral/contracts'
 import { api } from '#layers/factory/app/queries/api'
 import { applyEvent } from '#layers/factory/app/queries/dependencies'
 import { keys } from '#layers/factory/app/queries/keys'
 import { testQueryClient } from '#layers/ui/app/lib/mount-with-query'
+import AuditActivity from '#layers/factory/app/features/activity/components/AuditActivity.vue'
 import TaskActivity from '#layers/factory/app/features/activity/components/TaskActivity.vue'
 import TaskActivityFeed from '#layers/factory/app/features/activity/components/TaskActivityFeed.vue'
 import DetailLoading from '#layers/factory/app/components/shared/DetailLoading.vue'
@@ -69,6 +70,11 @@ const AppTabs = defineComponent({
   setup: (props, { emit, slots }) => () => h('div', (props.items as { label: string, value: string }[]).map(item =>
     h('button', { role: 'tab', onClick: () => emit('update:modelValue', item.value) }, [item.label, slots.trailing?.({ item })])))
 })
+const AppSwitch = defineComponent({
+  props: ['modelValue'],
+  emits: ['update:modelValue'],
+  setup: (props, { emit }) => () => h('button', { role: 'switch', onClick: () => emit('update:modelValue', !props.modelValue) })
+})
 const AppModal = defineComponent({
   props: ['open'],
   setup: (props, { slots }) => () => props.open ? h('div', { role: 'dialog' }, [slots.body?.(), slots.footer?.()]) : null
@@ -88,9 +94,9 @@ const UiSkeleton = defineComponent({ name: 'UiSkeleton', setup: () => () => h('d
 // The detail's own parts render; everything they're built from stays an inert tag
 const components = {
   TaskActivity, TaskActivityFeed, TaskRunTab, RunTranscript, TaskSectionToggle, TaskCriteria, TaskDeleteSection, TaskDependencies, TaskRichTextField, TaskStatusNotices, DetailLoading, DraftComposer,
-  AppButton, AppInput, AppTabs, AppModal, PromptComposer, MarkdownText, AsyncTaskDescription, UiSkeleton
+  AppButton, AppInput, AppTabs, AppSwitch, AuditActivity, AppModal, PromptComposer, MarkdownText, AsyncTaskDescription, UiSkeleton
 }
-const stubs = { TimeAgo: true, CriterionMetIcon: true, AuditActivity: true, teleport: true }
+const stubs = { TimeAgo: true, CriterionMetIcon: true, AgentAvatar: true, NuxtLink: true, teleport: true }
 
 enableAutoUnmount(afterEach)
 beforeEach(() => {
@@ -209,6 +215,45 @@ describe('task runs', () => {
     expect(wrapper.getComponent(TaskRunTab).find('[role="status"]').exists()).toBe(true)
     expect(api.runs.transcript).not.toHaveBeenCalled()
   })
+})
+
+it('expands the activity feed in time order and resets it for the next task', async () => {
+  const at = (minute: number) => new Date(2026, 0, 1, 12, minute).toISOString()
+  const event = (id: number, action: string, detail = {}): AuditEntry => ({
+    id, action, detail, createdAt: at(id), projectId: taskA.projectId, taskId: taskA.id,
+    actor: { kind: 'agent', role: 'developer', runId: 'r1' }, agentName: 'Robin'
+  })
+  const error = 'Connection lost'
+  const history: AuditEntry[] = [
+    // The server ends a failed run, so its entry stays under Corral and keeps the error
+    { ...event(5, 'run.ended', { runId: 'r2', runNumber: 2, state: 'failed', error }), actor: { kind: 'system', component: 'server' }, agentName: null },
+    event(4, 'run.ended', { runId: 'r1', runNumber: 1, state: 'completed', outcome: 'pr_rebased', review: 'needs_review', conflictedFiles: ['search.ts', 'index.ts'] }),
+    event(2, 'task.claimed', { from: 'ready', to: 'in_progress' }),
+    event(1, 'task.updated', { changed: ['priority'] })
+  ]
+  vi.mocked(api.tasks.history).mockResolvedValue(history)
+  vi.mocked(api.tasks.comments).mockResolvedValue([comment({ body: 'Check ranking', createdAt: at(3) })])
+  vi.mocked(api.runs.list).mockResolvedValue([{ id: 'r2', agentName: 'Robin', number: 2, state: 'failed', error, endedAt: at(5) } as Run])
+  const wrapper = await mounted()
+  const feed = () => wrapper.getComponent(TaskActivityFeed).text()
+  expect(wrapper.findAll('[role="tab"]')).toHaveLength(3)
+  expect(feed()).toMatch(/priority.*Check ranking.*Connection lost/)
+  expect(feed()).not.toMatch(/ready|search.ts/)
+  await box(wrapper).setValue('Draft')
+  await wrapper.get('[role="switch"]').trigger('click')
+  expect(feed()).toMatch(/priority.*Robin.*ready.*Check ranking.*needs_review.*search.ts.*index.ts.*Connection lost/)
+  expect(feed().match(/Connection lost/g)).toHaveLength(1)
+  expect(box(wrapper).element.value).toBe('Draft')
+  await switchTo(wrapper, 'COR-2')
+  expect(feed()).not.toContain('search.ts')
+})
+
+it('opens evidence directly from a PR link', async () => {
+  vi.stubGlobal('useRoute', () => ({ query: { evidence: '1' } }))
+  const wrapper = await mounted()
+  expect(box(wrapper).exists()).toBe(false)
+  await button(wrapper, 'Activity').trigger('click')
+  expect(box(wrapper).exists()).toBe(true)
 })
 
 it('opens the next task on the default tab', async () => {

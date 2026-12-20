@@ -44,5 +44,10 @@ The task history, the project overview's recent activity and the Inbox all
 read through it. A task's Inbox item is sent by the agent whose report moved
 the task to where it waits, and by the last agent to run on it otherwise.
 
-The task Activity tab lists every row whose detail has that `parentId`, so an action
+TaskActivityFeed merges comments and run errors with the task events in
+`FEED_ACTIONS`. **Show all events** uses the full history already fetched for the
+task. A visible `run.ended` replaces the separate error row for its `detail.runId`.
+TaskDetail keys TaskActivity by task ref, resetting the switch on navigation.
+
+The delivery Activity tab lists every row whose detail has that `parentId`, so an action
 that stores `parentId` also needs wording in `deliveryHistoryText` (`apps/factory-ui/app/utils/labels.ts`).

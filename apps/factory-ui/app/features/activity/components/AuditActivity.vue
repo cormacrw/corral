@@ -24,7 +24,7 @@ const author = computed(() => actorName(props.entry.actor, role => props.entry.a
       :name="author"
       size="xs"
     />
-    <p class="min-w-0 flex-1 text-muted-foreground">
+    <div class="min-w-0 flex-1 text-muted-foreground">
       <span class="font-medium text-foreground">{{ author }}</span><template v-if="confirmedByYou(entry.actor)">
         · confirmed by you
       </template>
@@ -35,6 +35,7 @@ const author = computed(() => actorName(props.entry.actor, role => props.entry.a
         class="ml-1 text-brand hover:underline"
       >conversation</NuxtLink>
       <span class="ml-1 text-xs">· {{ timeAgo(entry.createdAt) }}</span>
-    </p>
+      <slot />
+    </div>
   </div>
 </template>
