@@ -6,6 +6,18 @@ import { createTestDatabase, requireDatabase } from './testing.ts'
 
 const migrationFailure = vi.hoisted(() => ({ error: null as Error | null }))
 
+// Only the injected migration and cleanup failures matter here. Booting a
+// real PGlite instance can consume the whole test budget on a busy runner.
+const closePglite = vi.hoisted(() => vi.fn<() => Promise<void>>())
+vi.mock('@electric-sql/pglite', () => ({
+  PGlite: class {
+    execProtocol = vi.fn()
+    execProtocolStream = vi.fn()
+    exec = vi.fn().mockResolvedValue([])
+    close = closePglite
+  }
+}))
+
 vi.mock('drizzle-orm/node-postgres/migrator', async (importOriginal) => {
   const real = await importOriginal<typeof import('drizzle-orm/node-postgres/migrator')>()
   return {
@@ -84,16 +96,13 @@ afterEach(() => {
 describe('openDatabase failures', () => {
   it.for([
     { driver: 'postgres' as const, location: { driver: 'postgres' as const, url: realUrl }, close: () => vi.spyOn(pg.Pool.prototype, 'end') },
-    { driver: 'pglite' as const, location: { driver: 'pglite' as const, dataDir: null }, close: async () => {
-      const { PGlite } = await import('@electric-sql/pglite')
-      return vi.spyOn(PGlite.prototype, 'close')
-    } }
+    { driver: 'pglite' as const, location: { driver: 'pglite' as const, dataDir: null }, close: () => closePglite }
   ])('keeps the $driver migration failure as the cause when closing also fails', async ({ driver, location, close }, context) => {
     requireDatabase(driver, context)
     const migration = new Error('relation already exists')
     migrationFailure.error = migration
     const closeFailure = new Error('close failed')
-    vi.mocked(await close()).mockRejectedValue(closeFailure)
+    close().mockRejectedValueOnce(closeFailure)
 
     const error = await failureOf(openDatabase(location))
 
