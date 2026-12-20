@@ -200,6 +200,8 @@ export interface TaskDesignPin {
   newerVersion: number | null
 }
 interface EvidenceBase {
+  // Task evidence endpoint only. A resolve can move Inbox since independently.
+  changesRequestedAt?: string
   id: string
   taskId: string | null
   criterionId: string | null

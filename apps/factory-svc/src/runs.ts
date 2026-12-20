@@ -1,8 +1,8 @@
 import { runLifecycleSchema, type Agent, type CreateAgentInput, type Evidence, type PatchAgentInput, type Review, type Run, type RunEvent } from '@corral/contracts'
 import { ACTIVE_RUN_STATES, AGENT_ROLES, taskRef, type Actor, type AgentRole, type RunState } from '@corral/core'
 import { schema, type Executor } from '@corral/db'
-import { and, count, desc, eq, gte, inArray, ne, type SQL } from 'drizzle-orm'
-import { appendAudit, auditEvent } from './audit.ts'
+import { and, count, desc, eq, gte, inArray, ne, or, sql, type SQL } from 'drizzle-orm'
+import { appendAudit, auditEvent, auditText } from './audit.ts'
 import { ApiFailure, notFound } from './errors.ts'
 import { avatarUrl } from './avatars.ts'
 import type { BlobHandle, BlobStore } from './blob-store.ts'
@@ -221,6 +221,24 @@ export async function readEvidenceFile(db: Executor, blobs: BlobStore, evidenceI
   const [row] = await db.select().from(evidence).where(eq(evidence.id, evidenceId))
   const file = row?.blob ? await blobs.open(row.blob) : null
   return row && file ? { file, contentType: row.contentType, fileName: row.fileName } : null
+}
+
+// Only the human-facing endpoint needs the request boundary. A later resolve
+// resets rounds and moves Inbox since, but doesn't supersede this request.
+export async function taskEvidence(db: Executor, taskId: string): Promise<Evidence[]> {
+  const { auditLog } = schema
+  const items = await listEvidence(db, taskId)
+  if (!items.length) return items
+  const [request] = await db.select({ at: auditLog.createdAt }).from(auditLog)
+    .innerJoin(tasks, eq(tasks.id, taskId))
+    .where(or(
+      and(eq(auditLog.taskId, taskId), eq(auditLog.action, 'task.transition'),
+        sql`${auditLog.actor}->>'kind' = 'human'`,
+        sql`coalesce(${auditLog.detail}->'event'->>'type', ${auditText('task.transition', 'event')}) = 'human_request_changes'`),
+      and(eq(auditLog.action, 'delivery.pr'), sql`${auditText('delivery.pr', 'parentId')} = ${tasks.parentId}::text`,
+        sql`${auditText('delivery.pr', 'event')} = 'human_changes_requested'`)
+    )).orderBy(desc(auditLog.createdAt)).limit(1)
+  return request ? items.map(item => ({ ...item, changesRequestedAt: request.at.toISOString() })) : items
 }
 
 export async function listEvidence(db: Executor, taskId: string): Promise<Evidence[]> {
