@@ -35,6 +35,7 @@ Short implementation notes written while building. Not binding: `docs/README.md`
 - [Implementation plans](implementation-plans.md)
 - [Inbox quick actions](inbox-quick-actions.md)
 - [Inbox review changes](inbox-review-changes.md)
+- [Library sources](library-sources.md)
 - [Launch destination](mobile-landing.md)
 - [Mobile PM conversations](mobile-pm-conversations.md)
 - [Starting a Plan thread](optimistic-plan-starts.md)

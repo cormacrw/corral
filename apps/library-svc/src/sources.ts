@@ -1,7 +1,8 @@
 import type { LibrarySource, LibraryStagedItem } from '@corral/contracts'
 import { clip } from '@corral/core'
-import { schema, type Database } from '@corral/db'
-import { and, asc, count, desc, eq, inArray } from 'drizzle-orm'
+import { schema, type Database, type Executor } from '@corral/db'
+import { and, asc, count, desc, eq, inArray, ne, sql } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import { createHash } from 'node:crypto'
 import { LibraryError } from './pages.ts'
 
@@ -176,27 +177,73 @@ export class Sources {
     const repo = await github.read(`repos/${repository}`).catch((error: unknown) => {
       throw new LibraryError(`Could not read ${repository} on GitHub: ${error instanceof Error ? error.message : String(error)}`)
     }) as { full_name: string, default_branch: string }
-    await this.#project(repo.full_name)
-    for (const kind of Object.keys(SOURCE_KINDS)) {
-      await this.#db.insert(sources).values({ kind, repository: repo.full_name, branch: repo.default_branch }).onConflictDoNothing()
-    }
+    const project = (await this.#projectRepositories()).get(repo.full_name.toLowerCase())
+    await this.#ensure(repo.full_name, project?.branch ?? repo.default_branch, true)
     return this.list()
+  }
+
+  // One read on an idle sweep. GitHub names are case-insensitive. If two
+  // Factory projects refer to the same repository, the oldest chooses the branch.
+  async #projectRepositories() {
+    const factory = alias(schema.projects, 'factory_project')
+    const rows = await this.#db.select({
+      repository: factory.repository, branch: factory.defaultBranch,
+      removed: projects.sourcesRemoved, upToDate: sql<boolean>`bool_and(${sources.branch} is not distinct from ${factory.defaultBranch})`
+    }).from(factory)
+      .leftJoin(projects, sql`lower(${projects.repository}) = lower(${factory.repository})`)
+      .leftJoin(sources, eq(sources.repository, projects.repository))
+      .groupBy(factory.id, projects.sourcesRemoved)
+      .orderBy(asc(factory.createdAt), asc(factory.id))
+    const repositories = new Map<string, typeof rows[number]>()
+    for (const row of rows) {
+      const name = row.repository?.toLowerCase()
+      if (name && !repositories.has(name)) repositories.set(name, row)
+    }
+    return repositories
+  }
+
+  async reconcile(): Promise<boolean> {
+    let changed = false
+    for (const row of (await this.#projectRepositories()).values()) {
+      if (row.removed || row.upToDate) continue
+      await this.#ensure(row.repository, row.branch, false)
+      changed = true
+    }
+    return changed
+  }
+
+  async #ensure(repository: string, branch: string, manual: boolean): Promise<void> {
+    await this.#db.transaction(async (tx) => {
+      // Lock the project before changing sources, including when a sweep
+      // saw missing sources just before a person removed them.
+      const project = await this.#project(tx, repository)
+      if (project.sourcesRemoved && !manual) return
+      if (project.sourcesRemoved) await tx.update(projects).set({ sourcesRemoved: false }).where(eq(projects.key, project.key))
+      const repo = project.repository
+      await tx.insert(sources).values(Object.keys(SOURCE_KINDS).map(kind => ({ kind, repository: repo, branch }))).onConflictDoNothing()
+      if (!manual || project.sourcesRemoved) {
+        await tx.update(sources).set({ branch, cursor: null, lastSyncedAt: null, lastError: null })
+          .where(and(eq(sources.repository, repo), ne(sources.branch, branch)))
+      }
+    })
   }
 
   // The repository's project: keyed by its name (corral), or owner-name when
   // another repository has the name already
-  async #project(repository: string): Promise<string> {
-    const [existing] = await this.#db.select({ key: projects.key }).from(projects).where(eq(projects.repository, repository))
-    if (existing) return existing.key
+  async #project(tx: Executor, repository: string) {
+    const find = async () => (await tx.select().from(projects)
+      .where(sql`lower(${projects.repository}) = ${repository.toLowerCase()}`).for('update'))[0]
+    const existing = await find()
+    if (existing) return existing
     const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'project'
     const name = repository.split('/')[1]!
     const base = slug(name)
     const fallback = slug(repository.replace('/', '-'))
     for (const candidate of [base, fallback, `${fallback}-${hash(repository).slice(0, 6)}`]) {
-      const inserted = await this.#db.insert(projects).values({ key: candidate, repository, name }).onConflictDoNothing().returning({ key: projects.key })
-      if (inserted[0]) return inserted[0].key
-      const [now] = await this.#db.select({ key: projects.key }).from(projects).where(eq(projects.repository, repository))
-      if (now) return now.key
+      const inserted = await tx.insert(projects).values({ key: candidate, repository, name }).onConflictDoNothing().returning()
+      if (inserted[0]) return inserted[0]
+      const now = await find()
+      if (now) return now
     }
     throw new LibraryError(`Could not assign a project key for ${repository}`)
   }
@@ -214,8 +261,12 @@ export class Sources {
   }
 
   async remove(id: string): Promise<void> {
-    const removed = await this.#db.delete(sources).where(eq(sources.id, id)).returning({ id: sources.id })
-    if (!removed.length) throw new LibraryError('No such source')
+    await this.#db.transaction(async (tx) => {
+      const [source] = await tx.select({ repository: sources.repository }).from(sources).where(eq(sources.id, id))
+      if (!source) throw new LibraryError('No such source')
+      await tx.update(projects).set({ sourcesRemoved: true }).where(eq(projects.repository, source.repository))
+      await tx.delete(sources).where(eq(sources.id, id))
+    })
   }
 
   async list(): Promise<LibrarySource[]> {
@@ -241,21 +292,27 @@ export class Sources {
     for (const source of await this.#db.select().from(sources)) {
       const kind = SOURCE_KINDS[source.kind]
       if (!kind) continue
+      const current = and(eq(sources.id, source.id), eq(sources.branch, source.branch))
       try {
         const result = await kind.sync({ repository: source.repository, branch: source.branch, cursor: source.cursor, github })
-        await this.stage(source.id, result.items)
-        await this.#db.update(sources).set({ cursor: result.cursor, lastSyncedAt: this.#now(), lastError: null }).where(eq(sources.id, source.id))
+        // A sweep may have switched branches while GitHub was reading.
+        // Commit the cursor and its items together only for the branch read.
+        await this.#db.transaction(async (tx) => {
+          const [updated] = await tx.update(sources).set({ cursor: result.cursor, lastSyncedAt: this.#now(), lastError: null })
+            .where(current).returning({ id: sources.id })
+          if (updated) await this.#stage(tx, source.id, result.items)
+        })
       } catch (error) {
-        await this.#db.update(sources).set({ lastError: error instanceof Error ? error.message : String(error) }).where(eq(sources.id, source.id))
+        await this.#db.update(sources).set({ lastError: error instanceof Error ? error.message : String(error) }).where(current)
       }
     }
   }
 
   // Idempotent: an item already staged with the same content stays as it is;
   // one whose content changed goes back to pending
-  async stage(sourceId: string, inputs: StagedInput[]): Promise<number> {
+  async #stage(tx: Executor, sourceId: string, inputs: StagedInput[]): Promise<number> {
     if (!inputs.length) return 0
-    const existingRows = await this.#db.select({ id: items.id, externalId: items.externalId, contentHash: items.contentHash })
+    const existingRows = await tx.select({ id: items.id, externalId: items.externalId, contentHash: items.contentHash })
       .from(items).where(and(eq(items.sourceId, sourceId), inArray(items.externalId, inputs.map(i => i.externalId))))
     const existingByExt = new Map(existingRows.map(row => [row.externalId, row]))
     const now = this.#now()
@@ -266,11 +323,11 @@ export class Sources {
       const existing = existingByExt.get(input.externalId)
       if (existing?.contentHash === contentHash) continue
       const fields = { kind: input.kind, title: input.title, url: input.url, state: input.state, payload: input.payload, contentHash, status: 'pending' as const, note: null, stagedAt: now, processedAt: null }
-      if (existing) await this.#db.update(items).set(fields).where(eq(items.id, existing.id))
+      if (existing) await tx.update(items).set(fields).where(eq(items.id, existing.id))
       else toInsert.push({ sourceId, externalId: input.externalId, ...fields })
       staged++
     }
-    if (toInsert.length) await this.#db.insert(items).values(toInsert)
+    if (toInsert.length) await tx.insert(items).values(toInsert)
     return staged
   }
 

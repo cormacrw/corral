@@ -7,6 +7,7 @@ import { embedReins } from '@corral/reins-svc'
 // Stable itself (D34). The one place services are composed in one process.
 export const demoEmbeds: Embeds = {
   reins: embedReins,
-  library: embedLibrary,
+  // The demo runner cannot answer GitHub reads. Still discover the seeded projects.
+  library: context => embedLibrary({ ...context, syncMinutes: 0 }),
   gateway: embedGateway
 }

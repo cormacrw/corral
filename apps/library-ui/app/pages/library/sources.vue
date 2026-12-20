@@ -67,7 +67,7 @@ async function addSource() {
               Sources
             </h2>
             <p class="text-xs text-muted-foreground">
-              Each repository's pull requests and code, read through a runner's GitHub login. Synced every few minutes; the librarian then works through what's new.
+              Library automatically adds each Factory project's repository and reads its pull requests and code through a runner. Use Add source for other repositories or to restore a removed source.
             </p>
           </div>
           <AppButton
@@ -108,7 +108,7 @@ async function addSource() {
           v-else-if="!repositories.length"
           class="text-sm text-muted-foreground"
         >
-          No sources yet.
+          No sources yet. Create a project in Factory or add a GitHub repository here.
         </p>
         <div
           v-for="repo in repositories"
