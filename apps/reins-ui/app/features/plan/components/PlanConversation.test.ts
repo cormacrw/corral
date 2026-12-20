@@ -90,17 +90,21 @@ const mounted: { unmount: () => void }[] = []
 const PromptComposer = vue.defineComponent({
   props: { modelValue: String, disabled: Boolean, busy: Boolean, onSubmit: Function },
   emits: ['update:modelValue'],
-  setup: (props, { emit }) => () => vue.h('form', {
-    'aria-label': 'Reply',
-    'data-busy': props.busy ? '' : undefined,
-    'onSubmit': (e: Event) => {
-      e.preventDefault()
-      props.onSubmit?.(props.modelValue)
-    }
-  }, [
-    vue.h('textarea', { value: props.modelValue, disabled: props.disabled, onInput: (e: Event) => emit('update:modelValue', (e.target as HTMLTextAreaElement).value) }),
-    vue.h('button', { type: 'submit', disabled: props.disabled || props.busy }, 'Send')
-  ])
+  setup: (props, { emit, expose }) => {
+    const input = vue.ref<HTMLTextAreaElement | null>(null)
+    expose({ focus: (options?: FocusOptions) => input.value?.focus(options) })
+    return () => vue.h('form', {
+      'aria-label': 'Reply',
+      'data-busy': props.busy ? '' : undefined,
+      'onSubmit': (e: Event) => {
+        e.preventDefault()
+        props.onSubmit?.(props.modelValue)
+      }
+    }, [
+      vue.h('textarea', { ref: input, value: props.modelValue, disabled: props.disabled, onInput: (e: Event) => emit('update:modelValue', (e.target as HTMLTextAreaElement).value) }),
+      vue.h('button', { type: 'submit', disabled: props.disabled || props.busy }, 'Send')
+    ])
+  }
 })
 const PlanDetail = vue.defineComponent({
   props: { plan: { type: Object, required: true }, busy: Boolean, disabled: Boolean },
@@ -138,6 +142,8 @@ async function open(id = 's-1', mobile = false) {
   vi.stubGlobal('useDevice', () => ({ isMobile: vue.ref(mobile) }))
   const wrapper = mount(PlanConversation, {
     props: { sessionId: id },
+    // In the document, so focus can be seen
+    attachTo: document.body,
     global: {
       plugins: [[VueQueryPlugin, { queryClient: client }]],
       stubs: {
@@ -365,6 +371,53 @@ describe('Plan conversation', () => {
     vi.mocked(reinsApi.session).mockResolvedValue({ ...detail(), activeRunId: 'r-1' })
     const wrapper = await open('s-1', true)
     expect(wrapper.get('[data-testid="plan-sheet"] [data-approve="ready"]').attributes('disabled')).toBeDefined()
+  })
+
+  describe('focus on arrival', () => {
+    const focused = (wrapper: VueWrapper) => document.activeElement === composer(wrapper).get('textarea').element
+
+    it('puts the cursor in the reply on desktop, and in the next thread\'s after switching', async () => {
+      columnWidth.value = 1400
+      const wrapper = await open('s-1')
+      expect(focused(wrapper)).toBe(true)
+      ;(document.activeElement as HTMLElement).blur()
+      await wrapper.setProps({ sessionId: 's-2' })
+      await flushPromises()
+      expect(focused(wrapper)).toBe(true)
+    })
+
+    it('leaves focus alone on a phone', async () => {
+      const wrapper = await open('s-2', true)
+      expect(focused(wrapper)).toBe(false)
+    })
+
+    it('leaves focus alone when the plan opens in the flyout on arrival', async () => {
+      const wrapper = await open('s-1')
+      expect(flyout.openPlan).toHaveBeenCalled()
+      expect(focused(wrapper)).toBe(false)
+      // The thread after it has no plan to open
+      await wrapper.setProps({ sessionId: 's-2' })
+      await flushPromises()
+      expect(focused(wrapper)).toBe(true)
+    })
+
+    it('leaves focus alone beside an open task', async () => {
+      flyout.ref.value = 'COR-1'
+      const wrapper = await open('s-2')
+      expect(focused(wrapper)).toBe(false)
+    })
+
+    it('does not take focus back when a turn ends', async () => {
+      const working = detail('s-2')
+      working.activeRunId = 'run-1'
+      vi.mocked(reinsApi.session).mockResolvedValue(working)
+      const wrapper = await open('s-2')
+      expect(focused(wrapper)).toBe(false)
+      client.setQueryData(reinsKeys.session('s-2'), detail('s-2'))
+      await flushPromises()
+      expect(composer(wrapper).get('textarea').attributes('disabled')).toBeUndefined()
+      expect(focused(wrapper)).toBe(false)
+    })
   })
 
   it('keeps a draft through leaving the conversation and clears it once sent', async () => {

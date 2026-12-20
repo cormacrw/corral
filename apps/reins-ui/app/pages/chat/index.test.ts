@@ -43,7 +43,17 @@ const AppPanel = vue.defineComponent({
 })
 const mounted: { unmount: () => void }[] = []
 
-async function render(url: string) {
+// A composer with a textarea that can take focus
+const PromptComposer = vue.defineComponent({
+  inheritAttrs: false,
+  setup(_props, { expose, slots }) {
+    const input = vue.ref<HTMLTextAreaElement | null>(null)
+    expose({ focus: (options?: FocusOptions) => input.value?.focus(options) })
+    return () => vue.h('div', [vue.h('textarea', { 'ref': input, 'aria-label': 'Prompt' }), slots['send-tools']?.()])
+  }
+})
+
+async function render(url: string, mobile = true) {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:all(.*)*', component: { template: '<div />' } }] })
   await router.push(url)
   for (const name of ['ref', 'computed', 'watch', 'provide'] as const) vi.stubGlobal(name, vue[name])
@@ -52,21 +62,23 @@ async function render(url: string) {
     get fullPath() { return router.currentRoute.value.fullPath }
   }))
   vi.stubGlobal('useRouter', () => router)
-  vi.stubGlobal('useDevice', () => ({ isMobile: vue.ref(true) }))
+  vi.stubGlobal('useDevice', () => ({ isMobile: vue.ref(mobile) }))
   vi.stubGlobal('useTaskFlyout', useTaskFlyout)
   vi.stubGlobal('useSeoMeta', vi.fn())
   vi.stubGlobal('definePageMeta', vi.fn())
   vi.stubGlobal('useState', (_key: string, init: () => unknown) => vue.ref(init()))
   vi.stubGlobal('onBeforeRouteLeave', vi.fn())
   vi.stubGlobal('useLocalStorage', (_key: string, value: unknown) => vue.ref(value))
-  vi.stubGlobal('useShell', () => ({ loaded: true, runner: { online: false }, agents: [], projects: [] }))
+  vi.stubGlobal('useShell', () => ({ loaded: true, runner: { online: true }, agents: [], projects: [] }))
   vi.stubGlobal('useProjectLists', () => ({ tasks: vue.ref([]) }))
   vi.stubGlobal('usePlanThreads', () => ({ add: vi.fn() }))
   const wrapper = mount(PlanPage, {
+    // In the document, so focus can be seen
+    attachTo: document.body,
     global: {
       plugins: [router, [VueQueryPlugin, { queryClient: testQueryClient() }]],
-      components: { AsyncTaskDetail: TaskDetail, AsyncDeliveryDetail: DeliveryDetail, PlanNewSession, PlanModelPicker, PlanSheets, AppDrawer, AppPanel },
-      stubs: { AgentAvatar: true, PlanRunnerOffline: true, PromptComposer: { template: '<div><slot name="send-tools" /></div>' }, AppSelectMenu: { template: '<button role="combobox" />' }, PlanDrafts: true, TaskFlyout: true }
+      components: { AsyncTaskDetail: TaskDetail, AsyncDeliveryDetail: DeliveryDetail, PlanNewSession, PlanModelPicker, PlanSheets, AppDrawer, AppPanel, PromptComposer },
+      stubs: { AgentAvatar: true, PlanRunnerOffline: true, AppSelectMenu: { template: '<button role="combobox" />' }, PlanDrafts: true, TaskFlyout: true }
     }
   })
   mounted.push(wrapper)
@@ -100,4 +112,13 @@ it('offers model selection on phones while keeping the last runtime and project'
   expect(wrapper.find('[aria-label="Model"]').exists()).toBe(true)
   expect(wrapper.find('[aria-label="Runtime"]').exists()).toBe(false)
   expect(wrapper.find('[aria-label="Project"]').exists()).toBe(false)
+})
+
+it.each([
+  { where: 'on desktop', url: '/chat', mobile: false, focused: true },
+  { where: 'on a phone', url: '/chat', mobile: true, focused: false },
+  { where: 'beside an open task', url: '/chat?task=COR-1', mobile: false, focused: false }
+])('puts the cursor in the prompt on arrival $where: $focused', async ({ url, mobile, focused }) => {
+  const { wrapper } = await render(url, mobile)
+  expect(document.activeElement === wrapper.get('[aria-label="Prompt"]').element).toBe(focused)
 })

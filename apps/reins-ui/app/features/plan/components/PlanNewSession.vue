@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { planAttention } from '#layers/reins/app/features/plan/utils/plan-attention'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import type { AgentRuntime } from '@corral/core'
 import { provideFlyoutHost } from '#layers/factory/app/composables/useTaskFlyout'
 import { draftsQuery as projectDraftsQuery } from '#layers/factory/app/queries/projects'
 import { planSessionsQuery } from '#layers/reins/app/queries/conversations'
 import { projectColor } from '#layers/factory/app/utils/labels'
+import { usePlanArrivalFocus } from '#layers/reins/app/features/plan/composables/usePlanArrivalFocus'
 import { usePlanRunner } from '#layers/reins/app/features/plan/composables/usePlanRunner'
 import { usePlanStart } from '#layers/reins/app/features/plan/composables/usePlanStart'
 
@@ -20,6 +21,10 @@ const { projectId, project, runtime, model, runtimeItems, lastRuntime, restoredI
 // The attached task and its delivery open beside the composer, or over it on
 // phones, which keeps the draft that going to the task's page would lose
 provideFlyoutHost({ sheets: true, docked: () => !device.isMobile.value })
+// Arriving puts the cursor in the prompt, unless a task or delivery is open beside it
+const flyout = useTaskFlyout()
+const composer = ref<{ focus: (options?: FocusOptions) => void } | null>(null)
+usePlanArrivalFocus(composer, { id: () => 'new', overlay: () => Boolean(flyout.ref.value || flyout.delivery.value) })
 
 const projectItems = computed(() => [{ label: 'Global', value: 'global', project: null }, ...shell.projects.map(p => ({ label: p.name, value: p.id, project: p }))])
 const sessions = useQuery(planSessionsQuery()).data
@@ -53,6 +58,7 @@ const placeholder = computed(() => {
         <PlanRunnerOffline hint="Start the runner, then try again." />
 
         <PromptComposer
+          ref="composer"
           v-model="text"
           :initial-images="restoredImages"
           :placeholder="placeholder"
