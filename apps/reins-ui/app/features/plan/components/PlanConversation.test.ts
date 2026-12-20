@@ -2,7 +2,9 @@
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { reinsKeys } from '#layers/reins/app/queries/keys'
 import { applyEvent } from '#layers/factory/app/queries/dependencies'
-import { applyReinsEvent } from '#layers/reins/app/queries/events'
+import { connectQueries } from '#layers/factory/app/queries/live'
+import { forwardLive } from '#layers/factory/app/queries/stream'
+import { applyReinsEvent, connectReins } from '#layers/reins/app/queries/events'
 import { testQueryClient } from '#layers/ui/app/lib/mount-with-query'
 import type { Plan, PlanMessage, PlanSession, PlanSessionDetail, ServerEvent } from '@corral/contracts'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
@@ -301,6 +303,38 @@ describe('Plan conversation', () => {
     expect(wrapper.text()).toContain('The scope is small.')
     expect(wrapper.text().match(/Checkout main/g)).toHaveLength(1)
     expect(wrapper.text()).toContain('Started session')
+  })
+
+  it('keeps setup when a zero-tool turn finishes before its last frame', async () => {
+    const runId = 'fast-run'
+    vi.mocked(reinsApi.session).mockResolvedValue({ ...detail(), activeRunId: runId })
+    vi.mocked(reinsApi.transcript).mockResolvedValue([{ type: 'system', text: 'Checkout main' }])
+    const wrapper = await open()
+    expect(wrapper.text()).toContain('Checkout main')
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => frames.push(run))
+    vi.stubGlobal('cancelAnimationFrame', () => {})
+    const stopQueries = connectQueries(client)
+    const stopReins = connectReins(client)
+    try {
+      forwardLive({ type: 'run.events', runId, offset: 1, events: [
+        { type: 'system', text: 'Started session' },
+        { type: 'message', text: 'Ready' }
+      ] })
+      await vue.nextTick()
+      expect(wrapper.text()).not.toContain('Started session')
+      forwardLive({ type: 'plan.message', message: { ...message('s-1', 'reply', 'pm', 'Ready'), runId } })
+      forwardLive({ type: 'plan.session', session: { ...planSessions[0]!, activeRunId: null, unread: false } })
+      for (const frame of frames) frame(0)
+      await vue.nextTick()
+      expect(wrapper.text()).toContain('Ready')
+      expect(wrapper.text().match(/Checkout main/g)).toHaveLength(1)
+      expect(wrapper.text().match(/Started session/g)).toHaveLength(1)
+      expect(reinsApi.session).toHaveBeenCalledTimes(1)
+    } finally {
+      stopReins()
+      stopQueries()
+    }
   })
 
   it('shows setup once on reopening a zero-step turn without fetching its transcript', async () => {

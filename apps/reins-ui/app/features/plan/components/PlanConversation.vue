@@ -22,6 +22,13 @@ const id = () => props.sessionId
 // is a tap away; desktop stays on the session
 const { pending, starting, detail, session, accepted, waitingForStart, error, latest, previous, activeRunId, liveTurn, pm, text, taskRef, busy, approving, cantApprove, cantSend, savingModel, setModel, send, quick, approve }
   = usePlanThread(id, { moveOn: () => device.isMobile.value ? () => router.push(planPath()) : null })
+// Streaming work shouldn't re-render the saved messages. They only need
+// setup once this turn posts a message, and only when those lines change.
+const postedSetup = computed<string[] | undefined>((previous) => {
+  const { posted, setup } = liveTurn.value
+  if (!posted) return undefined
+  return previous?.length === setup.length && previous.every((line, i) => line === setup[i]) ? previous : setup
+})
 const restored = useRestoredStart()
 const pmName = computed(() => pm.value?.name ?? 'PM')
 const project = computed(() => shell.projects.find(p => p.id === session.value?.projectId) ?? null)
@@ -146,7 +153,7 @@ const { log, content, onLogScroll } = usePlanThreadScroll(() => {
                 :session="session"
                 :pm-name="pmName"
                 :active-run-id="activeRunId"
-                :live-setup="liveTurn.setup"
+                :live-setup="postedSetup"
                 :latest="latest"
                 :cant-send="cantSend"
                 :refining="starting?.taskRef"

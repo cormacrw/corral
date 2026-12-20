@@ -9,7 +9,7 @@ import { isPendingId } from '#layers/factory/app/queries/keys'
 // needs worked out once, so typing in the composer re-renders none of this.
 const props = defineProps<{
   session: Pick<PlanSessionDetail, 'messages' | 'plans' | 'turnSteps' | 'turnSetup'>
-  liveSetup: string[]
+  liveSetup?: string[]
   pmName: string
   activeRunId: string | null
   latest: Plan | null
