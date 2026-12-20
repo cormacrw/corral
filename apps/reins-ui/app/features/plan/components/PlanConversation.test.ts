@@ -87,6 +87,11 @@ const flyout = {
 }
 const toast = { add: vi.fn() }
 const push = vi.fn()
+const replace = vi.fn()
+const threads = vue.ref<string[]>([])
+function remove(id: string) {
+  threads.value = threads.value.filter(tab => tab !== id)
+}
 const mounted: { unmount: () => void }[] = []
 
 // Stand-ins for what needs the Nuxt app: a composer with a textarea and a Send
@@ -186,12 +191,15 @@ beforeEach(() => {
   listener = (event) => {
     applyEvent(client, event)
     applyReinsEvent(client, event)
+    // The app's sessions list is the same query the event updates
+    if (event.type === 'plan.session') state.value.planSessions = state.value.planSessions.map(s => s.id === event.session.id ? event.session : s)
   }
   for (const name of ['ref', 'computed', 'watch', 'nextTick', 'onMounted', 'onBeforeUnmount'] as const) vi.stubGlobal(name, vue[name])
-  vi.stubGlobal('useRouter', () => ({ push }))
+  vi.stubGlobal('useRouter', () => ({ push, replace }))
   vi.stubGlobal('useSeoMeta', vi.fn())
   pendingEntries.value = {}
-  vi.stubGlobal('usePlanThreads', () => ({ add: vi.fn() }))
+  threads.value = ['s-1', 's-2']
+  vi.stubGlobal('usePlanThreads', () => ({ threads, add: vi.fn(), remove }))
   vi.stubGlobal('useTaskFlyout', () => flyout)
   vi.stubGlobal('useToast', () => toast)
   vi.stubGlobal('useProjectLists', () => ({ tasks: vue.ref([]) }))
@@ -406,6 +414,83 @@ describe('Plan conversation', () => {
     expect(draft(wrapper)).toBe('New draft')
   })
 
+  // The sessions list as the nav reads it: s-1 waits for approval, the rest
+  // are quiet unless named
+  function list(waiting: string[]) {
+    state.value.planSessions = [...planSessions, session('s-3', 'Third'), { ...session('closed', 'Closed'), closed: true }]
+      .map(s => ({ ...s, unread: waiting.includes(s.id), status: s.id === 's-1' ? 'needs_approval' as const : s.status }))
+  }
+
+  it.each([
+    { tabs: ['s-3', 's-1', 'closed', 's-2'], waiting: [], to: 'ready', eventFirst: true, path: '/chat/s-2' },
+    { tabs: ['s-2', 's-3', 's-1'], waiting: [], to: 'backlog', eventFirst: true, path: '/chat/s-3' },
+    { tabs: ['s-1', 'closed'], waiting: [], to: 'ready', eventFirst: true, path: '/chat' },
+    // A waiting thread has a place in the nav without a saved tab
+    { tabs: ['s-2', 's-1'], waiting: ['s-3'], to: 'ready', eventFirst: true, path: '/chat/s-3' },
+    { tabs: ['s-1'], waiting: ['s-3'], to: 'backlog', eventFirst: true, path: '/chat/s-3' },
+    // The response can arrive before the session event closes the thread
+    { tabs: ['s-1', 's-2', 's-3'], waiting: [], to: 'ready', eventFirst: false, path: '/chat/s-2' },
+    { tabs: ['s-1'], waiting: ['s-3'], to: 'ready', eventFirst: false, path: '/chat/s-3' }
+  ])('after approval to $to with tabs $tabs and waiting $waiting replaces the route with $path (event first: $eventFirst)', async ({ tabs, waiting, to, eventFirst, path }) => {
+    list(waiting)
+    threads.value = tabs
+    columnWidth.value = 1000
+    const wrapper = await open()
+    vi.mocked(reinsApi.approve).mockImplementation(async () => {
+      if (eventFirst) {
+        remove('s-1')
+        listener({ type: 'plan.session', session: { ...planSessions[0]!, closed: true } })
+        await vue.nextTick()
+      }
+      return { ...plan, status: 'approved' }
+    })
+    await wrapper.get(`[data-approve="${to}"]`).trigger('click')
+    await flushPromises()
+    expect(replace).toHaveBeenCalledExactlyOnceWith(path)
+    expect(toast.add).toHaveBeenCalledWith(expect.objectContaining({ color: 'success' }))
+  })
+
+  it.each([
+    { tabs: ['s-3', 's-1', 's-2'], waiting: [], path: '/chat/s-2' },
+    { tabs: ['s-2', 's-1'], waiting: ['s-3'], path: '/chat/s-3' },
+    { tabs: ['s-1'], waiting: ['s-3'], path: '/chat/s-3' }
+  ])('waits for the PM to finish after it closes the active thread, then goes to $path', async ({ tabs, waiting, path }) => {
+    list(waiting)
+    threads.value = tabs
+    await open()
+    const closed = { ...planSessions[0]!, closed: true }
+    remove('s-1')
+    listener({ type: 'plan.session', session: { ...closed, activeRunId: 'turn' } })
+    await flushPromises()
+    expect(replace).not.toHaveBeenCalled()
+    listener({ type: 'plan.session', session: closed })
+    await flushPromises()
+    expect(replace).toHaveBeenCalledExactlyOnceWith(path)
+  })
+
+  it('moves on when one refresh delivers both approval and the end of the turn', async () => {
+    await open()
+    client.setQueryData(reinsKeys.session('s-1'), { ...detail(), closed: true, plans: [{ ...plan, status: 'approved' }] })
+    await flushPromises()
+    expect(replace).toHaveBeenCalledExactlyOnceWith('/chat/s-2')
+  })
+
+  it('does not mistake a manual close with an old approved plan for a PM approval', async () => {
+    vi.mocked(reinsApi.session).mockResolvedValue({ ...detail(), plans: [{ ...plan, status: 'approved' }] })
+    await open()
+    listener({ type: 'plan.session', session: { ...planSessions[0]!, closed: true } })
+    await flushPromises()
+    expect(replace).not.toHaveBeenCalled()
+  })
+
+  it('leaves an approved thread opened from a link readable', async () => {
+    vi.mocked(reinsApi.session).mockResolvedValue({ ...detail(), closed: true, plans: [{ ...plan, status: 'approved' }] })
+    await open()
+    listener({ type: 'plan.session', session: { ...planSessions[0]!, closed: true, unread: false } })
+    await flushPromises()
+    expect(replace).not.toHaveBeenCalled()
+  })
+
   it('approves from the plan sheet on phones', async () => {
     const wrapper = await open('s-1', true)
     expect(flyout.openPlan).not.toHaveBeenCalled()
@@ -414,6 +499,7 @@ describe('Plan conversation', () => {
     vi.mocked(reinsApi.approve).mockResolvedValue({ ...plan, status: 'approved' as const })
     await wrapper.get('[data-testid="plan-sheet"] [data-approve="backlog"]').trigger('click')
     await flushPromises()
+    expect(replace).toHaveBeenCalledWith('/chat')
     expect(reinsApi.approve).toHaveBeenCalledWith(plan.id, 'backlog')
   })
 
@@ -422,6 +508,7 @@ describe('Plan conversation', () => {
     vi.mocked(reinsApi.approve).mockRejectedValue(new Error('Approval failed'))
     await wrapper.get('[data-testid="plan-sheet"] [data-approve="ready"]').trigger('click')
     await flushPromises()
+    expect(replace).not.toHaveBeenCalled()
     expect(push).not.toHaveBeenCalled()
     expect(toast.add).toHaveBeenCalledWith(expect.objectContaining({ description: 'Approval failed', color: 'error' }))
     expect(wrapper.get('[data-testid="plan-sheet"] [data-approve="ready"]').attributes('disabled')).toBeUndefined()

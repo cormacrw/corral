@@ -16,6 +16,7 @@ const plan = (tasks = [item('a'), item('b'), item('c', 'removed')]): Plan =>
   ({ id: 'p1', sessionId: 's1', projectId: 'pr', parentId: null, version: 1, title: 'Plan', summary: '', status: 'proposed', approvedAt: null, deliveries: [], tasks, createdAt: '' })
 
 const calls: string[] = []
+const remove = vi.fn()
 const toast = { add: vi.fn() }
 const flyout = { close: vi.fn(async () => void calls.push('close')) }
 beforeEach(() => {
@@ -24,13 +25,13 @@ beforeEach(() => {
   for (const [name, value] of Object.entries({ ref, computed, watch })) vi.stubGlobal(name, value)
   vi.stubGlobal('useToast', () => toast)
   vi.stubGlobal('useTaskFlyout', () => flyout)
-  vi.stubGlobal('usePlanThreads', () => ({ add: vi.fn() }))
+  vi.stubGlobal('usePlanThreads', () => ({ add: vi.fn(), remove }))
   vi.stubGlobal('useShell', () => ({ loaded: true, runner: { online: true }, agents: [] }))
   vi.mocked(reinsApi.approve).mockImplementation(async (_id, to) => ({ ...plan(), status: 'approved' as const, tasks: plan().tasks.map(t => ({ ...t, status: to })) }))
 })
 afterEach(() => vi.unstubAllGlobals())
 
-// A screen that moves on once approved, like a phone, or stays, like desktop Plan
+// A caller may opt into navigation after approval.
 function thread(movesOn: boolean) {
   let state!: ReturnType<typeof usePlanThread>
   const push = vi.fn(async (path: string) => void calls.push(`push ${path}`))
@@ -46,6 +47,7 @@ describe('approving a plan', () => {
     const { state } = thread(true)
     expect(await state.approve(plan(), to)).toBe(true)
     expect(reinsApi.approve).toHaveBeenCalledWith('p1', to)
+    expect(remove).toHaveBeenCalledWith('s1')
     expect(calls).toEqual(['close', 'push /chat'])
     // Counts the tasks it made, not the removed one
     expect(toast.add).toHaveBeenCalledWith(expect.objectContaining({ color: 'success', description: expect.stringContaining('2') }))
@@ -56,6 +58,7 @@ describe('approving a plan', () => {
     const { state, push } = thread(true)
     expect(await state.approve(plan(), 'ready')).toBe(false)
     await flushPromises()
+    expect(remove).not.toHaveBeenCalled()
     expect(flyout.close).not.toHaveBeenCalled()
     expect(push).not.toHaveBeenCalled()
     expect(toast.add).toHaveBeenCalledWith(expect.objectContaining({ description: 'Plan is superseded', color: 'error' }))

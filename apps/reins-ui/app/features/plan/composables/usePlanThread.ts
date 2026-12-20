@@ -135,7 +135,9 @@ export function usePlanThread(id: () => string, options: PlanThreadOptions = {})
     } finally {
       if (id() === approvingIn) approving.value = null
     }
-    const moveOn = options.moveOn?.()
+    // Where to go is settled while the thread still has its place in the nav
+    const moveOn = id() === approvingIn ? options.moveOn?.() : null
+    threads.remove(approvingIn)
     if (moveOn) {
       toast.add({ title: 'Plan approved', description: approvedPlanSummary(approved.tasks), color: 'success' })
       await flyout.close()

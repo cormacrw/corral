@@ -17,3 +17,9 @@ export function planAttention(session: Pick<PlanSession, 'status' | 'unread' | '
 export function waitingThreads(sessions: PlanSession[]) {
   return sessions.filter(s => planAttention(s) !== null)
 }
+
+// The left nav's order: the saved tabs, then waiting threads without one
+export function planNavOrder(tabs: string[], sessions: PlanSession[]): string[] {
+  const saved = new Set(tabs)
+  return [...tabs, ...waitingThreads(sessions).filter(s => !saved.has(s.id)).map(s => s.id)]
+}
