@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { projectColor } from '#layers/factory/app/utils/labels'
-import { planPath } from '#layers/factory/app/utils/routes'
+import { planPath, planThreadPath } from '#layers/factory/app/utils/routes'
 import { computed, ref, watch } from 'vue'
 import { useElementSize } from '@vueuse/core'
 import { provideFlyoutHost } from '#layers/factory/app/composables/useTaskFlyout'
 import { STOP_ASKING } from '#layers/reins/app/features/plan/utils/plan-questions'
 import { usePlanArrivalFocus } from '#layers/reins/app/features/plan/composables/usePlanArrivalFocus'
+import { useReinsShell } from '#layers/reins/app/queries/shell'
 import { usePlanThread } from '#layers/reins/app/features/plan/composables/usePlanThread'
 import { useRestoredStart } from '#layers/reins/app/features/plan/composables/usePlanStart'
 import { usePlanThreadScroll } from '#layers/reins/app/features/plan/composables/usePlanThreadScroll'
@@ -19,10 +20,45 @@ const device = useDevice()
 provideFlyoutHost({ sheets: true, docked: () => !device.isMobile.value })
 const id = () => props.sessionId
 
-// A phone goes to a new thread once a plan is approved, so the next request
-// is a tap away; desktop stays on the session
+// The session event can remove the tab before either the approval response
+// or the PM's final reply arrives. Keep its position in the last open order.
+const { threads, remove } = usePlanThreads()
+const reins = useReinsShell()
+let order: string[] = []
+watch([id, threads], ([current, tabs], [previous]) => {
+  if (current !== previous || tabs.includes(current)) order = tabs
+}, { immediate: true })
+
+// Phones start fresh. Desktop prefers the next open tab, then the previous.
+function moveOn() {
+  const open = new Set(reins.sessions.filter(s => !s.closed).map(s => s.id))
+  const neighbors = order.filter(tab => tab === id() || (threads.value.includes(tab) && open.has(tab)))
+  const index = neighbors.indexOf(id())
+  const next = neighbors[index + 1] ?? neighbors[index - 1]
+  return router.replace(!device.isMobile.value && next ? planThreadPath(next) : planPath())
+}
+
 const { pending, starting, detail, session, accepted, waitingForStart, error, latest, previous, activeRunId, liveTurn, pm, text, taskRef, busy, approving, cantApprove, cantSend, savingModel, setModel, send, quick, approve }
-  = usePlanThread(id, { moveOn: () => device.isMobile.value ? () => router.push(planPath()) : null })
+  = usePlanThread(id, { moveOn: () => moveOn })
+
+// Only follow a closure observed here. Opening an already approved plan
+// should leave it readable. Button approvals handle their own navigation.
+let closedDuringTurn = false
+watch([session, activeRunId, latest], ([current, run, plan], [previous, previousRun, previousPlan]) => {
+  if (!current?.closed || current.id !== previous?.id || approving.value) {
+    closedDuringTurn = false
+    return
+  }
+  // A refresh can deliver approval and the end of the turn together.
+  // An older approved plan can also be present on an ordinary manual close.
+  const justApproved = previousPlan?.status === 'proposed' && plan?.status === 'approved'
+  if (!previous.closed && (run || previousRun || justApproved)) closedDuringTurn = true
+  if (closedDuringTurn && !run) {
+    closedDuringTurn = false
+    remove(current.id)
+    void moveOn()
+  }
+})
 // Streaming work shouldn't re-render the saved messages. They only need
 // setup once this turn posts a message, and only when those lines change.
 const postedSetup = computed<string[] | undefined>((previous) => {

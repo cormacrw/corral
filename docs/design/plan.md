@@ -14,13 +14,14 @@ The main place to work with Juno, the PM. Planning, refining Backlog and unclaim
 
 Open sessions appear as indented sub-items under **Plan** in the left sidebar, in opening order. Both Plan pages use this navigation without a tab strip.
 
-- **Opening:** starting a session or opening one from Open threads or Drafts adds it at the end, including a closed session. Sending a message adds the session back too. Clicking a thread switches conversations without a full reload; the current session is highlighted.
+- **Opening:** starting a session or opening an open session from a link adds it at the end. A closed session stays readable by link. Sending a message reopens it and adds it back. Clicking a thread switches conversations without a full reload; the current session is highlighted.
 - Each entry shows the title and project. For quiet threads, **×** removes the navigation entry and leaves the conversation available under Open threads. **Close thread** in the conversation header closes the session.
 - **Needs attention.** Waiting threads appear even without a saved tab. Each has a bold title and one label in priority order of **Needs approval**, **Question**, **Failed turn** or **Unread reply**. A spinner shows when Juno is working.
 - The **Chat badge** counts each unclosed conversation with a label once across all projects and Global.
 - **Read state:** a turn finishing in the session being viewed is marked read immediately. That session never displays an unread reply indicator; questions and approvals still need attention.
 - **Live:** `plan.session` events update statuses and the badge without polling. A session becoming `closed`, after its plan is added to the board or Backlog or after **Close thread**, leaves the nav immediately, and an explicit **Close thread** on the current session goes to `/chat`.
-- **Persistence:** open threads and their order use localStorage (`corral.plan.tabs`, retained for compatibility). Sessions that no longer exist, and closed sessions not being reopened, are dropped on load.
+- **Approval:** desktop Chat confirms button approval and replaces the current page with the next open thread in sidebar order, then the previous one if there is no next thread, then a new conversation if none remain. When Juno approves in chat, navigation waits for the turn to finish.
+- **Persistence:** open threads and their order use localStorage (`corral.plan.tabs`, retained for compatibility). Closed and missing sessions are dropped on load.
 
 ### New session (default when you open Plan)
 

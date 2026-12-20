@@ -42,3 +42,15 @@ Where the project reviews by default, an explicit `humanReview: false` on a new
 top-level task is refused, pointing the PM at `update_task` after approval,
 which takes a confirm card (D11). The Draft is created with the resolved flag,
 so the plan panel and the approved task agree.
+
+## Chat after approval
+
+Chat replaces the approved conversation's route with the next open tab in
+sidebar order, falling back to the previous tab and then a new conversation.
+Phones always go to a new conversation. Inbox keeps its own next-item action.
+The session event can remove a tab before the approval request returns, so
+`PlanConversation.vue` remembers the order while the tab is present. For an
+approval in chat it waits for the PM turn to finish before navigating.
+
+A closed conversation remains readable by link. Loading it does not add it
+to `corral.plan.tabs`. Sending another message reopens it and restores the tab.
