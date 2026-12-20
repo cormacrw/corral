@@ -66,8 +66,8 @@ const AppInput = defineComponent({
 const AppTabs = defineComponent({
   props: ['modelValue', 'items'],
   emits: ['update:modelValue'],
-  setup: (props, { emit }) => () => h('div', (props.items as { label: string, value: string }[]).map(item =>
-    h('button', { role: 'tab', onClick: () => emit('update:modelValue', item.value) }, item.label)))
+  setup: (props, { emit, slots }) => () => h('div', (props.items as { label: string, value: string }[]).map(item =>
+    h('button', { role: 'tab', onClick: () => emit('update:modelValue', item.value) }, [item.label, slots.trailing?.({ item })])))
 })
 const AppModal = defineComponent({
   props: ['open'],
@@ -173,6 +173,21 @@ describe('task runs', () => {
     await flushPromises()
     return { wrapper, client }
   }
+
+  it('marks the Run tab only while a run is active, without loading its transcript', async () => {
+    const client = testQueryClient()
+    const wrapper = await mounted(client)
+    const indicator = () => button(wrapper, 'Run').find('[role="img"]')
+    expect(indicator().exists()).toBe(false)
+    const key = keys.runs.list({ taskId: taskA.id })
+    client.setQueryData(key, [{ ...older, state: 'running' }, latest])
+    await flushPromises()
+    expect(indicator().exists()).toBe(true)
+    client.setQueryData(key, [latest, older])
+    await flushPromises()
+    expect(indicator().exists()).toBe(false)
+    expect(api.runs.transcript).not.toHaveBeenCalled()
+  })
 
   it('opens the active run ahead of a newer finished run and appends live lines', async () => {
     const { wrapper, client } = await openRun([latest, { ...older, state: 'running', endedAt: null, outcome: null }])
