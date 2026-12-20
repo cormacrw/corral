@@ -31,6 +31,7 @@ export async function seedDemo(t: Seeder): Promise<void> {
   await wishlistParent(t, shop)
   await notesDesign(t, notes)
   await storefrontFixes(t, shop)
+  await wishlistFix(t, shop)
   await offlineSpike(t, notes)
   await storefrontStuck(t, shop)
   await releaseNotes(t, shop)
@@ -317,6 +318,31 @@ async function wishlistParent(t: Seeder, shop: Project): Promise<void> {
   await t.advance('1d')
 }
 
+async function wishlistFix(t: Seeder, shop: Project): Promise<void> {
+  const [parent] = await t.db.select().from(schema.deliveries).where(and(eq(schema.deliveries.projectId, shop.id), isNotNull(schema.deliveries.reviewMode)))
+  const parentId = parent!.id
+  await t.request('POST', `/api/deliveries/${parentId}/review`, { action: 'request_changes', headSha: parent!.prHeadSha, text: 'Show stock status beside each saved product.' })
+  await t.advance('10m')
+  const [fix] = await t.db.select().from(schema.tasks).where(and(eq(schema.tasks.parentId, parentId), eq(schema.tasks.kind, 'fix')))
+  await ship(t, shop, await t.get(shop, fix as unknown as Task), {
+    head: 'stock',
+    outcome: 'commit_submitted',
+    summary: 'Added stock status to wishlist rows.',
+    note: 'Showed availability beside each product',
+    evidence: async (t, job, task) => {
+      await t.evidenceFile(job, task.acceptanceCriteria[0]!.id, { kind: 'screenshot', fileName: 'wishlist-stock.png', contentType: 'image/png', data: asset('wishlist-page.png'), note: 'Availability beside each saved item' })
+    },
+    review: 'Stock status is visible on each row.'
+  })
+  await t.mergePass()
+  await t.advance('10m')
+  const job = await t.job(job => job.parentId === parentId && job.role === 'reviewer')
+  await t.started(job)
+  await t.advance('8m')
+  await t.call(job, 'report_outcome', { outcome: 'approved', summary: 'The wishlist now shows availability alongside prices.', headSha: job.headSha })
+  await t.ended(job, job.headSha ?? null)
+}
+
 async function storefrontFixes(t: Seeder, shop: Project): Promise<void> {
   // Two review rounds: the first misses a criterion
   const currency = await t.task(shop, {
@@ -385,7 +411,9 @@ async function storefrontFixes(t: Seeder, shop: Project): Promise<void> {
     }
   })
   await t.advance('6m')
-  await review(t, promo, 'changes_requested', 'The spinner is fixed, but the message doesn\'t say when the code expired, which the first criterion asks for.', [{ met: false, note: 'Generic "invalid code" message, no date' }, { met: true, note: 'Covered by the Playwright test' }])
+  await review(t, promo, 'approved', 'Checkout recovers from an expired code.', ['The spinner stops', 'Covered by the Playwright test'])
+  await t.advance('10m')
+  await t.inboxAction(promo, { action: 'request_changes', text: 'Show when the code expired instead of a generic invalid code message.' })
   await t.advance('20m')
   await develop(t, shop, promo, {
     head: 'v2',
