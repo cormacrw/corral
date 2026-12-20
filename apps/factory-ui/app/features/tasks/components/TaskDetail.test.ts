@@ -3,7 +3,7 @@ import { VueQueryPlugin } from '@tanstack/vue-query'
 import { enableAutoUnmount, flushPromises, mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as vue from 'vue'
-import type { Comment, Task } from '@corral/contracts'
+import type { Comment, Run, Task } from '@corral/contracts'
 import { api } from '#layers/factory/app/queries/api'
 import { applyEvent } from '#layers/factory/app/queries/dependencies'
 import { keys } from '#layers/factory/app/queries/keys'
@@ -13,6 +13,8 @@ import TaskActivityFeed from '#layers/factory/app/features/activity/components/T
 import DetailLoading from '#layers/factory/app/components/shared/DetailLoading.vue'
 import DraftComposer from '#layers/factory/app/components/shared/DraftComposer.vue'
 import TaskSectionToggle from '#layers/factory/app/features/tasks/components/TaskSectionToggle.vue'
+import TaskRunTab from '#layers/factory/app/features/runs/components/TaskRunTab.vue'
+import RunTranscript from '#layers/factory/app/features/runs/components/RunTranscript.vue'
 import TaskCriteria from '#layers/factory/app/features/tasks/components/TaskCriteria.vue'
 import TaskDeleteSection from '#layers/factory/app/features/tasks/components/TaskDeleteSection.vue'
 import TaskDependencies from '#layers/factory/app/features/tasks/components/TaskDependencies.vue'
@@ -24,7 +26,7 @@ vi.mock('#layers/factory/app/queries/api', () => ({
   ApiError: class extends Error {},
   api: {
     tasks: { byRef: vi.fn(), comments: vi.fn(), history: vi.fn(), evidence: vi.fn(), reviews: vi.fn(), patch: vi.fn(), remove: vi.fn(), comment: vi.fn(), transition: vi.fn(), resume: vi.fn() },
-    runs: { list: vi.fn() }
+    runs: { list: vi.fn(), transcript: vi.fn() }
   }
 }))
 
@@ -85,7 +87,7 @@ const UiSkeleton = defineComponent({ name: 'UiSkeleton', setup: () => () => h('d
 
 // The detail's own parts render; everything they're built from stays an inert tag
 const components = {
-  TaskActivity, TaskActivityFeed, TaskSectionToggle, TaskCriteria, TaskDeleteSection, TaskDependencies, TaskRichTextField, TaskStatusNotices, DetailLoading, DraftComposer,
+  TaskActivity, TaskActivityFeed, TaskRunTab, RunTranscript, TaskSectionToggle, TaskCriteria, TaskDeleteSection, TaskDependencies, TaskRichTextField, TaskStatusNotices, DetailLoading, DraftComposer,
   AppButton, AppInput, AppTabs, AppModal, PromptComposer, MarkdownText, AsyncTaskDescription, UiSkeleton
 }
 const stubs = { TimeAgo: true, CriterionMetIcon: true, AuditActivity: true, teleport: true }
@@ -93,7 +95,7 @@ const stubs = { TimeAgo: true, CriterionMetIcon: true, AuditActivity: true, tele
 enableAutoUnmount(afterEach)
 beforeEach(() => {
   sessionStorage.clear()
-  for (const name of ['ref', 'computed', 'watch', 'onMounted', 'onBeforeUnmount', 'useTemplateRef', 'toRaw'] as const) vi.stubGlobal(name, vue[name])
+  for (const name of ['ref', 'computed', 'watch', 'onMounted', 'onBeforeUnmount', 'useTemplateRef', 'toRaw', 'nextTick'] as const) vi.stubGlobal(name, vue[name])
   vi.stubGlobal('useRoute', () => ({ query: {} }))
   vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
   vi.stubGlobal('useTaskFlyout', () => ({ close: vi.fn(), open: vi.fn() }))
@@ -156,6 +158,42 @@ it('keeps the count visible when folding criteria and resets on another task', a
   await toggle().trigger('click')
   await switchTo(wrapper, 'COR-2')
   expect(toggle().attributes('aria-expanded')).toBe('false')
+})
+
+describe('task runs', () => {
+  const latest = { id: 'new', number: 9, state: 'completed', agentName: 'Alex', role: 'developer' } as Run
+  const older = { ...latest, id: 'old', number: 8, agentName: 'Sam' }
+  async function openRun(runs: Run[]) {
+    const client = testQueryClient()
+    vi.mocked(api.runs.list).mockResolvedValue(runs)
+    vi.mocked(api.runs.transcript).mockResolvedValue([{ type: 'message', text: 'Initial line' }])
+    const wrapper = await mounted(client)
+    expect(api.runs.transcript).not.toHaveBeenCalled()
+    await button(wrapper, 'Run').trigger('click')
+    await flushPromises()
+    return { wrapper, client }
+  }
+
+  it('opens the active run ahead of a newer finished run and appends live lines', async () => {
+    const { wrapper, client } = await openRun([latest, { ...older, state: 'running', endedAt: null, outcome: null }])
+    expect(api.runs.transcript).toHaveBeenCalledWith(older.id)
+    expect(wrapper.text()).toContain('Initial line')
+    applyEvent(client, { type: 'run.events', runId: older.id, offset: 1, events: [{ type: 'message', text: 'Next line' }] })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Next line')
+    expect(api.runs.transcript).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens the latest finished run when none is active', async () => {
+    await openRun([latest, older])
+    expect(api.runs.transcript).toHaveBeenCalledWith(latest.id)
+  })
+
+  it('shows an empty state without requesting a transcript', async () => {
+    const { wrapper } = await openRun([])
+    expect(wrapper.getComponent(TaskRunTab).find('[role="status"]').exists()).toBe(true)
+    expect(api.runs.transcript).not.toHaveBeenCalled()
+  })
 })
 
 it('opens the next task on the default tab', async () => {

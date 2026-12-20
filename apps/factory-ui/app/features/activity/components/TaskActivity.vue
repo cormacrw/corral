@@ -6,8 +6,9 @@ import type { AuditEntry, Comment, Evidence, Review, Run, Task } from '@corral/c
 import type { AgentRole } from '@corral/core'
 import { actorLabel, actorName } from '#layers/factory/app/features/activity/utils/auditText'
 
-// The Activity, Evidence and History tabs of a task (design/task.md)
+// The Activity, Run, Evidence and History tabs of a task (design/task.md)
 const props = defineProps<{
+  visible: boolean
   task: Task
   taskRef: string
   slug: string
@@ -23,8 +24,13 @@ const props = defineProps<{
 
 const shell = useShell()
 // PR bodies link to ?evidence=1
-const tab = ref<'activity' | 'evidence' | 'history'>(useRoute().query.evidence ? 'evidence' : 'activity')
-const tabs = computed(() => [{ label: 'Activity', value: 'activity' }, { label: `Evidence (${props.evidence.length})`, value: 'evidence' }, { label: 'History', value: 'history' }])
+const tab = ref<'activity' | 'run' | 'evidence' | 'history'>(useRoute().query.evidence ? 'evidence' : 'activity')
+const tabs = computed(() => [
+  { label: 'Activity', value: 'activity' },
+  { label: 'Run', value: 'run' },
+  { label: `Evidence (${props.evidence.length})`, value: 'evidence' },
+  { label: 'History', value: 'history' }
+])
 
 const runAgents = computed(() => new Map(props.runs.map(r => [r.id, r.agentName])))
 const pmName = computed(() => shell.agents.find(a => a.role === 'pm')?.name ?? ROLE_LABELS.pm)
@@ -64,6 +70,11 @@ const authorLabel = (actor: Comment['author']) => actorLabel(actor, agentName)
         @submit="send"
       />
     </div>
+    <TaskRunTab
+      v-else-if="tab === 'run'"
+      :runs="runs"
+      :visible="visible"
+    />
     <div
       v-else-if="tab === 'evidence'"
       class="mt-3"

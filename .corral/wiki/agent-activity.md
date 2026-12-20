@@ -5,3 +5,11 @@
 It has to fit in one tool response, so active runs are capped per agent (`activeRunCount` keeps the true total), recent runs are capped lower without `agent`, and summaries and errors are cut. Keep it small when adding fields.
 
 The PM's own turn is always one of its active runs; the prompt tells it not to report that as work.
+
+## Run tab on tasks
+
+The flyout, full page and mobile task share `TaskActivity`. Its read-only Run
+tab follows the active run or the newest one until you pick another. Only
+the visible tab requests a transcript. It uses the agent page's
+`runTranscriptQuery`, so Factory's `run.events` append to the same cache.
+Send comments from Activity and stop a run from the linked agent page.
