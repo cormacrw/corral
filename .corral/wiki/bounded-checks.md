@@ -21,7 +21,7 @@ limit.
 |---|---|---|
 | `static` | Lint, typecheck and build from the Turbo cache ([turbo-cache.md](turbo-cache.md)), and the two migration checks | No |
 | `test-factory (1/4)` to `(4/4)` | `vitest run --shard=<n>/4` in `apps/factory-svc` | Yes, one per shard |
-| `test-rest` | The exit-status probes, then every other package's tests through the root `pnpm run test --filter='!@corral/factory-svc'`, still one package at a time | Yes |
+| `test-rest` | The exit-status probes, then every other package's tests through the root `pnpm run test --filter='!@corral/factory-svc' --continue`, still one package at a time | Yes |
 | `ci` | Nothing but the others' results | No |
 
 - **`ci` is the required check.** It needs the other jobs, runs `if: always()`
@@ -31,7 +31,8 @@ limit.
   `needs`, or nothing gates on it.
 - **Shards.** Vitest shards by file path, not duration, and every file lands in
   exactly one shard, so a shard is as slow as its slowest file. The shards don't
-  stop each other (`fail-fast: false`): one CI fix sees every failure. To change
+  stop each other (`fail-fast: false`), and `test-rest` passes Turbo `--continue`
+  so a failing package doesn't stop the ones after it: one CI fix sees every failure. To change
   the count, change the matrix and both `/4`s.
 - **Each shard is its own machine**, so each builds `corral_template_<key>` in
   its own Postgres and its own PGlite snapshot ([postgres-tests.md](postgres-tests.md)).

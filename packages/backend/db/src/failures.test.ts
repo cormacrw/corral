@@ -81,7 +81,9 @@ afterEach(() => {
   else process.env.CORRAL_DATABASE_URL = realUrl
 })
 
-describe('openDatabase failures', () => {
+// The pglite case starts PGlite for the first time in this file: over 3s alone
+// on a CI runner, and past the 5s default while other files migrate
+describe('openDatabase failures', { timeout: 30_000 }, () => {
   it.for([
     { driver: 'postgres' as const, location: { driver: 'postgres' as const, url: realUrl }, close: () => vi.spyOn(pg.Pool.prototype, 'end') },
     { driver: 'pglite' as const, location: { driver: 'pglite' as const, dataDir: null }, close: async () => {
