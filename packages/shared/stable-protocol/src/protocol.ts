@@ -94,6 +94,7 @@ export type AppEnvelope = z.infer<typeof envelopeSchema>
 export const runnerToStableSchema = z.discriminatedUnion('type', [
   helloSchema,
   z.object({ type: z.literal('heartbeat'), sentAt: z.number().optional(), apps: z.record(z.string(), z.array(activeRunSchema)) }),
+  z.object({ type: z.literal('runner.capacity'), runtimes: z.array(z.string()) }),
   z.object({ type: z.literal('runner.draining'), updateRequested: z.boolean() }),
   z.object({ type: z.literal('runner.update-status'), draining: z.boolean(), updateRequested: z.boolean(), activeRunCount: z.number(), updateState: z.string().optional(), updateError: z.string().optional() }),
   envelopeSchema
@@ -103,7 +104,7 @@ export type RunnerToStable = z.infer<typeof runnerToStableSchema>
 export const stableToRunnerSchema = z.discriminatedUnion('type', [
   // credential: issued once, to a runner that joined with a join token; it
   // keeps it and presents it from then on
-  z.object({ type: z.literal('welcome'), runnerId: z.string(), commit: z.string(), draining: z.boolean(), updateRequested: z.boolean(), apps: z.record(z.string(), z.object({ toolContractReason: z.string().nullable() })).default({}), credential: z.string().optional() }),
+  z.object({ type: z.literal('welcome'), runnerId: z.string(), commit: z.string(), draining: z.boolean(), updateRequested: z.boolean(), apps: z.record(z.string(), z.object({ toolContractReason: z.string().nullable() })).default({}), credential: z.string().optional(), runtimeUpdates: z.boolean().optional() }),
   z.object({ type: z.literal('runner.drain'), updateRequested: z.boolean() }),
   envelopeSchema
 ])

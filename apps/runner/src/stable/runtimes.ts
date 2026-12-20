@@ -8,6 +8,9 @@ import type { StableRunnerConfig } from './config.ts'
 // This runner's agent runtimes, one adapter per CLI (D15, D18)
 export class Runtimes {
   readonly #byId: ReadonlyMap<string, AgentRuntime>
+  #available = new Set<RuntimeId>()
+  #missed = new Set<RuntimeId>()
+  #reuseUntil = 0
   #detection: Promise<DetectedCli[]> | null = null
 
   constructor(runtimes: AgentRuntime[]) {
@@ -30,27 +33,40 @@ export class Runtimes {
     return this.#byId.get(id)
   }
 
-  // Each hello and the server's check right after it would otherwise run the
-  // same commands. Calls share one detection, and a full result is reused
-  // for a while. One with a CLI signed out isn't: someone may be signing in.
+  // Share an in-flight check. A reconnect can reuse a recent full result,
+  // but Settings and the minute poll always ask for a fresh check.
   detect(): Promise<DetectedCli[]> {
     if (this.#detection) return this.#detection
-    const forget = () => {
-      if (this.#detection === detection) this.#detection = null
-    }
-    const detection = Promise.all([...this.#byId.values()].map(async runtime => ({ id: AGENT_RUNTIMES[runtime.id], ...await runtime.detect() })))
-    this.#detection = detection
-    void detection.then((clis) => {
-      if (clis.every(cli => cli.signedIn)) setTimeout(forget, CLI_DETECTION_TTL_MS).unref()
-      else forget()
-    }, forget)
-    return detection
+    this.#reuseUntil = 0
+    this.#detection = this.#check().finally(() => {
+      this.#detection = null
+    })
+    return this.#detection
   }
 
-  // The runtime ids whose CLI is installed and signed in, for the runner's hello
-  async signedIn(): Promise<RuntimeId[]> {
-    const clis = await this.detect()
-    return [...this.#byId.values()].filter((_, i) => clis[i]!.signedIn).map(runtime => runtime.id)
+  async #check(): Promise<DetectedCli[]> {
+    const adapters = [...this.#byId.values()]
+    const results = await Promise.all(adapters.map(runtime => runtime.detect()))
+    const clis = results.map((result, i) => {
+      const id = adapters[i]!.id
+      // Count once per actual check, even when Settings and a poll overlap.
+      if (result.signedIn) this.#available.add(id)
+      else if (result.signedIn === false || this.#missed.has(id)) this.#available.delete(id)
+      if (result.signedIn === null) this.#missed.add(id)
+      else this.#missed.delete(id)
+      return { id: AGENT_RUNTIMES[id], version: result.version, signedIn: result.signedIn === true }
+    })
+    this.#reuseUntil = clis.every(cli => cli.signedIn) ? Date.now() + CLI_DETECTION_TTL_MS : 0
+    return clis
+  }
+
+  get available(): RuntimeId[] {
+    return [...this.#available]
+  }
+
+  async signedIn(refresh = false): Promise<RuntimeId[]> {
+    if (refresh || Date.now() >= this.#reuseUntil) await this.detect()
+    return this.available
   }
 }
 

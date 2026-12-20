@@ -36,7 +36,7 @@ export function claudeCodeRuntime(config: ClaudeConfig): AgentRuntime {
       const version = await exec(config.bin, ['--version'], { timeoutMs: CLI_DETECT_TIMEOUT_MS })
       // Only the exit code is used: Corral never reads the login itself (D2)
       const auth = version.code === 0 ? await exec(config.bin, ['auth', 'status'], { timeoutMs: CLI_DETECT_TIMEOUT_MS }) : null
-      return { version: version.code === 0 ? version.stdout.trim() : null, signedIn: auth?.code === 0 }
+      return { version: version.code === 0 ? version.stdout.trim() : null, signedIn: version.code === null || auth?.code === null ? null : auth?.code === 0 }
     },
     ask: (prompt, { model, timeoutMs }) => askOnce(config.bin, [
       '-p', ...(model ? ['--model', model] : []), '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--output-format', 'text'

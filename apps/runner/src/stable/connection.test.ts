@@ -297,6 +297,57 @@ describe('runner update status on the wire', () => {
     }
   })
 
+  it('reports changed runtimes once and starts again from each hello', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      let runtimes = ['codex']
+      capacity = async () => ({ ...await signedIn(), runtimes })
+      const changes = () => received.filter(m => m.type === 'runner.capacity')
+      await start(false, socket => socket.send(JSON.stringify({ ...WELCOME, runtimeUpdates: true })))
+      await vi.waitFor(() => expect(connection.connected).toBe(true))
+      runtimes = ['codex', 'claude-code']
+      await vi.advanceTimersByTimeAsync(60_000)
+      await vi.waitFor(() => expect(changes()).toEqual([{ type: 'runner.capacity', runtimes }]))
+      runtimes = ['claude-code', 'codex']
+      await vi.advanceTimersByTimeAsync(60_000)
+      runtimes = ['codex']
+      server.clients.forEach(socket => socket.close())
+      await vi.waitFor(() => {
+        expect(received.filter(m => m.type === 'hello').map(m => m.runtimes)).toEqual([['codex'], ['codex']])
+        expect(connection.connected).toBe(true)
+      }, { timeout: 4000 })
+      expect(changes()).toHaveLength(1)
+      connection.reportRuntimes(['codex', 'claude-code'])
+      await vi.waitFor(() => expect(changes()).toHaveLength(2))
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps heartbeats flowing during detection and ignores a result from a previous socket', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      await start(false, socket => socket.send(JSON.stringify({ ...WELCOME, runtimeUpdates: true })))
+      await vi.waitFor(() => expect(connection.connected).toBe(true))
+      const pending = Promise.withResolvers<RunnerCapacity>()
+      capacity = () => pending.promise
+      await vi.advanceTimersByTimeAsync(60_000)
+      await vi.waitFor(() => expect(received.filter(m => m.type === 'heartbeat')).toHaveLength(2))
+      capacity = signedIn
+      server.clients.forEach(socket => socket.close())
+      await vi.waitFor(() => {
+        expect(received.filter(m => m.type === 'hello')).toHaveLength(2)
+        expect(connection.connected).toBe(true)
+      }, { timeout: 4000 })
+      pending.resolve({ ...await signedIn(), runtimes: [] })
+      await vi.advanceTimersByTimeAsync(RUNNER_HEARTBEAT_MS)
+      await vi.waitFor(() => expect(received.filter(m => m.type === 'heartbeat')).toHaveLength(3))
+      expect(received.some(m => m.type === 'runner.capacity')).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('terminates a socket whose server stopped answering, and reconnects', async () => {
     let closed: Promise<unknown> | undefined
     serverOptions = { autoPong: false }

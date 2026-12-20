@@ -48,6 +48,22 @@ describe('StableHub', () => {
     expect(s.sent).toEqual([expect.objectContaining({ type: 'welcome', apps: { docs: { toolContractReason: null } } })])
   })
 
+  it('publishes runtime changes to attached apps without reconciling again', async () => {
+    const hub = new StableHub()
+    const docs = peer()
+    docs.reconcile()
+    hub.attach('docs', 'v1', docs.app)
+    const s = socket()
+    const runner = hub.connect(s.socket, { kind: 'open' })
+    await runner.onMessage(JSON.stringify(hello({ docs: 'v1' })))
+    expect(s.sent[0]).toMatchObject({ type: 'welcome', runtimeUpdates: true })
+    docs.heard.statuses.length = 0
+    await runner.onMessage(JSON.stringify({ type: 'runner.capacity', runtimes: [] }))
+    expect(hub.status().runners[0]).toMatchObject({ online: true, runtimes: [] })
+    expect(docs.heard.statuses.at(-1)?.runners[0]?.runtimes).toEqual([])
+    expect(docs.heard.connected).toEqual(['m1'])
+  })
+
   it('drains a runner whose code for an app differs, and tells only that app why', async () => {
     const hub = new StableHub({ commit: 'abc' })
     const docs = peer()

@@ -49,6 +49,25 @@ describe('detect_clis', () => {
     expect(await runs()).toBe(6)
   })
 
+  it('counts a shared inconclusive login once and drops the runtime on the second miss', async () => {
+    const config = { ...noAgy(), claudeBin: await countedCli('claude', true), codexBin: join(root, 'missing') }
+    const runtimes = createRuntimes(config)
+    expect(await runtimes.signedIn()).toEqual(['claude-code'])
+    await fakeCli('claude', 'if [ "$1" = auth ]; then kill -TERM $$; fi')
+    await Promise.all([runtimes.signedIn(), runSetupJob(setup(config, runtimes), { kind: 'detect_clis' })])
+    expect(runtimes.available).toEqual(['claude-code'])
+    expect(await runtimes.signedIn()).toEqual([])
+  })
+
+  it('rechecks a fully signed-in machine immediately for Settings', async () => {
+    const config = { ...noAgy(), claudeBin: await countedCli('claude', true), codexBin: await countedCli('codex', true), antigravityBin: await countedCli('agy', true) }
+    const runtimes = createRuntimes(config)
+    expect(await runtimes.signedIn()).toContain('claude-code')
+    await fakeCli('claude', '[ "$1" = --version ]')
+    await runSetupJob(setup(config, runtimes), { kind: 'detect_clis' })
+    expect(runtimes.available).toEqual(['codex', 'antigravity'])
+  })
+
   it('checks again each time while a CLI is signed out, so a new login shows up', async () => {
     const runtimes = createRuntimes({ ...noAgy(), claudeBin: await countedCli('claude', false), codexBin: join(root, 'missing') })
     await runtimes.signedIn()

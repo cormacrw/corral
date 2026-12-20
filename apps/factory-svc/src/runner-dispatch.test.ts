@@ -148,6 +148,30 @@ describe('runner capacity, runtimes and roles', () => {
     expect(assigns(a).every(m => m.type === 'run.assign' && m.job.role === 'developer' && m.job.taskType !== 'design')).toBe(true)
   }, 60000)
 
+  it('claims waiting work on sign-in and keeps only the running job on sign-out', async () => {
+    t = await createTestApp('pglite', { listen: true })
+    await t.db.update(agents).set({ runtime: 'claude-code', concurrency: 2 }).where(eq(agents.role, 'developer'))
+    const runner = await connect('A', { slots: 2, runtimes: ['codex'] })
+    const project = await t.createProject({ repository: 'cormacrw/test-app' })
+    const task = await readyTask(project)
+    await delivered('A')
+    expect(await taskRow(task.id)).toMatchObject({ status: 'ready', leaseRunId: null })
+
+    runner.send({ type: 'runner.capacity', runtimes: ['codex', 'claude-code'] })
+    const job = (await runner.next('run.assign', m => m.job.taskId === task.id)).job
+    expect(job.runtime).toBe('claude-code')
+    await started(runner, job, 'live-session')
+
+    runner.send({ type: 'runner.capacity', runtimes: ['codex'] })
+    await vi.waitFor(() => expect(t.runner.pick('claude-code')).toBeNull())
+    const next = await readyTask(project)
+    await t.orchestrator.scheduler.schedule()
+    await delivered('A')
+    expect(await taskRow(next.id)).toMatchObject({ status: 'ready', leaseRunId: null })
+    expect(await runRow(job.runId)).toMatchObject({ state: 'running', runnerId: 'A' })
+    expect(runner.received.some(m => m.type === 'run.stop')).toBe(false)
+  }, 60000)
+
   it('sends a codex run only to a runner signed in to codex', async () => {
     t = await createTestApp('pglite', { listen: true })
     await t.db.update(agents).set({ runtime: 'codex' }).where(eq(agents.role, 'developer'))
