@@ -105,7 +105,7 @@ describe('tasks with subtasks', () => {
       const parent = (await t.db.select().from(tasks).where(eq(tasks.id, parentId)))[0]!
       const read = () => api(`/api/projects/${project.slug}/tasks/${parent.number}`)
       expect(await read()).toMatchObject({ status: 'parent', parentTask: null, parentId: null, rollup: { parentId: delivery.id, stage: 'ready', done: 0, total: 2, planned: false } })
-      await setSub(a.id, 'in_progress')
+      await t.db.update(tasks).set({ status: 'ready', leaseEpoch: 2 }).where(eq(tasks.id, a.id))
       expect(await read()).toMatchObject({ rollup: { stage: 'in_progress', done: 0, total: 2, planned: true } })
       await setSub(a.id, 'blocked')
       expect(await read()).toMatchObject({ rollup: { stage: 'blocked' } })
@@ -185,6 +185,11 @@ describe('tasks with subtasks', () => {
       expect((await add(a.number)).status).toBe(409)
       const started = await t.createTask(project.slug)
       await t.db.update(tasks).set({ status: 'in_progress' }).where(eq(tasks.id, started.id))
+      for (const fields of [{ branch: 'existing' }, { prNumber: 5, prUrl: 'https://example.org/5' }]) {
+        const returning = await t.createTask(project.slug)
+        await t.db.update(tasks).set({ status: 'ready', ...fields }).where(eq(tasks.id, returning.id))
+        expect((await add(returning.number)).status).toBe(409)
+      }
       const refused = await add(started.number)
       expect(refused.status).toBe(409)
     })

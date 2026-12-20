@@ -1,6 +1,6 @@
 import { normalizeProposedPlan, toolName, type DraftSession, type Plan, type ProposedPlanInput } from '@corral/contracts'
 import { checkPlan, checkPlanDeliveryDependencies, requiresHumanReview, designPinKey, diffPlans, markdownToRichText, optionalMarkdownToRichText, parseTaskRef, revisionProblem, richTextToMarkdown, TASK_REF_PATTERN, taskRef, type Actor, type DesignPin, type DesignPinTarget, type PlanDependencyContext, type PlanRef, type ProposedPlan, type ProposedTask } from '@corral/core'
-import { schema, type Database, type Executor, type PlanRevision, type ProjectRow } from '@corral/db'
+import { schema, type Database, type Executor, type PlanRevision, type ProjectRow, type TaskRow } from '@corral/db'
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm'
 import { appendAudit, auditEvent } from './audit.ts'
 import { setDesignPin } from './designs.ts'
@@ -373,9 +373,9 @@ export class PlanProposals {
       const refused: { code: string, key: string, ref: string, message: string }[] = []
       for (const item of items) {
         if (!item.taskId || !item.revision) continue
-        const [row] = await tx.select({ status: tasks.status, leaseRunId: tasks.leaseRunId, deletedAt: tasks.deletedAt }).from(tasks).where(eq(tasks.id, item.taskId)).for('update')
+        const [row] = await tx.select(revisionFields).from(tasks).where(eq(tasks.id, item.taskId)).for('update')
         const ref = proposed.tasks.find(t => t.key === item.key)?.ref ?? item.key
-        const found: PlanRef = row && !row.deletedAt ? { kind: 'task', status: row.status, pickedUp: await pickedUp(tx, item.taskId, row.leaseRunId) } : { kind: 'deleted' }
+        const found: PlanRef = row && !row.deletedAt ? { kind: 'task', status: row.status, pickedUp: hasWork(row) || await hasRunHistory(tx, item.taskId) } : { kind: 'deleted' }
         const problem = revisionProblem(item.key, ref, found)
         if (problem) refused.push({ code: problem.code, key: item.key, ref, message: 'message' in problem ? problem.message : `${ref} can't be revised.` })
         const lowered = !problem && await revisionLowers(tx, item.taskId, item.revision)
@@ -619,11 +619,11 @@ export class PlanProposals {
       db.select({ nextTaskNumber: projects.nextTaskNumber }).from(projects).where(eq(projects.id, project.id)),
       otherPrefixes.length > 0 ? db.select({ prefix: projects.prefix, name: projects.name }).from(projects).where(inArray(projects.prefix, otherPrefixes)) : [],
       sameNumbers.length > 0
-        ? db.select({ id: tasks.id, number: tasks.number, status: tasks.status, leaseRunId: tasks.leaseRunId, deletedAt: tasks.deletedAt }).from(tasks)
+        ? db.select({ id: tasks.id, number: tasks.number, ...revisionFields }).from(tasks)
             .where(and(eq(tasks.projectId, project.id), inArray(tasks.number, sameNumbers)))
         : []
     ])
-    const unleasedIds = sameRows.filter(r => !r.deletedAt && !r.leaseRunId).map(r => r.id)
+    const unleasedIds = sameRows.filter(r => !r.deletedAt && !hasWork(r)).map(r => r.id)
     const ranRows = unleasedIds.length > 0
       ? await db.selectDistinct({ taskId: runs.taskId }).from(runs).where(inArray(runs.taskId, unleasedIds))
       : []
@@ -642,7 +642,7 @@ export class PlanProposals {
       }
       const row = rowByNumber.get(ref.number)
       if (row && !row.deletedAt) {
-        found.set(name, { kind: 'task', status: row.status, pickedUp: Boolean(row.leaseRunId) || hasRun.has(row.id) })
+        found.set(name, { kind: 'task', status: row.status, pickedUp: hasWork(row) || hasRun.has(row.id) })
         targets.set(name, { id: row.id, number: row.number!, status: row.status })
       } else {
         // Backlog tasks are deleted outright, but their number stays used
@@ -834,9 +834,17 @@ function deliveryKeys(plan: Pick<PlanRow, 'parentId'>, rows: (typeof planDeliver
   return new Map(rows.filter(r => r.parentId).map(r => [r.key, r.parentId!]))
 }
 
-// Whether an agent holds the task now or has ever run on it
-async function pickedUp(db: Executor, taskId: string, leaseRunId: string | null): Promise<boolean> {
-  if (leaseRunId) return true
+// Check the same facts on proposal and again under lock at approval.
+const revisionFields = {
+  status: tasks.status, deletedAt: tasks.deletedAt, leaseRunId: tasks.leaseRunId,
+  leaseEpoch: tasks.leaseEpoch, branch: tasks.branch, prNumber: tasks.prNumber
+}
+
+function hasWork(row: Pick<TaskRow, 'leaseRunId' | 'leaseEpoch' | 'branch' | 'prNumber'>): boolean {
+  return row.leaseRunId !== null || row.leaseEpoch > 0 || row.branch !== null || row.prNumber !== null
+}
+
+async function hasRunHistory(db: Executor, taskId: string): Promise<boolean> {
   const [run] = await db.select({ id: runs.id }).from(runs).where(eq(runs.taskId, taskId)).limit(1)
   return Boolean(run)
 }

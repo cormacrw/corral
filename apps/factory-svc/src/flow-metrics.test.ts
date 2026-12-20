@@ -34,12 +34,13 @@ describe.each(['pglite', 'postgres'] as const)('flow metrics on %s', (driver) =>
     await seed(p.id, 4, 1)
     await seed(p.id, 5, -1, { deletedAt: at(0) })
     await seed(other.id, 1, -1)
-    const transition = (taskId: string, from: string, to: string, hours: number) => ({ projectId: p.id, taskId, actor: t.actor, action: 'task.transition', detail: { from, to }, createdAt: at(hours) })
+    const transition = (taskId: string, from: string, to: string, hours: number) => ({ projectId: p.id, taskId, actor: t.actor, action: to === 'in_progress' ? 'task.claimed' : 'task.transition', detail: { from, to }, createdAt: at(hours) })
     await t.db.insert(schema.auditLog).values([
       transition(one.id, 'backlog', 'ready', -91),
       transition(one.id, 'ready', 'in_progress', -81),
       transition(one.id, 'in_progress', 'agent_review', -71),
-      transition(one.id, 'agent_review', 'in_progress', -66),
+      transition(one.id, 'agent_review', 'ready', -66),
+      transition(one.id, 'ready', 'in_progress', -64),
       transition(one.id, 'in_progress', 'human_review', -61),
       transition(one.id, 'human_review', 'human_review', -51),
       transition(one.id, 'human_review', 'ready_to_merge', -11),
@@ -66,8 +67,8 @@ describe.each(['pglite', 'postgres'] as const)('flow metrics on %s', (driver) =>
     expect(result.cycleTime).toEqual({ medianMs: 60 * hour, p90Ms: 76 * hour })
     expect(result.timeInStatus).toEqual([
       { status: 'backlog', medianMs: 10 * hour, p90Ms: 10 * hour },
-      { status: 'ready', medianMs: 10 * hour, p90Ms: 10 * hour },
-      { status: 'in_progress', medianMs: 12.5 * hour, p90Ms: 14.5 * hour },
+      { status: 'ready', medianMs: 11 * hour, p90Ms: 11.8 * hour },
+      { status: 'in_progress', medianMs: 11.5 * hour, p90Ms: 12.7 * hour },
       { status: 'agent_review', medianMs: 5 * hour, p90Ms: 5 * hour },
       { status: 'human_review', medianMs: 40 * hour, p90Ms: 48 * hour },
       { status: 'ready_to_merge', medianMs: 10 * hour, p90Ms: 10 * hour }

@@ -568,6 +568,12 @@ describe('plan sessions', () => {
     expect(ran).toMatchObject({ ok: false, error: expect.stringContaining(target.ref) })
     expect(ran).toMatchObject({ error: expect.stringContaining('update_task') })
 
+    for (const fields of [{ branch: 'existing' }, { prNumber: 5, prUrl: 'https://example.org/5' }]) {
+      const returning = await t.createTask(project.slug)
+      await t.db.update(tasks).set({ status: 'ready', ...fields }).where(eq(tasks.id, returning.id))
+      expect(await propose(returning.ref)).toMatchObject({ ok: false })
+    }
+
     const leased = await t.createTask(project.slug, { title: 'Leased' })
     // A developer run holds it (PM turns are Reins' and hold no lease)
     const [holder] = await t.db.insert(runs).values({ agentId: developer!.id, projectId: project.id, taskId: leased.id, role: 'developer', state: 'running', leaseEpoch: 1, queuedAt: new Date() }).returning()

@@ -216,7 +216,7 @@ export async function promotionRefusal(db: Executor, task: TaskRow): Promise<str
   if (refusal) return refusal
   const [run] = await db.select({ id: runs.id }).from(runs).where(eq(runs.taskId, task.id)).limit(1)
   const [submission] = await db.select({ id: taskSubmissions.id }).from(taskSubmissions).where(eq(taskSubmissions.taskId, task.id)).limit(1)
-  if (run || submission || task.prNumber !== null) return 'This task has already had a run. Add a separate follow-up task instead.'
+  if (run || submission || task.leaseEpoch > 0 || task.branch !== null || task.prNumber !== null) return 'Work on this task has already started. Add a separate follow-up task instead.'
   const [pin] = await db.select({ taskId: taskDesignPins.taskId }).from(taskDesignPins).where(eq(taskDesignPins.taskId, task.id)).limit(1)
   if (pin) return 'A task pinned to a design can\'t gain subtasks.'
   return null
@@ -266,8 +266,6 @@ export async function parentDependents(db: Executor, parentId: string): Promise<
     .where(eq(taskDependencies.dependsOnId, parentId))).map(t => t.id)
 }
 
-type SubRow = Pick<TaskRow, 'parentId' | 'status' | 'type' | 'deletedAt'>
-
 interface ParentFacts {
   // Rollups by parent task ID
   rollups: Map<string, ParentRollup>
@@ -293,7 +291,7 @@ export async function parentFacts(db: Executor, project: { prefix: string, repos
   ])
   for (const { id, number, title } of found) facts.parents.set(id, { id, ref: taskRef(project.prefix, number!), title })
   if (parents.length === 0) return facts
-  const subs: SubRow[] = await db.select({ parentId: tasks.parentId, status: tasks.status, type: tasks.type, deletedAt: tasks.deletedAt })
+  const subs = await db.select({ started: sql<boolean>`${tasks.leaseEpoch} > 0`, parentId: tasks.parentId, status: tasks.status, type: tasks.type, deletedAt: tasks.deletedAt })
     .from(tasks).where(and(inArray(tasks.parentId, parents.map(d => d.id)), isNull(tasks.deletedAt)))
   const subsOf = Map.groupBy(subs, s => s.parentId!)
   for (const delivery of parents) {
