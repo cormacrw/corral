@@ -80,50 +80,44 @@ describe('EvidenceList across runs', () => {
   const shot = (id: string, criterionId: string, runId: string, round: number, minute: number): Evidence =>
     ({ id, taskId: 't', criterionId, runId, round, note: '', createdAt: at(minute), kind: 'screenshot', fileName: `${id}.png`, contentType: 'image/png', size: 1, url: `/${id}` })
   const criteria = [{ id: 'a', text: 'First', position: 0, met: true }, { id: 'b', text: 'Second', position: 1, met: true }]
-  const renderRuns = (items: Evidence[]) => mount(EvidenceList, {
-    props: { evidence: items, criteria, reviews: [] },
+  const renderRuns = (items: Evidence[], requestedAt: string | null = null) => mount(EvidenceList, {
+    props: { evidence: items, criteria, reviews: [], requestedAt },
     global: { components: { MarkdownText, Icon: Stub, AppModal: Stub, AppButton: Button } }
   })
-  // Files listed outside any closed disclosure
-  const listed = (w: ReturnType<typeof renderRuns>) => w.findAll('button')
-    .filter(b => b.text().includes('.png') && !b.element.closest('details'))
-    .map(b => b.text().split('.png')[0])
-  // Run 1 attaches to both criteria; run 2, in the next round, only to the first
   const twoRuns = [shot('a1', 'a', 'r1', 0, 0), shot('b1', 'b', 'r1', 0, 1), shot('a2', 'a', 'r2', 1, 10)]
 
-  it('shows each criterion\'s latest run, keeping a criterion\'s older evidence marked with its round', () => {
-    const wrapper = renderRuns(twoRuns)
-    const earlier = wrapper.get('[data-testid="evidence-earlier"]')
-    expect(earlier.attributes('open')).toBeUndefined()
-    expect(earlier.get('summary').text()).toContain('1')
-    expect(listed(wrapper)).toEqual(['a2', 'b1'])
-    // Only the second criterion shows an older run's file as current, marked with its round
-    const carried = wrapper.findAll('[data-testid="evidence-carried-from"]')
-    expect(carried).toHaveLength(1)
-    expect(carried[0]!.text()).toContain('1')
-    expect(earlier.findAll('[data-testid="evidence-earlier-round"]')).toHaveLength(1)
-    expect(earlier.text()).toContain('a1.png')
+  it('shows the replacement, outdated file and carried file with their own states', () => {
+    const wrapper = renderRuns(twoRuns, at(5))
+    for (const [id, state] of [['a1', 'outdated'], ['a2', 'new'], ['b1', 'before-request']]) {
+      const file = wrapper.get(`img[src="/${id}"]`).element.closest('button')!
+      expect(file.closest('details:not([open])')).toBeNull()
+      expect(file.querySelector('[data-evidence-state]')?.getAttribute('data-evidence-state')).toBe(state)
+    }
   })
 
-  it('flips the viewer through the visible files only, earlier ones once expanded', async () => {
-    const wrapper = renderRuns(twoRuns)
-    const shown = () => wrapper.get('[data-testid="evidence-viewer-body"]').get('img').attributes('src')
-    await wrapper.findAll('button').find(b => b.text().includes('a2.png'))!.trigger('click')
+  it('flips directly from the replacement to its earlier file with the matching caption state', async () => {
+    const wrapper = renderRuns(twoRuns, at(5))
+    await wrapper.get('img[src="/a2"]').trigger('click')
+    const caption = () => wrapper.get('[data-testid="evidence-viewer-caption"] [data-evidence-state]').attributes('data-evidence-state')
+    expect(caption()).toBe('new')
     await wrapper.get('[aria-label="Next file"]').trigger('click')
-    expect(shown()).toBe('/b1')
-    await wrapper.get('[aria-label="Next file"]').trigger('click')
-    expect(shown()).toBe('/a2')
-    const details = wrapper.get('[data-testid="evidence-earlier"]')
-    ;(details.element as HTMLDetailsElement).open = true
-    await details.trigger('toggle')
-    await wrapper.get('[aria-label="Next file"]').trigger('click')
-    expect(shown()).toBe('/a1')
+    expect(wrapper.get('[data-testid="evidence-viewer-body"] img').attributes('src')).toBe('/a1')
+    expect(caption()).toBe('outdated')
   })
 
-  it('has no earlier rounds control for a single run', () => {
-    const wrapper = renderRuns([shot('a1', 'a', 'r1', 0, 0), shot('b1', 'b', 'r1', 0, 1)])
-    expect(wrapper.find('[data-testid="evidence-earlier"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="evidence-carried-from"]').exists()).toBe(false)
-    expect(listed(wrapper)).toEqual(['a1', 'b1'])
+  it('only folds older submissions after two outdated rounds', async () => {
+    const items = [0, 1, 2, 3].map(n => shot(String(n), 'a', 'r' + n, n, n))
+    const wrapper = renderRuns(items.slice(0, 3))
+    expect(wrapper.findAll('img')).toHaveLength(3)
+    await wrapper.setProps({ evidence: items })
+    expect(wrapper.findAll('img').map(i => i.attributes('src'))).toEqual(['/3', '/2'])
+    await wrapper.get('button[aria-expanded="false"]').trigger('click')
+    expect(wrapper.findAll('img')).toHaveLength(4)
+  })
+
+  it('shows a first submission without state badges', () => {
+    const wrapper = renderRuns(twoRuns.slice(0, 2))
+    expect(wrapper.findAll('img')).toHaveLength(2)
+    expect(wrapper.find('[data-evidence-state]').exists()).toBe(false)
   })
 })

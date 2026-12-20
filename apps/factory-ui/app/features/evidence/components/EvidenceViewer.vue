@@ -5,9 +5,11 @@ import { computed, ref, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { usePinchZoom } from '#layers/factory/app/features/evidence/composables/usePinchZoom'
 import { isImage, isPdf, isText, isVideo, kindLabel } from '#layers/factory/app/features/evidence/utils/evidenceFile'
+import EvidenceBadge from './EvidenceBadge.vue'
+import type { EvidenceState } from '../utils/evidenceRounds'
 import { timeAgo } from '#layers/factory/app/utils/labels'
 
-export type ViewerFile = Pick<Evidence, 'id' | 'fileName' | 'kind' | 'createdAt' | 'note' | 'url' | 'contentType'>
+export type ViewerFile = Pick<Evidence, 'id' | 'fileName' | 'kind' | 'createdAt' | 'note' | 'url' | 'contentType'> & { state?: EvidenceState, round?: number }
 const open = defineModel<ViewerFile | null>({ required: true })
 // The files to flip through from the open one, with arrows, the arrow keys
 // or a swipe. Without it, or when the open file isn't in it, there's one file.
@@ -122,14 +124,21 @@ watch(open, async (item, _prev, onCleanup) => {
         </p>
       </div>
       <div
-        v-if="caption"
+        v-if="caption || open?.state"
         class="-mt-2 border-t border-border pt-3 text-sm"
         data-testid="evidence-viewer-caption"
       >
         <p class="font-medium text-foreground">
+          <EvidenceBadge
+            v-if="open"
+            :item="open"
+          />
           {{ caption }}
         </p>
-        <p class="mt-0.5 text-xs text-muted-foreground">
+        <p
+          v-if="caption"
+          class="mt-0.5 text-xs text-muted-foreground"
+        >
           {{ details }}
         </p>
       </div>

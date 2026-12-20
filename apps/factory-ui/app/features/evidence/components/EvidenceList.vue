@@ -10,20 +10,14 @@ import type { ViewerFile } from '#layers/factory/app/features/evidence/component
 
 // Criteria next to their evidence (PRD §7.7, design/inbox.md), with the
 // reviewer's note per criterion from the latest review
-const props = defineProps<{ evidence: Evidence[], criteria: Task['acceptanceCriteria'], reviews: Review[], humanChecklist?: boolean }>()
+const props = defineProps<{ evidence: Evidence[], criteria: Task['acceptanceCriteria'], reviews: Review[], humanChecklist?: boolean, requestedAt?: string | null | undefined }>()
 const checked = defineModel<string[]>('checked', { default: () => [] })
 const open = ref<ViewerFile | null>(null)
 
 const latest = computed(() => props.reviews[0] ?? null)
-const rounds = computed(() => evidenceRounds(props.evidence))
+const rounds = computed(() => evidenceRounds(props.evidence, props.requestedAt))
 const forTask = computed(() => rounds.value.group(null))
-// Groups whose earlier rounds are open, by criterion id ('' for the task)
-const expanded = ref<Record<string, boolean>>({})
-const listed = (id: string | null) => {
-  const group = rounds.value.group(id)
-  return [...group.current, ...(expanded.value[id ?? ''] ? group.earlier.flatMap(r => r.items) : [])]
-}
-// The viewer flips through the files in the order they're listed
+const listed = (id: string | null) => rounds.value.group(id).ordered
 const files = computed(() => [...props.criteria.flatMap(c => listed(c.id)), ...listed(null)].filter(e => e.url))
 const notesByCriterion = computed(() => new Map((latest.value?.criteria ?? []).map(c => [c.criterionId, c.note ?? ''])))
 const note = (id: string) => notesByCriterion.value.get(id) ?? ''
@@ -72,7 +66,6 @@ const captions = computed(() => Object.fromEntries(props.evidence.map(e => [e.id
         </div>
       </div>
       <EvidenceRounds
-        v-model:expanded="expanded[criterion.id]"
         :rounds="rounds.group(criterion.id)"
         @open="open = $event"
       />
@@ -85,7 +78,6 @@ const captions = computed(() => Object.fromEntries(props.evidence.map(e => [e.id
         Task as a whole
       </p>
       <EvidenceRounds
-        v-model:expanded="expanded['']"
         :rounds="forTask"
         @open="open = $event"
       />

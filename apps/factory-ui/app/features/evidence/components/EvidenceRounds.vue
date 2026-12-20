@@ -1,53 +1,55 @@
 <script setup lang="ts">
-import type { Evidence } from '@corral/contracts'
-import AppBadge from '#layers/ui/app/components/app/AppBadge.vue'
-import EvidenceGroup from '#layers/factory/app/features/evidence/components/EvidenceGroup.vue'
-import type { EvidenceGroupRounds } from '#layers/factory/app/features/evidence/utils/evidenceRounds'
+import { computed, ref } from 'vue'
+import EvidenceGroup from './EvidenceGroup.vue'
+import type { EvidenceGroupRounds, ReviewEvidence } from '../utils/evidenceRounds'
+import { isImage } from '../utils/evidenceFile'
 
-// One criterion's evidence: the current submission's, then earlier rounds
-// behind a closed toggle (.corral/wiki/evidence-rounds.md)
-defineProps<{ rounds: EvidenceGroupRounds }>()
-const expanded = defineModel<boolean>('expanded', { default: false })
-const emit = defineEmits<{ open: [item: Evidence] }>()
+const props = defineProps<{ rounds: EvidenceGroupRounds }>()
+const emit = defineEmits<{ open: [item: ReviewEvidence] }>()
+const expanded = ref(false)
+const fold = computed(() => props.rounds.earlier.length > 2)
+const visible = computed(() => fold.value && !expanded.value ? props.rounds.earlier.slice(0, 1) : props.rounds.earlier)
+const before = computed(() => props.rounds.current.some(isImage) ? visible.value.find(round => round.items.some(isImage)) : undefined)
 </script>
 
 <template>
-  <AppBadge
-    v-if="rounds.carriedFrom !== null"
-    :label="`From round ${rounds.carriedFrom + 1}`"
-    color="neutral"
-    variant="soft"
-    size="sm"
-    class="mt-2"
-    data-testid="evidence-carried-from"
-  />
-  <EvidenceGroup
-    :evidence="rounds.current"
-    @open="emit('open', $event)"
-  />
-  <details
-    v-if="rounds.earlierCount > 0"
-    :open="expanded"
-    class="mt-2"
-    data-testid="evidence-earlier"
-    @toggle="expanded = ($event.target as HTMLDetailsElement).open"
-  >
-    <summary class="tap-target flex cursor-pointer items-center rounded-md text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary">
-      Earlier rounds ({{ rounds.earlierCount }})
-    </summary>
-    <div
-      v-for="round in rounds.earlier"
-      :key="round.round"
-      class="mt-2 border-s-2 border-border ps-2 opacity-60"
-      data-testid="evidence-earlier-round"
-    >
-      <p class="text-xs font-medium text-muted-foreground">
-        Round {{ round.round + 1 }}
+  <div :class="before && 'grid gap-x-3 sm:grid-cols-2'">
+    <div class="min-w-0">
+      <p
+        v-if="before"
+        class="mt-2 text-xs font-medium"
+      >
+        After
       </p>
       <EvidenceGroup
-        :evidence="round.items"
+        :evidence="rounds.current"
+        :compare="!!before"
         @open="emit('open', $event)"
       />
     </div>
-  </details>
+    <div
+      v-for="round in visible"
+      :key="round.items[0]!.runId"
+      class="mt-2 min-w-0 text-muted-foreground"
+      :class="before && round !== before && 'order-last col-span-full'"
+    >
+      <p class="text-xs font-medium">
+        {{ round === before ? 'Before' : `Outdated · Round ${round.round + 1}` }}
+      </p>
+      <EvidenceGroup
+        :evidence="round.items"
+        :compare="round === before"
+        @open="emit('open', $event)"
+      />
+    </div>
+  </div>
+  <button
+    v-if="fold"
+    type="button"
+    class="tap-target mt-2 text-xs font-medium text-brand"
+    :aria-expanded="expanded"
+    @click="expanded = !expanded"
+  >
+    {{ expanded ? 'Hide older' : `Show ${rounds.earlier.length - 1} older` }}
+  </button>
 </template>

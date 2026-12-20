@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import type { Evidence } from '@corral/contracts'
+import type { ReviewEvidence } from '../utils/evidenceRounds'
+import EvidenceBadge from './EvidenceBadge.vue'
 import { isImage, isVideo, kindLabel } from '#layers/factory/app/features/evidence/utils/evidenceFile'
 
-defineProps<{ evidence: Evidence[] }>()
-const emit = defineEmits<{ open: [item: Evidence] }>()
+defineProps<{ evidence: ReviewEvidence[], compare?: boolean | undefined }>()
+const emit = defineEmits<{ open: [item: ReviewEvidence] }>()
 </script>
 
 <template>
@@ -12,7 +13,8 @@ const emit = defineEmits<{ open: [item: Evidence] }>()
       v-for="item in evidence"
       :key="item.id"
       type="button"
-      class="tap-target flex max-w-56 items-center gap-2 rounded-md border border-border p-1.5 text-start text-xs hover:bg-muted"
+      class="tap-target flex min-w-0 gap-2 rounded-md border border-border p-1.5 text-start text-xs hover:bg-muted"
+      :class="[compare && isImage(item) ? 'w-full flex-col' : 'items-center', !compare && (item.state ? 'max-w-72' : 'max-w-56'), item.state === 'outdated' && 'bg-muted/50']"
       @click="emit('open', item)"
     >
       <img
@@ -20,7 +22,8 @@ const emit = defineEmits<{ open: [item: Evidence] }>()
         :src="item.url ?? undefined"
         :alt="item.note || item.fileName || undefined"
         loading="lazy"
-        class="size-12 shrink-0 rounded object-cover"
+        class="shrink-0 rounded"
+        :class="[compare ? 'aspect-video w-full object-contain' : 'size-12 object-cover', item.state === 'outdated' && 'opacity-75']"
       >
       <Icon
         v-else
@@ -28,8 +31,9 @@ const emit = defineEmits<{ open: [item: Evidence] }>()
         class="size-6 shrink-0 text-muted-foreground"
       />
       <span class="min-w-0">
+        <EvidenceBadge :item="item" />
         <span class="block truncate font-medium">{{ item.fileName }}</span>
-        <span class="block truncate text-muted-foreground">{{ kindLabel(item.kind) }} · round {{ item.round + 1 }}</span>
+        <span class="block truncate text-muted-foreground">{{ kindLabel(item.kind) }}<template v-if="item.state !== 'outdated'"> · round {{ item.round + 1 }}</template></span>
       </span>
     </button>
   </div>

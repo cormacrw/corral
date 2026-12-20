@@ -1,71 +1,66 @@
 import type { Evidence } from '@corral/contracts'
+import { isImage } from './evidenceFile'
 
-// Which evidence is current and which an earlier submission replaced, so every
-// view agrees (.corral/wiki/evidence-rounds.md). A submission is a run, not a
-// round: changes requested advances the round before the developer attaches
-// again, and a resubmission can reuse the round.
-
-interface EarlierRound { round: number, items: Evidence[] }
+export type EvidenceState = 'new' | 'outdated' | 'before-request'
+export type ReviewEvidence = Evidence & { state?: EvidenceState }
+interface EarlierRound { round: number, items: ReviewEvidence[] }
 export interface EvidenceGroupRounds {
-  // What the group shows by default: the items of the newest run that
-  // attached anything to it
-  current: Evidence[]
-  // The round those came from when the latest run attached nothing here, so
-  // the view can say they're older. Null when they're the latest run's.
-  carriedFrom: number | null
-  // Everything older, by round, newest first
+  current: ReviewEvidence[]
   earlier: EarlierRound[]
-  earlierCount: number
-}
-type GroupKey = string | null
-
-export interface EvidenceRounds {
-  group: (criterionId: GroupKey) => EvidenceGroupRounds
-  // Every group's current items, in the order given
-  current: Evidence[]
+  ordered: ReviewEvidence[]
 }
 
-export function evidenceRounds(evidence: Evidence[]): EvidenceRounds {
-  // Runs ordered by their first evidence; ties keep the order given
+// Pair images in attachment order within a criterion. Evidence has no stable
+// filename or identifier linking an image to the one it replaced.
+function comparisonOrder(current: ReviewEvidence[], earlier: EarlierRound[]) {
+  const older = earlier.flatMap(r => r.items)
+  const images = older.filter(isImage)
+  let index = 0
+  const ordered = current.flatMap((item) => {
+    const before = isImage(item) ? images[index++] : undefined
+    return before ? [item, before] : [item]
+  })
+  const paired = new Set(images.slice(0, index))
+  return [...ordered, ...older.filter(item => !paired.has(item))]
+}
+
+// A submission is a run. A resolve can reset the round number, and a human
+// request can reuse it. Rank runs by first attachment, letting later entries win ties.
+export function evidenceRounds(evidence: Evidence[], requestedAt?: string | null) {
   const started = new Map<string, number>()
   for (const e of evidence) {
     const at = Date.parse(e.createdAt)
     const known = started.get(e.runId)
     if (known === undefined || at < known) started.set(e.runId, at)
   }
-  const runs = [...started.keys()]
-  const order = new Map(runs.map((id, i) => [id, i]))
-  runs.sort((a, b) => started.get(a)! - started.get(b)! || order.get(a)! - order.get(b)!)
+  const runs = [...started.keys()].sort((a, b) => started.get(a)! - started.get(b)!).reverse()
   const rank = new Map(runs.map((id, i) => [id, i]))
-  const latestRun = runs.at(-1) ?? null
-
-  const groups = new Map<GroupKey, EvidenceGroupRounds>()
-  const byKey = new Map<GroupKey, Evidence[]>()
-  for (const e of evidence) {
-    const list = byKey.get(e.criterionId)
-    if (list) list.push(e)
-    else byKey.set(e.criterionId, [e])
-  }
-  for (const [key, items] of byKey) {
-    const newest = items.reduce((best, e) => rank.get(e.runId)! > rank.get(best)! ? e.runId : best, items[0]!.runId)
-    const current = items.filter(e => e.runId === newest)
-    const older = items.filter(e => e.runId !== newest).sort((a, b) => rank.get(b.runId)! - rank.get(a.runId)!)
-    const rounds = new Map<number, Evidence[]>()
-    for (const e of older) {
-      const list = rounds.get(e.round)
-      if (list) list.push(e)
-      else rounds.set(e.round, [e])
+  const groups = new Map<string | null, EvidenceGroupRounds>()
+  for (const [key, items] of Map.groupBy(evidence, e => e.criterionId)) {
+    const submissions = [...Map.groupBy(items, e => e.runId).values()]
+      .sort((a, b) => rank.get(a[0]!.runId)! - rank.get(b[0]!.runId)!)
+    const current = submissions[0]!.map((item): ReviewEvidence => {
+      const at = requestedAt ?? item.changesRequestedAt
+      if (!at) return item
+      return { ...item, state: Date.parse(item.createdAt) > Date.parse(at) ? 'new' : 'before-request' }
+    })
+    // Keep consecutive attempts in the same round together, without mixing
+    // in another round of the same number after a reset.
+    const earlier: EarlierRound[] = []
+    for (const run of submissions.slice(1)) {
+      const round = run[0]!.round
+      if (earlier.at(-1)?.round !== round) earlier.push({ round, items: [] })
+      for (const item of run) earlier.at(-1)!.items.push({ ...item, state: 'outdated' })
     }
-    const earlier = [...rounds].map(([round, list]) => ({ round, items: list })).sort((a, b) => b.round - a.round)
-    groups.set(key, { current, carriedFrom: newest === latestRun ? null : current[0]!.round, earlier, earlierCount: older.length })
+    groups.set(key, { current, earlier, ordered: comparisonOrder(current, earlier) })
   }
-
-  const empty: EvidenceGroupRounds = { current: [], carriedFrom: null, earlier: [], earlierCount: 0 }
-  const currentIds = new Set([...groups.values()].flatMap(g => g.current.map(e => e.id)))
+  const empty: EvidenceGroupRounds = { current: [], earlier: [], ordered: [] }
   return {
-    group: key => groups.get(key) ?? empty,
-    current: evidence.filter(e => currentIds.has(e.id))
+    group: (key: string | null) => groups.get(key) ?? empty,
+    ordered: runs.length <= 1 && !requestedAt && !evidence.some(e => e.changesRequestedAt)
+      ? evidence as ReviewEvidence[]
+      : [...groups.values()]
+          .sort((a, b) => Number(b.current[0]?.state === 'new') - Number(a.current[0]?.state === 'new'))
+          .flatMap(group => group.ordered)
   }
 }
-
-export const currentEvidence = (evidence: Evidence[]) => evidenceRounds(evidence).current
