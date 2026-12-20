@@ -46,16 +46,20 @@ const summary = computed(() => {
       :description="status.error.value.message"
       :retry="() => status.refetch()"
     />
-    <AppCard v-else>
+    <div
+      v-else-if="status.isPending.value"
+      class="grid gap-4 sm:grid-cols-2"
+    >
       <UiSkeleton
-        v-if="status.isPending.value"
-        class="h-24 w-full"
+        v-for="n in 2"
+        :key="n"
+        class="h-56 w-full rounded-xl"
       />
-      <MachineList
-        v-else-if="status.data.value"
-        :status="status.data.value"
-      />
-    </AppCard>
+    </div>
+    <MachineList
+      v-else-if="status.data.value"
+      :status="status.data.value"
+    />
     <p class="text-xs text-muted-foreground">
       Each machine keeps clones, worktrees and its spool in its own data directory, set by its configuration (a Docker volume when deployed). Open a machine to see its resources, logins and runs.
     </p>

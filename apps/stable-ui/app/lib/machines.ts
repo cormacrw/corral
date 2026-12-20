@@ -37,6 +37,26 @@ export function runnerSlotSource({ slotSource: source }: Pick<RunnerInfo, 'slotS
   return `Derived from ${Number(source.cpus.toFixed(2))} CPUs and ${gib(source.memoryBytes)} GiB memory · ${source.slotCpus} CPUs / ${gib(source.slotMemoryBytes)} GiB per slot`
 }
 
+// The card's readings of a host: how full memory and disk are, and the 1-minute
+// load against its CPUs. A reading the runner didn't send is left out.
+export interface HostGauge { key: 'memory' | 'disk' | 'load', label: string, value: string, percent: number, tone: Tone }
+export function hostGauges(host: RunnerInfo['host']): HostGauge[] {
+  const gauges: HostGauge[] = []
+  const add = (key: HostGauge['key'], label: string, ratio: number, value: string) => {
+    const percent = Math.round(Math.min(Math.max(ratio, 0), 1) * 100)
+    gauges.push({ key, label, value, percent, tone: percent >= 90 ? 'error' : percent >= 75 ? 'warning' : 'primary' })
+  }
+  const used = (key: 'memory' | 'disk', label: string, free?: number, total?: number) => {
+    if (free === undefined || !total) return
+    add(key, label, 1 - free / total, `${Math.round(gib(total - free))} / ${Math.round(gib(total))} GiB`)
+  }
+  used('memory', 'Memory', host?.freeMemory, host?.totalMemory)
+  used('disk', 'Disk', host?.diskFree, host?.diskTotal)
+  const load = host?.load?.[0]
+  if (load !== undefined && host?.cpuCount) add('load', 'Load', load / host.cpuCount, load.toFixed(2))
+  return gauges
+}
+
 export const finishing = (runner: RunnerInfo) => Math.max(runner.slotsInUse, runner.activeRunCount ?? 0)
 
 export function uncoveredRoles(target: RunnerInfo, machines: RunnerInfo[]) {

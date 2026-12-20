@@ -19,7 +19,7 @@ On its first connect the runner swaps the join token for its own credential, kep
 
 ## Inspecting and pausing a machine
 
-Open a machine in **Stable → Machines** for its host, slot use by app, version, CLI logins and Factory runs. The runner reports CLI versions and sign-in state without sending credentials. Machines on the same protocol that predate these fields can still work. Update them to see host and login details.
+**Stable → Machines** shows each machine as a card: a status light (green when ready, amber when paused, draining, behind or needing an update, grey when offline, pulsing while it runs work), a pip per slot filled for those in use, gauges for memory, disk and 1-minute load against its CPUs while it's online, its signed-in CLIs, roles and commit. The whole card opens the machine. Open one for its host, slot use by app, version, CLI logins and Factory runs. The runner reports CLI versions and sign-in state without sending credentials. Machines on the same protocol that predate these fields can still work. Update them to see host and login details.
 
 **Pause** lets work finish and prevents new assignments across Factory, Chat and Library. The confirmation lists roles losing their last machine. Setup and cleanup still work, and you can update a paused machine. **Resume** allows placement again when the machine is online and ready. Stable keeps pauses by machine ID in its database across updates and restarts, including for private-network runners. Juno can request either change by machine name with a confirmation card.
 
