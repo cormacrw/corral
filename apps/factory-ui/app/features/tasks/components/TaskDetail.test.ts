@@ -224,8 +224,9 @@ it('expands the activity feed in time order and resets it for the next task', as
     actor: { kind: 'agent', role: 'developer', runId: 'r1' }, agentName: 'Robin'
   })
   const error = 'Connection lost'
-  const history = [
-    event(5, 'run.ended', { runId: 'r2', runNumber: 2, state: 'failed', error }),
+  const history: AuditEntry[] = [
+    // The server ends a failed run, so its entry stays under Corral and keeps the error
+    { ...event(5, 'run.ended', { runId: 'r2', runNumber: 2, state: 'failed', error }), actor: { kind: 'system', component: 'server' }, agentName: null },
     event(4, 'run.ended', { runId: 'r1', runNumber: 1, state: 'completed', outcome: 'pr_rebased', review: 'needs_review', conflictedFiles: ['search.ts', 'index.ts'] }),
     event(2, 'task.claimed', { from: 'ready', to: 'in_progress' }),
     event(1, 'task.updated', { changed: ['priority'] })
