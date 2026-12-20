@@ -40,7 +40,7 @@ const ALLOWED: Record<Kind, readonly Kind[]> = {
 const COMPOSITION_ROOTS = ['apps/demo-svc']
 
 // Test files, and the test support that wires services together
-const TEST_FILE = /\.test\.ts$|\.perf\.ts$|\/test-app\.ts$|\/testing\.ts$|\/vitest\.[a-z]+\.ts$/
+const TEST_FILE = /\.test\.ts$|\.perf\.ts$|\/test-app\.ts$|-fixture\.ts$|\/testing\.ts$|\/vitest\.[a-z]+\.ts$/
 
 function kindOf(dir: string): Kind | undefined {
   if (dir.startsWith('packages/shared/')) return 'shared'

@@ -134,7 +134,7 @@ behaviour, or a question closed some other way, never carries approval.
 
 ## Testing the whole workflow
 
-`apps/factory-svc/src/mixed-workflow.test.ts` drives agents over the WebSocket against
+`apps/factory-svc/src/mixed-workflow*.test.ts` drive agents over the WebSocket against
 real git, with GitHub's merges and branch updates as real git operations. Each test
 gets its own app and repository. The operator guide
 (`docs/operations/pr-free-subtasks.md`) describes what it proves, and the suite runs

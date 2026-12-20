@@ -16,7 +16,7 @@ retain their IDs and metadata, so existing listing and download links continue
 working. The SQL check also rejects negative sizes and whitespace-only metadata,
 using the same Unicode whitespace set as JavaScript trim (including NBSP and BOM).
 
-`packages/backend/db/src/migrations.test.ts` exercises upgrades and invalid writes on
+`packages/backend/db/src/migrations-0046-0057.test.ts` exercises upgrades and invalid writes on
 PGlite and Postgres; `apps/factory-svc/src/orchestrator.test.ts` covers the API and
 note-only submissions through review. File range requests remain covered by
 `apps/factory-svc/src/evidence-file.test.ts`.
