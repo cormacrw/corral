@@ -1,0 +1,239 @@
+import { PGlite } from '@electric-sql/pglite'
+import { sql } from 'drizzle-orm'
+import { drizzle } from 'drizzle-orm/pglite'
+import { migrate } from 'drizzle-orm/pglite/migrator'
+import { readFile, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { beforeOneTable, migrationFixture, migrationsBefore, SET_PATH } from './migrations-fixture.ts'
+import { requireDatabase } from './testing.ts'
+
+describe('migrations', () => {
+  const { cleanup, open } = migrationFixture()
+
+  it('0015 turns every task of the four old types into a task (D19)', { timeout: 60_000 }, async () => {
+    const before = await migrationsBefore('0015_task_bug_spike')
+    cleanup.push(() => rm(before, { recursive: true, force: true }))
+    const client = new PGlite()
+    await client.exec(SET_PATH)
+    cleanup.push(() => client.close())
+    const db = drizzle(client, { casing: 'snake_case' })
+    await migrate(db, { migrationsFolder: before })
+
+    const actor = sql`'{"kind":"human","userId":"00000000-0000-4000-8000-000000000001"}'::jsonb`
+    await db.execute(sql`insert into projects (name, slug, prefix, repository, default_branch) values ('P', 'p', 'PA', 'o/r', 'main')`)
+    const oldTypes = ['frontend', 'backend', 'full_stack', 'infrastructure']
+    for (const [i, type] of oldTypes.entries()) {
+      await db.execute(sql`insert into tasks (project_id, number, title, type, created_by)
+        select id, ${i + 1}, ${`Task ${i + 1}`}, ${type}::task_type, ${actor} from projects`)
+    }
+    // A revision staged on a plan carries a type too
+    await db.execute(sql`insert into plan_sessions (project_id, title, created_by) select id, 'S', ${actor} from projects`)
+    await db.execute(sql`insert into plans (session_id, project_id, version, title) select s.id, s.project_id, 1, 'Plan' from plan_sessions s`)
+    await db.execute(sql`insert into plan_tasks (plan_id, task_id, key, change, position, revision)
+      select p.id, t.id, 't1', 'changed', 0, '{"title":"T","description":"","type":"frontend","priority":"medium","humanReview":false,"acceptanceCriteria":[],"epicId":null,"dependsOn":[]}'::jsonb
+      from plans p, tasks t where t.number = 1`)
+
+    // Up to 0015 only, so later changes to the enum don't show
+    const through = await migrationsBefore('0016_design_tasks')
+    cleanup.push(() => rm(through, { recursive: true, force: true }))
+    await migrate(db, { migrationsFolder: through })
+
+    const tasks = await db.execute(sql`select number, type::text as type from tasks order by number`)
+    expect(tasks.rows).toEqual(oldTypes.map((_, i) => ({ number: i + 1, type: 'task' })))
+    const revision = await db.execute(sql`select revision->>'type' as type from plan_tasks`)
+    expect(revision.rows).toEqual([{ type: 'task' }])
+    const values = await db.execute(sql`select unnest(enum_range(null::task_type))::text as value`)
+    expect(values.rows.map(r => r.value)).toEqual(['task', 'bug', 'spike'])
+    // Two full migration runs on PGlite
+  })
+
+  it('0016 adds the design type and design versions to a database with tasks (D20)', { timeout: 60_000 }, async () => {
+    const before = await migrationsBefore('0016_design_tasks')
+    cleanup.push(() => rm(before, { recursive: true, force: true }))
+    const client = new PGlite()
+    await client.exec(SET_PATH)
+    cleanup.push(() => client.close())
+    const db = drizzle(client, { casing: 'snake_case' })
+    await migrate(db, { migrationsFolder: before })
+
+    const actor = sql`'{"kind":"human","userId":"00000000-0000-4000-8000-000000000001"}'::jsonb`
+    await db.execute(sql`insert into projects (name, slug, prefix, repository, default_branch) values ('P', 'p', 'PA', 'o/r', 'main')`)
+    for (const [i, type] of ['task', 'bug', 'spike'].entries()) {
+      await db.execute(sql`insert into tasks (project_id, number, title, type, human_review, created_by)
+        select id, ${i + 1}, ${`Task ${i + 1}`}, ${type}::task_type, ${i === 1}, ${actor} from projects`)
+    }
+
+    await migrate(db, { migrationsFolder: beforeOneTable })
+
+    // Existing tasks are untouched
+    const existing = await db.execute(sql`select number, type::text as type, human_review from tasks order by number`)
+    expect(existing.rows).toEqual([
+      { number: 1, type: 'task', human_review: false },
+      { number: 2, type: 'bug', human_review: true },
+      { number: 3, type: 'spike', human_review: false }
+    ])
+    const values = await db.execute(sql`select unnest(enum_range(null::task_type))::text as value`)
+    expect(values.rows.map(r => r.value)).toEqual(['task', 'bug', 'spike', 'design'])
+
+    // A design task with versions numbered per task
+    await db.execute(sql`insert into tasks (project_id, number, title, type, human_review, created_by)
+      select id, 4, 'Login design', 'design', true, ${actor} from projects`)
+    const version = (n: number) => sql`insert into design_versions (task_id, version, bundle_blob, spec_blob, screenshots, branch, commit_sha)
+      select id, ${n}, 'bundle', 'spec', '[{"blob":"shot","fileName":"login.png","contentType":"image/png"}]'::jsonb, 'design/PA-4', 'abc123' from tasks where number = 4`
+    await db.execute(version(1))
+    await db.execute(version(2))
+    const versions = await db.execute(sql`select version, status::text as status, feedback from design_versions order by version`)
+    expect(versions.rows).toEqual([{ version: 1, status: 'submitted', feedback: null }, { version: 2, status: 'submitted', feedback: null }])
+    await expect(db.execute(version(2))).rejects.toThrow()
+    await expect(db.execute(sql`update design_versions set version = 0 where version = 1`)).rejects.toThrow()
+    // Versions go with their task
+    await db.execute(sql`delete from tasks where number = 4`)
+    expect((await db.execute(sql`select * from design_versions`)).rows).toEqual([])
+  })
+
+  it('0023 adds closed_at to plan sessions, leaving existing sessions open', { timeout: 60_000 }, async () => {
+    const before = await migrationsBefore('0023_third_mandrill')
+    cleanup.push(() => rm(before, { recursive: true, force: true }))
+    const client = new PGlite()
+    await client.exec(SET_PATH)
+    cleanup.push(() => client.close())
+    const db = drizzle(client, { casing: 'snake_case' })
+    await migrate(db, { migrationsFolder: before })
+
+    const actor = sql`'{"kind":"human","userId":"00000000-0000-4000-8000-000000000001"}'::jsonb`
+    await db.execute(sql`insert into projects (name, slug, prefix, repository, default_branch) values ('P', 'p', 'PA', 'o/r', 'main')`)
+    await db.execute(sql`insert into plan_sessions (project_id, title, unread, created_by) select id, 'S', true, ${actor} from projects`)
+
+    await migrate(db, { migrationsFolder: beforeOneTable })
+
+    // Reins' conversations since 0071
+    const sessions = await db.execute(sql`select title, unread, closed_at from conversations`)
+    expect(sessions.rows).toEqual([{ title: 'S', unread: true, closed_at: null }])
+  })
+
+  // On both drivers: Postgres can't use an enum value in the transaction
+  // that adds it, so the check compares the kind as text
+  it.for([
+    { driver: 'pglite' as const },
+    { driver: 'postgres' as const }
+  ])('0024 makes evidence files optional for notes, keeping existing evidence, on $driver (D21)', { timeout: 60_000 }, async ({ driver }, context) => {
+    requireDatabase(driver, context)
+    const before = await migrationsBefore('0024_evidence_note')
+    cleanup.push(() => rm(before, { recursive: true, force: true }))
+    const { db, migrate } = await open(driver)
+
+    await migrate(before)
+    const actor = sql`'{"kind":"human","userId":"00000000-0000-4000-8000-000000000001"}'::jsonb`
+    await db.execute(sql`insert into projects (name, slug, prefix, repository, default_branch) values ('P', 'p', 'PA', 'o/r', 'main')`)
+    await db.execute(sql`insert into tasks (project_id, number, title, type, created_by) select id, 1, 'T', 'task', ${actor} from projects`)
+    await db.execute(sql`insert into agents (role, name) values ('developer', 'Dev')`)
+    await db.execute(sql`insert into runs (task_id, project_id, agent_id, role) select t.id, t.project_id, a.id, 'developer' from tasks t, agents a`)
+    await db.execute(sql`insert into evidence (task_id, run_id, round, kind, note, blob, file_name, content_type, size)
+      select t.id, r.id, 0, 'screenshot', 'Login page', 'abc123', 'login.png', 'image/png', 42 from tasks t, runs r`)
+
+    await migrate(beforeOneTable)
+
+    // Existing evidence keeps its file
+    const existing = await db.execute(sql`select kind::text as kind, note, blob, file_name, content_type, size from evidence`)
+    expect(existing.rows).toEqual([{ kind: 'screenshot', note: 'Login page', blob: 'abc123', file_name: 'login.png', content_type: 'image/png', size: 42 }])
+    const insert = (kind: string) => db.execute(sql`insert into evidence (task_id, run_id, round, kind, note, size)
+      select t.id, r.id, 0, ${kind}::evidence_kind, 'No visible change', 0 from tasks t, runs r`)
+    // A note needs no file; any other kind still does
+    await insert('note')
+    await expect(insert('screenshot')).rejects.toThrow()
+    const notes = await db.execute(sql`select note, blob, file_name, content_type from evidence where kind = 'note'`)
+    expect(notes.rows).toEqual([{ note: 'No visible change', blob: null, file_name: null, content_type: null }])
+  })
+
+  it.for([
+    { driver: 'pglite' as const },
+    { driver: 'postgres' as const }
+  ])('0027 makes epics already on the board direct and new ones take the project default, on $driver (D27)', { timeout: 60_000 }, async ({ driver }, context) => {
+    requireDatabase(driver, context)
+    const before = await migrationsBefore('0027_epic_review_modes')
+    cleanup.push(() => rm(before, { recursive: true, force: true }))
+    const { db, migrate } = await open(driver)
+
+    await migrate(before)
+    const actor = sql`'{"kind":"human","userId":"00000000-0000-4000-8000-000000000001"}'::jsonb`
+    await db.execute(sql`insert into projects (name, slug, prefix, repository, default_branch) values ('P', 'p', 'PA', 'o/r', 'main')`)
+    // In progress, all merged, only Backlog, and only a deleted board task
+    const epics = { inProgress: 'in_progress', merged: 'merged', backlog: 'backlog', deleted: 'ready' }
+    for (const [i, [title, status]] of Object.entries(epics).entries()) {
+      await db.execute(sql`insert into epics (project_id, title, created_by) select id, ${title}, ${actor} from projects`)
+      await db.execute(sql`insert into tasks (project_id, number, epic_id, title, type, status, deleted_at, created_by)
+        select e.project_id, ${i + 1}, e.id, 'T', 'task', ${status}::task_status, ${title === 'deleted' ? sql`now()` : null}, ${actor} from epics e where e.title = ${title}`)
+    }
+    await db.execute(sql`insert into tasks (project_id, number, epic_id, title, type, status, created_by)
+      select e.project_id, 5, e.id, 'T', 'task', 'merged', ${actor} from epics e where e.title = 'inProgress'`)
+
+    await migrate(beforeOneTable)
+
+    const modes = await db.execute(sql`select title, review_mode::text as mode, branch, pr_number, pr_head_sha, review_state from epics order by title`)
+    expect(modes.rows).toEqual([
+      { title: 'backlog', mode: 'epic', branch: null, pr_number: null, pr_head_sha: null, review_state: null },
+      { title: 'deleted', mode: 'epic', branch: null, pr_number: null, pr_head_sha: null, review_state: null },
+      { title: 'inProgress', mode: 'direct', branch: null, pr_number: null, pr_head_sha: null, review_state: null },
+      { title: 'merged', mode: 'direct', branch: null, pr_number: null, pr_head_sha: null, review_state: null }
+    ])
+    const projects = await db.execute(sql`select epic_review_mode_default::text as mode from projects`)
+    expect(projects.rows).toEqual([{ mode: 'epic' }])
+  })
+
+  it('0028 preserves historical runs with null runner ownership', { timeout: 60_000 }, async () => {
+    const before = await migrationsBefore('0028_complex_clint_barton')
+    cleanup.push(() => rm(before, { recursive: true, force: true }))
+    const client = new PGlite()
+    await client.exec(SET_PATH)
+    cleanup.push(() => client.close())
+    const db = drizzle(client, { casing: 'snake_case' })
+    await migrate(db, { migrationsFolder: before })
+    await db.execute(sql`insert into projects (name, slug, prefix, repository, default_branch) values ('Test app', 'test-app', 'TA', 'cormacrw/test-app', 'main')`)
+    await db.execute(sql`insert into agents (name, role) values ('Developer', 'developer')`)
+    await db.execute(sql`insert into tasks (project_id, number, title, type, created_by) select id, 1, 'Historical task', 'task', '{"kind":"human","userId":"00000000-0000-4000-8000-000000000001"}'::jsonb from projects`)
+    await db.execute(sql`insert into runs (project_id, agent_id, task_id, role, state, ended_at)
+      select p.id, a.id, t.id, 'developer', 'completed', now() from projects p, agents a, tasks t`)
+    await migrate(db, { migrationsFolder: beforeOneTable })
+    expect((await db.execute(sql`select state, runner_id from runs`)).rows).toEqual([{ state: 'completed', runner_id: null }])
+    await db.execute(sql`insert into runs (project_id, agent_id, task_id, role, runner_id)
+      select p.id, a.id, t.id, 'developer', 'runner-B' from projects p, agents a, tasks t`)
+    expect((await db.execute(sql`select runner_id from runs order by number`)).rows).toEqual([{ runner_id: null }, { runner_id: 'runner-B' }])
+  })
+
+  it.for([
+    { driver: 'pglite' as const },
+    { driver: 'postgres' as const }
+  ])('upgrades historical runs and tasks after 0030 without data loss, on $driver', { timeout: 60_000 }, async ({ driver }, context) => {
+    requireDatabase(driver, context)
+    const before = await migrationsBefore('0031_omniscient_firedrake')
+    cleanup.push(() => rm(before, { recursive: true, force: true }))
+    const { db, migrate } = await open(driver)
+    await migrate(before)
+    const journal = JSON.parse(await readFile(join(beforeOneTable, 'meta', '_journal.json'), 'utf8')) as { entries: { tag: string, when: number }[] }
+    const main = journal.entries.find(e => e.tag === '0030_lumpy_wiccan')!
+    const added = journal.entries.find(e => e.tag === '0031_omniscient_firedrake')!
+    expect(added.when).toBeGreaterThan(main.when)
+    expect(Number((await db.execute(sql`select max(created_at) as latest from drizzle.__drizzle_migrations`)).rows[0]!.latest)).toBe(main.when)
+    expect((await db.execute(sql`select column_name from information_schema.columns where table_name = 'runs' and column_name = 'runner_name'`)).rows).toEqual([])
+    await db.execute(sql`insert into projects (name, slug, prefix, repository, default_branch) values ('Test app', 'test-app', 'TA', 'cormacrw/test-app', 'main')`)
+    await db.execute(sql`insert into agents (name, role) values ('Developer', 'developer')`)
+    await db.execute(sql`insert into tasks (project_id, number, title, type, created_by) select id, 1, 'Historical task', 'task', '{"kind":"human","userId":"00000000-0000-4000-8000-000000000001"}'::jsonb from projects`)
+    await db.execute(sql`insert into runs (project_id, agent_id, task_id, role, state, ended_at)
+      select p.id, a.id, t.id, 'developer', 'completed', now() from projects p, agents a, tasks t`)
+
+    await migrate(beforeOneTable)
+    expect((await db.execute(sql`select data_type, is_nullable from information_schema.columns where table_name = 'runs' and column_name = 'runner_name'`)).rows).toEqual([{ data_type: 'text', is_nullable: 'YES' }])
+    expect((await db.execute(sql`select state, runner_name from runs`)).rows).toEqual([{ state: 'completed', runner_name: null }])
+    await db.execute(sql`update runs set runner_name = 'home-server'`)
+    expect((await db.execute(sql`select runner_name from runs`)).rows).toEqual([{ runner_name: 'home-server' }])
+    expect((await db.execute(sql`select rebase_only, approved_head_sha from tasks`)).rows).toEqual([{ rebase_only: false, approved_head_sha: null }])
+    await db.execute(sql`update tasks set rebase_only = true, approved_head_sha = 'approved-head'`)
+    await db.execute(sql`update runs set outcome = 'pr_rebased'`)
+    expect((await db.execute(sql`select outcome from runs`)).rows).toEqual([{ outcome: 'pr_rebased' }])
+    expect((await db.execute(sql`select rebase_only, approved_head_sha from tasks`)).rows).toEqual([{ rebase_only: true, approved_head_sha: 'approved-head' }])
+    expect(Number((await db.execute(sql`select max(created_at) as latest from drizzle.__drizzle_migrations`)).rows[0]!.latest)).toBe(journal.entries.at(-1)!.when)
+    await migrate(beforeOneTable)
+    expect((await db.execute(sql`select runner_name from runs`)).rows).toEqual([{ runner_name: 'home-server' }])
+  })
+})

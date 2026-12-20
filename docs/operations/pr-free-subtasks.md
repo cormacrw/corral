@@ -2,7 +2,7 @@
 
 For whoever runs a Corral deployment. It covers switching on PR-free subtasks and automatic task rebases, what to do with runners, how to tell what a task is waiting on, and how to get a stopped one moving. The rules behind it are in [D27](../decisions.md); the walkthrough is [flows.md section 4](../flows.md).
 
-`apps/factory-svc/src/mixed-workflow.test.ts` runs mixed tasks with subtasks, restarts, conflicts and simultaneous integrations against real git. Retry and pausing are covered by `delivery-sync.test.ts`, `delivery-merge.test.ts` and `task-integration.test.ts`.
+`apps/factory-svc/src/mixed-workflow*.test.ts` run mixed tasks with subtasks, restarts, conflicts and simultaneous integrations against real git. Retry and pausing are covered by `delivery-sync.test.ts`, `delivery-merge.test.ts` and `task-integration.test.ts`.
 
 ## Activating it
 

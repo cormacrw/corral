@@ -15,7 +15,7 @@ Run pnpm run test:exit-codes to inject temporary assertion failures in all six
 test packages, kill workers in server/db, time out a server hook, and run a
 passing control. Each probe invokes the root test command with a package filter,
 checks its status and intended diagnostic, and removes its fixture in finally.
-CI runs these probes before its ordinary unguarded pnpm run test step.
+CI's `test-db` job runs these probes before its ordinary unguarded pnpm run test step.
 
 Throwaway Postgres databases are dropped without FORCE after the pool ends.
 pg.Pool.end can resolve before its client sockets finish disconnecting; forcing
