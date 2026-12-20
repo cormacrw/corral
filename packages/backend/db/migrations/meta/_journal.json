@@ -554,6 +554,13 @@
       "when": 1797738878166,
       "tag": "0078_spicy_mojo",
       "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1797743326523,
+      "tag": "0079_overconfident_jack_murdock",
+      "breakpoints": true
     }
   ]
 }

@@ -13,7 +13,7 @@ import {
   uuid,
   type AnyPgColumn
 } from 'drizzle-orm/pg-core'
-import { CODE_TASK_TYPES, REASON_STATUSES, type GateCheck, type RetryStop } from '@corral/core'
+import { CODE_TASK_TYPES, REASON_STATUSES, type GateCheck, type ReworkReason, type RetryStop } from '@corral/core'
 import { actor, createdAt, sqlList, updatedAt } from './columns.ts'
 import { agentRole, deliveryReviewState, taskKind, taskPriority, taskReviewMode, taskStatus, taskType } from './enums.ts'
 import { projects } from './projects.ts'
@@ -46,6 +46,7 @@ export const tasks = factory.table('tasks', {
   type: taskType().notNull(),
   kind: taskKind().notNull().default('normal'),
   humanReview: boolean().notNull().default(false),
+  reworkReason: text().$type<ReworkReason>(),
   rebaseOnly: boolean().notNull().default(false),
   approvedHeadSha: text(),
   // The failed checks that started this developer round, until it submits (D29)

@@ -1,5 +1,6 @@
-// Task statuses (D10). A status says whose turn it is; whether a run is
-// active is shown by the lease, not the status.
+// Task statuses (D10). In progress requires a live author lease.
+export type ReworkReason = 'changes_requested' | 'human_request_changes' | 'ci_failed' | 'base_conflict'
+
 export const TASK_STATUSES = [
   'draft',
   'backlog',
@@ -20,7 +21,7 @@ export const TASK_STATUSES = [
 export type TaskStatus = typeof TASK_STATUSES[number]
 
 // The scheduler only starts runs for tasks in these statuses (D10)
-export const RUNNABLE_STATUSES = ['ready', 'in_progress', 'agent_review'] as const satisfies readonly TaskStatus[]
+export const RUNNABLE_STATUSES = ['ready', 'agent_review'] as const satisfies readonly TaskStatus[]
 
 // Blocked and failed tasks always say why; no other status keeps a reason
 export const REASON_STATUSES = ['blocked', 'failed'] as const satisfies readonly TaskStatus[]
@@ -38,7 +39,7 @@ export function isOnBoard(status: TaskStatus): boolean {
   return !(PRE_BOARD_STATUSES as readonly TaskStatus[]).includes(status)
 }
 
-// No work has started: a plan may still revise it, and a design pin can go stale (D20)
+// Potentially unstarted. Check claim history too before revising work.
 export const NOT_STARTED_STATUSES = ['draft', 'backlog', 'ready'] as const satisfies readonly TaskStatus[]
 
 export function isNotStarted(status: TaskStatus): boolean {

@@ -4,7 +4,7 @@ export interface RetryStop {
   runId: string | null
   target: string | null
   human: string
-  status: 'in_progress' | 'agent_review'
+  status: 'ready' | 'agent_review'
   capped: boolean
   sessionId: string | null
   retryQuestion?: { id: string, options: string[] }
