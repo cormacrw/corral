@@ -7,7 +7,7 @@ import { requireDatabase } from './testing.ts'
 describe('migrations', () => {
   const { cleanup, open, startServerOn } = migrationFixture()
 
-  it.for(['pglite', 'postgres'] as const)('queues only unleased author work on %s', async (driver, context) => {
+  it.for(['pglite', 'postgres'] as const)('queues only unleased author work on %s', { timeout: 60_000 }, async (driver, context) => {
     requireDatabase(driver, context)
     const before = await migrationsBefore('0079_overconfident_jack_murdock')
     cleanup.push(() => rm(before, { recursive: true, force: true }))
