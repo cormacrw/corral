@@ -278,18 +278,8 @@ export class HumanActions {
       if (!wasPaused) await db.update(tasks).set({ paused: false }).where(and(eq(tasks.id, taskId), isNull(tasks.deletedAt))).catch(() => {})
       throw error
     }
-    if (checkedDelivery) {
-      const { branch, prNumber, head } = checkedDelivery
-      try {
-        if (prNumber) await github.closePullRequest(project.repository, prNumber)
-        // Leave a branch that moved after the safety check alone.
-        if (branch && head && await github.branchHead(project.repository, branch) === head) {
-          await github.deleteBranch(project.repository, branch)
-        }
-      } catch (error) {
-        console.error(`Cleaning up delivery for task ${taskId} failed`, error)
-      }
-    }
+    // Leave delivery branches intact. GitHub's deleteBranch cannot require
+    // the checked SHA, so a push between the read and delete could be lost.
     // Worktrees with uncommitted work are kept (PRD §7.4)
     if (task.status !== 'backlog') void this.#d.merges.cleanup(taskId).catch(error => console.error(`Worktree cleanup for task ${taskId} failed`, error))
     for (const dependent of await loadTasks(db, dependentIds)) this.#d.events.publish({ type: 'task.updated', task: dependent })

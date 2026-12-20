@@ -1,7 +1,7 @@
 import type { PlanSessionDetail, Task } from '@corral/contracts'
 import { schema } from '@corral/db'
 import { and, eq, isNotNull } from 'drizzle-orm'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { claimNextTask } from './claim.ts'
 import { publishDependents } from './dependent-tasks.ts'
 import { createTestApp, type TestApp } from './test-app.ts'
@@ -243,20 +243,48 @@ describe('delivery dependencies', () => {
       expect(await t.db.select().from(comments).where(eq(comments.taskId, parent.id))).toHaveLength(1)
     })
 
-    it('leaves the task and branch alone if GitHub cannot verify the PR or reports it merged', async () => {
+    it.each(['open', 'closed', 'merged'])('refuses deletion once a delivery PR has opened (%s)', async (state) => {
       const { project, delivery, parent, a, b } = await parentSetup()
       for (const sub of [a, b]) await t.db.update(tasks).set({ deletedAt: new Date() }).where(eq(tasks.id, sub.id))
       const branch = 'corral/delivery-pr'
       t.github.setBranch(project.repository, branch, 'target-tip')
       const pr = await t.github.openPullRequest(project.repository, { head: branch, base: project.defaultBranch, title: parent.title, body: '' })
+      if (state !== 'open') {
+        await t.github.closePullRequest(project.repository, pr.number)
+        await t.github.deleteBranch(project.repository, branch)
+      }
+      if (state === 'merged') t.github.pulls.get(pr.number)!.merged = true
       const path = `/api/projects/${project.slug}/tasks/${parent.number}`
-      await t.db.update(deliveries).set({ branch, prNumber: pr.number + 100 }).where(eq(deliveries.id, delivery.id))
-      expect((await t.request('DELETE', path)).status).toBe(409)
-      await t.db.update(deliveries).set({ prNumber: pr.number }).where(eq(deliveries.id, delivery.id))
-      t.github.pulls.get(pr.number)!.merged = true
-      expect((await t.request('DELETE', path)).status).toBe(409)
+      await t.db.update(deliveries).set({ branch, prNumber: pr.number }).where(eq(deliveries.id, delivery.id))
+      const refused = await t.request('DELETE', path)
+      expect(refused.status).toBe(409)
+      expect(await refused.json()).toMatchObject({ error: { code: 'conflict', constraint: expect.stringContaining(`#${pr.number}`) } })
       expect((await t.request('GET', path)).status).toBe(200)
-      expect(await t.github.branchHead(project.repository, branch)).toBe('target-tip')
+      if (state === 'open') {
+        expect((await t.github.getPullRequest(project.repository, pr.number)).state).toBe('open')
+        expect(await t.github.branchHead(project.repository, branch)).toBe('target-tip')
+      }
+    })
+
+    it('preserves a concurrent push after reading the delivery branch head', async ({ onTestFinished }) => {
+      const { project, delivery, parent, a, b } = await parentSetup()
+      for (const sub of [a, b]) await t.db.update(tasks).set({ deletedAt: new Date() }).where(eq(tasks.id, sub.id))
+      const branch = 'corral/concurrent-push'
+      await t.db.update(deliveries).set({ branch }).where(eq(deliveries.id, delivery.id))
+      t.github.setBranch(project.repository, branch, 'target-tip')
+      const read = t.github.branchHead.bind(t.github)
+      // GitHub can still report the checked SHA while a push has already
+      // moved the ref. Even a second GET cannot protect a DELETE by name.
+      const spy = vi.spyOn(t.github, 'branchHead').mockImplementation(async (repo, ref) => {
+        if (ref !== branch) return read(repo, ref)
+        t.github.setBranch(repo, ref, 'new-work')
+        return 'target-tip'
+      })
+      onTestFinished(() => {
+        spy.mockRestore()
+      })
+      expect((await t.request('DELETE', `/api/projects/${project.slug}/tasks/${parent.number}`)).status).toBe(204)
+      expect(await read(project.repository, branch)).toBe('new-work')
     })
 
     it('gives a subtask\'s run its task\'s pinned comments', async () => {

@@ -147,19 +147,15 @@ describe.each(['pglite', 'postgres'] as const)('confirm-required PM actions on %
     expect(started).toHaveLength(2)
     const branch = await taskBase(t.db, started[0]!, row!, t.github)
     expect(branch).not.toBe(project.defaultBranch)
-    const pr = via === 'board' ? await t.github.openPullRequest(project.repository, { head: branch, base: project.defaultBranch, title: parent.title, body: '' }) : null
-    if (pr) await t.db.update(tasks).set({ deliveryPrNumber: pr.number, deliveryReviewState: 'open' }).where(eq(tasks.id, parent.id))
     const confirm = async () => (await resolve(await propose(parent.ref), 'confirm')).json()
     expect(await confirm()).toMatchObject({ pendingAction: { status: 'failed', error: expect.stringContaining('has subtasks') } })
-    if (pr) expect((await t.github.getPullRequest(project.repository, pr.number)).state).toBe('open')
     for (const child of children) expect((await t.request('DELETE', `${path}/${child.number}`)).status).toBe(204)
     const board = async () => (await (await t.request('GET', `${path}?view=board`)).json() as Task[]).map(task => task.id)
     expect(await board()).toContain(parent.id)
     if (via === 'card') expect(await confirm()).toMatchObject({ pendingAction: { status: 'confirmed' } })
     else expect((await t.request('DELETE', `${path}/${parent.number}`)).status).toBe(204)
     expect(await board()).not.toContain(parent.id)
-    expect(await t.github.branchHead(project.repository, branch)).toBeNull()
-    if (pr) expect((await t.github.getPullRequest(project.repository, pr.number)).state).toBe('closed')
+    expect(await t.github.branchHead(project.repository, branch)).toBe('target-tip')
     expect((await t.db.select().from(tasks).where(eq(tasks.id, parent.id)))[0]).toMatchObject({
       deletedAt: expect.any(Date), deliveryBranch: null, deliveryPrNumber: null, deliveryReviewState: null
     })

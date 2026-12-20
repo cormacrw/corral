@@ -389,8 +389,7 @@ export async function deleteTaskRows(db: Executor, taskId: string, actor: Actor,
       deletedAt: new Date(), updatedAt: new Date(), leaseRunId: null, leaseRole: null, leaseExpiresAt: null, leaseHeartbeatAt: null,
       // A retained parent must no longer be picked up for sync, review or merge.
       ...parent && {
-        deliveryBranch: null, deliveryPrNumber: null, deliveryPrHeadSha: null, deliveryReviewState: null,
-        deliveryApprovedHeadSha: null, deliveryApprovedBaseSha: null, deliverySyncError: null, deliveryUpdatedAt: new Date()
+        deliveryBranch: null, deliverySyncError: null, deliveryUpdatedAt: new Date()
       }
     }).where(eq(tasks.id, taskId))
     return dependents.map(d => d.task.id)
