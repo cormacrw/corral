@@ -146,9 +146,13 @@ describe('cardAssignee', () => {
   const developer = { id: 'd', name: 'Dana' }
   const reviewer = { id: 'r', name: 'Rita' }
 
-  it('shows the reviewer in Agent review and the developer otherwise', () => {
+  it('assigns Human review to the human even after both agents have run', () => {
+    expect(cardAssignee({ status: 'human_review', developer, reviewer })).toBe('human')
+  })
+
+  it('shows the reviewer in Agent review and the developer outside review', () => {
     expect(cardAssignee({ status: 'agent_review', developer, reviewer })).toBe(reviewer)
-    for (const status of ['ready', 'in_progress', 'human_review', 'blocked', 'merged'] as const) {
+    for (const status of ['ready', 'in_progress', 'ready_to_merge', 'blocked', 'failed', 'merged'] as const) {
       expect(cardAssignee({ status, developer, reviewer })).toBe(developer)
     }
   })

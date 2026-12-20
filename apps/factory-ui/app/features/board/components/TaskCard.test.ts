@@ -4,14 +4,21 @@ import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed } from 'vue'
 import { PRIORITY } from '#layers/factory/app/utils/labels'
+import AgentAvatar from '#layers/factory/app/components/shared/AgentAvatar.vue'
 import TaskCard from '#layers/factory/app/features/board/components/TaskCard.vue'
 import TaskCardAssignee from '#layers/factory/app/features/board/components/TaskCardAssignee.vue'
 import TaskCardMeta from '#layers/factory/app/features/board/components/TaskCardMeta.vue'
 
+const shell = { agents: [], profile: null as { name: string, avatarUrl: string } | null }
+vi.mock('#layers/factory/app/queries/shell', () => ({ useShell: () => shell }))
+
 const navigate = vi.fn()
 vi.stubGlobal('computed', computed)
 vi.stubGlobal('navigateTo', navigate)
-beforeEach(() => navigate.mockClear())
+beforeEach(() => {
+  navigate.mockClear()
+  shell.profile = null
+})
 
 const dana = { id: 'dana', name: 'Dana' }
 const rita = { id: 'rita', name: 'Rita' }
@@ -30,7 +37,8 @@ const render = (props: { task: Task, delivery?: string | null, to?: string, pres
       TaskCardBlockers: { template: '<span />' },
       BorderGlow: { template: '<div><slot /></div>' },
       AppTooltip: { props: ['text'], template: '<span :data-tooltip="text"><slot /></span>' },
-      AgentAvatar: { template: '<i />' },
+      AgentAvatar,
+      AppAvatar: { props: ['src', 'alt'], template: '<img :src="src" :alt="alt">' },
       Icon: { template: '<i />' },
       NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' }
     }
@@ -80,6 +88,20 @@ describe('TaskCard', () => {
 describe('TaskCardAssignee', () => {
   // The assignee's accessible name: the agent's name, marked when it is working
   const assignee = (card: ReturnType<typeof render>) => card.findAll('[role="img"]').map(e => e.attributes('aria-label')).find(label => /Dana|Rita|Unassigned/.test(label ?? ''))
+
+  it('shows the human profile without a working indicator even with a developer lease', () => {
+    shell.profile = { name: 'Sam', avatarUrl: '/sam.png' }
+    const card = render({ task: task({ status: 'human_review', developer: dana, reviewer: rita, lease: lease(dana.id) }) })
+    const human = card.get('[role="img"][aria-label="Sam"]')
+    expect(human.get('img').attributes('src')).toBe('/sam.png')
+    expect(human.find('[aria-hidden="true"]').exists()).toBe(false)
+  })
+
+  it.each([null, { name: '', avatarUrl: '/sam.png' }])('falls back to You for profile %j', (profile) => {
+    shell.profile = profile
+    const card = render({ task: task({ status: 'human_review', developer: dana }) })
+    expect(card.find('[role="img"][aria-label="You"]').exists()).toBe(true)
+  })
 
   it('shows Unassigned rather than the other role', () => {
     const card = render({ task: task({ status: 'agent_review', developer: dana, reviewer: null }) })
