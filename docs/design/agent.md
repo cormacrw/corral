@@ -101,7 +101,7 @@ Juno only runs when you message it in Plan (D9). With no live run, the transcrip
 
 **Route:** `/stable/dashboard`, Stable → Dashboard: the first item in Stable's sidebar (Dashboard, Machines, Agents) and Home's **Dashboard** link. `/agents` redirects here. Every agent at once; the sections above are one agent's page. The page is Factory's, shown under Stable (D34).
 
-- **Header:** "Dashboard" and **Add agent** (outline), which opens Stable → Agents.
+- **Header:** "Dashboard" and an **Agents** outline button, which opens Stable → Agents (`/stable/agents`). **Add agent** is only on the Agents list.
 - **Stat tiles:** Runs today (with how many failed), Tokens today (input, cache writes and output, against the daily average of the rest of the 14 days), Working (working of total, with how many are paused), Usage limits (agents waiting out a usage limit, D3) and Runner (online or offline, with `runnerSummary`). Corral has no plan-usage percentage to show: it never handles provider credentials (D1–D2), so there are no usage gauges.
 - **Runs:** a swimlane timeline of the last 12 hours, one lane per agent in the shell's order, with now at the right. Each run is a bar from start to end, or to now while live; runs that never started aren't shown. Colour says how it ended: Live, Finished, Changes requested, Failed or stuck, and Interrupted or rate limited (muted, since neither is a failure). Hovering a bar names the agent, the task ref (or Task, or Plan), the outcome and the duration.
 - **Tokens by role:** a stacked area chart of tokens per day over 14 days for developers, reviewers, the PM and the designer, with a crosshair tooltip.
