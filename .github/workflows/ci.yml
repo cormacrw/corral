@@ -118,7 +118,9 @@ jobs:
           # this is the only Vitest process on it
           CORRAL_CHECK_CPUS: 4
 
-  test-rest:
+  # @corral/db is the slowest package outside factory-svc and the only other
+  # one whose tests use the Postgres service, so it has its own job.
+  test-db:
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -149,12 +151,30 @@ jobs:
         env:
           CORRAL_DATABASE_URL: postgres://corral:corral@localhost:5432/corral
 
+      - name: Test
+        run: pnpm run test --filter=@corral/db --continue
+        env:
+          CORRAL_DATABASE_URL: postgres://corral:corral@localhost:5432/corral
+          CORRAL_CHECK_CPUS: 4
+
+  # Every other package. None of their tests use real Postgres, so there is no
+  # service to wait for.
+  test-rest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up
+        uses: ./.github/actions/setup
+
       # --continue: a failing package doesn't stop the rest, so one CI fix
       # sees every failure, as with the shards
       - name: Test
-        run: pnpm run test --filter='!@corral/factory-svc' --continue
+        run: pnpm run test --filter='!@corral/factory-svc' --filter='!@corral/db' --continue
         env:
-          CORRAL_DATABASE_URL: postgres://corral:corral@localhost:5432/corral
           # 4 vCPUs here too. The root test script runs one package at a time,
           # so this caps the whole step.
           CORRAL_CHECK_CPUS: 4
@@ -162,7 +182,7 @@ jobs:
   # The required check. It runs whatever happened to the jobs above, because a
   # skipped required check would count as passing.
   ci:
-    needs: [static, test-factory, test-rest]
+    needs: [static, test-factory, test-db, test-rest]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -171,7 +191,7 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "static, test-factory, test-rest: $RESULTS"
+          echo "static, test-factory, test-db, test-rest: $RESULTS"
           for result in $RESULTS; do
             if [ "$result" != success ]; then exit 1; fi
           done

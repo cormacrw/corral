@@ -21,7 +21,8 @@ limit.
 |---|---|---|
 | `static` | Lint, typecheck and build from the Turbo cache ([turbo-cache.md](turbo-cache.md)), and the two migration checks | No |
 | `test-factory (1/4)` to `(4/4)` | `vitest run --shard=<n>/4` in `apps/factory-svc` | Yes, one per shard |
-| `test-rest` | The exit-status probes, then every other package's tests through the root `pnpm run test --filter='!@corral/factory-svc' --continue`, still one package at a time | Yes |
+| `test-db` | The exit-status probes, then `@corral/db`'s tests through the root `pnpm run test --filter=@corral/db --continue` | Yes |
+| `test-rest` | Every other package's tests through the root `pnpm run test --filter='!@corral/factory-svc' --filter='!@corral/db' --continue`, still one package at a time | No |
 | `ci` | Nothing but the others' results | No |
 
 - **`ci` is the required check.** It needs the other jobs, runs `if: always()`
@@ -31,15 +32,21 @@ limit.
   `needs`, or nothing gates on it.
 - **Shards.** Vitest shards by file path, not duration, and every file lands in
   exactly one shard, so a shard is as slow as its slowest file. The shards don't
-  stop each other (`fail-fast: false`), and `test-rest` passes Turbo `--continue`
+  stop each other (`fail-fast: false`), and `test-db` and `test-rest` pass Turbo `--continue`
   so a failing package doesn't stop the ones after it: one CI fix sees every failure. To change
   the count, change the matrix and both `/4`s.
+- **`test-db` is separate** because `@corral/db` is the slowest package outside
+  factory-svc (about 43s) and the only other one whose tests use real Postgres.
+  In one job with the rest, that job ran about a minute longer than the slowest
+  shard and set the run time. The exit-status probes run there too. A new
+  package whose tests read `CORRAL_DATABASE_URL` belongs in `test-db`, or its
+  Postgres cases are skipped in CI.
 - **Each shard is its own machine**, so each builds `corral_template_<key>` in
   its own Postgres and its own PGlite snapshot ([postgres-tests.md](postgres-tests.md)).
   The snapshot takes about 6s to build and is a 43 MB file, so caching it
   between runs wouldn't pay for its restore.
-- **`CORRAL_CHECK_CPUS: 4`** in both test jobs. A shard is the only Vitest
-  process on its runner; `test-rest` runs one package at a time.
+- **`CORRAL_CHECK_CPUS: 4`** in every test job. A shard is the only Vitest
+  process on its runner; `test-db` and `test-rest` run one package at a time.
 - `.github/actions/setup` is the pnpm, Node and install steps every job shares.
 
 Developer runs check what the project's required CI leaves to them. The server
