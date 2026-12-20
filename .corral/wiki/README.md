@@ -23,7 +23,7 @@ Short implementation notes written while building. Not binding: `docs/README.md`
 - [Task fixes and fix tasks](delivery-fixes.md)
 - [Task rebases](delivery-rebases.md)
 - [Task review in the Inbox](delivery-inbox-panel.md)
-- [Evidence rounds: latest by default, earlier behind a toggle](evidence-rounds.md)
+- [Evidence rounds and change-request badges across lists, carousels and viewers](evidence-rounds.md)
 - [Evidence videos](evidence-videos.md)
 - [Flow metrics](flow-metrics.md)
 - [Frontend structure](frontend-structure.md)

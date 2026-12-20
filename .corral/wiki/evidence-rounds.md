@@ -1,27 +1,29 @@
 # Evidence rounds
 
-Evidence views show each criterion's latest submission and hide what it
-replaced. `features/evidence/utils/evidenceRounds.ts` decides this for every
-view: the Criteria tab and task Evidence tab (`EvidenceList`), the Inbox
-Overview screenshots and files (`useInboxPanel` `files`) and the task
-Overview carousel (`InboxDeliveryOverview`).
+`features/evidence/utils/evidenceRounds.ts` classifies evidence for the task
+Evidence tab, Inbox Criteria and Tasks, both Overview carousels and the file
+viewer. The task tab counts all items, even when older rounds are folded.
 
-- **A submission is a run, not a round.** Runs are ordered by their first
-  evidence's `createdAt`. Changes requested advances the round before the
-  developer attaches again, and a resubmission can reuse the round
-  (`review-round-eligibility.md`), so two runs in one round are two
-  submissions and only the later one's items are current.
-- **Per group.** Each criterion, and the "Task as a whole" group, shows the
-  items of the newest run that attached anything to it. If that isn't the
-  task's latest run, they stay current with a "From round N" badge. The server
-  only requires this round's evidence for criteria that aren't human-checked,
-  so this mostly shows on human-checked criteria and same-round resubmissions.
-- **Earlier rounds.** Older items sit in a closed "Earlier rounds (N)"
-  disclosure per group (`EvidenceRounds.vue`), grouped by round, newest first,
-  dimmed. A group with one run has no disclosure, so single-run tasks look as
-  before.
-- **Viewer.** `EvidenceList` passes the viewer the files as listed: current
-  ones, plus a group's earlier ones only while its disclosure is open.
+- **Outdated** marks every item replaced by a later run on the same criterion.
+  Evidence for the task as a whole has its own group. Within a task, rank runs
+  by their first attachment time. Consecutive earlier runs with the same round
+  share a heading. Round numbers can repeat after a request or a Blocked resolve.
+- **New** marks unreplaced items attached strictly after the latest human
+  request for changes. **Before your change request** marks the rest of the
+  unreplaced items when there was a request. These include carried human checks
+  and original subtasks whose fixes were submitted on a separate subtask.
+  Without a request, current evidence has no badge.
+- The task evidence endpoint adds `changesRequestedAt` from the latest human
+  task transition or parent PR change request (`taskEvidence` in `runs.ts`).
+  Inbox `since` on a single task can also describe a resolve. Delivery rows use
+  the review's `lastFeedback.at`, falling back to the delivery item's `since.at`.
+  Agent reads and reviewer eligibility are unchanged.
+- The list shows current evidence first, with the latest visible outdated
+  screenshots beside it on desktop and below it on phones. With more than two
+  outdated rounds, only the most recent stays open initially. The viewer and
+  carousels include all rounds. Images pair in the supplied order within a
+  criterion because there is no explicit link between replacement files.
 
-Demo: SHOP-8 (Expired promo codes, in Human review) has two developer rounds,
-including a human-checked criterion carried from round 1.
+In `pnpm dev:demo`, SHOP-8 carries a phone check across a human request and
+Wishlist has a fix subtask after integration review. Reseed older demos to
+see these examples.

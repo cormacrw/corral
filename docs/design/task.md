@@ -113,5 +113,13 @@ link. File cards still open the existing viewer. A video shows a **Download**
 link under its player, for a file the browser can't play.
 
 Test output, logs, text and other files sit under a native **Agent artifacts (n)**
-disclosure, closed by default for each criterion and for the task as a whole.
+disclosure for each criterion and for the task as a whole. It opens by
+default for items with a change-request or replacement badge.
 Artifact-only criteria have no evidence placeholder in their main area.
+
+The latest submission appears first. After a human change request, each
+current item shows **New** or **Before your change request** according to its
+attachment time. Replaced items show **Outdated** and their round. Paired
+screenshots appear side by side, stacked on phones. With more than two
+outdated rounds, **Show N older** reveals all but the latest outdated round,
+which stays visible. The viewer includes every file and its badge.
