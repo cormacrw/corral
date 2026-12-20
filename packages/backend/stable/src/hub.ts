@@ -564,7 +564,6 @@ export class StableHub implements ToolRegistry {
       case 'heartbeat': {
         if (message.host) runner.status.host = { ...runner.status.host, ...message.host }
         if (message.clis) runner.status.clis = message.clis
-        if (message.runtimes) runner.status.runtimes = message.runtimes
         runner.status.lastHeartbeatAt = new Date().toISOString()
         for (const [name, known] of Object.entries(runner.apps)) {
           known.activeRuns = message.apps[name] ?? []

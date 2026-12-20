@@ -36,6 +36,7 @@ const connection = new StableConnection(config.stableUrl, { runnerId, name: conf
       clis: runtimes.clis, runtimes: signedIn
     }
   },
+  details: async () => ({ host: await hostUsage(config.dataDir), clis: runtimes.clis }),
   onStatus(status, detail) {
     if (status === 'connected') {
       printReady('Corral runner connected', {

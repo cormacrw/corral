@@ -21,9 +21,11 @@ describe('runner update status on the wire', () => {
   const received: RunnerToStable[] = []
   const signedIn = async (): Promise<RunnerCapacity> => ({ slots: 2, runtimes: ['codex'], roles: ['developer'] })
   let capacity = signedIn
+  let details: (() => Promise<Pick<RunnerCapacity, 'host' | 'clis'>>) | undefined
   let serverOptions: ServerOptions = {}
   afterEach(async () => {
     capacity = signedIn
+    details = undefined
     serverOptions = {}
     connection?.close()
     server?.clients.forEach(s => s.terminate())
@@ -50,6 +52,7 @@ describe('runner update status on the wire', () => {
     }))
     connection = new StableConnection(new URL(`http://127.0.0.1:${address.port}`), { runnerId: 'r1', name: 'runner' }, {
       capacity: () => capacity(),
+      details: () => details ? details() : Promise.resolve({}),
       onStatus: () => {}
     }, await Credentials.load(dataDir, tokens), new UpdateStatus(dataDir, 'old', autoUpdate))
     channel = connection.add({
@@ -368,18 +371,40 @@ describe('runner update status on the wire', () => {
     await vi.waitFor(() => expect(received.filter(m => m.type === 'hello')).toHaveLength(2), { timeout: 4000 })
   })
 
-  it('refreshes signed-in runtimes and CLI versions on the same connection', async () => {
+  it('refreshes host usage and CLI versions in heartbeats without running a CLI check', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     try {
+      let checks = 0
+      capacity = async () => {
+        checks++
+        return { ...await signedIn(), host: { platform: 'linux', diskFree: 50 } }
+      }
       await start(false, socket => socket.send(JSON.stringify(WELCOME)))
       await vi.waitFor(() => expect(connection.connected).toBe(true))
       const clis = [{ id: 'codex' as const, signedIn: false, version: '2' }]
-      capacity = async () => ({ slots: 2, roles: ['developer'], runtimes: [], clis, host: { diskFree: 100 } })
+      details = async () => ({ clis, host: { diskFree: 100 } })
+      await vi.advanceTimersByTimeAsync(RUNNER_HEARTBEAT_MS)
+      await vi.waitFor(() => expect(received).toContainEqual(expect.objectContaining({ type: 'heartbeat', host: { diskFree: 50 } })))
+      await vi.advanceTimersByTimeAsync(RUNNER_HEARTBEAT_MS)
+      await vi.waitFor(() => expect(received).toContainEqual(expect.objectContaining({ type: 'heartbeat', clis, host: { diskFree: 100 } })))
+      expect(received.filter(m => m.type === 'hello')).toHaveLength(1)
+      expect(checks).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('leaves runtimes to runner.capacity, so a heartbeat cannot restore an older list', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      await start(false, socket => socket.send(JSON.stringify({ ...WELCOME, runtimeUpdates: true })))
+      await vi.waitFor(() => expect(connection.connected).toBe(true))
+      connection.reportRuntimes([])
+      await vi.waitFor(() => expect(received).toContainEqual({ type: 'runner.capacity', runtimes: [] }))
       await vi.advanceTimersByTimeAsync(RUNNER_HEARTBEAT_MS)
       await vi.waitFor(() => expect(received.some(m => m.type === 'heartbeat')).toBe(true))
-      await vi.advanceTimersByTimeAsync(RUNNER_HEARTBEAT_MS)
-      await vi.waitFor(() => expect(received).toContainEqual(expect.objectContaining({ type: 'heartbeat', clis, runtimes: [], host: { diskFree: 100 } })))
-      expect(received.filter(m => m.type === 'hello')).toHaveLength(1)
+      const after = received.slice(received.findIndex(m => m.type === 'runner.capacity') + 1)
+      expect(after.filter(m => 'runtimes' in m)).toEqual([])
     } finally {
       vi.useRealTimers()
     }

@@ -104,7 +104,9 @@ describe('StableHub', () => {
     const peer = hub.connect(socket().socket, { kind: 'open' })
     await peer.onMessage(JSON.stringify({ ...hello({}), host: { platform: 'linux', cpuCount: 'unknown' }, clis: false }))
     const clis = [{ id: 'codex', version: '1', signedIn: true }]
-    await peer.onMessage(JSON.stringify({ type: 'heartbeat', apps: {}, host: { diskFree: 12 }, clis, runtimes: ['codex'] }))
+    await peer.onMessage(JSON.stringify({ type: 'runner.capacity', runtimes: ['codex'] }))
+    // Only runner.capacity changes runtimes: a list in a heartbeat is ignored
+    await peer.onMessage(JSON.stringify({ type: 'heartbeat', apps: {}, host: { diskFree: 12 }, clis, runtimes: ['claude-code'] }))
     expect(hub.status().runners[0]).toMatchObject({ online: true, host: { platform: 'linux', diskFree: 12 }, clis, runtimes: ['codex'] })
   })
 

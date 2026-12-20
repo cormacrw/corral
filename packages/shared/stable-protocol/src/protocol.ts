@@ -95,7 +95,7 @@ export type AppEnvelope = z.infer<typeof envelopeSchema>
 
 export const runnerToStableSchema = z.discriminatedUnion('type', [
   helloSchema,
-  z.object({ ...telemetry, runtimes: z.array(z.string()).optional().catch(undefined), type: z.literal('heartbeat'), sentAt: z.number().optional(), apps: z.record(z.string(), z.array(activeRunSchema)) }),
+  z.object({ ...telemetry, type: z.literal('heartbeat'), sentAt: z.number().optional(), apps: z.record(z.string(), z.array(activeRunSchema)) }),
   z.object({ type: z.literal('runner.capacity'), runtimes: z.array(z.string()) }),
   z.object({ type: z.literal('runner.draining'), updateRequested: z.boolean() }),
   z.object({ type: z.literal('runner.update-status'), draining: z.boolean(), updateRequested: z.boolean(), activeRunCount: z.number(), updateState: z.string().optional(), updateError: z.string().optional() }),
