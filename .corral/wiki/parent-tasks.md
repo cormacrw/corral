@@ -32,7 +32,15 @@ delivery rules themselves are core's (`hasPrToLand`, `holdsDeliveryOpen`,
   `deleteDeliveryWithParent` deletes only a `parent` row (or the plan's own
   Draft) and otherwise just clears the delivery columns.
 - Deleting a parent keeps its row, soft-deleted, while it has history, or while
-  a deleted subtask with integrated commits still points at it.
+  a deleted subtask with integrated commits still points at it. Starting work can
+  create the task branch at the target tip. Once all subtasks are gone,
+  `checkParentDeletion` allows a branch whose commits are all on the target.
+  A missing branch also qualifies if the same GitHub API can read the target,
+  since a 404 can mean lost repository access. Any recorded delivery PR
+  (even closed), unmerged work or a failed GitHub check blocks deletion.
+  The locked row is checked again before deletion. A retained row stops
+  participating in delivery. The remote branch stays intact because deleting
+  by name could discard a concurrent push.
 - The migration that added the `parent` status rebuilt `task_status`: a value
   added with `ALTER TYPE` cannot be used in the transaction that adds it.
 - PM arguments are `update_parent`, `parentId`, `parents` and

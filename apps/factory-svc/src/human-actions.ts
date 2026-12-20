@@ -7,6 +7,7 @@ import type { Commands } from './commands.ts'
 import { publishDependents } from './dependent-tasks.ts'
 import { approveDesign } from './design-approval.ts'
 import { ApiFailure, notFound, requireHuman, ToolError } from './errors.ts'
+import { checkParentDeletion } from './parents.ts'
 import { endStop, idleStop, releaseStop, stuckQuestion } from './retry-recovery.ts'
 import { applyTransition, deleteTaskRows, setTaskPaused, type TaskContentEdit } from './tasks.ts'
 import type { EventBus } from './events.ts'
@@ -253,6 +254,7 @@ export class HumanActions {
     const { task, project } = row
     if (task.status === 'merged') throw new ApiFailure(409, { code: 'conflict', constraint: 'merged_tasks_are_immutable' })
 
+    const checkedDelivery = await checkParentDeletion(db, github, project, task)
     // Nothing new is claimed while the PR closes, which can take a while, and
     // the run's ending pokes the scheduler. The lease is read after that.
     const wasPaused = task.paused
@@ -270,12 +272,14 @@ export class HumanActions {
     }
     let dependentIds: string[]
     try {
-      dependentIds = await deleteTaskRows(db, taskId, actor, reason)
+      dependentIds = await deleteTaskRows(db, taskId, actor, reason, { checkedDelivery })
     } catch (error) {
       // Restore paused state if deletion was rejected (e.g. parent has subtasks)
       if (!wasPaused) await db.update(tasks).set({ paused: false }).where(and(eq(tasks.id, taskId), isNull(tasks.deletedAt))).catch(() => {})
       throw error
     }
+    // Leave delivery branches intact. GitHub's deleteBranch cannot require
+    // the checked SHA, so a push between the read and delete could be lost.
     // Worktrees with uncommitted work are kept (PRD §7.4)
     if (task.status !== 'backlog') void this.#d.merges.cleanup(taskId).catch(error => console.error(`Worktree cleanup for task ${taskId} failed`, error))
     for (const dependent of await loadTasks(db, dependentIds)) this.#d.events.publish({ type: 'task.updated', task: dependent })

@@ -35,7 +35,7 @@ import { addComment, addCommentWithTransition } from './comments.ts'
 import { sendBackDesignVersion } from './designs.ts'
 import { invalidateDeliveryReview, type InvalidatedDeliveries } from './delivery-review-state.ts'
 import { ApiFailure } from './errors.ts'
-import { checkParentCycles, createDelivery, deliveredAt, ensureParent, isParent, parentDeletion, promoteToParent, promotionRefusal, refuseOnParent } from './parents.ts'
+import { type CheckedDelivery, checkParentCycles, createDelivery, deliveredAt, ensureParent, isParent, parentDeletion, promoteToParent, promotionRefusal, refuseOnParent } from './parents.ts'
 import { handDraftToSubtask, joinDraftPlan } from './plan-items.ts'
 import { allocateTaskNumber } from './projects.ts'
 import { lockTask, toTaskState } from './task-rows.ts'
@@ -363,12 +363,12 @@ async function setDependencies(tx: Executor, project: ProjectRow, task: TaskRow,
 // `discardDraft` throws away a Plan thread's draft: it is kept hidden, and its
 // dependents' edges are dropped instead, since a draft was never accepted
 // work, so accepted tasks keep their status (COR-119).
-export async function deleteTaskRows(db: Executor, taskId: string, actor: Actor, reason: string | null, options: { discardDraft?: boolean } = {}): Promise<string[]> {
+export async function deleteTaskRows(db: Executor, taskId: string, actor: Actor, reason: string | null, options: { discardDraft?: boolean, checkedDelivery?: CheckedDelivery | null } = {}): Promise<string[]> {
   return db.transaction(async (tx) => {
     const { task, project } = await lockTask(tx, taskId)
     let mode = options.discardDraft && task.status === 'draft' ? 'soft' : deletionFor(task)
     if (mode === 'not_allowed') throw new ApiFailure(409, { code: 'conflict', constraint: 'merged_tasks_are_immutable' })
-    const parent = await parentDeletion(tx, task)
+    const parent = await parentDeletion(tx, task, project.defaultBranch, options.checkedDelivery)
     if (parent?.keepRow) mode = 'soft'
     const dependentRows = tx.select({ task: tasks }).from(taskDependencies)
       .innerJoin(tasks, eq(tasks.id, taskDependencies.taskId))
@@ -385,7 +385,13 @@ export async function deleteTaskRows(db: Executor, taskId: string, actor: Actor,
     await appendAudit(tx, { projectId: project.id, taskId, actor }, auditEvent('task.deleted', { mode, number: task.number!, title: task.title, reason }))
     if (mode === 'hard') await tx.delete(tasks).where(eq(tasks.id, taskId))
     // No run keeps a lease on a hidden task: it would pass every fence
-    else await tx.update(tasks).set({ deletedAt: new Date(), updatedAt: new Date(), leaseRunId: null, leaseRole: null, leaseExpiresAt: null, leaseHeartbeatAt: null }).where(eq(tasks.id, taskId))
+    else await tx.update(tasks).set({
+      deletedAt: new Date(), updatedAt: new Date(), leaseRunId: null, leaseRole: null, leaseExpiresAt: null, leaseHeartbeatAt: null,
+      // A retained parent must no longer be picked up for sync, review or merge.
+      ...parent && {
+        deliveryBranch: null, deliverySyncError: null, deliveryUpdatedAt: new Date()
+      }
+    }).where(eq(tasks.id, taskId))
     return dependents.map(d => d.task.id)
   })
 }
