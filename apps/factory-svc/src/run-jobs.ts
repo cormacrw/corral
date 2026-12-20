@@ -146,7 +146,7 @@ export class RunJobs {
     }
     await db.update(runs).set({ sessionStart: !resume ? 'fresh' : warm ? 'resumed_warm' : 'resumed_cold' }).where(eq(runs.id, ctx.run.id))
     return {
-      ...workerJob(ctx.run, ctx.agent.runtime, ctx.project!),
+      ...workerJob(ctx.run, ctx.agent, ctx.project!),
       role: ctx.run.role,
       baseBranch,
       taskId: task.id,
@@ -229,7 +229,7 @@ export class RunJobs {
     const prFree = isPrFree(task)
     const submissions = prFree ? await listTaskSubmissions(db, task.id) : []
     return {
-      ...workerJob(ctx.run, ctx.agent.runtime, ctx.project!),
+      ...workerJob(ctx.run, ctx.agent, ctx.project!),
       role: 'reviewer',
       baseBranch,
       taskId: task.id,

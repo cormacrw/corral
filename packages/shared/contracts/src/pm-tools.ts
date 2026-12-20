@@ -269,7 +269,7 @@ export const pmDirectTools = {
   update_agent: {
     confirmRequired: false,
     description: 'Change an agent\'s settings: name, runtime (only while it has no active runs), concurrency, paused or wake interval. Takes effect straight away; pass only what changes.',
-    input: { agentId: z.uuid().describe('The agent\'s id from list_agents'), ...patchAgentInput.shape }
+    input: { agentId: z.uuid().describe('The agent\'s id from list_agents'), ...patchAgentInput.omit({ role: true, model: true }).shape }
   },
   create_agent: {
     confirmRequired: false,
