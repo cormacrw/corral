@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { projectColor } from '#layers/factory/app/utils/labels'
-import { mobileTitle, projectPage as projectSubPage, projectPath, SECTIONS, settingsPath, settingsSection as sectionOf, pathParts } from '#layers/factory/app/utils/routes'
+import { mobileTitle, projectPage as projectSubPage, projectPath, SECTIONS, settingsSection as sectionOf, pathParts } from '#layers/factory/app/utils/routes'
 // `page` is how a page outside Factory's own routes names itself, such as a
 // Reins conversation: its title, what's above it, and where back goes
 const props = defineProps<{ compact?: boolean, page?: { title: string, eyebrow: string, back: string, backLabel: string, dot: string | null } | null }>()
@@ -26,7 +26,13 @@ const inboxItem = computed(() => {
   if (section !== 'inbox' || !id) return null
   return { title: mobileHeader.value?.title || 'Inbox', eyebrow: mobileHeader.value?.eyebrow ?? 'Inbox', back: SECTIONS.inbox.to, backLabel: 'Back to Inbox', dot: null }
 })
-const subPage = computed(() => props.page ?? projectPage.value ?? inboxItem.value)
+const stablePage = computed(() => {
+  const [section, id] = parts.value
+  if (id || (section !== 'dashboard' && section !== 'agents')) return null
+  const parent = section === 'agents' ? SECTIONS.dashboard : SECTIONS.home
+  return { title: mobileTitle(route.path, shell.agents), eyebrow: 'Stable', back: parent.to, backLabel: `Back to ${parent.label}`, dot: null }
+})
+const subPage = computed(() => props.page ?? projectPage.value ?? inboxItem.value ?? stablePage.value)
 // Agent and project overview screens have their own settings action
 const agentPage = computed(() => parts.value[0] === 'agents' && parts.value.length === 2)
 // Settings lists its sections at /settings, and each section is its own
@@ -43,7 +49,7 @@ const back = computed(() => subPage.value
         ? { to: SECTIONS.settings.to, label: 'Back to Settings' }
         : null)
 const action = computed(() => agentPage.value
-  ? { to: settingsPath('agents'), icon: 'i-hugeicons-sliders-horizontal', label: 'Agent settings' }
+  ? { to: SECTIONS.agents.to, icon: 'i-hugeicons-sliders-horizontal', label: 'Agent settings' }
   : overviewPage.value
     ? { to: projectPath(parts.value[1]!, 'settings'), icon: 'i-hugeicons-sliders-horizontal', label: 'Project settings' }
     : null)

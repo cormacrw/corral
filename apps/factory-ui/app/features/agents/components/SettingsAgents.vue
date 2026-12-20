@@ -22,7 +22,7 @@ const adding = ref(false)
     </template>
     <div
       v-else
-      class="flex flex-col gap-6"
+      class="mx-auto flex w-full max-w-7xl flex-col gap-6 p-6"
     >
       <SettingsAgentsDesktop
         :settings="settings"

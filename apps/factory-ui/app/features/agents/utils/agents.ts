@@ -49,3 +49,5 @@ export function designerStats(runs: Run[], designs: { taskId: string, versions: 
   }
   return { submitted, approved }
 }
+
+export const workerRoles = [{ label: 'Developer', value: 'developer' }, { label: 'Designer', value: 'designer' }, { label: 'Reviewer', value: 'reviewer' }]
