@@ -1,3 +1,0 @@
-<template>
-  <SettingsAgents />
-</template>

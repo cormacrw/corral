@@ -44,7 +44,7 @@ describe('mobile layout', () => {
     route.path = route.fullPath = '/stable/agents/atlas'
     const wrapper = mount(MobileLayout, { global, slots: { default: () => h(AppPanel, () => h(MobilePageHeader)) } })
     expect(wrapper.get('[data-testid="mobile-page-header"] [aria-label="Back to Home"]').attributes('href')).toBe('/home')
-    expect(wrapper.get('[data-testid="mobile-page-header"] [aria-label="Agent settings"]').attributes('href')).toBe('/settings/agents')
+    expect(wrapper.get('[data-testid="mobile-page-header"] [aria-label="Agent settings"]').attributes('href')).toBe('/stable/agents')
     expect(wrapper.find('nav [aria-current="page"]').exists()).toBe(false)
   })
 
@@ -62,7 +62,8 @@ describe('mobile layout', () => {
     ['/projects/corral', '/projects', 'Back to Projects', 'Overview'],
     ['/inbox/item-1', '/inbox', 'Back to Inbox', 'Inbox'],
     ['/settings/profile', '/settings', 'Back to Settings', 'Profile'],
-    ['/settings/agents', '/settings', 'Back to Settings', 'Agents'],
+    ['/stable/dashboard', '/home', 'Back to Home', 'Dashboard'],
+    ['/stable/agents', '/stable/dashboard', 'Back to Dashboard', 'Agents'],
     ['/settings/performance', '/settings', 'Back to Settings', 'Performance'],
     ['/settings/appearance', '/settings', 'Back to Settings', 'Appearance']
   ])('preserves back navigation on %s', (path, target, label, title) => {

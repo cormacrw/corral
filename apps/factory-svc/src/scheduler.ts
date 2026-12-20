@@ -154,7 +154,9 @@ export class Scheduler {
     }
     let only = agent.wakeIntervalSeconds === null || (await this.#awake(agent)) ? undefined : urgent
     const role = runnerRoleFor(agent.role)
-    const placeBatch: BatchPlace = async (tx, candidates) => {
+    const placeBatch: BatchPlace = async (tx, candidates, locked) => {
+      // A settings edit since the scheduler's initial read can change placement.
+      if (locked.role !== agent.role || locked.runtime !== agent.runtime) return null
       const pick = await placement.runnerPicker(tx, role, agent.runtime)
       let prevRunner = new Map<string, string>()
       if (agent.role !== 'reviewer' && candidates.length > 0) {

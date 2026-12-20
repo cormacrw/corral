@@ -28,6 +28,7 @@ export const agents = factory.table('agents', {
   name: text().notNull().unique(),
   role: agentRole().notNull(),
   runtime: text().notNull().default(DEFAULT_AGENT_RUNTIME),
+  model: text(),
   // Applies across all projects (D13)
   concurrency: integer().notNull().default(1),
   paused: boolean().notNull().default(false),

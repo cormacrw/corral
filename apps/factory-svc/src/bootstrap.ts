@@ -22,16 +22,25 @@ export async function ensureOwner(db: Database): Promise<Actor> {
 const DEFAULT_NAMES: Record<AgentRole, string> = { pm: 'Juno', developer: 'Atlas', designer: 'Iris', reviewer: 'Vera' }
 
 export async function ensureAgents(db: Database): Promise<void> {
-  const existing = await db.select({ role: schema.agents.role, name: schema.agents.name }).from(schema.agents)
-  const missing = AGENT_ROLES.filter(role => !existing.some(a => a.role === role))
-  const names = new Set(existing.map(a => a.name))
-  if (missing.length > 0) {
-    await db.insert(schema.agents).values(missing.map((role) => {
-      const preferred = DEFAULT_NAMES[role]
-      let name = preferred
-      for (let suffix = 2; names.has(name); suffix++) name = `${preferred} ${suffix}`
-      names.add(name)
-      return { name, role, runtime: DEFAULT_AGENT_RUNTIME }
-    })).onConflictDoNothing()
-  }
+  await db.transaction(async (tx) => {
+    // Fill defaults once on install or upgrade from a legacy roster. After
+    // that a role may be deliberately vacant. Claim the marker in the same
+    // transaction so concurrent starts seed once and a failed seed retries.
+    const [first] = await tx.insert(schema.settings).values({ key: 'defaultAgentsSeeded', value: true })
+      .onConflictDoNothing().returning({ key: schema.settings.key })
+    if (!first) return
+
+    const existing = await tx.select({ role: schema.agents.role, name: schema.agents.name }).from(schema.agents)
+    const missing = AGENT_ROLES.filter(role => !existing.some(a => a.role === role))
+    const names = new Set(existing.map(a => a.name))
+    if (missing.length > 0) {
+      await tx.insert(schema.agents).values(missing.map((role) => {
+        const preferred = DEFAULT_NAMES[role]
+        let name = preferred
+        for (let suffix = 2; names.has(name); suffix++) name = `${preferred} ${suffix}`
+        names.add(name)
+        return { name, role, runtime: DEFAULT_AGENT_RUNTIME }
+      })).onConflictDoNothing()
+    }
+  })
 }

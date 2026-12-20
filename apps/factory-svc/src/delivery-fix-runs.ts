@@ -96,7 +96,7 @@ export class DeliveryFixes {
     const failures = operation.fixChecks?.length ? await readCiFailures(github, project.repository, operation.fixChecks) : []
     await db.update(runs).set({ sessionStart: 'fresh' }).where(eq(runs.id, run.id))
     return {
-      ...workerJob(run, agent.runtime, project), role: 'developer', baseBranch: project.defaultBranch,
+      ...workerJob(run, agent, project), role: 'developer', baseBranch: project.defaultBranch,
       taskId: null, taskRef: null, parentId: delivery.id, branch, headSha: operation.expectedTargetSha, continueFrom,
       checkScope: deliveryFixCheckScope(operation.fix!, project.requiredChecks),
       prompt: deliveryFixPrompt({

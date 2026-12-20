@@ -5,7 +5,7 @@ import { busyShare, runBars, tokensByDay } from '#layers/factory/app/features/ag
 import { agentStatus, isWorking, runnerSummary, tokens as formatTokens } from '#layers/factory/app/utils/labels'
 import { sameDay } from '#layers/factory/app/utils/days'
 
-// The Agents page (design/agent.md, Agents): every agent's last 12 hours,
+// Stable’s Dashboard: every agent's last 12 hours,
 // tokens over 14 days and how busy each one has been
 export const TIMELINE_HOURS = 12
 

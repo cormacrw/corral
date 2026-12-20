@@ -2,7 +2,8 @@ import { schema } from '@corral/db'
 import { createTestDatabase } from '@corral/db/testing'
 import { eq } from 'drizzle-orm'
 import { expect, it } from 'vitest'
-import { ensureAgents } from './bootstrap.ts'
+import { ensureAgents, ensureOwner } from './bootstrap.ts'
+import { patchAgent } from './runs.ts'
 
 it('adds a Claude designer to existing agents and preserves it on restart', async () => {
   const handle = await createTestDatabase('pglite')
@@ -36,3 +37,20 @@ it('seeds the missing designer even when another role already uses its default n
     await handle.close()
   }
 }, 30_000) // Opening and migrating PGlite here, as in hooks (hookTimeout)
+
+it('keeps a deliberately vacant role on restart', async () => {
+  const handle = await createTestDatabase('pglite')
+  try {
+    const { db } = handle
+    await ensureAgents(db)
+    const [designer] = await db.select().from(schema.agents).where(eq(schema.agents.role, 'designer'))
+    await patchAgent(db, designer!.id, { role: 'reviewer' }, await ensureOwner(db))
+    const roster = () => db.select().from(schema.agents).orderBy(schema.agents.id)
+    const before = await roster()
+    expect(before.some(agent => agent.role === 'designer')).toBe(false)
+    await ensureAgents(db)
+    expect(await roster()).toEqual(before)
+  } finally {
+    await handle.close()
+  }
+})
