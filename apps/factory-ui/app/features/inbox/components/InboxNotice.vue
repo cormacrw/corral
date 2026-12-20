@@ -1,24 +1,25 @@
 <script setup lang="ts">
-import type { ReleaseNotesItem } from '@corral/contracts'
+import type { PmMessageItem, ReleaseNotesItem } from '@corral/contracts'
 import { useMutation } from '@tanstack/vue-query'
-import { dismissDeployment, markRead } from '#layers/factory/app/queries/inbox'
+import { planThreadPath } from '#layers/factory/app/utils/routes'
+import { dismissInboxItem, markRead } from '#layers/factory/app/queries/inbox'
 import TimeAgo from '#layers/ui/app/components/shared/TimeAgo.vue'
 
-const props = defineProps<{ item: ReleaseNotesItem }>()
+const props = defineProps<{ item: ReleaseNotesItem | PmMessageItem }>()
 const read = useMutation(markRead)
-const dismiss = useMutation(dismissDeployment)
+const dismiss = useMutation(dismissInboxItem)
 const error = computed(() => (dismiss.error.value ?? read.error.value)?.message ?? null)
-// By deployment, not its unread flag: a failed read restores the flag, and
+// By item, not its unread flag: a failed read restores the flag, and
 // must not try again in a loop
-watch(() => props.item.deploymentId, (id) => {
-  if (props.item.unread) read.mutate({ type: 'release_notes', id })
+watch(() => props.item.id, (id) => {
+  if (props.item.unread) read.mutate({ type: props.item.type, id })
 }, { immediate: true })
 </script>
 
 <template>
   <section
     class="flex min-h-0 min-w-0 flex-1 flex-col"
-    aria-label="Release notes"
+    :aria-label="item.subject"
   >
     <header class="flex shrink-0 items-center gap-3 border-b border-border p-4">
       <AgentAvatar
@@ -26,10 +27,13 @@ watch(() => props.item.deploymentId, (id) => {
         size="sm"
       />
       <div class="min-w-0">
-        <h1 class="font-semibold">
-          Release notes
+        <h1 class="font-semibold wrap-anywhere">
+          {{ item.subject }}
         </h1>
-        <div class="flex items-center gap-1 text-xs text-muted-foreground">
+        <div
+          v-if="item.project"
+          class="flex items-center gap-1 text-xs text-muted-foreground"
+        >
           <ProjectThumbnail
             :project="item.project"
             :size="18"
@@ -41,7 +45,10 @@ watch(() => props.item.deploymentId, (id) => {
       </div>
     </header>
     <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-      <p class="font-mono text-sm text-muted-foreground">
+      <p
+        v-if="item.type === 'release_notes'"
+        class="font-mono text-sm text-muted-foreground"
+      >
         {{ item.fromSha ? `${item.fromSha}…` : 'First deploy · ' }}{{ item.toSha }}
       </p>
       <AppAlert
@@ -52,7 +59,7 @@ watch(() => props.item.deploymentId, (id) => {
         variant="subtle"
       />
       <p
-        v-if="item.notesStatus === 'pending'"
+        v-if="item.type === 'release_notes' && item.notesStatus === 'pending'"
         role="status"
         class="text-sm text-muted-foreground"
       >
@@ -60,9 +67,16 @@ watch(() => props.item.deploymentId, (id) => {
       </p>
       <MarkdownText
         v-else
-        :text="item.notes ?? ''"
+        :text="item.type === 'pm_message' ? item.body : item.notes ?? ''"
         class="text-sm"
       />
+      <RouterLink
+        v-if="item.type === 'pm_message' && item.sessionId"
+        :to="planThreadPath(item.sessionId)"
+        class="self-start text-sm text-brand hover:underline"
+      >
+        Open conversation
+      </RouterLink>
       <AppAlert
         v-if="error"
         :title="error"
@@ -79,7 +93,7 @@ watch(() => props.item.deploymentId, (id) => {
         color="neutral"
         variant="outline"
         :loading="dismiss.isPending.value"
-        @click="dismiss.mutate(item.deploymentId)"
+        @click="dismiss.mutate({ type: item.type, id: item.id })"
       />
     </footer>
   </section>

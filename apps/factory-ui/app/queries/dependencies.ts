@@ -235,6 +235,7 @@ export const eventDependencies: EventDependencies = {
     write: ({ profile }, cache) => cache.set(keys.profile(), () => profile),
     invalidates: () => []
   },
+  'pm_message.updated': { invalidates: () => [keys.inbox()] },
   'inbox.read': {
     write: ({ id }, cache) => cache.set<Inbox>(keys.inbox(), inbox => inbox && inboxWithRead(inbox, id)),
     invalidates: () => []

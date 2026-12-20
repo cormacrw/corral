@@ -24,7 +24,7 @@ import InboxPanelMeta from '#layers/factory/app/features/inbox/components/InboxP
 import InboxPanelThumbBar from '#layers/factory/app/features/inbox/components/InboxPanelThumbBar.vue'
 import InboxPanelTray from '#layers/factory/app/features/inbox/components/InboxPanelTray.vue'
 import InboxPanelVerdict from '#layers/factory/app/features/inbox/components/InboxPanelVerdict.vue'
-import InboxReleaseNotes from '#layers/factory/app/features/inbox/components/InboxReleaseNotes.vue'
+import InboxNotice from '#layers/factory/app/features/inbox/components/InboxNotice.vue'
 import InboxPage from '#layers/factory/app/pages/inbox.vue'
 import InboxItemPage from '#layers/factory/app/pages/inbox/[itemId].vue'
 import InboxIndexPage from '#layers/factory/app/pages/inbox/index.vue'
@@ -91,7 +91,7 @@ async function mountInbox({ selected, mobile = false }: { selected: string, mobi
   const wrapper = mount(InboxPage, { attachTo: document.body, global: {
     plugins: [[VueQueryPlugin, { queryClient: testQueryClient() }]],
     components: {
-      NuxtPage, InboxItemPane, InboxPanelFooter, InboxDeliveryPanel, InboxPanel, InboxPanelThumbBar, InboxPanelActions, InboxPanelArtifacts, InboxPanelDetails, InboxPanelDiff, InboxPanelMeta, InboxPanelTray, InboxPanelVerdict, InboxReleaseNotes,
+      NuxtPage, InboxItemPane, InboxPanelFooter, InboxDeliveryPanel, InboxPanel, InboxPanelThumbBar, InboxPanelActions, InboxPanelArtifacts, InboxPanelDetails, InboxPanelDiff, InboxPanelMeta, InboxPanelTray, InboxPanelVerdict, InboxNotice,
       ...(mobile && { InboxMobileItem, MobilePageHeader: plain }),
       PromptComposer, AppLoadError, AppButton, AppTabs, AppPanel: plain
     },

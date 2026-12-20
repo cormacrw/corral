@@ -19,6 +19,7 @@ import type {
   FlowMetrics,
   FlowMetricsQuery,
   Inbox,
+  PmMessageItem,
   ReleaseNotesItem,
   PerfSummary,
   PerfWindow,
@@ -902,6 +903,11 @@ export const releaseNotes: ReleaseNotesItem[] = [{
   notes: '## What shipped\n\n- **Clearer board:** COR-3 makes tasks easier to find.\n- Faster task reviews and a more useful Inbox.\n- Attachments are now checked with SHA-256.',
   notesStatus: 'ready', unread: true, taskId: null, taskRef: null, prUrl: null, resolution: null
 }]
+export const pmMessages: PmMessageItem[] = [{
+  id: 'message-demo', type: 'pm_message', project: null, sessionId: 's-3',
+  subject: 'Board updates', preview: 'The board now opens faster.', body: 'The board now **opens faster**. See COR-3 for details.',
+  sender: releaseNotes[0]!.sender, at: ago(2), unread: true, taskId: null, taskRef: null, prUrl: null, resolution: null
+}]
 export const resolvedInbox: Inbox['resolved'] = []
 
 // A delivery rebase's question, with what became of an earlier one's approval
@@ -995,6 +1001,7 @@ export function inbox(): Inbox {
     prUrl: completed.pr?.url ?? null, resolution: null, unread: !readItems.has('activity-merged')
   }
   const activity: Inbox['activity'] = [merged]
+  needsYou.push(...pmMessages.filter(m => !m.resolution))
   needsYou.sort((a, b) => b.at.localeCompare(a.at))
   activity.push(...releaseNotes.filter(r => !r.resolution))
   activity.sort((a, b) => b.at.localeCompare(a.at))
@@ -1014,7 +1021,7 @@ export function inbox(): Inbox {
     deliveryMoment('audit-e-tags', 'e-tags', 'merged', 'Task\'s PR merged', null)
   )
   const approvedDelivery = deliveryMoment('audit-e-digest', 'e-digest', 'human_approved', 'You approved the task\'s PR', 'You approved the task\'s PR')
-  return { needsYou, activity, resolved: [...resolvedInbox, approved, approvedDelivery, ...releaseNotes.filter(r => r.resolution)], count: needsYou.length }
+  return { needsYou, activity, resolved: [...pmMessages.filter(m => m.resolution), ...resolvedInbox, approved, approvedDelivery, ...releaseNotes.filter(r => r.resolution)], count: needsYou.length }
 }
 
 // Different cohorts make every window visibly distinct. Marketing site has no

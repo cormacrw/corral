@@ -33,7 +33,7 @@ function createInboxView() {
   const search = ref('')
 
   const isHidden = (item: InboxItem) => deletes.pending.value.includes(item.id)
-  // What each tab lists (D11): the server's lists, decisions first. The server's
+  // What each tab lists (D11): the server's lists, decisions and messages first. The server's
   // informational items (its activity list) have no place in the Inbox (D33).
   const tabs = computed<Record<'needsYou' | 'resolved', InboxItem[]>>(() => ({ needsYou: inbox.value?.needsYou ?? [], resolved: inbox.value?.resolved ?? [] }))
   // In the server's order (newest first, D11), less threads waiting out their Undo
@@ -46,7 +46,7 @@ function createInboxView() {
   const emptyText = computed(() => {
     if (search.value) return 'Nothing matches your search.'
     if (tab.value === 'resolved') return 'Nothing resolved yet.'
-    return `No decisions are waiting on you. ${AGENTS_MAY_BE_WORKING}`
+    return `Your Inbox is clear. ${AGENTS_MAY_BE_WORKING}`
   })
   const selectedId = computed(() => typeof route.params.itemId === 'string' ? route.params.itemId : null)
   // Leaving during an action hands the list to the new selection

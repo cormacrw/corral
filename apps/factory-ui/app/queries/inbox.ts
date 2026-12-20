@@ -62,12 +62,12 @@ export const actOnInboxItem = defineMutation<{ task: Task | null }, { taskId: st
   refreshes: ({ task }) => task ? [] : [keys.tasks.lists()]
 })
 
-// Another module's items are read through it, and release notes through their
-// deployment
+// Other modules and stored notices have their own read routes.
 type ReadTarget = Pick<InboxItem, 'type' | 'id'>
 function sendRead({ type, id }: ReadTarget): Promise<unknown> {
   const source = sourceOf(type)
   if (source) return source.read(id)
+  if (type === 'pm_message') return api.pmMessages.read(id)
   if (type === 'release_notes') return api.deployments.read(id)
   if (type === 'plan_thread') return Promise.reject(new Error('Chat reads its conversations'))
   return api.inbox.read({ type, id })
@@ -89,8 +89,8 @@ export const markRead = {
   }
 }
 
-export const dismissDeployment = defineMutation<unknown, string>({
-  mutationFn: id => api.deployments.dismiss(id),
+export const dismissInboxItem = defineMutation<unknown, { type: 'pm_message' | 'release_notes', id: string }>({
+  mutationFn: ({ type, id }) => type === 'pm_message' ? api.pmMessages.dismiss(id) : api.deployments.dismiss(id),
   invalidates: [keys.inbox()]
 })
 

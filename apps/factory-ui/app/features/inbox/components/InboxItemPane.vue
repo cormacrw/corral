@@ -26,8 +26,8 @@ defineExpose({ send: () => panel.value?.send() ?? Promise.resolve(false) })
     v-else-if="selected?.type === 'runner_update'"
     :item="selected"
   />
-  <InboxReleaseNotes
-    v-else-if="selected?.type === 'release_notes'"
+  <InboxNotice
+    v-else-if="selected?.type === 'release_notes' || selected?.type === 'pm_message'"
     :item="selected"
   />
   <!-- Reins' conversations, in Reins' pane -->
