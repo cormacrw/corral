@@ -8,7 +8,7 @@ import { insertDeliveries } from './test-deliveries.ts'
 
 const { acceptanceCriteria, auditLog, comments, designVersions, tasks } = schema
 
-const STOP = { runId: null, target: null, human: '', status: 'in_progress' as const, capped: false, sessionId: null }
+const STOP = { runId: null, target: null, human: '', status: 'ready' as const, capped: false, sessionId: null }
 
 describe('PM tools for the Inbox, designs and agents', () => {
   const pmName = 'Planning agent'
@@ -72,8 +72,8 @@ describe('PM tools for the Inbox, designs and agents', () => {
     await t.db.update(tasks).set({ reviewRounds: 2 }).where(eq(tasks.id, blocked.id))
     expect(await call('act_on_inbox', { taskRef: blocked.ref, action: 'clarify' })).toMatchObject({ ok: false })
     expect(await statusOf(blocked.id)).toMatchObject({ status: 'blocked' })
-    expect(await call('act_on_inbox', { taskRef: blocked.ref, action: 'clarify', text: 'Use Stripe' })).toMatchObject({ ok: true, result: { status: 'in_progress' } })
-    expect(await statusOf(blocked.id)).toMatchObject({ status: 'in_progress', statusReason: null, reviewRounds: 2 })
+    expect(await call('act_on_inbox', { taskRef: blocked.ref, action: 'clarify', text: 'Use Stripe' })).toMatchObject({ ok: true, result: { status: 'ready' } })
+    expect(await statusOf(blocked.id)).toMatchObject({ status: 'ready', statusReason: null, reviewRounds: 2 })
     const actor = { kind: 'agent', role: 'pm', runId: job.runId }
     const [comment] = await t.db.select().from(comments).where(eq(comments.taskId, blocked.id))
     expect(comment).toMatchObject({ body: 'Use Stripe', pinned: true, author: actor })
@@ -93,7 +93,7 @@ describe('PM tools for the Inbox, designs and agents', () => {
   })
 
   it('points clarify on a Stopped item at the actions that apply', async () => {
-    const stopped = await task({ status: 'in_progress', retryStop: STOP })
+    const stopped = await task({ status: 'ready', retryStop: STOP })
     const reply = await call('act_on_inbox', { taskRef: stopped.ref, action: 'clarify', text: 'Try again' }) as { ok: false, error: string }
     expect(reply.error).toContain('retry or resolve')
     expect(await statusOf(stopped.id)).toMatchObject({ retryStop: STOP })
@@ -348,7 +348,7 @@ describe('PM tools for the Inbox, designs and agents', () => {
     expect(await statusOf(review.id)).toMatchObject({ status: 'human_review' })
     expect(await t.db.select().from(comments).where(eq(comments.taskId, review.id))).toEqual([])
     expect(await (await resolve(changes.actionId, 'confirm')).json()).toMatchObject({ pendingAction: { status: 'confirmed' } })
-    expect(await statusOf(review.id)).toMatchObject({ status: 'in_progress' })
+    expect(await statusOf(review.id)).toMatchObject({ status: 'ready' })
     const [transition] = await t.db.select().from(auditLog).where(and(eq(auditLog.taskId, review.id), eq(auditLog.action, 'task.transition')))
     expect(transition!.actor).toMatchObject({ kind: 'human', viaPm: { sessionId: session.id, runId: job.runId } })
 
@@ -503,7 +503,7 @@ describe('PM tools for the Inbox, designs and agents', () => {
       expect(await version(created.id)).toMatchObject({ status: 'submitted', feedback: null })
       await resolve(actionId, 'confirm')
       expect(await version(created.id)).toMatchObject({ status: 'changes_requested', feedback: 'Bigger header' })
-      expect(await statusOf(created.id)).toMatchObject({ status: 'in_progress' })
+      expect(await statusOf(created.id)).toMatchObject({ status: 'ready' })
     })
   })
 

@@ -69,8 +69,8 @@ it.each(['stuck', 'failed'] as const)('rejects missing or blank %s reasons over 
     draftSession: null, pr: null, lease: null,
     statusReason: outcome === 'stuck' ? 'Which authentication provider?' : 'Failed-run cap reached (1)'
   })
-  const resolved = await request('POST', `/api/projects/${project.slug}/tasks/${task.number}/transitions`, { type: 'resolve', to: 'in_progress' })
-  expect(resolved).toMatchObject({ status: 'in_progress', statusReason: null, draftSession: null, pr: null, lease: null })
+  const resolved = await request('POST', `/api/projects/${project.slug}/tasks/${task.number}/transitions`, { type: 'resolve', to: 'ready' })
+  expect(resolved).toMatchObject({ status: 'ready', statusReason: null, draftSession: null, pr: null, lease: null })
 })
 
 it('exposes grouped Draft ownership and removes it from HTTP and SSE when the task leaves Draft', async () => {

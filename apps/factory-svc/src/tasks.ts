@@ -173,6 +173,22 @@ export async function setTaskPaused(tx: Executor, taskId: string, paused: boolea
   return true
 }
 
+// Keep the reason across interruptions and retry stops until the work is submitted.
+function reworkReason(task: TaskRow, event: TaskEvent, status: TaskStatus): TaskRow['reworkReason'] {
+  switch (event.type) {
+    case 'changes_requested':
+    case 'ci_failed':
+    case 'human_request_changes':
+    case 'base_conflict':
+      return event.type
+    case 'submit':
+    case 'approval_carried':
+      return null
+    default:
+      return status === 'backlog' ? null : task.reworkReason
+  }
+}
+
 // Runs an event through core and writes the result with an audit entry.
 // Every status change in Corral goes through here (D10). Throws an
 // ApiFailure when core rejects it.
@@ -206,6 +222,7 @@ export async function applyTransition(
   }
   await tx.update(tasks).set({
     status: next.status,
+    reworkReason: reworkReason(task, event, next.status),
     rebaseOnly: next.rebaseOnly ?? false,
     approvedHeadSha: next.approvedHeadSha ?? null,
     reviewRounds: next.reviewRounds,

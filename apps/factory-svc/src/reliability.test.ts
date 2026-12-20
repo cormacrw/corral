@@ -122,7 +122,7 @@ describe('server reliability', () => {
       await lost(job)
       ended(job, { kind: 'exited', code: 1 })
       await expect.poll(async () => (await run(job.runId)).state).toBe('failed')
-      expect(await task(created.id)).toMatchObject({ failedRuns: 1, status: 'in_progress' })
+      expect(await task(created.id)).toMatchObject({ failedRuns: 1, status: 'ready' })
     })
 
     it('leaves the task alone when a newer run holds it', async () => {

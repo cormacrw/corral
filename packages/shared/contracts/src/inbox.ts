@@ -307,7 +307,7 @@ export type InboxReadInput = z.infer<typeof inboxReadInput>
 
 // What the human can do from an item's tray (design/inbox.md, D10)
 export const inboxActionInput = z.discriminatedUnion('action', [
-  // Blocked: answer the question or clarify, and continue In progress
+  // Blocked: answer the question or clarify, and continue in Ready
   z.object({ action: z.literal('clarify'), text: z.string().trim().min(1) }),
   z.object({ action: z.literal('send_back') }),
   // Failed or Blocked: resolve to a status (D10). Also releases a no-progress stop

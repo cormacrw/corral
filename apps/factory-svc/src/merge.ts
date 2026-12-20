@@ -463,7 +463,7 @@ export class MergeOrchestrator {
   async #settle(taskId: string, change: ServerChange, from?: TaskStatus): Promise<void> {
     if (!await settleTask(this.#d.db, taskId, change, from)) return
     const task = await this.#publish(taskId)
-    if (task && (task.status === 'in_progress' || task.status === 'agent_review')) this.#d.wake([taskId])
+    if (task && (task.status === 'ready' || task.status === 'agent_review')) this.#d.wake([taskId])
   }
 
   async #publish(taskId: string) {

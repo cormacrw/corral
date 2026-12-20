@@ -48,6 +48,7 @@ const validEvents: Record<TaskEventType, TaskEvent> = {
   human_request_changes: { type: 'human_request_changes' },
   block: { type: 'block', reason: 'Requirements contradict each other' },
   fail: { type: 'fail', reason: 'Repository not accessible' },
+  release: { type: 'release' },
   run_failed: { type: 'run_failed' },
   answer: { type: 'answer' },
   resolve: { type: 'resolve', to: 'ready' },
@@ -65,6 +66,15 @@ function expectOk(result: ReturnType<typeof transition>): TaskState {
 }
 
 describe('transition rules (D10)', () => {
+  it('queues CI repairs and releases author leases without losing the round', () => {
+    const waiting = task('ready', { reviewRounds: 2 })
+    expect(expectOk(transition(task('ready_to_merge', { reviewRounds: 2 }), validEvents.ci_failed, server))).toEqual(waiting)
+    expect(expectOk(transition(task('in_progress', { reviewRounds: 2 }), validEvents.release, server))).toEqual(waiting)
+    expect(expectOk(transition(task('in_progress', { reviewRounds: 2 }), validEvents.release_stop, human))).toEqual(waiting)
+    expect(expectOk(transition(task('agent_review'), validEvents.release_stop, human)).status).toBe('agent_review')
+    expect(expectOk(transition(task('agent_review'), validEvents.run_failed, server)).status).toBe('agent_review')
+  })
+
   it('rejects an event from a status it does not apply to, before checking the actor', () => {
     expect(transition(task('backlog'), validEvents.claim, developer)).toEqual({
       ok: false,
@@ -148,9 +158,9 @@ describe('submit', () => {
 })
 
 describe('review rounds', () => {
-  it('returns the task to In progress and counts the round', () => {
+  it('returns the task to Ready and counts the round', () => {
     expect(expectOk(transition(task('agent_review', { reviewRounds: 1 }), validEvents.changes_requested, server)))
-      .toEqual(task('in_progress', { reviewRounds: 2 }))
+      .toEqual(task('ready', { reviewRounds: 2 }))
   })
 
   it('blocks the task when changes are requested on the fifth round', () => {
@@ -171,9 +181,9 @@ describe('review rounds', () => {
       .toBe('blocked')
   })
 
-  it('returns the task to In progress when the feedback is different', () => {
+  it('returns the task to Ready when the feedback is different', () => {
     expect(expectOk(transition(task('agent_review', { reviewRounds: 1 }), { type: 'changes_requested', similarity: 0.79 }, server)))
-      .toEqual(task('in_progress', { reviewRounds: 2 }))
+      .toEqual(task('ready', { reviewRounds: 2 }))
   })
 
   it('reports the review-round cap when both apply', () => {
@@ -188,9 +198,9 @@ describe('review rounds', () => {
 })
 
 describe('failed runs', () => {
-  it('keeps the status so the scheduler retries', () => {
+  it('queues another author attempt below the cap', () => {
     expect(expectOk(transition(task('in_progress'), validEvents.run_failed, server)))
-      .toEqual(task('in_progress', { failedRuns: 1 }))
+      .toEqual(task('ready', { failedRuns: 1 }))
   })
 
   it('fails the task on the third failed run', () => {
@@ -227,7 +237,7 @@ describe('approval and merging', () => {
 
   it('sends a spike back to the developer when the review requests changes, like any task', () => {
     expect(expectOk(transition(task('agent_review', { type: 'spike' }), validEvents.changes_requested, server)))
-      .toEqual(task('in_progress', { type: 'spike', reviewRounds: 1 }))
+      .toEqual(task('ready', { type: 'spike', reviewRounds: 1 }))
   })
 
   it('treats bugs like plain tasks', () => {
@@ -243,7 +253,7 @@ describe('approval and merging', () => {
   })
 
   it('lets the human pull a task back from Ready to merge', () => {
-    expect(expectOk(transition(task('ready_to_merge'), validEvents.human_request_changes, human)).status).toBe('in_progress')
+    expect(expectOk(transition(task('ready_to_merge'), validEvents.human_request_changes, human)).status).toBe('ready')
   })
 
   it('lists every failed gate', () => {
@@ -289,20 +299,27 @@ describe('blocking and failing', () => {
 describe('answer', () => {
   it('lets the PM continue a Blocked task, keeping the counters that resolve resets', () => {
     const blocked = task('blocked', { reviewRounds: 5, failedRuns: 1, reason: 'Which provider?' })
-    expect(expectOk(transition(blocked, { type: 'answer' }, pm))).toMatchObject({ status: 'in_progress', reason: null, reviewRounds: 5, failedRuns: 1 })
+    expect(expectOk(transition(blocked, { type: 'answer' }, pm))).toMatchObject({ status: 'ready', reason: null, reviewRounds: 5, failedRuns: 1 })
   })
 
   it('leaves resolve to the human', () => {
-    expect(transition(task('blocked'), { type: 'resolve', to: 'in_progress' }, pm)).toMatchObject({ ok: false, error: { code: 'actor_not_allowed' } })
+    expect(transition(task('blocked'), { type: 'resolve', to: 'ready' }, pm)).toMatchObject({ ok: false, error: { code: 'actor_not_allowed' } })
     expect(transition(task('blocked'), { type: 'answer' }, human)).toMatchObject({ ok: false, error: { code: 'actor_not_allowed' } })
   })
 })
 
 describe('resolve', () => {
+  it('discards rebase approval when a returning task goes to Backlog', () => {
+    const waiting = task('ready', { rebaseOnly: true, approvedHeadSha: 'approved', reviewRounds: 2 })
+    expect(expectOk(transition(waiting, validEvents.send_back, human))).toMatchObject({
+      status: 'backlog', rebaseOnly: false, approvedHeadSha: null, reviewRounds: 2
+    })
+  })
+
   it('resets the failed-run counter when resolving Failed', () => {
     const failed = task('failed', { failedRuns: 3, reviewRounds: 2, reason: 'Failed-run cap reached (3)' })
-    expect(expectOk(transition(failed, { type: 'resolve', to: 'in_progress' }, human)))
-      .toEqual(task('in_progress', { failedRuns: 0, reviewRounds: 2 }))
+    expect(expectOk(transition(failed, { type: 'resolve', to: 'ready' }, human)))
+      .toEqual(task('ready', { failedRuns: 0, reviewRounds: 2 }))
   })
 
   it('resets the review-round counter when resolving Blocked', () => {
@@ -328,19 +345,20 @@ describe('availableEvents', () => {
 describe('rebase-only rounds', () => {
   it('retains approval and the review budget through conflict and resubmission', () => {
     const rebasing = expectOk(transition(task('ready_to_merge', { reviewRounds: 4 }), { type: 'base_conflict', approvedHeadSha: 'approved' }, server))
-    expect(rebasing).toMatchObject({ status: 'in_progress', rebaseOnly: true, approvedHeadSha: 'approved', reviewRounds: 4 })
-    const submitted = expectOk(transition(rebasing, { type: 'submit', branchAtExpectedCommit: true, evidenceComplete: true }, server))
+    expect(rebasing).toMatchObject({ status: 'ready', rebaseOnly: true, approvedHeadSha: 'approved', reviewRounds: 4 })
+    const submitted = expectOk(transition(expectOk(transition(rebasing, validEvents.claim, scheduler)), { type: 'submit', branchAtExpectedCommit: true, evidenceComplete: true }, server))
     expect(submitted).toMatchObject({ status: 'agent_review', rebaseOnly: true, reviewRounds: 4 })
   })
 
   it.each([false, true])('finishes rebase-only mode on approval (humanReview=%s), including later failure recovery', (humanReview) => {
     let state = expectOk(transition(task('ready_to_merge', { humanReview, reviewRounds: 2 }), { type: 'base_conflict', approvedHeadSha: 'approved' }, server))
+    state = expectOk(transition(state, validEvents.claim, scheduler))
     state = expectOk(transition(state, { type: 'submit', branchAtExpectedCommit: true, evidenceComplete: true }, server))
     state = expectOk(transition(state, { type: 'approval_carried' }, server))
     expect(state).toMatchObject({ status: 'ready_to_merge', rebaseOnly: false, approvedHeadSha: 'approved', reviewRounds: 2 })
     state = expectOk(transition(state, { type: 'fail', reason: 'PR closed' }, server))
-    state = expectOk(transition(state, { type: 'resolve', to: 'in_progress' }, human))
-    expect(state).toMatchObject({ status: 'in_progress', rebaseOnly: false, approvedHeadSha: 'approved', reviewRounds: 2 })
+    state = expectOk(transition(state, { type: 'resolve', to: 'ready' }, human))
+    expect(state).toMatchObject({ status: 'ready', rebaseOnly: false, approvedHeadSha: 'approved', reviewRounds: 2 })
   })
 
   it('carries an approval straight from the rebase round, before any review', () => {
@@ -356,13 +374,13 @@ describe('rebase-only rounds', () => {
   it('keeps an unfinished rebase-only round when stuck and resolved', () => {
     let state = expectOk(transition(task('ready_to_merge'), { type: 'base_conflict', approvedHeadSha: 'approved' }, server))
     state = expectOk(transition(state, { type: 'block', reason: 'Which resolution?' }, server))
-    state = expectOk(transition(state, { type: 'resolve', to: 'in_progress' }, human))
-    expect(state).toMatchObject({ status: 'in_progress', rebaseOnly: true, approvedHeadSha: 'approved' })
+    state = expectOk(transition(state, { type: 'resolve', to: 'ready' }, human))
+    expect(state).toMatchObject({ status: 'ready', rebaseOnly: true, approvedHeadSha: 'approved' })
   })
 
   it('returns to a normal round when the rebase reviewer requests changes', () => {
     const result = expectOk(transition(task('agent_review', { rebaseOnly: true, reviewRounds: 1 }), { type: 'changes_requested' }, server))
-    expect(result).toMatchObject({ status: 'in_progress', rebaseOnly: false, reviewRounds: 2 })
+    expect(result).toMatchObject({ status: 'ready', rebaseOnly: false, reviewRounds: 2 })
   })
 })
 

@@ -129,7 +129,7 @@ describe('merge orchestrator and human controls', () => {
 
     t.github.setChecks(pr.headSha, [{ name: 'lint', conclusion: 'failure', url: 'https://ci/1' }])
     await t.mergePass()
-    expect(await taskRow(task.id)).toMatchObject({ status: 'in_progress' })
+    expect(await taskRow(task.id)).toMatchObject({ status: 'ready' })
     const notes = await t.db.select().from(comments).where(eq(comments.taskId, task.id))
     expect(notes.at(-1)?.body).toContain('lint')
     expect(notes.at(-1)?.body).toContain('https://ci/1')
@@ -202,7 +202,7 @@ describe('merge orchestrator and human controls', () => {
     t.github.pulls.get(pr.number)!.mergeable = false
     t.github.pulls.get(pr.number)!.mergeableState = 'dirty'
     await t.mergePass()
-    expect(await taskRow(task.id)).toMatchObject({ status: 'in_progress', rebaseOnly: true, approvedHeadSha: 'abc123', reviewRounds: task.reviewRounds })
+    expect(await taskRow(task.id)).toMatchObject({ status: 'ready', rebaseOnly: true, approvedHeadSha: 'abc123', reviewRounds: task.reviewRounds })
     const notes = await t.db.select().from(comments).where(eq(comments.taskId, task.id))
     expect(notes.at(-1)?.body).toContain('origin/main')
     expect(notes.at(-1)?.body).toContain('pr_rebased')
@@ -211,7 +211,7 @@ describe('merge orchestrator and human controls', () => {
     const rebase = (await runner.next('run.assign', m => m.job.taskId === task.id && m.job.role === 'developer')).job
     expect(rebase.prompt).toContain('rebase-only round')
     expect(rebase.prompt).not.toContain('This is a revision')
-    expect(await getTask(project, task.number)).toMatchObject({ status: 'in_progress', reviewRounds: task.reviewRounds })
+    expect(await getTask(project, task.number)).toMatchObject({ status: 'in_progress', lease: { runId: rebase.runId }, reviewRounds: task.reviewRounds })
     expect(await runner.call(rebase.runId, rebase.leaseEpoch, 'report_outcome', { outcome: 'pr_updated', note: 'Resolved conflicts', summary: 'Resolved', headSha: 'rebased' })).toMatchObject({ ok: false, error: expect.stringContaining('pr_rebased') })
     t.github.setBranch(project.repository, rebase.branch!, 'rebased')
     expect(await runner.call(rebase.runId, rebase.leaseEpoch, 'report_outcome', { outcome: 'pr_rebased', behaviourChanged: false, review: 'needs_review', conflictedFiles: ['app.ts'], note: 'Resolved conflicts', summary: 'Kept both changes in app.ts', headSha: 'rebased' })).toMatchObject({ ok: true })
@@ -230,7 +230,7 @@ describe('merge orchestrator and human controls', () => {
     t.github.pulls.get(pr.number)!.state = 'closed'
     await t.mergePass()
     expect(await getTask(project, task.number)).toMatchObject({ status: 'failed' })
-    expect((await t.request('POST', `/api/projects/${project.slug}/tasks/${task.number}/transitions`, { type: 'resolve', to: 'in_progress' })).status).toBe(200)
+    expect((await t.request('POST', `/api/projects/${project.slug}/tasks/${task.number}/transitions`, { type: 'resolve', to: 'ready' })).status).toBe(200)
     await t.orchestrator.scheduler.schedule()
     const fix = (await runner.next('run.assign', m => m.job.taskId === task.id && m.job.role === 'developer')).job
     expect(fix.prompt).not.toContain('rebase-only round')
@@ -253,7 +253,7 @@ describe('merge orchestrator and human controls', () => {
       t.github.updateBranchResult = true
     }
     expect(t.github.calls.filter(c => c.method === 'updateBranch' && c.args[1] === pr.number)).toHaveLength(1)
-    expect(await taskRow(task.id)).toMatchObject({ status: 'in_progress', branchUpdateRequested: false })
+    expect(await taskRow(task.id)).toMatchObject({ status: 'ready', branchUpdateRequested: false })
     const notes = await t.db.select().from(comments).where(eq(comments.taskId, task.id))
     expect(notes.at(-1)?.body).toContain('origin/main')
     expect(notes.at(-1)?.body).toContain('pr_rebased')
@@ -301,7 +301,7 @@ describe('merge orchestrator and human controls', () => {
     const { project, task } = await approved({ humanReview: true })
     t.github.setChecks('abc123', [{ name: 'lint', conclusion: 'failure', url: null }])
     expect((await t.request('POST', `/api/projects/${project.slug}/tasks/${task.number}/approve`)).status).toBe(200)
-    await vi.waitFor(async () => expect(await taskRow(task.id)).toMatchObject({ status: 'in_progress' }), { timeout: 5000 })
+    await vi.waitFor(() => expect(t.events).toContainEqual(expect.objectContaining({ type: 'task.updated', task: expect.objectContaining({ id: task.id, status: 'ready', reworkReason: 'ci_failed', lease: null }) })))
   })
 
   it('merges an unflagged task on the reviewer\'s approval when the project has no required checks', async () => {
@@ -316,7 +316,7 @@ describe('merge orchestrator and human controls', () => {
     const { task } = await approved({ humanReview: true })
     const res = await t.request('POST', `/api/inbox/${task.id}/actions`, { action: 'request_changes', text: 'Use the shared button' })
     expect(res.status).toBe(200)
-    expect(await taskRow(task.id)).toMatchObject({ status: 'in_progress', rebaseOnly: false })
+    expect(await res.json()).toMatchObject({ task: { status: 'ready', reworkReason: 'human_request_changes', lease: null } })
     const notes = await t.db.select().from(comments).where(eq(comments.taskId, task.id))
     expect(notes.at(-1)).toMatchObject({ body: 'Use the shared button', pinned: true, author: { kind: 'human' } })
   })
@@ -409,12 +409,12 @@ describe('merge orchestrator and human controls', () => {
       const { project, task, pr } = await approved()
       await pause(project)
       await t.request('POST', `/api/projects/${project.slug}/tasks/${task.number}/transitions`, { type: 'human_request_changes' })
-      expect(await taskRow(task.id)).toMatchObject({ status: 'in_progress' })
+      expect(await taskRow(task.id)).toMatchObject({ status: 'ready' })
       const live = t.github.pulls.get(pr.number)!
       Object.assign(live, { merged: true, state: 'closed', mergeCommitSha: 'outside-sha' })
       const row = await taskRow(task.id)
       // Paused for the pass: a scheduler pass could lease the task once it's
-      // back in progress, and a leased task is left to its run
+      // back in Ready, and a leased task is left to its run
       const developers = eq(agents.role, 'developer')
       await t.db.update(agents).set({ paused: true }).where(developers)
       await t.db.update(tasks).set({ status: 'ready_to_merge' }).where(eq(tasks.id, task.id))
@@ -528,7 +528,7 @@ describe('merge orchestrator and human controls', () => {
       const { project, task } = await approved()
       await t.db.update(tasks).set({ branchUpdateRequested: true }).where(eq(tasks.id, task.id))
       await t.request('POST', `/api/projects/${project.slug}/tasks/${task.number}/transitions`, { type: 'human_request_changes' })
-      expect(await taskRow(task.id)).toMatchObject({ status: 'in_progress', branchUpdateRequested: false })
+      expect(await taskRow(task.id)).toMatchObject({ status: 'ready', branchUpdateRequested: false })
     })
 
     it('reviews a same-head resubmission afresh, whatever approval came before it', async () => {
@@ -558,7 +558,7 @@ describe('merge orchestrator and human controls', () => {
         acceptanceCriteria: [...task.acceptanceCriteria.map(c => ({ id: c.id, text: c.text })), { text: 'Works on mobile' }]
       })
       expect(res.status).toBe(200)
-      expect(await taskRow(task.id)).toMatchObject({ status: 'in_progress' })
+      expect(await taskRow(task.id)).toMatchObject({ status: 'ready' })
       const notes = await t.db.select().from(comments).where(eq(comments.taskId, task.id))
       expect(notes.find(c => c.pinned)).toMatchObject({ body: expect.stringContaining('report pr_updated') })
     })
@@ -601,7 +601,7 @@ describe('merge orchestrator and human controls', () => {
 
   it('keeps a task being deleted from being claimed while its PR closes', async () => {
     const { project, task, pr } = await approved()
-    await t.db.update(tasks).set({ status: 'in_progress' }).where(eq(tasks.id, task.id))
+    await t.db.update(tasks).set({ status: 'ready' }).where(eq(tasks.id, task.id))
     const closing = t.github.closePullRequest.bind(t.github)
     const spy = vi.spyOn(t.github, 'closePullRequest').mockImplementationOnce(async (...args) => {
       await t.orchestrator.scheduler.schedule()
@@ -631,7 +631,7 @@ describe('merge orchestrator and human controls', () => {
     const dependent = await t.createTask(project.slug, { dependsOn: [task.number] })
     await t.request('POST', `/api/projects/${project.slug}/tasks/${dependent.number}/transitions`, { type: 'approve' })
     // Give the task a live run again
-    await t.db.update(tasks).set({ status: 'in_progress' }).where(eq(tasks.id, task.id))
+    await t.db.update(tasks).set({ status: 'ready' }).where(eq(tasks.id, task.id))
     await t.orchestrator.scheduler.schedule()
     const run = (await runner.next('run.assign', m => m.job.taskId === task.id)).job
 
@@ -667,7 +667,7 @@ describe('merge orchestrator and human controls', () => {
     expect((await t.request('POST', '/api/stop-all')).status).toBe(200)
     await runner.next('run.stop', m => m.runId === run.runId)
     expect((await t.db.select().from(runs).where(eq(runs.id, run.runId)))[0]).toMatchObject({ state: 'interrupted' })
-    expect(await taskRow(task.id)).toMatchObject({ status: 'in_progress', leaseRunId: null, failedRuns: 0 })
+    expect(await taskRow(task.id)).toMatchObject({ status: 'ready', leaseRunId: null, failedRuns: 0 })
     expect(await t.request('GET', '/api/status').then(r => r.json())).toMatchObject({ stopped: true, updating: false })
     await t.orchestrator.scheduler.schedule()
     expect(runner.received.filter(m => m.type === 'run.assign' && m.job.taskId === task.id)).toHaveLength(0)

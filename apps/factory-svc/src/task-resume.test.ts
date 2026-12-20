@@ -29,10 +29,10 @@ describe('resuming a paused task', () => {
     await t.db.update(agents).set({ wakeIntervalSeconds: null })
   })
 
-  // A task whose developer run a human just stopped
-  async function stopped() {
+  // A task whose author run a human just stopped
+  async function stopped(type: 'task' | 'design' = 'task') {
     const project = await t.createProject()
-    const task = await t.createTask(project.slug)
+    const task = await t.createTask(project.slug, { type })
     await t.request('POST', `/api/projects/${project.slug}/tasks/${task.number}/transitions`, { type: 'approve' })
     const { job } = await runner.next('run.assign', m => m.job.taskId === task.id)
     expect((await t.request('POST', `/api/runs/${job.runId}/stop`)).status).toBe(200)
@@ -43,20 +43,20 @@ describe('resuming a paused task', () => {
   const row = async (id: string) => (await t.db.select().from(tasks).where(eq(tasks.id, id)))[0]!
   const runsOf = (id: string) => t.db.select().from(runs).where(eq(runs.taskId, id)).orderBy(desc(runs.number))
 
-  it('shows a stopped task as paused, and no pass restarts it', async () => {
-    const { project, task } = await stopped()
+  it.each(['task', 'design'] as const)('returns a stopped %s to Ready and keeps it paused', async (type) => {
+    const { project, task } = await stopped(type)
     expect(t.events.findLast((e): e is { type: 'task.updated', task: Task } => e.type === 'task.updated' && e.task.id === task.id)?.task.paused).toBe(true)
     await t.orchestrator.tick()
     expect(await runsOf(task.id)).toHaveLength(1)
     const res = await t.request('GET', `/api/projects/${project.slug}/tasks/${task.number}`)
-    expect(await res.json()).toMatchObject({ status: 'in_progress', paused: true })
+    expect(await res.json()).toMatchObject({ status: 'ready', lease: null, paused: true })
   })
 
-  it('starts a developer run on a paused In progress task and clears the pause', async () => {
+  it('starts a developer run on a paused Ready task and clears the pause', async () => {
     const { project, task } = await stopped()
     const res = await resume(project.slug, task.number)
     expect(res.status).toBe(200)
-    expect(await res.json()).toMatchObject({ status: 'in_progress', paused: false })
+    expect(await res.json()).toMatchObject({ status: 'ready', paused: false })
     const { job } = await runner.next('run.assign', m => m.job.taskId === task.id)
     expect(job.role).toBe('developer')
     expect(await row(task.id)).toMatchObject({ paused: false, leaseRunId: job.runId })

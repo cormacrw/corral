@@ -207,8 +207,8 @@ describe('PM task and delivery tools', () => {
     for (const [status, transition, expected] of [
       ['backlog', { type: 'approve' }, 'ready'],
       ['draft', { type: 'accept' }, 'backlog'],
-      ['human_review', { type: 'human_request_changes', feedback: 'Add validation' }, 'in_progress'],
-      ['ready_to_merge', { type: 'human_request_changes' }, 'in_progress']
+      ['human_review', { type: 'human_request_changes', feedback: 'Add validation' }, 'ready'],
+      ['ready_to_merge', { type: 'human_request_changes' }, 'ready']
     ] as const) {
       await t.db.update(schema.tasks).set({ status }).where(eq(schema.tasks.id, task.id))
       const proposal = await action('move_task', { taskRef: task.ref, transition })
@@ -219,7 +219,7 @@ describe('PM task and delivery tools', () => {
       expect((await get(task)).status).toBe(expected)
     }
     for (const status of ['blocked', 'failed'] as const) {
-      for (const to of ['backlog', 'ready', 'in_progress'] as const) {
+      for (const to of ['backlog', 'ready'] as const) {
         await t.db.update(schema.tasks).set({ status, statusReason: 'Stopped' }).where(eq(schema.tasks.id, task.id))
         const proposal = await action('move_task', { taskRef: task.ref, transition: { type: 'resolve', to } })
         expect((await resolve(proposal)).body).toMatchObject({ pendingAction: { status: 'confirmed' } })

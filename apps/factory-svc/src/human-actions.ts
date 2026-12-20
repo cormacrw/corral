@@ -183,7 +183,7 @@ export class HumanActions {
     const [row] = await db.select({ status: tasks.status, type: tasks.type }).from(tasks).where(and(eq(tasks.id, taskId), isNull(tasks.deletedAt)))
     if (!row) throw notFound()
     // These release a stop where there is one. A stop has no status to resolve
-    // from: Ready and In progress both carry on in place.
+    // from: Ready and Agent review both carry on in place.
     const released = (input.action === 'retry' || input.action === 'resolve' || input.action === 'send_back')
       && await releaseStop(db, taskId, actor, { to: input.action === 'send_back' || (input.action === 'resolve' && input.to === 'backlog') ? 'backlog' : undefined, comment: 'text' in input ? input.text : undefined })
     if (input.action === 'retry' && !released) throw new ApiFailure(409, { code: 'conflict', constraint: null })
@@ -210,7 +210,7 @@ export class HumanActions {
   }
 
   // An answer to a Blocked task's question: a pinned comment for the
-  // developer, and the task goes back In progress. The PM may only answer a
+  // developer, and the task goes back to Ready. The PM may only answer a
   // developer's own question (D30); a human's answer also lifts a stop.
   async clarify(taskId: string, text: string, actor: Actor): Promise<Task> {
     const { db, events } = this.#d
@@ -228,7 +228,7 @@ export class HumanActions {
       })
       events.publish({ type: 'comment.created', comment })
     } else if (!await releaseStop(db, taskId, actor, { comment: text })) {
-      return this.#d.commands.transitionTask(taskId, { type: 'resolve', to: 'in_progress' }, actor, { comment: text })
+      return this.#d.commands.transitionTask(taskId, { type: 'resolve', to: 'ready' }, actor, { comment: text })
     }
     return this.#d.commands.taskChanged(taskId)
   }

@@ -98,7 +98,7 @@ describe('while the kill switch or update hold is on', () => {
     vi.restoreAllMocks()
     stop(false)
     await tick()
-    expect(await row(task)).toMatchObject({ status: 'in_progress' })
+    expect(await row(task)).toMatchObject({ status: 'ready' })
   })
 
   it('puts an operation back when the stop begins as its push is journaled', async () => {

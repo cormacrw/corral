@@ -36,14 +36,14 @@ describe.each(['pglite', 'postgres'] as const)('claimNextTask on %s', (driver) =
     expect(detail).toMatchObject({ developer: { id: designer }, lease: { agentId: designer, role: 'designer' } })
   })
 
-  it.each(['ready', 'in_progress'] as const)('makes designers wait for task and delivery dependencies in %s', async (status) => {
+  it.each([0, 1])('makes designers wait for task and delivery dependencies at epoch %i', async (leaseEpoch) => {
     const project = await projectWithReadyTasks(2)
     const dependency = await taskRow(project, 1)
     const design = await taskRow(project, 2)
     const [upstream] = await insertDeliveries(t.db, { projectId: project.id, title: 'Upstream', createdBy: t.actor }).returning()
     const [downstream] = await insertDeliveries(t.db, { projectId: project.id, title: 'Downstream', createdBy: t.actor }).returning()
     await t.db.update(tasks).set({ parentId: upstream!.id }).where(eq(tasks.id, dependency.id))
-    await t.db.update(tasks).set({ type: 'design', status, parentId: downstream!.id }).where(eq(tasks.id, design.id))
+    await t.db.update(tasks).set({ type: 'design', leaseEpoch, parentId: downstream!.id }).where(eq(tasks.id, design.id))
     await t.db.insert(schema.taskDependencies).values({ projectId: project.id, taskId: design.id, dependsOnId: dependency.id })
     await t.db.insert(schema.deliveryDependencies).values({ projectId: project.id, parentId: downstream!.id, dependsOnParentId: upstream!.id })
     const designer = await developer(5, { role: 'designer' })
@@ -146,12 +146,12 @@ describe.each(['pglite', 'postgres'] as const)('claimNextTask on %s', (driver) =
     expect(claim?.taskId).toBe((await taskRow(project, 2)).id)
   })
 
-  it('orders developer claims by priority, status, age and id', async () => {
+  it('orders developer claims by priority, prior claims, age and id', async () => {
     const project = await projectWithReadyTasks(6, ['medium', 'medium', 'medium', 'medium', 'high', 'medium'])
     const rows = await Promise.all([1, 2, 3, 4, 5, 6].map(n => taskRow(project, n)))
     for (const [i, row] of rows.entries()) {
       await t.db.update(tasks).set({
-        status: i === 1 || i === 2 || i === 5 ? 'in_progress' : 'ready',
+        leaseEpoch: i === 1 || i === 2 || i === 5 ? 1 : 0,
         createdAt: new Date(i === 3 || i === 5 ? '2026-10-02' : i === 1 || i === 2 ? '2026-10-03' : '2026-10-01')
       }).where(eq(tasks.id, row.id))
     }
@@ -185,13 +185,13 @@ describe.each(['pglite', 'postgres'] as const)('claimNextTask on %s', (driver) =
     ])
   })
 
-  it('skips an unleased In progress task with an unmerged dependency', async () => {
+  it('skips a returning Ready task with an unmerged dependency', async () => {
     const project = await projectWithReadyTasks(2)
     const blocked = await taskRow(project, 1)
     const ready = await taskRow(project, 2)
     const dependency = await t.createTask(project.slug)
     await t.db.insert(schema.taskDependencies).values({ projectId: project.id, taskId: blocked.id, dependsOnId: dependency.id })
-    await t.db.update(tasks).set({ status: 'in_progress' }).where(eq(tasks.id, blocked.id))
+    await t.db.update(tasks).set({ leaseEpoch: 1 }).where(eq(tasks.id, blocked.id))
 
     expect(await claimNextTask(t.db, await developer())).toMatchObject({ taskId: ready.id })
     expect((await taskRow(project, 1)).leaseRunId).toBeNull()
@@ -213,13 +213,13 @@ describe.each(['pglite', 'postgres'] as const)('claimNextTask on %s', (driver) =
   })
 
   it('keeps looking past a full batch of tasks no runner can take', async () => {
-    // Older Ready work follows more than a page of unplaceable In progress
+    // Older Ready work follows more than a page of unplaceable returning
     // tasks at the same priority, including tied timestamps.
     const project = await projectWithReadyTasks(1)
     const runnable = await taskRow(project, 1)
     const blocked = PLACE_BATCH + 3
     await t.db.insert(tasks).values(Array.from({ length: blocked }, (_, i) => ({
-      projectId: project.id, number: i + 2, title: `Waiting ${i + 2}`, type: runnable.type, status: 'in_progress' as const, priority: 'medium' as const, createdBy: runnable.createdBy, createdAt: new Date('2099-01-01')
+      projectId: project.id, number: i + 2, title: `Waiting ${i + 2}`, type: runnable.type, status: 'ready' as const, leaseEpoch: 1, priority: 'medium' as const, createdBy: runnable.createdBy, createdAt: new Date('2099-01-01')
     })))
     const tried: string[] = []
     const place: Place = async (_tx, task) => {
@@ -229,18 +229,18 @@ describe.each(['pglite', 'postgres'] as const)('claimNextTask on %s', (driver) =
 
     const claim = await claimNextTask(t.db, await developer(), new Date(), undefined, [], place)
     expect(claim).toMatchObject({ taskId: runnable.id, runnerId: 'runner-b' })
-    const waiting = await t.db.select().from(tasks).where(and(eq(tasks.projectId, project.id), eq(tasks.status, 'in_progress')))
+    const waiting = await t.db.select().from(tasks).where(and(eq(tasks.projectId, project.id), eq(tasks.status, 'ready')))
     expect(tried).toEqual([...waiting.filter(r => r.id !== runnable.id).sort((a, b) => a.id.localeCompare(b.id)).map(r => r.id), runnable.id])
     expect(new Set(tried).size).toBe(blocked + 1)
     expect((await taskRow(project, 2)).leaseRunId).toBeNull()
   })
 
-  it('gives an In progress task with no lease a new lease and a higher epoch', async () => {
+  it('gives a returning Ready task a new lease and a higher epoch', async () => {
     await projectWithReadyTasks(1)
     const first = await claimNextTask(t.db, await developer())
-    // The run ends, e.g. changes were requested: the task stays In progress, unleased (D10)
+    // The run ends, e.g. changes were requested: the task waits in Ready (D10)
     await t.db.update(runs).set({ state: 'completed', endedAt: new Date() }).where(eq(runs.id, first!.runId))
-    await t.db.update(tasks).set({ leaseRunId: null, leaseRole: null, leaseExpiresAt: null }).where(eq(tasks.id, first!.taskId))
+    await t.db.update(tasks).set({ status: 'ready', leaseRunId: null, leaseRole: null, leaseExpiresAt: null }).where(eq(tasks.id, first!.taskId))
 
     const second = await claimNextTask(t.db, await developer())
     expect(second).toMatchObject({ taskId: first!.taskId, leaseEpoch: 2, status: 'in_progress' })

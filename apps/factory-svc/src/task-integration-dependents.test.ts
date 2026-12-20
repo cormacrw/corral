@@ -19,7 +19,7 @@ it('sends a conflicted candidate to a rebase round: the branch stays put and dep
   await tick()
   const head = await git('rev-parse', delivery.branch)
   expect(await row(a)).toMatchObject({ status: 'merged' })
-  expect(await row(b)).toMatchObject({ status: 'in_progress', rebaseOnly: true, approvedHeadSha: b.head, mergedAt: null })
+  expect(await row(b)).toMatchObject({ status: 'ready', rebaseOnly: true, approvedHeadSha: b.head, mergedAt: null })
   expect(await submission(b)).toMatchObject({ integratedCommitSha: null })
   expect(await git('rev-list', '--count', `${delivery.base}..${delivery.branch}`)).toBe('1')
   expect(head).toBe((await row(a)).mergeCommitSha)

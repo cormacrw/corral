@@ -40,7 +40,7 @@ async function rebaseRound(humanReview: boolean, options: { reviewMode?: 'parent
   const [delivery] = options.reviewMode
     ? await insertDeliveries(t.db, { projectId: project.id, title: `Delivery for ${task.ref}`, reviewMode: options.reviewMode, branch: `delivery/${task.ref.toLowerCase()}`, createdBy: t.actor }).returning()
     : []
-  await t.db.update(schema.tasks).set({ status: 'in_progress', branch, headSha: 'approved-head', approvedHeadSha: 'approved-head', rebaseOnly: true, parentId: delivery?.id ?? null }).where(eq(schema.tasks.id, task.id))
+  await t.db.update(schema.tasks).set({ status: 'ready', branch, headSha: 'approved-head', approvedHeadSha: 'approved-head', rebaseOnly: true, parentId: delivery?.id ?? null }).where(eq(schema.tasks.id, task.id))
   t.github.setBranch(project.repository, branch, 'approved-head')
   if (delivery) {
     // A subtask PR from before PR-free delivery, into the task's branch, keeps
@@ -179,7 +179,7 @@ it('returns a rebase that landed on the approved head to Ready to merge, not Hum
 it('counts changes requested as a normal revision and keeps its comment short', async () => {
   const { task, review, criteria, project } = await submitted()
   const result = await reportAndRead(task, review, { outcome: 'changes_requested', summary: 'app.ts resolution drops validation; restore main validation.', criteria: criteria.map(c => ({ ...c, met: false })) })
-  expect(result.body).toMatchObject({ status: 'in_progress', reviewRounds: 1 })
+  expect(result.body).toMatchObject({ status: 'ready', reviewRounds: 1 })
   const [row] = await t.db.select().from(schema.tasks).where(eq(schema.tasks.id, task.id))
   expect(row!.rebaseOnly).toBe(false)
   const notes = await t.db.select().from(schema.comments).where(eq(schema.comments.taskId, task.id))

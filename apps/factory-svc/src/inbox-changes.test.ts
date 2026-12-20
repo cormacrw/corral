@@ -127,7 +127,7 @@ describe('inbox changes since the last review', () => {
     await t.db.insert(comments).values({ taskId: id, author: t.actor, body: 'From an earlier answer', pinned: true, createdAt: earlier })
     expect((await act(id, { action: 'clarify', text: 'Try again' })).status).toBe(200)
     await t.db.update(tasks).set({ status: 'failed', statusReason: 'Gave up' }).where(eq(tasks.id, id))
-    await t.request('POST', `/api/projects/${project.slug}/tasks/${(await t.db.select().from(tasks).where(eq(tasks.id, id)))[0]!.number}/transitions`, { type: 'resolve', to: 'in_progress' })
+    await t.request('POST', `/api/projects/${project.slug}/tasks/${(await t.db.select().from(tasks).where(eq(tasks.id, id)))[0]!.number}/transitions`, { type: 'resolve', to: 'ready' })
     await t.db.update(tasks).set({ status: 'human_review' }).where(eq(tasks.id, id))
     expect((await taskItem(id)).since).toMatchObject({ text: null })
   })

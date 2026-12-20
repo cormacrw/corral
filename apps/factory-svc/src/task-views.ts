@@ -166,6 +166,8 @@ function toTask(
     kind: row.kind,
     parentId: row.parentId,
     humanReview: row.humanReview,
+    started: row.leaseEpoch > 0,
+    reworkReason: row.reworkReason,
     reviewRounds: row.reviewRounds,
     failedRuns: row.failedRuns,
     paused: row.paused,

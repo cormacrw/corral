@@ -23,7 +23,7 @@ it('checks the exact candidate on CI: a failure sends the task back and the bran
   expect(await git('rev-parse', delivery.branch)).toBe(delivery.base)
   t.github.setChecks(candidate, [{ name: 'ci', conclusion: 'failure', url: 'https://ci/1' }])
   await tick()
-  expect(await row(task)).toMatchObject({ status: 'in_progress', rebaseOnly: false, mergedAt: null })
+  expect(await row(task)).toMatchObject({ status: 'ready', rebaseOnly: false, mergedAt: null })
   expect((await ops(delivery.id))[0]).toMatchObject({ state: 'failed' })
   expect(await git('rev-parse', delivery.branch)).toBe(delivery.base)
   await expect(git('rev-parse', '--verify', '--quiet', `refs/heads/corral/candidates/${op!.id}`)).rejects.toThrow()
@@ -73,7 +73,7 @@ it('reruns a failed Actions job once on a candidate before sending the task back
   t.github.setChecks(candidate, [{ name: 'ci', conclusion: 'failure', url: job(2) }])
   await tick()
   expect(reruns()).toBe(before + 1)
-  expect(await row(task)).toMatchObject({ status: 'in_progress' })
+  expect(await row(task)).toMatchObject({ status: 'ready' })
 })
 
 it('integrates once CI passes the candidate', async () => {
@@ -124,7 +124,7 @@ it('drops an operation whose task was sent back before the push', async () => {
   const task = await approved(delivery, 'a.txt')
   await tick()
   const candidate = (await ops(delivery.id))[0]!.resultHeadSha!
-  await t.db.update(schema.tasks).set({ status: 'in_progress' }).where(eq(schema.tasks.id, task.id))
+  await t.db.update(schema.tasks).set({ status: 'ready' }).where(eq(schema.tasks.id, task.id))
   t.github.setChecks(candidate, [{ name: 'ci', conclusion: 'success', url: null }])
   await tick()
   expect((await ops(delivery.id))[0]).toMatchObject({ state: 'failed', error: 'The task left Ready to merge' })
