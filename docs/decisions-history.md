@@ -40,6 +40,7 @@ Until 2026-11-09, `decisions.md` was written as a log: each decision kept its or
 | D33 | 2026-11-04 | — | — |
 | D38 | 2026-11-21 | — | — |
 | D39 | 2026-11-25 | — | — |
+| D41 | 2026-12-20 | COR-560 | Amends D9 (sending a component version starts a Plan turn), D13 (the catalog is per project), D23 (designers also run Design sessions and catalog builds) |
 | D37 | 2026-11-21 | — | Amends D8 (agents outside Corral through the gateway), D12 (the gateway is exposed), D35 (Stable's registry replaces `CORRAL_APP_TOOLS`) |
 | D36 | 2026-11-21 | — | Plan renamed Reins and broken out of Factory |
 | D35 | 2026-11-21 | — | Amended D14 (dev runs embedded Postgres), D34 (Stable's machines in the database) |

@@ -85,6 +85,8 @@ The MVP must:
 - Use one stable control plane that can support local or cloud execution.
 - Keep idle scheduling inexpensive by avoiding unnecessary LLM calls.
 
+> **Extended by D41:** Corral also keeps a standing catalog of each project's components, built from the project's own code, where the human iterates on components live with a designer and sends the result to Factory to build. It sits beside design tasks (D20). Global components and hot reload are out of scope for v1.
+
 ### 3.2 Non-goals
 
 The MVP will not include:
@@ -862,6 +864,8 @@ The PM conversation is the home screen. The board and operational views are seco
 ### 12.2 Required views
 
 See [§7.11](#711-human-controls-and-visibility) and [design/](design/README.md).
+
+> **Extended by D41:** a top-level **Design** module (`/design`) lists each project's component catalog, shows a project that hasn't declared one as not set up, and holds live sessions with a designer and their sandboxed previews.
 
 ## 13. Build phases
 

@@ -37,7 +37,7 @@ Each decision has an ID so code comments, commits and PRs can refer to it (e.g. 
 
 | Global | Per project |
 |---|---|
-| Plan sessions (global or tied to a project, D30), Inbox, agents, runners, user settings | Overview, Board, Backlog, project settings (name, thumbnail, repo, default branch, merge method, required checks, task ID prefix, review mode default, human review default, pause, limits) |
+| Plan sessions (global or tied to a project, D30), Inbox, agents, runners, user settings | Overview, Board, Backlog, the Design catalog and its sessions (D41), project settings (name, thumbnail, repo, default branch, merge method, required checks, task ID prefix, review mode default, human review default, pause, limits) |
 
 - **Agents are global.** Juno (PM), Atlas (developer), a designer and Vera (reviewer) are seeded on a fresh install and serve every project. More developers, designers and reviewers can be added (`POST /api/agents`), each with one runtime the runner has; there is only ever one PM. An agent's runtime can change only while it has no queued or running run.
 - **Concurrency** applies to developers, designers and reviewers, across all projects. Juno has none: PM turns are limited only to one per Plan session (D9), and `PATCH /api/agents/:id` refuses `concurrency` for the PM with 400 `concurrency_not_applicable`. The `agents.concurrency` column is ignored for `role = 'pm'`.
@@ -142,7 +142,7 @@ Each decision has an ID so code comments, commits and PRs can refer to it (e.g. 
 |---|---|
 | `pm` | Plan turns (D9), never task execution or review |
 | `developer` | Implementation runs for `task`, `bug` and `spike`, and fixes on a task's PR (D29) |
-| `designer` | Creation and revision runs for `design` only |
+| `designer` | Creation and revision runs for `design` tasks, and Design's sessions and catalog builds (D41) |
 | `reviewer` | Agent review for every type, integration review (D27) and rebase review (D24) |
 
 - Designers are global agents with concurrency, pause, runtime and usage-limit controls like the others. Their instructions come from `.corral/agents/designer.md`, falling back to built-in defaults.
@@ -647,7 +647,7 @@ The task's page, flyout and board card show the current fix, its developer and r
 
 **Why:** A fix subtask made a reviewer and a fresh set of criteria out of mechanical repairs: subtask reviews were 21 of 88 runs measured, with 29% of context tokens. The developer knows whether behaviour changed, and the server, CI and merge gates check everything that doesn't rest on its word. Review is kept for changed work, where it finds something.
 
-## 7. Design tasks
+## 7. Design tasks and the Design module
 
 ### D20 — Design tasks: faithful prototypes, versioned and approved by the human
 
@@ -687,6 +687,71 @@ Prototype HTML is **untrusted**: agent-written code from a repo Corral doesn't c
 
 **Why:** Agreeing on a UI before it's built is cheaper than reviewing it in a PR, and a prototype from the real components shows what will ship. Immutable versions let build tasks point at exactly what was approved, and keeping the branch unmerged keeps mock data out of main.
 
+### D41 — Design: a standing catalog of each project's components
+
+**Status:** Decided, not built. Adds a top-level module beside D20's design tasks and leaves D20 unchanged except where this says it is shared.
+
+**Decision:** **Design** is an app on Stable and a module of the web app, shaped like Library (D38): `apps/design-svc` is its server, with its tables in a `design` schema (D35), and `apps/design-ui` is its Nuxt layer, under `/design` in the module rail. `pnpm dev` and Compose run the server on its own, the web app proxies `/api/design`, and only `apps/demo-svc` and Factory's tests embed it (`embedDesign`, D40). It holds each project's **component catalog**, which designer agents maintain. The human iterates on components live with a designer in a **session**, then hands the result to Factory to build.
+
+#### Catalog source: the project's own code
+
+- **The catalog is built from the project's code, never stored apart from it.** Components and their stories live in the repository; Design only keeps the built bundles (below).
+- **Corral has its own story format and catalog viewer. There's no Storybook dependency.** A story file is a small module next to its component. It names the component, gives it a stable id and title, and lists its **stories**: the states worth seeing, each with a stable id, a title and the props, slots and mock data it renders with. Stories use mock data and no live API, as D20's prototypes do.
+- **A project declares its catalog** in `.corral/agents/designer.md`, `CLAUDE.md` or `CORRAL.md`, the same way it declares a D20 prototype build: the glob of its story files, the **command** that builds the catalog and the **folder** it writes. That folder is a static bundle: a root `index.html` (the viewer), its assets, and a **manifest** (`catalog.json`) listing every component's id, title and source path and its stories' ids, titles and viewer paths, all paths relative. The Design module reads the manifest to list components and shows a story by opening its path in the sandboxed bundle.
+- **Not declared, not guessed.** A project without a declaration shows as **not set up** in the module, saying what to declare, and no catalog is built. A designer in a session on it reports `stuck` and asks (D11's escalation contract). It may propose the declaration; that lands on the default branch through a Factory task like any other code.
+- **Corral's own convention:** a `<Component>.stories.ts` file next to the `.vue` component in `apps/factory-ui` and `packages/frontend/ui`, default-exporting `{ id, title, component, stories: { <storyId>: { title, props, slots? } } }`. A `catalog` script of the web app builds the viewer (a static app on fixtures, like `pnpm --filter web prototype`) and the manifest from those files, and Corral's `.corral/agents/designer.md` declares it.
+
+#### Catalog refresh
+
+- **The catalog is rebuilt from the default branch after it moves**, for example when a Factory task's PR merges. Design hears that the default branch moved the way Library's code source does (D38). It builds one catalog at a time per project; if the branch moves again during a build, the next build takes the newest commit and skips the commits in between. **Rebuild** in the module starts one by hand.
+- **The build runs on a runner taking `design`**, as a `catalog_build` job of Design's runner capability (below). The runner runs the declared command in a fresh worktree of that commit, packs the folder as one tar archive with D20's checks (root `index.html`, no symlinks), and uploads it. The job holds one slot while it runs. Design re-checks the archive and the manifest and stores the bundle as a **content-addressed blob** (D8), with the commit it was built from. The newest successful build is the project's current catalog. A failed build keeps the previous catalog current and shows the failure and its log in the module.
+
+#### Live sessions
+
+- **A session is a conversation with a designer** about one project's components, on its own **`design/session-<id>` branch** off the default branch, where `<id>` is the session's id. D20's task branches are `design/<ref>` with a task ref (`PREFIX-NUMBER`, a 2–5 letter prefix, D13), which never starts with `session-`, so the two can't collide. Like D20's branch, the runner pushes it under a lease (below), but Corral never opens a PR for it or merges it. Sessions belong to the **Design app, not Factory**: Design keeps their messages, turns and transcripts in its schema and runs them through its own runner capability (below), not Factory's and not Stable's agent capability. They aren't tasks and don't appear on the board.
+- **Turns:** one turn per session at a time, like D9. A turn is a run of a designer agent (D23) on a runner taking `design`, in a **writable worktree** of the session's branch that stays put between turns (keyed by the session), resuming the designer's CLI session with `--resume`. Turns go to the runner that holds that worktree while it's online. If it's gone, the turn cold-starts on another runner from the pushed branch, as Factory's authoring runs do (affinity, [architecture.md](architecture.md#runner-capacity-runtimes-and-roles)).
+- **Slots and concurrency:** a running turn holds one slot on its runner and counts against the designer agent's concurrency (D13), across Factory's design runs and Design's sessions alike. A turn that can't get either waits as `queued`, oldest first. **Warm processes** work as in D9: the turn's process outlives the turn, keyed by the session, holds no slot while idle, and dies after the warm timeout, on Stop, at the time limit and on runner shutdown.
+- **In v1 the preview is rebuilt after each designer turn.** When a turn ends, the runner runs the catalog command in the session's worktree, packs and uploads the bundle as above, and pushes the branch. The session's preview then shows that bundle. No dev server is exposed. A turn whose build fails says so in the session, and the preview keeps the last good bundle.
+- **The preview is addressed per session, not per bundle**: `/api/design/sessions/:id/preview/…` serves whatever the session's preview currently is, so the web app holds one URL for a session while the bundle behind it changes. Each turn's bundle is also kept by its blob, for that turn's history.
+
+#### Runner capability and leases
+
+- **Design ships its own runner capability**, `apps/runner/src/design`, as Factory has `apps/runner/src/factory` (D34). It's built on Stable's runner core (connection, credential, the Claude and Codex adapters) and advertises Design's own contract hash, so a runner whose Design code differs gets no Design work and is drained like any other. It carries what Stable's agent capability doesn't do: a **writable** worktree kept per session, the declared catalog command run in that worktree after each turn or in a fresh worktree of the default branch for `catalog_build`, packing and uploading the bundle, and the **push** of the session's branch.
+- **Stable's agent capability is unchanged.** It stays as D36 and [reins.md](reins.md) describe it: the CLI, warm sessions, an optional read-only checkout and the turn's tools. Design doesn't run its sessions through it.
+- **Design issues and fences the lease** for each `design/session-<id>` branch (D8, D34). A turn holds the session's lease, with its fencing epoch, from placement to its end. The runner pushes the branch only under it, and Design accepts a turn's bundle, transcript and outcome only with the current epoch, so a stale runner's push or upload is refused. A `catalog_build` pushes nothing and holds no branch lease. Design accepts its bundle only for the build it placed and only while that build is still the project's latest.
+
+#### Hot reload: deferred
+
+Hot reload (the preview updating as the designer edits, from a dev server on the runner) is a **stated goal for after v1**, not part of it. The per-session preview address is there so it can replace the per-turn bundle without changing the web app or the session model. It needs its own security work first: a live dev server on a runner reached through Stable rather than an exposed port; served with the same sandbox, an opaque origin and no Corral cookies; a `connect-src` that admits only the session's own reload channel and nothing else; the dev server itself kept from the network and the host beyond its worktree; and killed with the session's warm process.
+
+#### Handoff: Send to Factory
+
+- **Send to Factory** (human only; the PM can propose it on a confirm card, D30) freezes an **immutable component version**, reusing D20's version format: the session's bundle as one archive, a **`design.md`** naming the components and stories it covers by their **stable component and story ids**, the changes and interactions and the mock data shape, **screenshots** per story, and the **branch and commit** it was built from, all as content-addressed blobs. Versions are numbered per session (v1, v2, …). Design keeps them in its schema. Factory reaches them through a link (D40), and `get_design` reads a component version as it reads a design task's.
+- **It opens a Plan session** in Reins in the session's project, with a message from the human linking the version, as approving a D20 version does (D9). The PM reads it with `get_design` and proposes the build with `propose_plan`. Each build task **pins the version and the components and stories it covers**, in place of D20's screens. From there D20's building rules apply as written: the read-only copy in the run's scratch folder, side-by-side evidence per story against its screenshot, and a newer version sent from the same session flagging pinned tasks that haven't started.
+- Once the build merges, the next catalog refresh shows the built components in the project's catalog.
+
+#### Beside design tasks, not replacing them
+
+The Design module **sits beside D20's design tasks**. Design tasks stay the way to prototype screens and flows for a piece of work, reviewed and approved on the board. The Design module is the standing home of a project's components. The two share:
+
+- **The version format and pinning:** an immutable version with a bundle, `design.md` with stable ids, screenshots, branch and commit; build tasks pin a version and the parts they cover, read through `get_design`.
+- **The sandboxed preview:** the same serving rules (below).
+- **The designer role:** the same designer agents (D23), their instructions in `.corral/agents/designer.md` and the runners taking `design`. D23's designer row now covers Design sessions and catalog builds as well as design tasks.
+- **The declaration:** how to build a static bundle is declared in the project's docs, never guessed, with `stuck` when it's missing.
+
+D20 is otherwise unchanged: design tasks keep their statuses, agent and human review, approval and build flow.
+
+#### Security
+
+Catalog and session bundles are **untrusted**, like D20's prototypes, and served exactly as D20 requires: from the blob store under Design's own path with `Content-Security-Policy: sandbox allow-scripts` and a CSP allowing only the bundle's own files (`connect-src 'none'`), and shown in an `<iframe sandbox="allow-scripts">` without `allow-same-origin`. They're never served from Corral's origin unsandboxed or inlined into a page.
+
+#### Out of scope for v1
+
+- **Global or cross-project components:** a catalog belongs to one project, and a component shared by several projects shows in each project's catalog that has it.
+- **Hot reload,** deferred as above.
+
+**Why:** A project's components are where its look is decided, and a design task only sees the ones one piece of work touches. A standing catalog built from the code shows what's really there, and a live session lets the human shape a component before it's built, without a task or a PR. Building the catalog from the project's own story files and Corral's own viewer keeps it one source of truth with no third-party tooling to host. Rebuilding the preview per turn gives v1 a live loop with the security D20 already proves, and addressing it per session leaves room for hot reload once a live dev server can be served as safely.
+
 ## 8. The PM
 
 ### D9 — The PM runs on the runner, not the server
@@ -695,7 +760,7 @@ Prototype HTML is **untrusted**: agent-written code from a repo Corral doesn't c
 
 - **Checkout:** a session tied to a project gets its own **read-only checkout of the default branch**, at a path that stays put between turns (keyed by the conversation), fetched and reset before each turn. It reads code, `CORRAL.md` and the wiki from there; the runner no longer adds `.corral/agents/pm.md` or the project brief to its instructions, which are Reins' built-in ones. A global session has no checkout (D30).
 - **Sessions:** Reins stores the conversation and the agent session ID. If the session is lost, the next turn starts fresh, seeded with a summary of the stored messages. PM chat needs a runner online.
-- **When a turn runs:** when the human sends a message, when the human approves a design version (D20), or when another PM thread messages it (D30). Merged work isn't handed back to the PM; a child thread's completion is saved for its parent's next turn without starting one.
+- **When a turn runs:** when the human sends a message, when the human approves a design version (D20) or sends a component version to Factory (D41), or when another PM thread messages it (D30). Merged work isn't handed back to the PM; a child thread's completion is saved for its parent's next turn without starting one.
 - **One turn per session:** a second message while a turn is active is refused (409 `pm_turn_in_progress`). Other sessions aren't blocked: Juno has no concurrency (D13). A turn waits as `queued`, keeping its prompts in the database, only while Juno is paused or rate-limited or no runner taking `pm` has a free slot, and starts oldest first once that clears. Factory's kill switch and update hold don't hold Juno (D16, D36); Reins has its own pause.
 - **Warm sessions:** a turn's process outlives the turn, keyed by the conversation. The runner starts it in stream-json input mode and sends each message over stdin; a turn ends at its `result` line, and the idle process waits for the conversation's next message. That message reuses it if it's alive, idle, on the same session ID and model, with the same system prompt, tools and workspace, after the checkout is reset and the tools are pointed at the new turn. Otherwise the runner kills it and cold-starts with `--resume`. Idle processes die after `CORRAL_PM_WARM_SECONDS` (default 300, read by Reins; `0` disables warm sessions), and on Stop, time limit and runner shutdown. An idle process holds no slot.
 - **Plans:** `propose_plan` results are validated by `core` (dependencies form a DAG, every task has criteria) and saved as versioned drafts. Only the human approves a plan: with the plan flyout's buttons, or by asking Juno in chat, which calls `approve_plan`. That's recorded as the human's approval with the turn that carried it out, and accepted only when the human's is the latest message in the conversation since the plan was proposed. Proposals stay Factory's, keyed by the conversation (D36).
