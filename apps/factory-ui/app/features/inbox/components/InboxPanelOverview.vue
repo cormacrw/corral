@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EvidenceBadge from '#layers/factory/app/features/evidence/components/EvidenceBadge.vue'
 import type { Evidence } from '@corral/contracts'
 import type { InboxPanel, InboxPanelContext } from '#layers/factory/app/features/inbox/composables/useInboxPanel'
 import { evidenceCriterion } from '#layers/factory/app/features/evidence/utils/evidenceFile'
@@ -61,9 +62,10 @@ const loading = computed(() => props.ctx.taskLoading || (props.p.isReview.value 
         color="neutral"
         variant="ghost"
         size="xs"
-        class="max-w-48"
+        class="max-w-full"
         @click="viewing = e"
       >
+        <EvidenceBadge :item="e" />
         <span class="truncate">{{ e.fileName ?? 'File' }}</span>
       </AppButton>
     </div>

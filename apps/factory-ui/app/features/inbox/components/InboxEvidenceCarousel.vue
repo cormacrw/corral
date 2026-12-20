@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import type { Evidence } from '@corral/contracts'
+import EvidenceBadge from '#layers/factory/app/features/evidence/components/EvidenceBadge.vue'
+import type { ReviewEvidence } from '#layers/factory/app/features/evidence/utils/evidenceRounds'
 import { onBeforeUnmount, ref, watch } from 'vue'
 import AppCarousel from '#layers/ui/app/components/app/AppCarousel.vue'
 
 // Screenshots one at a time, large, each opening in the viewer. `current` is
 // the file open in the viewer: flipping there moves the carousel along, so it
 // shows the last one viewed on closing.
-const props = defineProps<{ shots: { evidence: Evidence, caption: string | null }[], current?: string | null }>()
-defineEmits<{ open: [evidence: Evidence] }>()
+const props = defineProps<{ shots: { evidence: ReviewEvidence, caption: string | null }[], current?: string | null }>()
+defineEmits<{ open: [evidence: ReviewEvidence] }>()
 const carousel = ref<{ scrollTo: (i: number, smooth?: boolean) => void, focusSlide: (i: number) => void } | null>(null)
 // The slide the viewer closed on. Closing gives focus back to the slide that
 // opened it, which would scroll back there, so focus moves on to this one.
@@ -52,10 +53,18 @@ function onFocusin(event: FocusEvent) {
       v-for="{ evidence, caption } in shots"
       :key="evidence.id"
       type="button"
-      class="w-full min-w-0 shrink-0 snap-start overflow-hidden rounded-md border border-border text-start hover:border-input focus-visible:border-primary focus-visible:outline-none"
+      class="relative w-full min-w-0 shrink-0 snap-start overflow-hidden rounded-md border border-border text-start hover:border-input focus-visible:border-primary focus-visible:outline-none"
       :aria-label="`Open ${evidence.fileName}`"
+      :aria-describedby="evidence.state ? `state-${evidence.id}` : undefined"
       @click="$emit('open', evidence)"
     >
+      <span
+        v-if="evidence.state"
+        :id="`state-${evidence.id}`"
+        class="absolute start-2 top-2 rounded-full bg-background shadow-sm"
+      >
+        <EvidenceBadge :item="evidence" />
+      </span>
       <img
         :src="evidence.url ?? undefined"
         :alt="evidence.note || evidence.fileName || ''"
@@ -64,7 +73,9 @@ function onFocusin(event: FocusEvent) {
       <span
         class="block border-t border-border px-3 py-2 text-xs text-muted-foreground"
         :title="caption ?? undefined"
-      ><span class="line-clamp-2">{{ caption }}</span></span>
+      >
+        <span class="line-clamp-2">{{ caption }}</span>
+      </span>
     </button>
   </AppCarousel>
 </template>

@@ -3,7 +3,7 @@ import type { ResolveTarget } from '@corral/core'
 import type { Evidence, InboxActionInput, InboxItem, PmActivityItem, Review, Task, TaskInboxItem } from '@corral/contracts'
 import { keys } from '#layers/factory/app/queries/keys'
 import { taskDesignsQuery, taskPullRequestQuery } from '#layers/factory/app/queries/tasks'
-import { currentEvidence } from '#layers/factory/app/features/evidence/utils/evidenceRounds'
+import { evidenceRounds } from '#layers/factory/app/features/evidence/utils/evidenceRounds'
 import { inboxKind, RESOLVED_KIND, type InboxItemKind } from '#layers/factory/app/utils/inbox-kinds'
 
 // The Inbox message panel, Option D (design/inbox.md). useInboxItem owns the data
@@ -95,8 +95,7 @@ export function useInboxPanel(ctx: InboxPanelContext) {
   const criteria = computed(() => isReview.value ? task.value?.acceptanceCriteria ?? [] : [])
   const met = computed(() => criteria.value.filter(c => c.met).length)
   const gates = computed(() => isReview.value && !isSpike.value ? task.value?.gateChecks ?? [] : [])
-  // Only the latest submission's files, not ones a later run replaced
-  const files = computed(() => currentEvidence(ctx.evidence).filter(e => e.kind !== 'note' && e.url))
+  const files = computed(() => evidenceRounds(ctx.evidence).ordered.filter(e => e.kind !== 'note' && e.url))
   const images = computed(() => files.value.filter(e => e.contentType?.startsWith('image/')))
   const others = computed(() => files.value.filter(e => !e.contentType?.startsWith('image/')))
   const hasVerdict = computed(() => isReview.value && (latestReview.value !== null || gates.value.length > 0 || criteria.value.length > 0))
