@@ -1,14 +1,14 @@
 # Settings
 
 **Canvas frames:** `App shell · Settings`, `Settings (component)`
-**Route:** `/settings/:section` (`profile`, `agents`, `performance`, `mcp`, `appearance`; `/settings/runner` redirects to `/stable`)
+**Route:** `/settings/:section` (`profile`, `performance`, `mcp`, `appearance`; `/settings/agents` redirects to `/stable/agents` and `/settings/runner` to `/stable`)
 **Scope:** global. These settings apply to every project. Per-project settings are in [project-settings.md](project-settings.md).
 
 **Status: stub.** The structure is set. Most controls don't save yet in the design.
 
 ## Layout
 
-- **Section menu** (left, 200–240px): "Settings" as the title, then a vertical `UNavigationMenu` (Profile, Agents, Performance, MCP, Appearance), and the note "Settings here apply to every project. Each project has its own settings in the sidebar." The active item uses `bg-muted` with `text-primary`.
+- **Section menu** (left, 200–240px): "Settings" as the title, then a vertical `UNavigationMenu` (Profile, Performance, MCP, Appearance), and the note "Settings here apply to every project. Each project has its own settings in the sidebar." The active item uses `bg-muted` with `text-primary`.
 - **Content** (up to 880px): one bordered card per section. Rows use the same two-column pattern as project settings. Below about 800px the menu stacks on top.
 
 ## Sections
@@ -20,10 +20,7 @@
 
 ### Agents
 
-- **Header:** "Agents" with "Shared by every project. Each runs through your local CLI login; Corral never sees your credentials." (D1–D2), and **Add agent**.
-- **One row per agent:** the name, a role badge (PM, Developer, Designer or Reviewer; D23), "{runtime} · concurrency 1 · `.corral/agents/<role>.md`", the agent's picture with **Upload picture** / **Remove**, and its name, concurrency, wake interval and paused controls. The wake interval, in minutes, is how often the scheduler may start waiting work for that agent; blank means every tick. Events such as plan approval or a pushed PR still start the task they're about right away. The PM's row says "one turn per session" instead and has no concurrency or wake interval control: PM turns are limited only to one per Plan session (D9, D13), and the API refuses a PM concurrency or wake interval.
-- **Add agent** opens a dialog: name, role (Developer, Designer or Reviewer; D23), runtime (`AppSelectMenu`, offering only the CLIs the runner detected, labelled "Claude" and "Codex", never "Claude Code"; D18) and concurrency. The new agent appears in the list live. Each developer, designer and reviewer row also has a runtime menu, disabled while the agent has active runs.
-- **Edit screen** (to design): instructions file, and the caps that apply per role.
+Settings has no agents section. The agent list, **Add agent** and the kill switch are in Stable → Agents (`/stable/agents`, [agent.md](agent.md#agents-list)); `/settings/agents` redirects there, keeping its query and `#agent-<id>` hash.
 
 ### Profile pictures
 
