@@ -15,4 +15,10 @@ describe('historyText', () => {
   it('falls back to the raw action for one it does not know', () => {
     expect(historyText(entry('task.unknown'))).toBe('task.unknown')
   })
+
+  it('words a run the agent finished under its name, and one the server ended under Corral', () => {
+    const ended = { ...entry('run.ended', { runNumber: 119, state: 'completed', outcome: 'pr_rebased', error: null }) }
+    expect(historyText({ ...ended, actor: { kind: 'agent', role: 'developer', runId: 'r1' } })).toBe('finished run #119 (pr_rebased)')
+    expect(historyText({ ...ended, actor: { kind: 'system', component: 'server' }, detail: { runNumber: 119, state: 'interrupted', outcome: null, error: 'timed out' } })).toBe('run #119 ended interrupted: timed out')
+  })
 })

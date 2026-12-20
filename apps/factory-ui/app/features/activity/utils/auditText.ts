@@ -33,7 +33,9 @@ export function historyText(entry: AuditEntry): string {
     case 'task.revised': return `revised it with plan v${String(d.version)}`
     case 'task.claimed': return `claimed it (${words(d.from)} → ${words(d.to)})`
     case 'task.transition': return `${words(d.from)} → ${words(d.to)}${d.error ? `: ${String(d.error)}` : ''}`
-    case 'run.ended': return `run #${String(d.runNumber)} ended ${String(d.state)}${d.outcome ? ` (${String(d.outcome)})` : ''}${d.error ? `: ${String(d.error)}` : ''}`
+    // Under the agent's name when it reported an outcome; the server ended every other run
+    case 'run.ended': if (entry.actor.kind === 'agent') return `finished run #${String(d.runNumber)}${d.outcome ? ` (${String(d.outcome)})` : ''}`
+      return `run #${String(d.runNumber)} ended ${String(d.state)}${d.outcome ? ` (${String(d.outcome)})` : ''}${d.error ? `: ${String(d.error)}` : ''}`
     case 'review.recorded': return `review: ${words(d.verdict)} (${String(d.met)} of ${String(d.of)} criteria met) on ${String(d.headSha).startsWith('findings-') ? 'the findings' : shortSha(String(d.headSha))}`
     case 'merge.refused': return `GitHub refused the merge: ${String(d.message)}`
     case 'rebase.verified': return 'verified the trivial rebase without review'
