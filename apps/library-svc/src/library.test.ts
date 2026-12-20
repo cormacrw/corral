@@ -36,7 +36,7 @@ function fakeGitHub() {
       if (path === `repos/${REPO}`) return { full_name: REPO, default_branch: 'main' }
       if (path.startsWith(`repos/${REPO}/pulls?`)) return state.pulls
       if (/\/pulls\/\d+\/files/.test(path)) return [{ filename: 'packages/backend/stable/src/hub.ts', status: 'added' }]
-      if (path === `repos/${REPO}/commits/main`) return { sha: state.head, html_url: 'https://github.com/acme/widgets/commit/x', commit: { message: 'Head', author: null } }
+      if (path === `repos/${REPO}/commits/main` || path === `repos/${REPO}/commits/develop`) return { sha: state.head, html_url: 'https://github.com/acme/widgets/commit/x', commit: { message: 'Head', author: null } }
       if (path.startsWith(`repos/${REPO}/compare/`)) return { html_url: 'https://github.com/acme/widgets/compare/x', commits: [{ sha: state.head, html_url: '', commit: { message: 'Merge #8', author: { name: 'pat', date: '' } } }], files: [{ filename: 'apps/library-svc/src/index.ts', status: 'added', additions: 10, deletions: 0 }] }
       throw new Error(`Unexpected read ${path}`)
     }
@@ -75,6 +75,82 @@ describe('Library pages', () => {
 })
 
 describe('Library sources', () => {
+  it('follows Factory branch changes, preserves removals and restores through GitHub', async () => {
+    const { db } = database
+    const { github, reads } = fakeGitHub()
+    const library = new Library({ db, syncMinutes: 0 })
+    const { sources } = library
+    await db.insert(schema.projects).values({ name: 'Widgets', slug: 'widgets', prefix: 'WID', repository: REPO, defaultBranch: 'main' })
+    await library.init()
+    await sources.syncAll(github)
+    await sources.mark((await sources.pending(10)).map(item => item.id), 'absorbed', null)
+    await db.update(schema.projects).set({ defaultBranch: 'develop' })
+    await library.sync()
+    await sources.syncAll(github)
+    expect(await sources.pending(10)).toMatchObject([{ kind: 'code_snapshot', branch: 'develop' }])
+
+    const code = (await sources.list()).find(source => source.kind === 'code')!
+    await sources.remove(code.id)
+    await library.sync()
+    expect(await sources.list()).toMatchObject([{ kind: 'github_prs' }])
+    await sources.remove((await sources.list())[0]!.id)
+    await library.init()
+    expect(await sources.list()).toEqual([])
+    await sources.add(REPO, github)
+    expect(reads).toContain(`repos/${REPO}`)
+    expect(await sources.list()).toMatchObject([{ branch: 'develop' }, { branch: 'develop' }])
+    await db.update(schema.projects).set({ defaultBranch: 'main' })
+    await library.sync()
+    expect((await sources.list()).map(source => source.branch)).toEqual(['main', 'main'])
+    await db.update(schema.projects).set({ repository: 'acme/gadgets' })
+    await library.sync()
+    expect(await sources.list()).toHaveLength(4)
+  })
+
+  it('discovers projects with scheduled reads off and ignores a read from the previous branch', async () => {
+    const { db } = database
+    const library = new Library({ db, syncMinutes: 0 })
+    await library.init()
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      library.start()
+      await db.insert(schema.projects).values({ name: 'Widgets', slug: 'widgets', prefix: 'WID', repository: REPO, defaultBranch: 'main' })
+      await vi.advanceTimersByTimeAsync(15_000)
+      await vi.waitFor(async () => expect(await library.sources.list()).toHaveLength(2))
+    } finally {
+      library.stop()
+      vi.useRealTimers()
+    }
+    const { github } = fakeGitHub()
+    await library.sources.syncAll({
+      async read(path) {
+        if (path.includes('/pulls?')) return []
+        await db.update(schema.projects).set({ defaultBranch: 'develop' })
+        await library.sources.reconcile()
+        return github.read(path)
+      }
+    })
+    expect(await library.sources.pendingCount()).toBe(0)
+    await library.sources.syncAll(github)
+    expect(await library.sources.pending(10)).toContainEqual(expect.objectContaining({ kind: 'code_snapshot', branch: 'develop' }))
+  })
+
+  it('shares one Library project across GitHub name variants and keeps unrelated manual sources', async () => {
+    const { db } = database
+    const library = new Library({ db })
+    const manual = await library.sources.add(REPO, fakeGitHub().github)
+    await db.insert(schema.projects).values([
+      { name: 'First', slug: 'first', prefix: 'ONE', repository: 'Acme/tools', defaultBranch: 'main' },
+      { name: 'Second', slug: 'second', prefix: 'TWO', repository: 'acme/tools', defaultBranch: 'main' }
+    ])
+    await library.init()
+    await library.sync()
+    await library.sync()
+    expect(await library.pages.projects()).toHaveLength(2)
+    expect(await library.sources.list()).toHaveLength(4)
+    expect(await library.sources.list()).toEqual(expect.arrayContaining(manual))
+  })
+
   it('stages each PR and the code once, again only when something changed', async () => {
     const sources = new Sources(database.db)
     const { state, github } = fakeGitHub()
@@ -138,6 +214,32 @@ const ok = (answer: Extract<AgentAppMessage, { type: 'tool.result' }>) => {
 }
 
 describe('the librarian', () => {
+  it('starts the first survey when a runner arrives after an offline sweep', async () => {
+    const hub = new StableHub({ commit: 'abc' })
+    const { db } = database
+    await db.insert(schema.projects).values({ name: 'Widgets', slug: 'widgets', prefix: 'WID', repository: REPO, defaultBranch: 'develop' })
+    const library = new Library({ db })
+    await library.init()
+    library.librarian.embed(hub)
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      library.start()
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(await library.sources.list()).toHaveLength(2)
+      const { github, reads } = fakeGitHub()
+      const runner = fakeRunner(hub, github)
+      await runner.hello()
+      await vi.waitFor(() => expect(library.librarian.canRead()).toBe(true))
+      await vi.advanceTimersByTimeAsync(15_000)
+      await vi.waitFor(() => expect(runner.started).toHaveLength(1))
+      expect(runner.started[0]!.workspace).toEqual({ kind: 'checkout', repository: REPO, ref: 'develop' })
+      expect(reads).not.toContain(`repos/${REPO}`)
+    } finally {
+      library.stop()
+      vi.useRealTimers()
+    }
+  })
+
   it('syncs through a runner, then takes a turn that turns staged items into pages', async () => {
     const hub = new StableHub({ commit: 'abc' })
     const library = new Library({ db: database.db, syncMinutes: 0 })

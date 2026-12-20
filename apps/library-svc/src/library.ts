@@ -35,7 +35,7 @@ export class Library {
   #runtime: string
   #db: Database
   #now: () => Date
-  #firstTimer: NodeJS.Timeout | null = null
+  #syncDue = true
   #timer: NodeJS.Timeout | null = null
   #sweepTimer: NodeJS.Timeout | null = null
   #syncing: Promise<void> | null = null
@@ -70,29 +70,29 @@ export class Library {
 
   async init(): Promise<void> {
     await this.librarian.init()
+    await this.sources.reconcile()
   }
 
   // Syncs on a timer, the first soon after start, once a runner is there to read GitHub
   start(): void {
     if (!this.#sweepTimer) {
-      this.#sweepTimer = setInterval(() => void this.librarian.sweep().catch(error => console.error('Library: sweep failed', error)), 15_000)
+      this.#sweepTimer = setInterval(() => void this.#sweep().catch(error => console.error('Library: sweep failed', error)), 15_000)
       this.#sweepTimer.unref()
     }
     if (this.#syncMinutes <= 0 || this.#timer) return
-    this.#firstTimer = setTimeout(() => {
-      this.#firstTimer = null
-      void this.sync()
-    }, 15_000)
-    this.#firstTimer.unref()
     this.#timer = setInterval(() => void this.sync(), this.#syncMinutes * 60_000)
     this.#timer.unref()
   }
 
+  async #sweep(): Promise<void> {
+    await this.librarian.sweep()
+    if (await this.sources.reconcile()) this.#syncDue = true
+    if (this.#syncMinutes > 0 && this.#syncDue && this.librarian.canRead()) await this.sync()
+  }
+
   stop(): void {
-    if (this.#firstTimer) clearTimeout(this.#firstTimer)
     if (this.#timer) clearInterval(this.#timer)
     if (this.#sweepTimer) clearInterval(this.#sweepTimer)
-    this.#firstTimer = null
     this.#timer = null
     this.#sweepTimer = null
     this.librarian.detach()
@@ -112,7 +112,9 @@ export class Library {
       try {
         do {
           this.#syncAgain = false
-          if (this.librarian.canRead()) await this.sources.syncAll(this.librarian)
+          await this.sources.reconcile()
+          this.#syncDue = !this.librarian.canRead()
+          if (!this.#syncDue) await this.sources.syncAll(this.librarian)
           await this.dispatch()
         } while (this.#syncAgain)
       } catch (error) {
