@@ -45,7 +45,7 @@ Each decision has an ID so code comments, commits and PRs can refer to it (e.g. 
 - **Plan sessions:** a project session's project is picked in the composer and locked once it has messages; a global session has none (D30).
 - **Task IDs are `PREFIX-NUMBER`**, e.g. `COR-29`. Each project has a unique 2–5 letter prefix and its own counter. PRs keep `#41` and runs `#128`.
 - **Pause is per project:** it stops new runs for that project only, and the scheduler skips its tasks.
-- Every task, plan, run, Inbox item and project session has a `projectId`; Board and Backlog queries are scoped to one project. Two projects can't point at the same repository (PRD §7.1).
+- Every task, plan, run and project session has a `projectId`. Inbox items can also be global (D11). Board and Backlog queries are scoped to one project. Two projects can't point at the same repository (PRD §7.1).
 - Still open: whether changing a prefix renames existing task IDs ([design/project-settings.md](design/project-settings.md)).
 
 **Why:** A personal software factory runs more than one codebase. Planning, review and agent capacity are shared, while task state belongs to one repo.
@@ -720,7 +720,7 @@ Each tool does one thing with a typed input. The server validates it and applies
 
 #### Limits and attribution
 
-The PM can't merge PRs, edit docs or its read-only checkout, or approve its own plan (D9). It raises no Needs-you items of its own. Every agent action is attributed to the agent and session that made it, in the task's activity and the audit log, as an informational item (D33). A confirmed action records both the human who confirmed it and the agent and session that proposed it.
+The PM can't merge PRs, edit docs or its read-only checkout, or approve its own plan (D9). It can send a message directly to the Inbox with `send_message`. The message stays listed and counted until the human dismisses it (D11). Every agent action is attributed to the agent and session that made it, in the task's activity and the audit log, as an informational item (D33). A confirmed action records both the human who confirmed it and the agent and session that proposed it.
 
 #### Confirm-required tools
 
@@ -748,11 +748,11 @@ Sessions can be **global** as well as tied to a project. A global session has no
 
 ## 9. Inbox
 
-### D11 — The Inbox makes human decisions actionable
+### D11 — The Inbox lists human decisions and PM messages
 
-**Status:** Replaces the PRD's Human queue (§7.11, §12.2) and separate notifications. The policy is COR-399's.
+**Status:** Replaces the PRD's Human queue (§7.11, §12.2) and separate notifications. COR-534 adds explicit PM messages to the COR-399 policy.
 
-**Decision:** The Inbox is global, with the project on each item. **Needs you** and its badge count only unresolved decisions that need a human:
+**Decision:** The Inbox is global, with the project shown when applicable. **Needs you** and its badge count undismissed PM messages and these unresolved decisions:
 
 - Questions about requirements, authority or recovery an agent can't resolve. A task question reports `stuck` and blocks the task; a PM question uses `ask_question` in its Plan session.
 - Plans awaiting approval (D9).
@@ -761,9 +761,11 @@ Sessions can be **global** as well as tied to a project. A global session has no
 - Exhausted or unsafe recovery: retry and review caps, unresolved requirements, a conflict that needs a product decision, and a task fix stopped at its bound (`delivery_conflict`, D29).
 - Runners that can't update (`runner_update`, D27).
 
-An item stays until its decision is resolved. Reading it, marking a conversation read or acknowledging an error never clears a question, approval or exhausted-recovery decision. Each shows the reason, the decision needed and a recommendation when available. Items are listed newest first by when they began waiting; updates that keep the same wait don't reorder them.
+A decision stays until resolved. Reading it, marking a conversation read or acknowledging an error never clears a question, approval or exhausted-recovery decision. Each shows the reason, the decision needed and a recommendation when available. Items are listed newest first by when they began waiting; updates that keep the same wait don't reorder them.
 
-**Informational:** unread replies, release notes, internal agent reviews, handoffs, progress, the PM's actions and recoverable failures need no acknowledgement to advance work, and the web app doesn't list them (D33). A Plan session with only an unread reply is informational; with a pending question or plan it's actionable even once read. Usage limits and runner disconnects stay on Runs and runner status unless recovery needs a human.
+**Informational:** A message the PM explicitly sends with `send_message` is listed in the Inbox tab until the human dismisses it. It needs no answer or confirmation. Reading clears its unread dot and keeps it counted. Dismiss moves it to Resolved. Omitting the project makes the message global. Decisions still go through `ask_question`.
+
+Ordinary unread replies, release notes, internal agent reviews, handoffs, progress, the PM's actions and recoverable failures need no acknowledgement to advance work, and the web app doesn't list them (D33). A Plan session with only an unread reply is informational; with a pending question or plan it's actionable even once read. Usage limits and runner disconnects stay on Runs and runner status unless recovery needs a human.
 
 **Default feature loop:** the human agrees requirements and approves a plan for a feature as a task with subtasks in `parent` mode. Agents implement, review, revise and integrate the subtasks, then present the finished feature for one approval or request for changes. Requested changes become a fix subtask, and the result goes through integration review before returning to the human (D27). Internal reviews and handoffs are informational, not checkpoints. Sensitive flags and human checks on PR-free subtasks are confirmed at that final approval; agents neither judge nor auto-confirm them. Approval invalidation, CI and merge gates are unchanged.
 
@@ -779,11 +781,12 @@ A failed run isn't necessarily a Failed task. While reconciliation, retry, confl
 
 **Decision:** The web app's Inbox has two tabs, **Inbox** (Needs you) and **Resolved**.
 
-- **Server unchanged:** `GET /api/inbox` still returns `activity`, and the server keeps recording agent progress, PM actions and release notes (COR-129). The web app doesn't list them anywhere for now.
-- **Links:** a link to an informational item shows "This isn't waiting on you any more", with the task link when known. Resolved items, including dismissed release notes, open as before.
+- **PM messages:** The Inbox tab lists a message from the PM until the human dismisses it. Dismissed messages can be reopened in Resolved.
+- **Activity:** `GET /api/inbox` still returns `activity`, and the server keeps recording agent progress, PM actions and release notes (COR-129). The web app doesn't list them anywhere for now.
+- **Links:** a link to an unlisted Activity item shows "This isn't waiting on you any more", with the task link when known. Resolved items, including dismissed release notes, open as before.
 - **Open:** whether this feed gets a home of its own (a page, or a place in Plan), or stops being produced.
 
-**Why:** The Inbox is for decisions, and the feed wasn't something to read there.
+**Why:** The human can find decisions and messages addressed to them without reading a feed of agent activity.
 
 ## 10. Mobile
 

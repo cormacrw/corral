@@ -1,6 +1,12 @@
 # Actionable Inbox policy (COR-399)
 
-D11 in `docs/decisions.md` is the binding classification and escalation contract; `docs/flows.md` describes the default feature loop and recovery boundary. Needs you means unresolved human decisions, not unread conversation or internal progress. Exhausted recovery stays visible until resolved; automatic recovery and caps are retained.
+D11 in `docs/decisions.md` is the binding classification and escalation contract; `docs/flows.md` describes the default feature loop and recovery boundary. Needs you includes unresolved human decisions and explicit PM messages. Ordinary unread conversation and internal progress stay unlisted. Exhausted recovery stays visible until resolved. Automatic recovery and caps are retained.
+
+## Messages from Juno (COR-534)
+
+`send_message` is a direct, audited Factory tool available in Chat. Omit the project slug for a global message, even in a project conversation. The Factory table `pm_messages` stores the title, markdown, sending turn and conversation. Deleting the conversation clears its link. Deleting the assigned project removes the message.
+
+`loadInbox` includes every undismissed message in `needsYou` by send time. The shared desktop and mobile `InboxNotice` panel uses `MarkdownText` for task links. Opening clears unread through `POST /api/pm-messages/:id/read` and `inbox.read`. Only the human can dismiss through `POST /api/pm-messages/:id/dismiss`. Sending and dismissing publish `pm_message.updated` to refresh the list and badge. Dismissed messages open in Resolved. `list_inbox` includes active messages and `act_on_inbox` refuses their IDs.
 
 `HUMAN_DECISIONS_NOTE` in `packages/shared/core/src/human-decisions.ts` is the one copy of the escalation contract: questions explain the blocker, decision and recommendation when available. The server prompts that can reach a human (PM, developer, spike, designer, rebase, task rebase, rebase review) and the built-in role instructions (`DEFAULT_ROLE_INSTRUCTIONS` in `packages/shared/contracts/src/agent-instructions.ts`, D13) interpolate it, so projects with no role files get it too. `.corral/agents/{developer,reviewer,designer}.md` can't import it and repeat it verbatim; change them together. Ordinary implementation choices are resolved internally.
 
@@ -8,7 +14,7 @@ Existing review routing, sensitive flags, D20/D27/D28 obligations, approvals and
 
 ## The quiet default (COR-401)
 
-`tabs` in `useInboxView.ts` maps the server's lists to the tabs, and anything reading a list for position or next item uses the decisions: `moveToNext`, the phone's "n of m". Deleting a thread away from the default tab goes to `/inbox`, because moving on would open an update and mark it read.
+`tabs` in `useInboxView.ts` maps the server's lists to the tabs, and anything reading a list for position or next item uses the Inbox tab: `moveToNext`, the phone's "n of m". Deleting a thread away from the default tab goes to `/inbox`, because moving on would open an update and mark it read.
 
 A row can leave Needs you while open, when a question is answered. `openThread` keeps the pane, and the tab only follows an item on arrival, so the list doesn't jump. `InboxEmpty` handles links that outlive their item on both layouts. Its id can be a session, task or subtask, and activity rows carry `taskId`/`parentId`, which is how it finds the source.
 

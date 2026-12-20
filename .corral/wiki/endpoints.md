@@ -2,6 +2,8 @@
 
 Every endpoint under `/api` is one entry in `endpoints` in `packages/shared/contracts/src/endpoints.ts`, keyed `METHOD /path` with Hono parameter names. An entry gives the JSON body schema (or `raw<Blob | FormData>()` for an image or form), the query schema, the response type, the status when it isn't 200, `web: true` when the web client calls it, and either the PM tools that do the same thing (`pm`) or why the PM has none (`noPm`, D30).
 
+The human-only PM message routes `POST /pm-messages/:id/read` and `POST /pm-messages/:id/dismiss` use `noPm`, which registers both in `pmRouteExclusions`. Sending is a direct Chat tool.
+
 Three things are keyed by it:
 
 - **Server.** `apps/factory-svc/src/app.ts` passes one handler per key to `registerEndpoints` (`endpoint-routes.ts`), which registers them in table order, validates the body and query with the entry's schemas, and sends the handler's value as JSON with the entry's status. A handler can still return a whole `Response` (files, SSE, redirects). A missing or unknown key doesn't typecheck, and the handler's params, body, query and return value are typed from the entry.
