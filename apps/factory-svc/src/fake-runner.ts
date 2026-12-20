@@ -81,7 +81,7 @@ export type FakeSent =
   | RunnerMessage
   | ({ type: 'hello' } & FakeHello)
   | { type: 'heartbeat', sentAt?: number, activeRuns: ActiveRuns, turns?: ActiveRuns }
-  | Extract<RunnerToStable, { type: 'runner.draining' | 'runner.update-status' }>
+  | Extract<RunnerToStable, { type: 'runner.capacity' | 'runner.draining' | 'runner.update-status' }>
 
 // The Stable wire form of what a fake runner says. It takes Reins' agent
 // turns too, as every runner does (apps/runner).
@@ -92,7 +92,7 @@ export function toStable(message: FakeSent): RunnerToStable {
     return { type, ...rest, commit: rest.commit ?? 'development', apps: { [LIBRARY_APP]: { toolContract: reinsContract, activeRuns: [] }, ...others, [FACTORY_APP]: { toolContract, activeRuns }, [REINS_APP]: { toolContract: reinsContract, activeRuns: turns } } }
   }
   if (message.type === 'heartbeat') return { type: 'heartbeat', ...(message.sentAt !== undefined && { sentAt: message.sentAt }), apps: { [FACTORY_APP]: message.activeRuns, [REINS_APP]: message.turns ?? [] } }
-  if (message.type === 'runner.draining' || message.type === 'runner.update-status') return message
+  if (message.type === 'runner.capacity' || message.type === 'runner.draining' || message.type === 'runner.update-status') return message
   return { type: 'app', app: FACTORY_APP, message }
 }
 

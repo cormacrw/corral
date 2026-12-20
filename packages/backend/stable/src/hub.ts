@@ -389,7 +389,7 @@ export class StableHub implements ToolRegistry {
     }
     runner.status.online = true
     const reasons = Object.fromEntries([...this.#apps].map(([name, app]) => [name, { toolContractReason: toolContractReason(apps[name]?.toolContract, app.toolContract) }]))
-    this.#send(runner, { type: 'welcome', runnerId, commit: this.commit, draining: runner.status.draining, updateRequested: runner.status.updateRequested, apps: reasons, ...(credential && { credential }) })
+    this.#send(runner, { type: 'welcome', runtimeUpdates: true, runnerId, commit: this.commit, draining: runner.status.draining, updateRequested: runner.status.updateRequested, apps: reasons, ...(credential && { credential }) })
     const held = runner.held ?? []
     delete runner.held
     for (const { app, message } of held) this.#send(runner, { type: 'app', app, message })
@@ -519,6 +519,10 @@ export class StableHub implements ToolRegistry {
         this.#publish()
         return
       }
+      case 'runner.capacity':
+        runner.status.runtimes = message.runtimes
+        this.#publish()
+        return
       case 'runner.draining':
         this.drain(runnerId, message.updateRequested)
         return
