@@ -12,6 +12,36 @@ and unrelated slow tests timed out at random (PGlite setup, subprocess tests).
 A timeout in a suite that passes alone points here first: don't raise one test's
 limit.
 
+## CI jobs
+
+`.github/workflows/ci.yml` runs as jobs that start together, each on its own
+4 vCPU runner, so a run takes as long as its slowest job:
+
+| Job | Runs | Postgres service |
+|---|---|---|
+| `static` | Lint, typecheck and build from the Turbo cache ([turbo-cache.md](turbo-cache.md)), and the two migration checks | No |
+| `test-factory (1/4)` to `(4/4)` | `vitest run --shard=<n>/4` in `apps/factory-svc` | Yes, one per shard |
+| `test-rest` | The exit-status probes, then every other package's tests through the root `pnpm run test --filter='!@corral/factory-svc' --continue`, still one package at a time | Yes |
+| `ci` | Nothing but the others' results | No |
+
+- **`ci` is the required check.** It needs the other jobs, runs `if: always()`
+  and fails unless each of them succeeded, so a failed, cancelled or skipped job
+  turns it red. Without `always()` it would be skipped when a job fails, and
+  GitHub counts a skipped required check as passing. Add a new job to its
+  `needs`, or nothing gates on it.
+- **Shards.** Vitest shards by file path, not duration, and every file lands in
+  exactly one shard, so a shard is as slow as its slowest file. The shards don't
+  stop each other (`fail-fast: false`), and `test-rest` passes Turbo `--continue`
+  so a failing package doesn't stop the ones after it: one CI fix sees every failure. To change
+  the count, change the matrix and both `/4`s.
+- **Each shard is its own machine**, so each builds `corral_template_<key>` in
+  its own Postgres and its own PGlite snapshot ([postgres-tests.md](postgres-tests.md)).
+  The snapshot takes about 6s to build and is a 43 MB file, so caching it
+  between runs wouldn't pay for its restore.
+- **`CORRAL_CHECK_CPUS: 4`** in both test jobs. A shard is the only Vitest
+  process on its runner; `test-rest` runs one package at a time.
+- `.github/actions/setup` is the pnpm, Node and install steps every job shares.
+
 Developer runs check what the project's required CI leaves to them. The server
 puts `checkScope` on the job, and the runner sets `CORRAL_CHECK_SCOPE` in the
 agent's environment, the only `CORRAL_*` variable an agent sees:

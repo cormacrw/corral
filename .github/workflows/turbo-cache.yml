@@ -1,0 +1,38 @@
+name: turbo-cache
+
+# A branch's CI run can read caches saved on its own branch and on main, and
+# nothing else. ci.yml doesn't run on main, so this seeds the Turbo cache its
+# static job restores on a new branch's first push. It restores nothing itself:
+# every merge starts the cache over, so entries no branch needs don't pile up.
+# Nothing waits for this run, and deploys don't either (D16).
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: turbo-cache
+  cancel-in-progress: true
+
+jobs:
+  seed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up
+        uses: ./.github/actions/setup
+
+      - name: Lint, typecheck and build
+        run: pnpm exec turbo run lint typecheck build
+
+      - name: Save the Turbo cache
+        uses: actions/cache/save@v6
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}

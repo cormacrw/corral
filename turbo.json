@@ -3,7 +3,11 @@
   "globalDependencies": ["eslint.config.mjs", "scripts/check-cpus.ts"],
   "globalPassThroughEnv": ["CORRAL_CHECK_CPUS", "VITEST_MAX_WORKERS"],
   "tasks": {
+    "transit": {
+      "dependsOn": ["^transit"]
+    },
     "build": {
+      "dependsOn": ["transit"],
       "outputs": [".output/**", "dist/**"]
     },
     "dev": {
@@ -11,11 +15,16 @@
       "persistent": true,
       "passThroughEnv": ["CORRAL_*"]
     },
-    "lint": {},
+    "lint": {
+      "dependsOn": ["transit"]
+    },
     "@corral/scripts#lint": {
+      "dependsOn": ["transit"],
       "cache": false
     },
-    "typecheck": {},
+    "typecheck": {
+      "dependsOn": ["transit"]
+    },
     "test": {
       "cache": false,
       "env": ["CORRAL_DATABASE_URL"]
