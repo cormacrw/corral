@@ -1,0 +1,1 @@
+ALTER TABLE "library"."projects" ADD COLUMN "sources_removed" boolean DEFAULT false NOT NULL;

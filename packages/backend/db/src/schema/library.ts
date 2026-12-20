@@ -23,6 +23,7 @@ export const libraryProjects = library.table('projects', {
   key: text().primaryKey(),
   repository: text().notNull().unique(),
   name: text().notNull(),
+  sourcesRemoved: boolean().notNull().default(false),
   createdAt: createdAt()
 })
 
