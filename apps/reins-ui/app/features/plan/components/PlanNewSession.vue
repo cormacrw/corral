@@ -136,6 +136,7 @@ const placeholder = computed(() => {
         </p>
 
         <PlanOpenThreads
+          :key="project?.id ?? 'global'"
           :sessions="scopedSessions"
           :mobile="device.isMobile.value"
         />

@@ -4,11 +4,9 @@ import { planPath } from '#layers/factory/app/utils/routes'
 import type { PlanSession } from '@corral/contracts'
 import { useMutation } from '@tanstack/vue-query'
 import { closePlanThread } from '#layers/reins/app/queries/conversations'
-import { usePlanRunner } from '#layers/reins/app/features/plan/composables/usePlanRunner'
+import PlanCloseDialog from './PlanCloseDialog.vue'
 
 const props = defineProps<{ session: PlanSession, menu?: boolean }>()
-const { pm } = usePlanRunner()
-const device = useDevice()
 const route = useRoute()
 const router = useRouter()
 const threads = usePlanThreads()
@@ -16,8 +14,6 @@ const toast = useToast()
 const open = ref(false)
 const closing = useMutation(closePlanThread)
 const busy = closing.isPending
-const AppDrawer = resolveComponent('AppDrawer')
-const AppModal = resolveComponent('AppModal')
 
 async function close() {
   if (busy.value) return
@@ -53,30 +49,11 @@ async function close() {
       size="sm"
       @click="open = true"
     />
-    <component
-      :is="device.isMobile.value ? AppDrawer : AppModal"
+    <PlanCloseDialog
       v-model:open="open"
-      title="Close this thread?"
-      :description="`This discards the thread’s Draft tasks and unapproved plan and stops any running ${pm?.name ?? 'PM'} turn. Tasks already on the board or in the Backlog are kept.`"
-      :dismissible="!busy"
-    >
-      <template #body>
-        <div class="flex justify-end gap-2 pb-[env(safe-area-inset-bottom)]">
-          <AppButton
-            label="Cancel"
-            color="neutral"
-            variant="outline"
-            :disabled="busy"
-            @click="open = false"
-          />
-          <AppButton
-            label="Close thread"
-            color="error"
-            :loading="busy"
-            @click="close"
-          />
-        </div>
-      </template>
-    </component>
+      :count="1"
+      :busy="busy"
+      @confirm="close"
+    />
   </template>
 </template>
