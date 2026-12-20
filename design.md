@@ -163,7 +163,7 @@ Fixtures: five projects, one per catalog state (`corral` ready, `mobile-app` fai
 - **The Mobile app's components** are drawn with the nearest Corral component.
 - **Task refs** are plain text; the build uses `TaskLink`.
 - **Session changes** to a component (a new prop, say) are shown by changing the story's props, since the real component hasn't changed.
-- **Not run:** lint and unit tests for the new layer. The prototype build and the shell's typecheck pass.
+- **Checks:** the prototype build, the shell's typecheck and the new layer's lint pass. The new layer has no unit tests yet, and the full gate was not run.
 
 ## Open questions
 
