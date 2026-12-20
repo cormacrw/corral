@@ -197,6 +197,7 @@ const composerHint = computed(() => running.value
           v-if="!isDraft"
           v-show="shows('criteria')"
           :key="props.taskRef"
+          :visible="shows('criteria')"
           :task="task"
           :task-ref="props.taskRef"
           :slug="slug"

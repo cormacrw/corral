@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { ROLE_LABELS } from '@corral/core'
+import { isActiveRun, ROLE_LABELS } from '@corral/core'
 import { computed, ref } from 'vue'
 import type { Ref } from 'vue'
 import type { AuditEntry, Comment, Evidence, Review, Run, Task } from '@corral/contracts'
 import type { AgentRole } from '@corral/core'
 import { actorLabel, actorName } from '#layers/factory/app/features/activity/utils/auditText'
 
-// The Activity, Evidence and History tabs of a task (design/task.md)
+// The Activity, Evidence, History and Run tabs of a task (design/task.md)
 const props = defineProps<{
+  visible: boolean
   task: Task
   taskRef: string
   slug: string
@@ -23,9 +24,15 @@ const props = defineProps<{
 
 const shell = useShell()
 // PR bodies link to ?evidence=1
-const tab = ref<'activity' | 'evidence' | 'history'>(useRoute().query.evidence ? 'evidence' : 'activity')
-const tabs = computed(() => [{ label: 'Activity', value: 'activity' }, { label: `Evidence (${props.evidence.length})`, value: 'evidence' }, { label: 'History', value: 'history' }])
+const tab = ref<'activity' | 'run' | 'evidence' | 'history'>(useRoute().query.evidence ? 'evidence' : 'activity')
+const tabs = computed(() => [
+  { label: 'Activity', value: 'activity' },
+  { label: `Evidence (${props.evidence.length})`, value: 'evidence' },
+  { label: 'History', value: 'history' },
+  { label: 'Run', value: 'run' }
+])
 
+const hasActiveRun = computed(() => props.runs.some(run => isActiveRun(run.state)))
 const runAgents = computed(() => new Map(props.runs.map(r => [r.id, r.agentName])))
 const pmName = computed(() => shell.agents.find(a => a.role === 'pm')?.name ?? ROLE_LABELS.pm)
 const agentName = (role: AgentRole, runId: string | null) => {
@@ -44,7 +51,19 @@ const authorLabel = (actor: Comment['author']) => actorLabel(actor, agentName)
       :items="tabs"
       variant="link"
       :content="false"
-    />
+    >
+      <template #trailing="{ item }">
+        <span
+          v-if="item.value === 'run' && hasActiveRun"
+          role="img"
+          aria-label="Live"
+          class="relative flex size-1.5"
+        >
+          <span class="absolute inline-flex size-full animate-ping rounded-full bg-primary opacity-75 motion-reduce:hidden" />
+          <span class="relative inline-flex size-full rounded-full bg-primary" />
+        </span>
+      </template>
+    </AppTabs>
     <div
       v-if="tab === 'activity'"
       class="mt-3 flex flex-col gap-3"
@@ -64,6 +83,11 @@ const authorLabel = (actor: Comment['author']) => actorLabel(actor, agentName)
         @submit="send"
       />
     </div>
+    <TaskRunTab
+      v-else-if="tab === 'run'"
+      :runs="runs"
+      :visible="visible"
+    />
     <div
       v-else-if="tab === 'evidence'"
       class="mt-3"

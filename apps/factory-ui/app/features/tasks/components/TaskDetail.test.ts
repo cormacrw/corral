@@ -3,7 +3,7 @@ import { VueQueryPlugin } from '@tanstack/vue-query'
 import { enableAutoUnmount, flushPromises, mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as vue from 'vue'
-import type { Comment, Task } from '@corral/contracts'
+import type { Comment, Run, Task } from '@corral/contracts'
 import { api } from '#layers/factory/app/queries/api'
 import { applyEvent } from '#layers/factory/app/queries/dependencies'
 import { keys } from '#layers/factory/app/queries/keys'
@@ -12,6 +12,9 @@ import TaskActivity from '#layers/factory/app/features/activity/components/TaskA
 import TaskActivityFeed from '#layers/factory/app/features/activity/components/TaskActivityFeed.vue'
 import DetailLoading from '#layers/factory/app/components/shared/DetailLoading.vue'
 import DraftComposer from '#layers/factory/app/components/shared/DraftComposer.vue'
+import TaskSectionToggle from '#layers/factory/app/features/tasks/components/TaskSectionToggle.vue'
+import TaskRunTab from '#layers/factory/app/features/runs/components/TaskRunTab.vue'
+import RunTranscript from '#layers/factory/app/features/runs/components/RunTranscript.vue'
 import TaskCriteria from '#layers/factory/app/features/tasks/components/TaskCriteria.vue'
 import TaskDeleteSection from '#layers/factory/app/features/tasks/components/TaskDeleteSection.vue'
 import TaskDependencies from '#layers/factory/app/features/tasks/components/TaskDependencies.vue'
@@ -23,7 +26,7 @@ vi.mock('#layers/factory/app/queries/api', () => ({
   ApiError: class extends Error {},
   api: {
     tasks: { byRef: vi.fn(), comments: vi.fn(), history: vi.fn(), evidence: vi.fn(), reviews: vi.fn(), patch: vi.fn(), remove: vi.fn(), comment: vi.fn(), transition: vi.fn(), resume: vi.fn() },
-    runs: { list: vi.fn() }
+    runs: { list: vi.fn(), transcript: vi.fn() }
   }
 }))
 
@@ -63,8 +66,8 @@ const AppInput = defineComponent({
 const AppTabs = defineComponent({
   props: ['modelValue', 'items'],
   emits: ['update:modelValue'],
-  setup: (props, { emit }) => () => h('div', (props.items as { label: string, value: string }[]).map(item =>
-    h('button', { role: 'tab', onClick: () => emit('update:modelValue', item.value) }, item.label)))
+  setup: (props, { emit, slots }) => () => h('div', (props.items as { label: string, value: string }[]).map(item =>
+    h('button', { role: 'tab', onClick: () => emit('update:modelValue', item.value) }, [item.label, slots.trailing?.({ item })])))
 })
 const AppModal = defineComponent({
   props: ['open'],
@@ -84,7 +87,7 @@ const UiSkeleton = defineComponent({ name: 'UiSkeleton', setup: () => () => h('d
 
 // The detail's own parts render; everything they're built from stays an inert tag
 const components = {
-  TaskActivity, TaskActivityFeed, TaskCriteria, TaskDeleteSection, TaskDependencies, TaskRichTextField, TaskStatusNotices, DetailLoading, DraftComposer,
+  TaskActivity, TaskActivityFeed, TaskRunTab, RunTranscript, TaskSectionToggle, TaskCriteria, TaskDeleteSection, TaskDependencies, TaskRichTextField, TaskStatusNotices, DetailLoading, DraftComposer,
   AppButton, AppInput, AppTabs, AppModal, PromptComposer, MarkdownText, AsyncTaskDescription, UiSkeleton
 }
 const stubs = { TimeAgo: true, CriterionMetIcon: true, AuditActivity: true, teleport: true }
@@ -92,7 +95,7 @@ const stubs = { TimeAgo: true, CriterionMetIcon: true, AuditActivity: true, tele
 enableAutoUnmount(afterEach)
 beforeEach(() => {
   sessionStorage.clear()
-  for (const name of ['ref', 'computed', 'watch', 'onMounted', 'onBeforeUnmount', 'useTemplateRef', 'toRaw'] as const) vi.stubGlobal(name, vue[name])
+  for (const name of ['ref', 'computed', 'watch', 'onMounted', 'onBeforeUnmount', 'useTemplateRef', 'toRaw', 'nextTick'] as const) vi.stubGlobal(name, vue[name])
   vi.stubGlobal('useRoute', () => ({ query: {} }))
   vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
   vi.stubGlobal('useTaskFlyout', () => ({ close: vi.fn(), open: vi.fn() }))
@@ -131,6 +134,82 @@ const switchTo = async (wrapper: VueWrapper, taskRef: string) => {
   await wrapper.setProps({ taskRef })
   await flushPromises()
 }
+
+it('keeps the count visible when folding criteria and resets on another task', async () => {
+  vi.mocked(api.tasks.byRef).mockResolvedValueOnce({ ...taskA, acceptanceCriteria: [
+    { id: 'a', position: 0, text: 'First check', met: true },
+    { id: 'b', position: 1, text: 'Second check', met: null }
+  ] })
+  const wrapper = await mounted()
+  const criteria = () => wrapper.get('[aria-label="Acceptance criteria"]')
+  const toggle = () => criteria().get('button')
+  function checkClosed() {
+    expect(toggle().attributes('aria-expanded')).toBe('false')
+    expect(toggle().text()).toContain('1 of 2')
+    expect(criteria().find('li, form, p').exists()).toBe(false)
+  }
+  checkClosed()
+  await toggle().trigger('click')
+  expect(toggle().attributes('aria-expanded')).toBe('true')
+  expect(criteria().text()).toContain('First check')
+  expect(criteria().find('form').exists()).toBe(true)
+  await toggle().trigger('click')
+  checkClosed()
+  await toggle().trigger('click')
+  await switchTo(wrapper, 'COR-2')
+  expect(toggle().attributes('aria-expanded')).toBe('false')
+})
+
+describe('task runs', () => {
+  const latest = { id: 'new', number: 9, state: 'completed', agentName: 'Alex', role: 'developer' } as Run
+  const older = { ...latest, id: 'old', number: 8, agentName: 'Sam' }
+  async function openRun(runs: Run[]) {
+    const client = testQueryClient()
+    vi.mocked(api.runs.list).mockResolvedValue(runs)
+    vi.mocked(api.runs.transcript).mockResolvedValue([{ type: 'message', text: 'Initial line' }])
+    const wrapper = await mounted(client)
+    expect(api.runs.transcript).not.toHaveBeenCalled()
+    await button(wrapper, 'Run').trigger('click')
+    await flushPromises()
+    return { wrapper, client }
+  }
+
+  it('marks the Run tab only while a run is active, without loading its transcript', async () => {
+    const client = testQueryClient()
+    const wrapper = await mounted(client)
+    const indicator = () => button(wrapper, 'Run').find('[role="img"]')
+    expect(indicator().exists()).toBe(false)
+    const key = keys.runs.list({ taskId: taskA.id })
+    client.setQueryData(key, [{ ...older, state: 'running' }, latest])
+    await flushPromises()
+    expect(indicator().exists()).toBe(true)
+    client.setQueryData(key, [latest, older])
+    await flushPromises()
+    expect(indicator().exists()).toBe(false)
+    expect(api.runs.transcript).not.toHaveBeenCalled()
+  })
+
+  it('opens the active run ahead of a newer finished run and appends live lines', async () => {
+    const { wrapper, client } = await openRun([latest, { ...older, state: 'running', endedAt: null, outcome: null }])
+    expect(api.runs.transcript).toHaveBeenCalledWith(older.id)
+    expect(wrapper.text()).toContain('Initial line')
+    applyEvent(client, { type: 'run.events', runId: older.id, offset: 1, events: [{ type: 'message', text: 'Next line' }] })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Next line')
+    expect(api.runs.transcript).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens the latest finished run when none is active', async () => {
+    await openRun([latest, older])
+    expect(api.runs.transcript).toHaveBeenCalledWith(latest.id)
+  })
+
+  it('shows an empty state without requesting a transcript', async () => {
+    const { wrapper } = await openRun([])
+    expect(wrapper.getComponent(TaskRunTab).find('[role="status"]').exists()).toBe(true)
+    expect(api.runs.transcript).not.toHaveBeenCalled()
+  })
+})
 
 it('opens the next task on the default tab', async () => {
   const wrapper = await mounted()
@@ -277,6 +356,7 @@ describe('a save that fails', () => {
 
   it('keeps a new criterion\'s text', async () => {
     const wrapper = await mounted()
+    await wrapper.get('[aria-label="Acceptance criteria"] button').trigger('click')
     const input = () => wrapper.get<HTMLInputElement>('input[placeholder="Add criterion"]')
     await input().setValue('It works')
     vi.mocked(api.tasks.patch).mockRejectedValue(new Error('Conflict'))
