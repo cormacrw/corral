@@ -18,3 +18,13 @@ or question anchor as images, transcript steps, wrapping and layout changes
 settle. Reader scrolls cancel the question anchor. Programmatic scroll events
 are ignored by comparing the actual position with the last applied position.
 The observer disconnects on unmount.
+
+Chat renders a turn’s leading system lines as separate thread rows, outside
+the message’s intrinsic height estimate. Split the raw events before removing
+replies, since a reply also ends setup. When a question or plan arrives during
+a live turn, the rows move with its first posted message. On completion the
+`plan.session` handler copies setup from the live transcript into the thread
+cache in the same update, fetching the session if the transcript is missing.
+On reload Reins supplies `turnSetup` alongside `turnSteps`, so no disclosure
+needs to open. Older Factory runs lack that summary and retain their system
+lines in the disclosure.

@@ -1,9 +1,10 @@
 import type { QueryClient, QueryKey } from '@tanstack/vue-query'
 import { MutationObserver } from '@tanstack/vue-query'
-import type { Plan, PlanMessage, PlanSession, PlanSessionDetail, ServerEvent } from '@corral/contracts'
-import { createInvalidationQueue, merge, upsert, writeQuery, type Update } from '#layers/ui/app/lib/query'
+import type { Plan, PlanMessage, PlanSession, PlanSessionDetail, RunEvent, ServerEvent } from '@corral/contracts'
+import { createInvalidationQueue, upsert, writeQuery, type Update } from '#layers/ui/app/lib/query'
+import { splitTurnSetup } from '#layers/factory/app/features/runs/utils/tool-steps'
 import { readThread } from './read-thread'
-import { isPendingId } from '#layers/factory/app/queries/keys'
+import { isPendingId, keys } from '#layers/factory/app/queries/keys'
 import { subscribeLive } from '#layers/factory/app/queries/stream'
 import { reinsKeys } from './keys'
 
@@ -68,8 +69,22 @@ export function applyReinsEvent(client: QueryClient, event: ServerEvent): readon
         // Read echoes keep the timestamp: preserve order for acknowledgements.
         return previous?.updatedAt === session.updatedAt ? upsert(list, session) : [session, ...list.filter(s => s.id !== session.id)]
       })
-      writeSession(client, session.id, merge<PlanSessionDetail>(session), { sessionReceived: true })
-      return []
+      // A finishing turn replaces the live transcript without reloading
+      // the conversation. Keep its setup in the same cache update.
+      let missingTranscript = false
+      writeSession(client, session.id, (current) => {
+        if (!current) return current
+        const next = { ...current, ...session }
+        const runId = current.activeRunId
+        if (!runId || runId === session.activeRunId) return next
+        const events = client.getQueryData<RunEvent[]>(keys.runs.transcript(runId))
+        if (!events?.length) {
+          missingTranscript = true
+          return next
+        }
+        return { ...next, turnSetup: { ...current.turnSetup, [runId]: splitTurnSetup(events).setup } }
+      }, { sessionReceived: true })
+      return missingTranscript ? [reinsKeys.session(session.id)] : []
     }
     case 'plan.message':
       writeSession(client, event.message.sessionId, withPlanMessage(event.message), {})

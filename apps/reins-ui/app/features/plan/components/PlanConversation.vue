@@ -20,7 +20,7 @@ const id = () => props.sessionId
 
 // A phone goes to a new thread once a plan is approved, so the next request
 // is a tap away; desktop stays on the session
-const { pending, starting, detail, session, accepted, waitingForStart, error, latest, previous, activeRunId, liveEvents, pm, text, taskRef, busy, approving, cantApprove, cantSend, savingModel, setModel, send, quick, approve }
+const { pending, starting, detail, session, accepted, waitingForStart, error, latest, previous, activeRunId, liveTurn, pm, text, taskRef, busy, approving, cantApprove, cantSend, savingModel, setModel, send, quick, approve }
   = usePlanThread(id, { moveOn: () => device.isMobile.value ? () => router.push(planPath()) : null })
 const restored = useRestoredStart()
 const pmName = computed(() => pm.value?.name ?? 'PM')
@@ -71,7 +71,7 @@ const { log, content, onLogScroll } = usePlanThreadScroll(() => {
     messageId: last?.id,
     human: last?.role === 'human',
     questionId: last?.kind === 'question' ? last.id : undefined,
-    revision: liveEvents.value.length
+    revision: liveTurn.value.setup.length + liveTurn.value.events.length
   }
 })
 </script>
@@ -146,6 +146,7 @@ const { log, content, onLogScroll } = usePlanThreadScroll(() => {
                 :session="session"
                 :pm-name="pmName"
                 :active-run-id="activeRunId"
+                :live-setup="liveTurn.setup"
                 :latest="latest"
                 :cant-send="cantSend"
                 :refining="starting?.taskRef"
@@ -166,7 +167,8 @@ const { log, content, onLogScroll } = usePlanThreadScroll(() => {
               />
               <PlanLiveTurn
                 v-if="activeRunId || waitingForStart"
-                :events="liveEvents"
+                :events="liveTurn.events"
+                :setup="liveTurn.posted ? [] : liveTurn.setup"
                 :pm-name="pmName"
                 :working="project ? 'Reading the code, wiki and board…' : 'Checking the board…'"
               />

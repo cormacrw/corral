@@ -222,6 +222,16 @@ function lowerFirst(text: string): string {
   return text.charAt(0).toLowerCase() + text.slice(1)
 }
 
+// Split before filtering replies: even a message shown separately ends setup.
+export function splitTurnSetup(events: RunEvent[]) {
+  const setup: string[] = []
+  for (const event of events) {
+    if (event.type !== 'system') break
+    setup.push(event.text)
+  }
+  return { setup, work: events.slice(setup.length) }
+}
+
 // How many tool steps a transcript shows, for a turn's "N steps" disclosure
 export function countSteps(events: RunEvent[]): number {
   let count = 0

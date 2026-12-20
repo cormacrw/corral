@@ -8,6 +8,8 @@ import type { Plan, PlanMessage, PlanSession, PlanSessionDetail, ServerEvent } f
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as vue from 'vue'
+import RunSystemDivider from '#layers/factory/app/features/runs/components/RunSystemDivider.vue'
+import PlanTurnSteps from '#layers/reins/app/features/plan/components/PlanTurnSteps.vue'
 import PlanConversation from '#layers/reins/app/features/plan/components/PlanConversation.vue'
 import PlanLiveTurn from '#layers/reins/app/features/plan/components/PlanLiveTurn.vue'
 import PlanMessages from '#layers/reins/app/features/plan/components/PlanMessages.vue'
@@ -141,12 +143,14 @@ async function open(id = 's-1', mobile = false) {
     global: {
       plugins: [[VueQueryPlugin, { queryClient: client }]],
       stubs: {
-        PlanConfirmAction: true, AgentAvatar: true, PlanTurnSteps: true,
+        PlanConfirmAction: true, AgentAvatar: true, AppLoadError: true,
         TaskFlyout: true, AppDrawer: true, AppBadge: true, Icon: true,
         UiSkeleton: true, AppTooltip: true, AppSelectMenu: true,
         PlanGrillButton: true
       },
       components: {
+        RunSystemDivider, PlanTurnSteps,
+        TaskRefText: vue.defineComponent({ props: ['text'], setup: props => () => vue.h('span', props.text) }),
         PromptComposer, PlanDetail, PlanSheets, PlanQuestion, PlanLiveTurn, PlanMessages, PlanPill, PlanRefineMenu, PlanRelatedThreads, PlanReplyComposer, PlanRunnerOffline, PlanSessionHeader,
         NuxtLink: vue.defineComponent({ name: 'NuxtLink', props: ['to'], setup: (props, { slots }) => () => vue.h('a', { href: props.to }, slots.default?.()) }),
         AppAlert: alertComponent,
@@ -277,15 +281,37 @@ describe('Plan conversation', () => {
     expect(reinsApi.message).toHaveBeenCalledWith('s-1', 'Keep this small.', undefined)
     listener({ type: 'plan.session', session: { ...planSessions[0]!, activeRunId: 'live-run' } })
     await flushPromises()
-    applyEvent(client, { type: 'run.events', runId: 'live-run', offset: 0, events: [{ type: 'message', text: 'I am checking the scope.' }] })
+    applyEvent(client, { type: 'run.events', runId: 'live-run', offset: 0, events: [
+      { type: 'system', text: 'Checkout main' },
+      { type: 'system', text: 'Started session' },
+      { type: 'message', text: 'I am checking the scope.' }
+    ] })
     await vue.nextTick()
     expect(wrapper.get('[data-transcript]').text()).toContain('I am checking the scope.')
+    expect(wrapper.get('[data-transcript]').text()).not.toContain('Checkout main')
+    expect(wrapper.text()).toContain('Checkout main')
+    expect(wrapper.text()).toContain('Started session')
     expect(composer(wrapper).get('textarea').attributes('disabled')).toBeDefined()
     const reply = { ...message('s-1', 'reply', 'pm', 'The scope is small.'), runId: 'live-run' }
     listener({ type: 'plan.message', message: reply })
+    await vue.nextTick()
+    expect(wrapper.text().match(/Checkout main/g)).toHaveLength(1)
     listener({ type: 'plan.session', session: { ...planSessions[0]!, activeRunId: null } })
     await vue.nextTick()
     expect(wrapper.text()).toContain('The scope is small.')
+    expect(wrapper.text().match(/Checkout main/g)).toHaveLength(1)
+    expect(wrapper.text()).toContain('Started session')
+  })
+
+  it('shows setup once on reopening a zero-step turn without fetching its transcript', async () => {
+    const saved = detail()
+    saved.messages[1]!.runId = 'r'
+    saved.messages.push({ ...message('s-1', 'another', 'pm', 'More details'), runId: 'r' })
+    vi.mocked(reinsApi.session).mockResolvedValue({ ...saved, turnSteps: { r: 0 }, turnSetup: { r: ['Checkout main'] } })
+    const wrapper = await open()
+    expect(wrapper.text().match(/Checkout main/g)).toHaveLength(1)
+    expect(wrapper.text()).toContain('More details')
+    expect(reinsApi.transcript).not.toHaveBeenCalled()
   })
 
   it('opens a cached proposal on mount before a background snapshot returns', async () => {

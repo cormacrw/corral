@@ -4,7 +4,7 @@ import type { Plan } from '@corral/contracts'
 import { approvedPlanSummary, errorText, type PlanApprovalTarget } from '@corral/core'
 import { useDraft, writeDraft } from '#layers/factory/app/composables/useDraft'
 import { approvePlan, changePlanModel, sendPlanMessage, turnTranscriptQuery, usePlanStarts, useThreadSession } from '#layers/reins/app/queries/conversations'
-import { withoutMessages } from '#layers/factory/app/features/runs/utils/tool-steps'
+import { splitTurnSetup, withoutMessages } from '#layers/factory/app/features/runs/utils/tool-steps'
 import { latestPlan, previousPlan } from '#layers/reins/app/features/plan/utils/plan-versions'
 import { usePlanRunner } from '#layers/reins/app/features/plan/composables/usePlanRunner'
 
@@ -41,7 +41,11 @@ export function usePlanThread(id: () => string, options: PlanThreadOptions = {})
   const transcript = useQuery(computed(() => ({ ...turnTranscriptQuery(activeRunId.value ?? ''), enabled: Boolean(activeRunId.value) })))
   // What the turn has posted to the log already (a question, a plan) isn't repeated in its transcript
   const repliesOf = (runId: string) => session.value?.messages.filter(m => m.role === 'pm' && m.runId === runId).map(m => m.text) ?? []
-  const liveEvents = computed(() => activeRunId.value ? withoutMessages(transcript.data.value ?? [], repliesOf(activeRunId.value)) : [])
+  const liveTurn = computed(() => {
+    const { setup, work } = splitTurnSetup(activeRunId.value ? transcript.data.value ?? [] : [])
+    const replies = activeRunId.value ? repliesOf(activeRunId.value) : []
+    return { setup, events: withoutMessages(work, replies), posted: replies.length > 0 }
+  })
 
   const changingModel = useMutation(changePlanModel)
   const savingModel = computed(() => changingModel.isPending.value && changingModel.variables.value?.id === id())
@@ -141,7 +145,7 @@ export function usePlanThread(id: () => string, options: PlanThreadOptions = {})
   }
 
   return {
-    pending, starting, detail, session, accepted, waitingForStart, error, latest, previous, activeRunId, liveEvents,
+    pending, starting, detail, session, accepted, waitingForStart, error, latest, previous, activeRunId, liveTurn,
     pm, offline, text, taskRef, busy, approving, working, cantApprove, cantSend, savingModel, setModel, send, quick, approve
   }
 }
