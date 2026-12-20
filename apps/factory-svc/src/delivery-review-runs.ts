@@ -131,7 +131,7 @@ export class DeliveryReviewRuns {
         const targetFiles = await unreviewedTargetFiles(tx, delivery.id)
         const fixes = last?.headSha ? await tx.select({ summary: runs.summary, kind: runs.fixKind }).from(runs).where(and(eq(runs.parentId, delivery.id), eq(runs.role, 'developer'), eq(runs.outcome, 'pr_updated'))).orderBy(desc(runs.number)).limit(5) : []
         return {
-          ...workerJob(run!, agent.runtime, project), role: 'reviewer', baseBranch: project.defaultBranch,
+          ...workerJob(run!, agent, project), role: 'reviewer', baseBranch: project.defaultBranch,
           taskId: null, taskRef: null, parentId: delivery.id, branch: delivery.branch, headSha: delivery.prHeadSha,
           prompt: deliveryReviewPrompt({ agentName: agent.name, title: delivery.title, context, target: project.defaultBranch, headSha: delivery.prHeadSha, requiredChecks: project.requiredChecks, targetFiles, lastReview: last?.headSha ? { headSha: last.headSha, findings: last.findings ?? [], summary: last.summary ?? '', outcome: last.outcome!, fixes: fixes.map(f => f.summary ?? '').filter(Boolean) } : null })
         }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // An agent's page (design/agent.md), with the transcript in the child route.
-// Mobile shows the agent and its runs at /agents/:name, and only the
-// transcript at /agents/:name/:runId (design/mobile.md).
+// Mobile shows the agent and its runs at /stable/agents/:name, and only the
+// transcript at /stable/agents/:name/:runId (design/mobile.md).
 definePageMeta({ taskFlyout: true })
 
 const route = useRoute()

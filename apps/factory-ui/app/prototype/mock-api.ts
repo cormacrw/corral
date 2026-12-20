@@ -384,7 +384,7 @@ const routes: MockRoutes = {
 
   'GET /agents': () => f.agents,
   'POST /agents': ({ body }) => {
-    const agent = { ...body, id: `mock-agent-${f.agents.length}`, paused: false, pausedUntil: null, wakeIntervalSeconds: null, activeRuns: 0, avatarUrl: null } as Agent
+    const agent = { ...body, id: `mock-agent-${f.agents.length}`, paused: false, pausedUntil: null, model: null, wakeIntervalSeconds: null, activeRuns: 0, avatarUrl: null } as Agent
     f.agents.push(agent)
     emit({ type: 'agent.updated', agent })
     return agent

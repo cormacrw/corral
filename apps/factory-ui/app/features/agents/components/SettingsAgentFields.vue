@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import type { Agent } from '@corral/contracts'
+import type { Agent, CreateAgentInput } from '@corral/contracts'
 import type { AgentRuntime } from '@corral/core'
-import type { AgentSettings } from '#layers/factory/app/features/settings/composables/useAgentSettings'
+import { workerRoles } from '#layers/factory/app/features/agents/utils/agents'
+import type { AgentSettings } from '#layers/factory/app/features/agents/composables/useAgentSettings'
 
 // The fields both layouts edit. `compact` sizes them for the desktop row;
 // otherwise they're full width. The `after-runtime` slot takes what only one
 // layout has there.
 const props = defineProps<{ agent: Agent, settings: AgentSettings, compact?: boolean }>()
-const { runtimeItems, patchAgent, renameAgent, patchWakeInterval } = props.settings
+const { runtimeItems, patchAgent, changeModel, renameAgent, patchWakeInterval } = props.settings
 </script>
 
 <template>
@@ -27,6 +28,20 @@ const { runtimeItems, patchAgent, renameAgent, patchWakeInterval } = props.setti
   <AppFormField
     v-if="agent.role !== 'pm'"
     v-slot="{ id }"
+    label="Role"
+  >
+    <AppSelectMenu
+      :id="id"
+      :model-value="agent.role"
+      :items="workerRoles"
+      :disabled="agent.activeRuns > 0"
+      :search-input="false"
+      :class="compact ? 'w-32' : 'w-full'"
+      @update:model-value="$event !== agent.role && patchAgent(agent, { role: $event as CreateAgentInput['role'] })"
+    />
+  </AppFormField>
+  <AppFormField
+    v-slot="{ id }"
     label="Runtime"
     :help="agent.activeRuns > 0 ? 'Changes once its runs end' : undefined"
   >
@@ -37,6 +52,21 @@ const { runtimeItems, patchAgent, renameAgent, patchWakeInterval } = props.setti
       :disabled="agent.activeRuns > 0"
       :class="compact ? 'w-28' : 'w-full'"
       @update:model-value="$event !== agent.runtime && patchAgent(agent, { runtime: $event as AgentRuntime })"
+    />
+  </AppFormField>
+  <AppFormField
+    v-slot="{ id }"
+    label="Model"
+  >
+    <AppInput
+      :id="id"
+      :model-value="agent.model ?? ''"
+      placeholder="CLI default"
+      :maxlength="200"
+      :disabled="agent.activeRuns > 0"
+      :size="compact ? 'xs' : 'lg'"
+      :class="compact ? 'w-36' : 'w-full'"
+      @change="changeModel(agent, $event)"
     />
   </AppFormField>
   <slot name="after-runtime" />

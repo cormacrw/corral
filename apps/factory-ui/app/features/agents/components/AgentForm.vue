@@ -3,6 +3,7 @@ import { errorText } from '@corral/core'
 import { useMutation } from '@tanstack/vue-query'
 import type { CliStatus, CreateAgentInput } from '@corral/contracts'
 import type { AgentRuntime } from '@corral/core'
+import { workerRoles } from '#layers/factory/app/features/agents/utils/agents'
 import { createAgent } from '#layers/factory/app/queries/agents'
 import { detectedRuntimes, RUNTIME } from '#layers/factory/app/utils/labels'
 
@@ -16,7 +17,6 @@ const device = useDevice()
 const AppDrawer = resolveComponent('AppDrawer')
 const AppModal = resolveComponent('AppModal')
 
-const roles = [{ label: 'Developer', value: 'developer' }, { label: 'Designer', value: 'designer' }, { label: 'Reviewer', value: 'reviewer' }]
 const runtimes = computed(() => detectedRuntimes(props.clis ?? []).map(value => ({ label: RUNTIME[value], value })))
 const form = reactive<{ name: string, role: CreateAgentInput['role'], runtime: AgentRuntime | undefined, concurrency: number }>({
   name: '', role: 'developer', runtime: undefined, concurrency: 1
@@ -68,7 +68,7 @@ async function save() {
         <AppFormField label="Role">
           <AppSelectMenu
             v-model="form.role"
-            :items="roles"
+            :items="workerRoles"
             value-key="value"
             :search-input="false"
             class="w-full"

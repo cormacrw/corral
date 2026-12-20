@@ -3,7 +3,7 @@ import { ROLE_LABELS } from '@corral/core'
 import type { Agent } from '@corral/contracts'
 import type { AgentRuns } from '#layers/factory/app/features/agents/composables/useAgentRuns'
 import { plural, runtimeLabel } from '#layers/factory/app/utils/labels'
-import { settingsPath } from '#layers/factory/app/utils/routes'
+import { SECTIONS } from '#layers/factory/app/utils/routes'
 
 // An agent's header (design/agent.md), on either layout. A phone puts the
 // usage-limit note under the name; its header has the settings action
@@ -65,7 +65,7 @@ const until = computed(() => new Date(props.agent.pausedUntil!).toLocaleTimeStri
         @click="resume"
       />
       <AppButton
-        :to="settingsPath('agents')"
+        :to="SECTIONS.agents.to"
         label="Agent settings"
         variant="outline"
         color="neutral"

@@ -29,7 +29,7 @@ export interface Claim {
 // `place` picks the runner for a candidate task, or null when none can take
 // it now: that task is skipped without a lease and the next one is tried.
 export type Place = (tx: Executor, task: TaskRow) => Promise<string | null>
-export type BatchPlace = (tx: Executor, candidates: TaskRow[]) => Promise<{ task: TaskRow, runnerId: string } | null>
+export type BatchPlace = (tx: Executor, candidates: TaskRow[], agent: AgentRow) => Promise<{ task: TaskRow, runnerId: string } | null>
 
 export async function hasCapacity(tx: Executor, agent: AgentRow, now: Date): Promise<boolean> {
   if (isAgentPaused(agent, now)) return false
@@ -128,7 +128,7 @@ export async function claimNextTask(db: Executor, agentId: string, now = new Dat
       const candidates = await batch(offset)
       if (candidates.length === 0) break
       if (place && typeof place === 'object') {
-        const picked = await place.batch(tx, candidates.map(c => c.task))
+        const picked = await place.batch(tx, candidates.map(c => c.task), agent)
         if (picked) {
           task = picked.task
           runnerId = picked.runnerId

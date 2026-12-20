@@ -3,5 +3,7 @@ useSeoMeta({ title: 'Agents · Corral' })
 </script>
 
 <template>
-  <AgentsOverview />
+  <AppPanel>
+    <SettingsAgents />
+  </AppPanel>
 </template>

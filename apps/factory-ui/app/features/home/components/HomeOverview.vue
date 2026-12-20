@@ -166,8 +166,8 @@ const runsHint = computed(() => !props.mobile ? kpis.value.runsHint : runsFailed
         >
           <template #actions>
             <AppButton
-              label="All agents"
-              :to="SECTIONS.agents.to"
+              label="Dashboard"
+              :to="SECTIONS.dashboard.to"
               variant="ghost"
               :size="props.mobile ? 'sm' : 'xs'"
               trailing-icon="i-hugeicons-arrow-right-01"
