@@ -1,13 +1,9 @@
 <script setup lang="ts">
 import type { RunnerStatus } from '@corral/contracts'
-import { runnerRoles, runnerSlots, runnerSlotSource, runnerState, runtimeLabel } from '#layers/stable/app/lib/machines'
+import { runnerRoles, runnerSlots, runtimeLabel } from '#layers/stable/app/lib/machines'
+import { machinePath } from '#layers/stable/app/utils/stable-routes'
 
-// Every machine Stable knows (design/settings.md, Runner): its state, slots
-// in use, runtimes and roles, and its update. Offline machines stay listed
-// until forgotten, and one turned away for an old protocol shows the version
-// the service expects.
-const props = defineProps<{ status: RunnerStatus }>()
-const rows = computed(() => props.status.runners.map(runner => ({ runner, state: runnerState(runner) })))
+defineProps<{ status: RunnerStatus }>()
 </script>
 
 <template>
@@ -16,63 +12,54 @@ const rows = computed(() => props.status.runners.map(runner => ({ runner, state:
     data-testid="machine-list"
   >
     <p
-      v-if="!rows.length"
+      v-if="!status.runners.length"
       class="py-2 text-sm text-muted-foreground"
     >
       No machines yet. Add one to start running agents.
     </p>
     <div
-      v-for="{ runner, state } in rows"
+      v-for="runner in status.runners"
       :key="runner.id"
       class="flex items-start gap-3 py-3 first:pt-0 last:pb-0"
       data-testid="machine-row"
     >
-      <Icon
-        name="i-hugeicons-server-stack-01"
-        class="mt-0.5 size-5 shrink-0 text-muted-foreground"
-      />
-      <div class="min-w-0 flex-1">
-        <p class="flex flex-wrap items-center gap-2">
-          <span class="font-medium text-foreground">{{ runner.name }}</span>
-          <AppBadge
-            :label="state.label"
-            :color="state.color"
-            variant="subtle"
-            size="sm"
-            data-testid="machine-state"
-          />
+      <NuxtLink
+        :to="machinePath(runner.id)"
+        class="group min-w-0 flex-1 space-y-1 text-xs text-muted-foreground"
+      >
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-sm font-semibold wrap-anywhere text-foreground group-hover:underline">{{ runner.name }}</span>
+          <MachineBadges :runner="runner" />
+        </div>
+        <p v-if="runner.needsUpdate">
+          Protocol {{ runner.protocol }} · Update to protocol {{ status.protocol }} to reconnect
         </p>
-        <p
-          v-if="runner.needsUpdate"
-          class="text-xs text-warning"
-        >
-          Speaks protocol {{ runner.protocol }}; this server expects protocol {{ status.protocol }}. Update the runner to reconnect.
-        </p>
-        <p
-          v-else
-          class="text-xs text-muted-foreground"
-          data-testid="machine-slots"
-        >
-          {{ runnerSlots(runner) }}
-          · {{ runner.runtimes.map(runtimeLabel).join(', ') || 'no signed-in CLI' }}
-          · {{ runnerRoles(runner.roles) || 'no roles' }}
-        </p>
-        <p class="text-xs text-muted-foreground">
-          {{ runnerSlotSource(runner) }}
-        </p>
-        <p class="text-xs text-muted-foreground">
-          {{ runner.needsUpdate ? 'Turned away' : 'Last heartbeat' }} <TimeAgo :at="runner.lastHeartbeatAt" />
-        </p>
-        <MachineUpdate
-          v-if="!runner.needsUpdate || runner.behind"
+        <template v-else>
+          <div
+            class="flex flex-wrap items-center gap-2"
+            data-testid="machine-slots"
+          >
+            <progress
+              v-if="runner.online"
+              class="h-2 w-20 accent-primary"
+              :max="runner.slots"
+              :value="runner.slotsInUse"
+            />
+            {{ runnerSlots(runner) }}
+          </div>
+          <p>{{ runner.runtimes.map(runtimeLabel).join(', ') || 'No signed-in CLI' }} · {{ runnerRoles(runner.roles) || 'No roles' }}</p>
+        </template>
+      </NuxtLink>
+      <div class="flex flex-col items-end gap-1 sm:flex-row">
+        <MachinePause
+          :runner="runner"
+          :status="status"
+        />
+        <MachineForget
+          v-if="!runner.online"
           :runner="runner"
         />
       </div>
-      <MachineForget
-        v-if="!runner.online"
-        :runner="runner"
-        class="shrink-0"
-      />
     </div>
   </div>
 </template>

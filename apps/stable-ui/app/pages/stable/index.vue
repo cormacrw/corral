@@ -57,7 +57,7 @@ const summary = computed(() => {
       />
     </AppCard>
     <p class="text-xs text-muted-foreground">
-      Each machine keeps clones, worktrees and its spool in its own data directory, set by its configuration (a Docker volume when deployed). Logins inside a machine are in Factory's settings.
+      Each machine keeps clones, worktrees and its spool in its own data directory, set by its configuration (a Docker volume when deployed). Open a machine to see its resources, logins and runs.
     </p>
   </div>
 </template>

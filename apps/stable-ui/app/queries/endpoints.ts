@@ -11,6 +11,8 @@ interface JoinToken {
 }
 
 export interface StableEndpoints {
+  'POST /machines/:id/pause': { request: { params: { id: string } }, response: RunnerInfo }
+  'POST /machines/:id/resume': { request: { params: { id: string } }, response: RunnerInfo }
   'GET /status': { request: undefined, response: RunnerStatus }
   'POST /runners/:runnerId/update': { request: { params: { runnerId: string } }, response: RunnerInfo }
   // 409 runner_online while the machine is connected
