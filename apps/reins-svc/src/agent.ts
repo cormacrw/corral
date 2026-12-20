@@ -46,7 +46,6 @@ export async function patchAgent(db: Executor, input: PatchReinsAgentInput, now 
   const [updated] = await db.update(reinsAgent).set({
     ...(input.name !== undefined && { name: input.name }),
     ...(input.runtime !== undefined && { runtime: input.runtime }),
-    ...(input.model !== undefined && { model: input.model }),
     // Resuming also lifts a usage-limit hold: the human says to try again
     ...(input.paused !== undefined && { paused: input.paused, ...(!input.paused && { pausedUntil: null }) }),
     updatedAt: now

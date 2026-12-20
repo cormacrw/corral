@@ -107,7 +107,7 @@ describe('agent turns', () => {
     await chmod(claudeBin, 0o755)
     sent = []
     up = true
-    const runtimes = createRuntimes({ claudeBin, claudeConfigDir: '/nonexistent/.claude', codexBin: '/nonexistent/codex', codexHome: '/nonexistent/.codex', antigravityBin: '/nonexistent/agy', antigravityHome: '/nonexistent/.gemini/antigravity-cli' })
+    const runtimes = createRuntimes({ claudeBin, claudeConfigDir: '/nonexistent/.claude', codexBin: '/nonexistent/codex', codexHome: '/nonexistent/.codex', antigravityBin: join(dirname(dataDir), 'agy'), antigravityHome: '/nonexistent/.gemini/antigravity-cli' })
     const connection = {
       add(added: Capability) {
         capability = added
@@ -197,6 +197,33 @@ describe('agent turns', () => {
     expect(log).toHaveLength(3)
     expect(log[2]!.args).toEqual(expect.arrayContaining(['--resume', 'fresh-session']))
     expect(replies(fourth)).toEqual([`Answered fourth in ${log[2]!.pid}`])
+  })
+
+  it('restarts a warm CLI with the new model and the existing session', async () => {
+    const warm = { key: 'conversation-1', idleSeconds: 300 }
+    capability.onMessage(turn({ warm, model: 'opus' }))
+    await finish('t1')
+    capability.onMessage(turn({ turnId: 't2', warm, model: 'sonnet', resumeSessionId: 'fresh-session' }))
+    await finish('t2')
+    capability.onMessage(turn({ turnId: 't3', warm, model: null, resumeSessionId: 'fresh-session' }))
+    await finish('t3')
+    const log = await calls()
+    expect(log).toHaveLength(3)
+    expect(log[0]!.args).toEqual(expect.arrayContaining(['--model', 'opus']))
+    expect(log[1]!.args).toEqual(expect.arrayContaining(['--model', 'sonnet', '--resume', 'fresh-session']))
+    expect(log[2]!.args).not.toContain('--model')
+    expect(log[2]!.args).toEqual(expect.arrayContaining(['--resume', 'fresh-session']))
+  })
+
+  it('surfaces a rejected Antigravity model as the turn failure', async () => {
+    const rejection = await readFile(new URL('../fixtures/antigravity/model-error.jsonl', import.meta.url), 'utf8')
+    const agy = join(dirname(dataDir), 'agy')
+    await writeFile(agy, `#!/usr/bin/env node
+process.stdin.resume()
+console.log(${JSON.stringify(rejection)})`, { mode: 0o755 })
+    capability.onMessage(turn({ runtime: 'antigravity', model: 'no-such-model' }))
+    const messages = await finish('t1')
+    expect(messages.at(-1)).toMatchObject({ exit: { kind: 'error', message: expect.stringContaining('no-such-model') } })
   })
 
   it('starts a fresh session with the fallback prompt when the old one cannot be resumed', async () => {

@@ -13,6 +13,7 @@ export interface PlanSession {
   // The PM's runtime (D18), e.g. 'claude-code' or 'codex'. Locked once the
   // session has messages.
   runtime: AgentRuntime
+  model: string | null
   preview: string
   unread: boolean
   // True once its plan is approved, until the human sends another message
@@ -129,6 +130,7 @@ export const startPlanSessionInput = z.strictObject({
   // The PM's runtime for this session (D18); defaults to Juno's configured runtime when omitted
   runtime: agentRuntime.optional(),
   text: z.string().trim().default(''),
+  model: z.string().nullable().optional(),
   // "Refine a task": a Backlog task ref attached to the message
   taskRef: z.string().trim().optional()
 }).refine(input => input.text.length > 0 || input.taskRef, { message: 'Write a message or attach a task' })
@@ -139,10 +141,11 @@ export const planMessageInput = z.strictObject({
   taskRef: z.string().trim().optional()
 }).refine(input => input.text.length > 0 || input.taskRef, { message: 'Write a message or attach a task' })
 
-// Only while the session has no messages (D18)
-export const patchPlanSessionInput = z.object({
-  runtime: agentRuntime
-})
+// Only the runtime locks once the session has messages (D18).
+export const patchPlanSessionInput = z.strictObject({
+  runtime: agentRuntime.optional(),
+  model: z.string().nullable().optional()
+}).refine(input => input.runtime !== undefined || input.model !== undefined)
 
 // The plan's Drafts go to the board (Ready) or to the Backlog
 export const approvePlanInput = z.object({
@@ -165,7 +168,6 @@ export interface ReinsAgent {
 export const patchReinsAgentInput = z.strictObject({
   name: z.string().trim().min(1).max(40).optional(),
   runtime: agentRuntime.optional(),
-  model: z.string().trim().min(1).nullable().optional(),
   paused: z.boolean().optional()
 })
 export type PatchReinsAgentInput = z.input<typeof patchReinsAgentInput>

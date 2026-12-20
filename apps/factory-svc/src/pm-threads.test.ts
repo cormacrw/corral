@@ -45,18 +45,19 @@ describe('PM threads', () => {
   it('starts project and global children with explicit titles, attribution and a first PM turn', async () => {
     const project = await t.createProject({ name: 'Test app', repository: 'cormacrw/test-app', defaultBranch: 'main' })
     await request('PATCH', `/projects/${project.slug}`, { paused: true })
-    parent = await request('POST', '/reins/sessions', { text: 'Coordinate the investigation' }) as PlanSessionDetail
+    parent = await request('POST', '/reins/sessions', { text: 'Coordinate the investigation', model: 'sonnet' }) as PlanSessionDetail
     parentJob = await runner.nextTurn(m => m.planSessionId === parent.id)
     child = await call(parentJob, 'start_thread', { title: 'Inspect test app', project: project.slug, message: 'Read the code and report findings', runtime: 'codex' })
     childJob = await runner.nextTurn(m => m.planSessionId === child.id)
     expect(child).toMatchObject({ title: 'Inspect test app', parentSessionId: parent.id, projectId: project.id, runtime: 'codex', messages: [{ role: 'thread', senderSessionId: parent.id, text: 'Read the code and report findings' }] })
-    expect(childJob).toMatchObject({ role: 'pm', runtime: 'codex', repository: 'cormacrw/test-app' })
+    expect(childJob).toMatchObject({ role: 'pm', runtime: 'codex', model: null, repository: 'cormacrw/test-app' })
     // The sender is named, so the child can tell it from the human
     expect(childJob.prompt).toContain(parent.id)
     expect(childJob.prompt).toContain('Read the code and report findings')
     const global = await call<PlanSessionDetail>(parentJob, 'start_thread', { title: 'Global helper', message: 'Check factory status' })
     expect(global).toMatchObject({ projectId: null, parentSessionId: parent.id })
     const job = await runner.nextTurn(m => m.planSessionId === global.id)
+    expect(job.model).toBe('sonnet')
     await finish(job, 'Factory status checked.')
     const other = await t.createProject({ name: 'Other project', repository: 'fixture/other-thread' })
     await request('PATCH', `/projects/${other.slug}`, { paused: true })

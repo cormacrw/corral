@@ -1,0 +1,1 @@
+ALTER TABLE "reins"."conversations" ADD COLUMN "model" text;

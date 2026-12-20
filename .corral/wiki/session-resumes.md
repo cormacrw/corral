@@ -40,3 +40,11 @@ wouldn't compare. Codex runs get a cost from reads and output.
 The run page shows all of this per run. The project Flow page compares developer
 runs in the window by session start, with revisions apart from first builds and
 task fixes, and the average weighted cost over the runs that have one.
+
+## Chat
+
+Reins keeps the CLI session id when a conversation’s model changes. Stable’s
+`agent/turns.ts` passes the queued model to `WarmSessions.take`. A mismatch
+retires the old process and starts the next one with the same session id
+(`--resume` for Claude) and the new `--model`. Default omits the model flag.
+If the session is lost, the saved-history retry uses the same queued model.

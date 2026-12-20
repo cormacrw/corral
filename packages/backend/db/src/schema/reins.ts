@@ -35,6 +35,7 @@ export const conversations = reins.table('conversations', {
   // and locked once it has messages: an agent session ID only resumes on the
   // vendor that made it
   runtime: text().notNull().default(DEFAULT_AGENT_RUNTIME),
+  model: text(),
   // Set when a turn finishes (and for the delivery delivery summary, D11);
   // cleared when the human opens the conversation or sends a message
   unread: boolean().notNull().default(false),

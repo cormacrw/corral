@@ -696,7 +696,7 @@ async function planConversations(t: Seeder, notes: Project): Promise<void> {
   await t.advance('2h')
 
   // A question the PM is waiting on
-  const markdown = await t.planSession({ projectId: notes.id, text: 'People want formatting in notes. What should we support?' })
+  const markdown = await t.planSession({ projectId: notes.id, model: 'sonnet', text: 'People want formatting in notes. What should we support?' })
   await t.started(markdown.job)
   await t.call(markdown.job, 'ask_question', {
     question: 'Should notes store Markdown, or rich text the editor owns?',
