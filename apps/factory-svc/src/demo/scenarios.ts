@@ -403,7 +403,7 @@ async function storefrontFixes(t: Seeder, shop: Project): Promise<void> {
     note: 'Stopped the spinner on expired promo codes',
     files: [patch('src/composables/usePromoCode.ts', ['-  if (res.status === 400) error.value = res.data.message', '+  if (res.status === 400 || res.status === 410) error.value = res.data.message', '+  pending.value = false'])],
     evidence: async (t, job, task) => {
-      await t.evidenceFile(job, task.acceptanceCriteria[0]!.id, { kind: 'screenshot', fileName: 'checkout-promo-v1.png', contentType: 'image/png', data: asset('checkout-promo.png'), note: 'The spinner is gone and the field says the code is invalid' })
+      await t.evidenceFile(job, task.acceptanceCriteria[0]!.id, { kind: 'screenshot', fileName: 'checkout-promo-v1.png', contentType: 'image/png', data: asset('checkout-promo-v1.png'), note: 'The spinner is gone and the field says the code is invalid' })
       await t.evidenceNote(job, task.acceptanceCriteria[0]!.id, 'The message is the generic one: the endpoint sends no expiry date yet.')
       await t.evidenceNote(job, task.acceptanceCriteria[1]!.id, 'Playwright: apply an expired code, remove it, Pay is enabled.')
       await t.evidenceFile(job, task.acceptanceCriteria[2]!.id, { kind: 'screenshot', fileName: 'checkout-promo-phone.png', contentType: 'image/png', data: asset('checkout-promo.png'), note: 'iPhone 15 simulator, keyboard open: the message sits above it' })
