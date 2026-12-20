@@ -136,6 +136,9 @@ export async function checkParentDeletion(db: Executor, github: GitHubClient, pr
   if (branch === defaultBranch) throw new ApiFailure(409, { code: 'conflict', constraint: 'cannot_delete_target_branch' })
   try {
     const head = await github.branchHead(repository, branch)
+    // A 404 can also mean the runner lost access to a private repository.
+    // Trust a missing ref only if the same API can still read the target.
+    if (!head && !await github.branchHead(repository, defaultBranch)) throw new Error('Target branch is unreadable')
     // How many commits on the task branch are missing from the target?
     if (head && await github.behindBy(repository, head, defaultBranch) !== 0) {
       throw new ApiFailure(409, { code: 'conflict', constraint: `${branch} has unmerged work. Save the work and delete the branch first.` })

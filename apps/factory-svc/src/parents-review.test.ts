@@ -243,6 +243,24 @@ describe('delivery dependencies', () => {
       expect(await t.db.select().from(comments).where(eq(comments.taskId, parent.id))).toHaveLength(1)
     })
 
+    it('accepts a missing delivery branch only once the target branch is readable', async () => {
+      const { project, parent, a, b } = await parentSetup()
+      const path = `/api/projects/${project.slug}/tasks`
+      for (const sub of [a, b]) expect((await t.request('DELETE', `${path}/${sub.number}`)).status).toBe(204)
+      const branch = 'corral/missing-delivery'
+      await t.db.update(deliveries).set({ branch }).where(eq(deliveries.id, parent.id))
+      // GitHub also returns 404 for private refs the runner cannot read.
+      await t.github.deleteBranch(project.repository, project.defaultBranch)
+      const refused = await t.request('DELETE', `${path}/${parent.number}`)
+      expect(refused.status).toBe(409)
+      expect(await refused.json()).toMatchObject({ error: { code: 'conflict', constraint: expect.stringContaining('access') } })
+      expect((await t.db.select().from(tasks).where(eq(tasks.id, parent.id)))[0]).toMatchObject({ deletedAt: null, deliveryBranch: branch })
+
+      t.github.setBranch(project.repository, project.defaultBranch, 'target-tip')
+      expect((await t.request('DELETE', `${path}/${parent.number}`)).status).toBe(204)
+      expect((await t.request('GET', `${path}/${parent.number}`)).status).toBe(404)
+    })
+
     it.each(['open', 'closed', 'merged'])('refuses deletion once a delivery PR has opened (%s)', async (state) => {
       const { project, delivery, parent, a, b } = await parentSetup()
       for (const sub of [a, b]) await t.db.update(tasks).set({ deletedAt: new Date() }).where(eq(tasks.id, sub.id))
