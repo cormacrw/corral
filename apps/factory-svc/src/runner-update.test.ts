@@ -101,11 +101,12 @@ describe('runner updates', () => {
     const old = await connect('gaming-pc', { commit: 'old', toolContract: 'old-tools' })
     await readyTask()
     expect(await needsYou()).toEqual([])
-    old.send({ type: 'runner.update-status', draining: false, updateRequested: false, activeRunCount: 0, updateState: 'failed', updateError: 'Runner image build failed; inspect journalctl -u corral-runner-update' })
+    const updateError = 'Runner image build failed; inspect ~/Library/Logs/corral-runner-update.log'
+    old.send({ type: 'runner.update-status', draining: false, updateRequested: false, activeRunCount: 0, updateState: 'failed', updateError })
     await vi.waitFor(async () => expect(await needsYou()).toMatchObject([{ id: 'runner-gaming-pc', subject: expect.stringContaining('gaming-pc'), body: expect.stringContaining('image build failed'), commit: 'old', serverCommit: 'development', online: true, project: null }]), { timeout: 5000 })
     const inbox = await (await t.request('GET', '/api/inbox')).json() as Inbox
     expect(inbox.count).toBe(inbox.needsYou.length)
-    expect(await status()).toContainEqual(expect.objectContaining({ id: 'gaming-pc', draining: false }))
+    expect(await status()).toContainEqual(expect.objectContaining({ id: 'gaming-pc', draining: false, updateError }))
     // Nor does it take integration or rebase jobs
     expect(t.runner.jobRunner()).toBeNull()
     await t.orchestrator.scheduler.schedule()

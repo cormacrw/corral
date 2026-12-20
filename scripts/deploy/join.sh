@@ -64,6 +64,17 @@ if [[ -z "$(get_env CORRAL_GIT_AUTHOR_NAME)" || -z "$(get_env CORRAL_GIT_AUTHOR_
   exit 1
 fi
 
+platform=$(uname -s)
+install_agent=false
+if [[ "$platform" == Darwin ]]; then
+  if command -v jq >/dev/null && python3 --version >/dev/null 2>&1; then
+    set_env CORRAL_RUNNER_AUTO_UPDATE true
+    install_agent=true
+  else
+    echo 'Skipping automatic updates. Install jq and Python 3 (brew install jq python), then follow docs/runner-macos.md.' >&2
+  fi
+fi
+
 echo "Building and starting the runner as $(get_env CORRAL_RUNNER_NAME)…"
 "${compose[@]}" up -d --build
 
@@ -79,6 +90,23 @@ for _ in $(seq 1 60); do
     echo '  docker exec -it corral-remote-runner codex login --device-auth'
     echo '  docker exec -it corral-remote-runner agy login --no-browser'
     echo '  docker exec -it corral-remote-runner gh auth login && docker exec corral-remote-runner gh auth setup-git'
+    if [[ "$install_agent" == true ]]; then
+      scripts/deploy/install-runner-update.sh
+    elif [[ "$platform" == Linux ]]; then
+      cat <<'TIMER'
+
+To enable automatic updates on Linux/WSL, see docs/runner-wsl2.md and run:
+  sudo apt-get install -y jq python3
+  sudo cp scripts/deploy/corral-runner-update.{service,timer} /etc/systemd/system/
+  sudo systemctl edit --full corral-runner-update.service
+  # Set ExecStart to the absolute path of scripts/deploy/runner-update.sh in this checkout.
+  sudo git config --global --add safe.directory "$PWD"
+  sudo systemctl daemon-reload
+  sudo systemctl enable --now corral-runner-update.timer
+  systemctl list-timers corral-runner-update.timer
+Then set CORRAL_RUNNER_AUTO_UPDATE=true in deploy/runner/.env and recreate the runner.
+TIMER
+    fi
     exit 0
   fi
   sleep 2

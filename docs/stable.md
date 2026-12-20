@@ -10,6 +10,7 @@ Stable is the network of machines that run agents for every app in this repo (D3
    - writes `deploy/runner/.env`, taking the git author from the machine's git config
    - builds and starts the runner container
    - waits for it to join, then prints the sign-in commands (`claude`, `codex`, `agy`, `gh`)
+   - installs the [macOS updater](runner-macos.md) when jq and Python 3 are available, or prints timer setup instructions on Linux
 4. Sign in to the CLIs and gh in the container as printed. The machine shows in **Stable → Machines** as soon as it joins, and its runtimes appear once the CLIs are signed in.
 
 On its first connect the runner swaps the join token for its own credential, kept in its data volume as `stable-credential` (mode 600). Stable stores only a hash. Don't run `down -v`: that deletes the credential along with the worktrees and logins, and the machine would need adding again.
@@ -18,7 +19,7 @@ On its first connect the runner swaps the join token for its own credential, kep
 
 ## Updating and removing machines
 
-- **Update** on a machine drains it: it finishes what it's running, takes nothing new, and the host updater (`corral-runner-update.timer`, [runner-wsl2.md](runner-wsl2.md)) rebuilds it at Stable's commit. A machine whose code for an app differs from that app's drains on its own.
+- **Update** on a machine drains it: it finishes what it's running, takes nothing new, and the host updater ([Linux/WSL timer](runner-wsl2.md#enable-the-host-updater) or [macOS LaunchAgent](runner-macos.md)) rebuilds it at Stable's commit. A machine whose code for an app differs from that app's drains on its own.
 - **Forget** removes an offline machine and revokes its credential. To use the machine again, add it again.
 - Runners can still share `CORRAL_RUNNER_TOKEN` instead of joining (D25). The home server's own runner uses the private Docker network, which needs neither when no shared token is set.
 

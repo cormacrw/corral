@@ -14,6 +14,7 @@ sha=$(git log -1 --format=%H "$commit" -- \
   apps/factory-svc apps/runner packages patches \
   pnpm-lock.yaml pnpm-workspace.yaml package.json \
   docker-compose.yml .dockerignore deploy/runner \
-  scripts/deploy/runner-update.sh scripts/deploy/runner-update-io.py)
+  scripts/deploy/runner-update.sh scripts/deploy/runner-update-io.py \
+  scripts/deploy/install-runner-update.sh scripts/deploy/corral-runner-update.plist scripts/deploy/join.sh)
 # No such commit in a shallow history: the commit itself is always a valid target
 if [ -n "$sha" ]; then echo "$sha"; else git rev-parse "$commit"; fi
