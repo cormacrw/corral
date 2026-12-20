@@ -1,20 +1,19 @@
 import { errorText } from '@corral/core'
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
-import type { QueryClient } from '@tanstack/vue-query'
 import type { Plan, PlanMessage, PlanSession, PlanSessionDetail, PmActionDecision } from '@corral/contracts'
 import type { AgentRuntime, PlanApprovalTarget } from '@corral/core'
 import { computed, watch } from 'vue'
 import { cloneMock } from '#layers/ui/app/lib/mock'
-import { defineMutation, invalidateKeys, writeQuery } from '#layers/ui/app/lib/query'
-import { markRead, type InboxSource } from '#layers/factory/app/queries/inbox'
+import { defineMutation, writeQuery } from '#layers/ui/app/lib/query'
 import { isPendingId, keys, pendingId } from '#layers/factory/app/queries/keys'
 import { reinsApi } from './api'
 import type { PlanStart, PlanStarts } from './events'
 import { reinsKeys } from './keys'
+import { readThread } from './read-thread'
 
 // Reins' conversations (the Plan sessions they were). Approving a plan and
-// closing a thread change Factory's tasks and Drafts too, and the Inbox lists
-// the threads waiting on you, so those keys are Factory's.
+// closing a thread change Factory's tasks and Drafts too, so those keys
+// are Factory's.
 export const planSessionsQuery = () => queryOptions({ queryKey: reinsKeys.sessions(), queryFn: () => reinsApi.sessions() })
 export const planSessionQuery = (id: string) => queryOptions({ queryKey: reinsKeys.session(id), queryFn: () => reinsApi.session(id) })
 // A turn's steps, under the run transcript key that its live run.events write to
@@ -23,21 +22,21 @@ export const turnTranscriptQuery = (id: string) => queryOptions({ queryKey: keys
 // The session of a thread on screen, which reads it while unread
 export function useThreadSession(id: () => string, enabled: () => boolean = () => true) {
   const detail = useQuery(computed(() => ({ ...planSessionQuery(id()), enabled: enabled() })))
-  const read = useMutation(markRead)
+  const read = useMutation(readThread)
   let attempted: string | null = null
   watch([id, enabled, () => detail.data.value], ([currentId, isEnabled, session]) => {
     if (!isEnabled || !session || (session.id && session.id !== currentId) || !session.unread) return
     const token = `${currentId}:${session.updatedAt ?? ''}`
     if (attempted === token) return
     attempted = token
-    read.mutate({ type: 'plan_thread', id: currentId })
+    read.mutate(currentId)
   }, { immediate: true })
   return detail
 }
 
 export const approvePlan = defineMutation<Plan, { planId: string, to: PlanApprovalTarget }>({
   mutationFn: ({ planId, to }) => reinsApi.approve(planId, to),
-  invalidates: [reinsKeys.sessions(), keys.drafts.all(), keys.tasks.lists(), keys.inbox()]
+  invalidates: [reinsKeys.sessions(), keys.drafts.all(), keys.tasks.lists()]
 })
 
 // The confirmation card's answer: the PM's turn and its events bring the rest
@@ -46,14 +45,10 @@ export const resolvePlanAction = defineMutation<PlanMessage, { sessionId: string
   invalidates: ({ sessionId }) => [reinsKeys.session(sessionId)]
 })
 
-// For a page being closed: the request has to outlive it, and nothing is left
-// to invalidate
-export const closePlanThreadOnExit = (id: string) => reinsApi.close(id, { keepalive: true })
-
 // Closing discards the thread's Drafts and unapproved plans
 export const closePlanThread = defineMutation<PlanSession, string>({
   mutationFn: id => reinsApi.close(id),
-  invalidates: [reinsKeys.sessions(), keys.drafts.all(), keys.inbox()]
+  invalidates: [reinsKeys.sessions(), keys.drafts.all()]
 })
 
 export const changePlanModel = defineMutation<PlanSession, { id: string, model: string | null }>({
@@ -67,7 +62,7 @@ export const changePlanModel = defineMutation<PlanSession, { id: string, model: 
 
 export const sendPlanMessage = defineMutation<PlanMessage, { id: string, text: string, taskRef?: string }>({
   mutationFn: ({ id, text, taskRef }) => reinsApi.message(id, text, taskRef),
-  invalidates: [keys.inbox()],
+  invalidates: [],
   // Whether the PM's turn is still running is only known to the server
   refreshes: (_, { id }) => [reinsKeys.session(id)]
 })
@@ -132,19 +127,4 @@ export function usePlanStarts() {
   }
 
   return { entries, seed, start }
-}
-
-// What Reins adds to Factory's Inbox: the conversations waiting on you, read
-// through Reins. Registered by plugins/reins.client.ts.
-export const reinsInboxSource: InboxSource = {
-  types: ['plan_thread'],
-  items: () => reinsApi.attention(),
-  read: id => reinsApi.read(id),
-  markedRead: (client: QueryClient, id: string) => {
-    writeQuery<PlanSessionDetail>(client, reinsKeys.session(id), session => session && { ...session, unread: false })
-    writeQuery<PlanSession[]>(client, reinsKeys.sessions(), sessions => sessions?.map(session => session.id === id ? { ...session, unread: false } : session))
-  },
-  onReadError: (client: QueryClient, id: string) => {
-    void invalidateKeys(client, [reinsKeys.session(id), reinsKeys.sessions()])
-  }
 }

@@ -4,7 +4,7 @@ import type { InboxItemKind } from '#layers/factory/app/utils/inbox-kinds'
 import { timeAgo } from '#layers/factory/app/utils/labels'
 
 // What the item is, as one quiet line: kind, project · ref, who and when
-// A Plan thread can have no project, so it reads Global
+// A PM message can have no project, so it reads Global
 export type InboxMetaItem = Pick<InboxPanelContext['item'], 'sender' | 'at'> & { project: InboxPanelContext['item']['project'] | null, taskRef: string | null }
 defineProps<{ kind: InboxItemKind, item: InboxMetaItem }>()
 </script>

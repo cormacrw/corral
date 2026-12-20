@@ -5,7 +5,7 @@ import InboxItemRow from '#layers/factory/app/features/inbox/components/InboxIte
 
 // The Inbox list on a phone (design/inbox.md, design/mobile.md), a screen of
 // its own at /inbox. The item is InboxMobileItem.
-const { list, inbox, error, tab, tabItems, search, items, emptyText, deleteThread } = useInboxView()
+const { list, inbox, error, tab, tabItems, search, items, emptyText } = useInboxView()
 
 const searching = ref(Boolean(search.value))
 function toggleSearch() {
@@ -77,24 +77,7 @@ function toggleSearch() {
         v-for="item in items"
         :key="item.id"
       >
-        <!-- Only Plan threads swipe to delete; task items are resolved from their screen -->
-        <SwipeToDelete
-          v-if="item.type === 'plan_thread'"
-          @delete="deleteThread(item)"
-        >
-          <NuxtLink
-            :to="inboxPath(item.id)"
-            draggable="false"
-            class="flex gap-3 border-b border-border px-4 py-3 active:bg-muted"
-          >
-            <InboxItemRow
-              :item="item"
-              mobile
-            />
-          </NuxtLink>
-        </SwipeToDelete>
         <NuxtLink
-          v-else
           :to="inboxPath(item.id)"
           class="flex gap-3 border-b border-border px-4 py-3 active:bg-muted"
         >

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { waitingThreads } from '#layers/reins/app/features/plan/utils/plan-attention'
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { testQueryClient } from '#layers/ui/app/lib/mount-with-query'
 import { reinsKeys } from '#layers/reins/app/queries/keys'
@@ -60,6 +61,19 @@ describe('open Plan threads', () => {
     } }), { global: { plugins: [[VueQueryPlugin, { queryClient: client }]] } }))
     return result
   }
+
+  it('counts and lists waiting children without opening tabs, excluding closed threads', async () => {
+    state.value.planSessions = [session('a'), { ...session('child'), parentSessionId: 'a', status: 'question', unread: true }, { ...session('closed', true), unread: true }]
+    state.value.loaded = true
+    const threads = await setup()
+    expect(stored.value).toEqual(['a'])
+    expect(waitingThreads(state.value.planSessions)).toHaveLength(1)
+    expect(threads.sessions.value.map(s => s.id)).toEqual(['a', 'child'])
+    route.params.sessionId = 'child'
+    await nextTick()
+    expect(stored.value).toContain('child')
+    expect(threads.sessions.value).toHaveLength(2)
+  })
 
   it('keeps persisted order and prunes missing and closed sessions only after loading', async () => {
     const threads = await setup()

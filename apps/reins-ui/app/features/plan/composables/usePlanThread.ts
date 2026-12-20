@@ -3,32 +3,25 @@ import { useMutation, useQuery } from '@tanstack/vue-query'
 import type { Plan } from '@corral/contracts'
 import { approvedPlanSummary, errorText, type PlanApprovalTarget } from '@corral/core'
 import { useDraft, writeDraft } from '#layers/factory/app/composables/useDraft'
-import { holdsInbox } from '#layers/factory/app/queries/inbox'
 import { approvePlan, changePlanModel, sendPlanMessage, turnTranscriptQuery, usePlanStarts, useThreadSession } from '#layers/reins/app/queries/conversations'
 import { withoutMessages } from '#layers/factory/app/features/runs/utils/tool-steps'
 import { latestPlan, previousPlan } from '#layers/reins/app/features/plan/utils/plan-versions'
 import { usePlanRunner } from '#layers/reins/app/features/plan/composables/usePlanRunner'
 
 interface PlanThreadOptions {
-  // Where the thread's draft is kept: Plan and the Inbox keep theirs apart
-  draftKey?: (id: string) => string
-  // The PM's turn as the screen knew it before the session loaded (an Inbox item)
-  snapshotRunId?: () => string | null
-  // Approving resolves the selected Inbox item (useHeldInbox)
-  holdsInbox?: boolean
   // Where the screen goes once a plan is approved. A screen that moves on
   // confirms with a toast and closes the plan sheet or flyout first; without
   // one it stays on the session, where the flyout shows the approved plan.
   moveOn?: () => (() => unknown) | null
 }
 
-// One Plan thread, wherever it shows (design/plan.md, design/inbox.md): the
+// One Chat thread (design/plan.md): the
 // saved session or the start still in flight, its plans, the PM's turn as it
 // happens, and what the human can do: reply, answer with one tap, approve.
 // Reading it is useThreadSession's. Each action guards against the thread
 // changing while its request is in flight.
 export function usePlanThread(id: () => string, options: PlanThreadOptions = {}) {
-  const draftKey = options.draftKey ?? ((session: string) => `plan:${session}`)
+  const draftKey = (session: string) => `plan:${session}`
   const pending = usePlanStarts()
   const threads = usePlanThreads()
   const flyout = useTaskFlyout()
@@ -44,9 +37,7 @@ export function usePlanThread(id: () => string, options: PlanThreadOptions = {})
   const latest = computed(() => latestPlan(session.value?.plans ?? []))
   const previous = computed(() => previousPlan(session.value?.plans ?? [], latest.value))
 
-  // Answering starts a PM turn. What the screen was shown can be a snapshot
-  // from before it, so the session decides once it's loaded.
-  const activeRunId = computed(() => session.value?.activeRunId === undefined ? options.snapshotRunId?.() ?? null : session.value.activeRunId)
+  const activeRunId = computed(() => session.value?.activeRunId ?? null)
   const transcript = useQuery(computed(() => ({ ...turnTranscriptQuery(activeRunId.value ?? ''), enabled: Boolean(activeRunId.value) })))
   // What the turn has posted to the log already (a question, a plan) isn't repeated in its transcript
   const repliesOf = (runId: string) => session.value?.messages.filter(m => m.role === 'pm' && m.runId === runId).map(m => m.text) ?? []
@@ -62,7 +53,7 @@ export function usePlanThread(id: () => string, options: PlanThreadOptions = {})
   }
 
   const sending = useMutation(sendPlanMessage)
-  const approval = useMutation(options.holdsInbox ? { ...approvePlan, ...holdsInbox } : approvePlan)
+  const approval = useMutation(approvePlan)
   const text = useDraft(() => draftKey(id()))
   const taskRef = ref<string | null>(null)
   const busy = ref(false)

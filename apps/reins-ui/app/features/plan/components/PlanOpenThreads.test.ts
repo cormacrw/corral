@@ -53,12 +53,12 @@ const sessions = [
 ]
 
 describe('PlanOpenThreads', () => {
-  it('lists open threads, most recently updated first, with an unread dot and no status badge', () => {
+  it('lists open threads, most recently updated first, with an unread dot and labels for waiting threads', () => {
     const wrapper = mount(PlanOpenThreads, { props: { sessions }, global: mountOptions() })
     expect(wrapper.find(action).exists()).toBe(true)
     const rows = wrapper.findAll('[data-testid="plan-open-thread"]')
     expect(rows.map(r => ['Newest', 'Failing', 'Quiet', 'Older'].find(name => r.text().includes(name)))).toEqual(['Newest', 'Failing', 'Quiet', 'Older'])
-    expect(wrapper.find('[data-badge]').exists()).toBe(false)
+    expect(rows.map(r => r.find('[data-badge]').exists())).toEqual([true, true, false, true])
     expect(rows.map(r => r.find('[data-testid="plan-session-unread"]').exists())).toEqual([true, false, false, false])
   })
 

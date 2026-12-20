@@ -7,17 +7,9 @@ import { AGENTS_MAY_BE_WORKING, useInboxView } from '#layers/factory/app/feature
 import { testQueryClient } from '#layers/ui/app/lib/mount-with-query'
 import { inboxOf, taskItem } from '#layers/factory/app/features/inbox/test-items'
 import InboxEmpty from '#layers/factory/app/features/inbox/components/InboxEmpty.vue'
-import { provideInboxThreads } from '#layers/factory/app/features/inbox/composables/useInboxThreads'
 
 enableAutoUnmount(afterEach)
 
-// A module that shows conversations in the Inbox, and knows session-1
-provideInboxThreads({
-  pane: vue.defineComponent({ setup: () => () => null }),
-  mobilePane: vue.defineComponent({ setup: () => () => null }),
-  useDelete: () => ({ pending: vue.ref([]), remove: vi.fn() }),
-  useGoneLink: id => vue.computed(() => id() === 'session-1' ? { to: '/chat/session-1', label: 'Open in Chat' } : null)
-})
 vi.mock('#layers/factory/app/features/inbox/composables/useInboxView', async importOriginal => ({ ...await importOriginal<object>(), useInboxView: vi.fn() }))
 
 const replace = vi.fn()
@@ -49,11 +41,6 @@ it('explains an empty queue without saying the work is finished', async () => {
   const { wrapper } = await show(null)
   expect(wrapper.text()).toContain(AGENTS_MAY_BE_WORKING)
   expect(wrapper.findAll('a')).toHaveLength(0)
-})
-
-it('sends a link to a read conversation to where it can be read, with no decision to make', async () => {
-  const { wrapper } = await show('session-1')
-  expect(wrapper.findAll('a').map(a => a.attributes('href'))).toEqual(['/chat/session-1'])
 })
 
 it('sends a link to a resolved task to the task', async () => {

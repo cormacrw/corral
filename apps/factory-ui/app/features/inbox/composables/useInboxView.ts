@@ -2,12 +2,11 @@
 // pages/inbox.vue provides it, so it lasts across selections, and
 // pages/inbox/[itemId].vue, which remounts per item, reads it.
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
-import type { DeliveryActivityItem, DeliveryConflictItem, DeliveryReviewItem, InboxItem, PlanThreadItem, TaskInboxItem } from '@corral/contracts'
-import { inject, provide, readonly, type InjectionKey } from 'vue'
+import type { DeliveryActivityItem, DeliveryConflictItem, DeliveryReviewItem, InboxItem, TaskInboxItem } from '@corral/contracts'
+import { inject, provide, type InjectionKey } from 'vue'
 import { markRead, useHeldInbox } from '#layers/factory/app/queries/inbox'
 import { taskQuery } from '#layers/factory/app/queries/tasks'
 import { isOwnPane, readsOnOpen } from '#layers/factory/app/utils/inbox-kinds'
-import { useInboxThreads } from '#layers/factory/app/features/inbox/composables/useInboxThreads'
 import { inboxPath } from '#layers/factory/app/utils/routes'
 
 export type DeliveryInboxItem = DeliveryReviewItem | DeliveryConflictItem | DeliveryActivityItem
@@ -22,8 +21,6 @@ function createInboxView() {
   const router = useRouter()
   const flyout = useTaskFlyout()
   const device = useDevice()
-  // Reins' conversations, when Reins is there to show them
-  const deletes = useInboxThreads().value?.useDelete() ?? { pending: readonly(ref<string[]>([])), remove: () => {} }
   const client = useQueryClient()
   const list = useHeldInbox()
   const inbox = list.inbox
@@ -32,13 +29,12 @@ function createInboxView() {
   const tab = ref<'needsYou' | 'resolved'>('needsYou')
   const search = ref('')
 
-  const isHidden = (item: InboxItem) => deletes.pending.value.includes(item.id)
   // What each tab lists (D11): the server's lists, decisions and messages first. The server's
   // informational items (its activity list) have no place in the Inbox (D33).
   const tabs = computed<Record<'needsYou' | 'resolved', InboxItem[]>>(() => ({ needsYou: inbox.value?.needsYou ?? [], resolved: inbox.value?.resolved ?? [] }))
-  // In the server's order (newest first, D11), less threads waiting out their Undo
-  const items = computed<InboxItem[]>(() => tabs.value[tab.value].filter(i => !isHidden(i)).filter(i => !search.value || `${i.taskRef ?? ''} ${i.subject} ${i.preview}`.toLowerCase().includes(search.value.toLowerCase())))
-  const count = computed(() => (inbox.value?.count ?? 0) - tabs.value.needsYou.filter(isHidden).length)
+  // In the server's order (newest first, D11)
+  const items = computed<InboxItem[]>(() => tabs.value[tab.value].filter(i => !search.value || `${i.taskRef ?? ''} ${i.subject} ${i.preview}`.toLowerCase().includes(search.value.toLowerCase())))
+  const count = computed(() => inbox.value?.count ?? 0)
   const tabItems = computed(() => [
     { label: 'Inbox', value: 'needsYou', icon: 'i-hugeicons-inbox', count: count.value },
     { label: 'Resolved', value: 'resolved', icon: 'i-hugeicons-checkmark-circle-02', count: tabs.value.resolved.length }
@@ -51,17 +47,9 @@ function createInboxView() {
   const selectedId = computed(() => typeof route.params.itemId === 'string' ? route.params.itemId : null)
   // Leaving during an action hands the list to the new selection
   watch(selectedId, list.release)
-  // A thread leaves Needs you once it's answered (D11), while
-  // the PM's turn is still running. Keep its conversation open so the turn
-  // streams in, until another item is picked.
-  const openThread = shallowRef<PlanThreadItem | null>(null)
-  watch(() => inbox.value?.needsYou.find(i => i.id === selectedId.value), (item) => {
-    if (item?.type === 'plan_thread') openThread.value = item
-  }, { immediate: true })
   const selected = computed<InboxItem | null>(() => {
     if (!inbox.value || !selectedId.value) return null
-    return [...inbox.value.needsYou, ...inbox.value.resolved].find(i => i.id === selectedId.value)
-      ?? (openThread.value?.id === selectedId.value ? { ...openThread.value, unread: false } : null)
+    return [...inbox.value.needsYou, ...inbox.value.resolved].find(i => i.id === selectedId.value) ?? null
   })
 
   // Opening an item reads it, as in email, unless its pane reads it. By ID,
@@ -100,7 +88,7 @@ function createInboxView() {
   // that was the last one. The held list still has the old position.
   async function moveToNext() {
     const position = items.value.findIndex(i => i.id === selectedId.value)
-    const remaining = (list.data.value?.needsYou ?? []).filter(i => !isHidden(i))
+    const remaining = list.data.value?.needsYou ?? []
     const next = remaining[Math.min(Math.max(position, 0), remaining.length - 1)]
     // Arrive with its task, so the panes never show a skeleton, but don't let a
     // slow or failing task hold up the move
@@ -111,20 +99,6 @@ function createInboxView() {
     await router.replace(itemRoute(next))
     list.release()
   }
-  // Delete thread, from its bottom bar: no confirmation, Undo instead.
-  // Deleting the selected thread moves on to the next item, as resolving does.
-  async function deleteThread(item: PlanThreadItem) {
-    const position = items.value.findIndex(i => i.id === item.id)
-    deletes.remove(item.sessionId)
-    if (selectedId.value !== item.id) return
-    if (openThread.value?.id === item.id) openThread.value = null
-    await flyout.close()
-    // Moving on opens the next decision, never an update that it would mark read
-    const remaining = tab.value === 'needsYou' ? items.value : []
-    const next = remaining[Math.min(Math.max(position, 0), remaining.length - 1)]
-    await router.replace(itemRoute(next))
-  }
-
   // On a phone the shell's header names the item and where it sits in the list.
   // Set here because the next item mounts before the last one unmounts.
   const mobileHeader = useMobileHeader()
@@ -144,7 +118,7 @@ function createInboxView() {
     mobileHeader.value = null
   })
 
-  return { list, inbox, error, tab, tabItems, search, items, count, emptyText, selectedId, selected, toggleTask, itemRoute, moveToNext, deleteThread }
+  return { list, inbox, error, tab, tabItems, search, items, count, emptyText, selectedId, selected, toggleTask, itemRoute, moveToNext }
 }
 
 const INBOX_VIEW: InjectionKey<ReturnType<typeof createInboxView>> = Symbol('inbox-view')

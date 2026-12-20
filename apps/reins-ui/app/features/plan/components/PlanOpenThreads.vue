@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { planAttention } from '#layers/reins/app/features/plan/utils/plan-attention'
 import { planThreadPath } from '#layers/factory/app/utils/routes'
 import type { PlanSession } from '@corral/contracts'
 import { errorText } from '@corral/core'
@@ -10,8 +11,7 @@ import PlanSessionRow from '#layers/reins/app/features/plan/components/PlanSessi
 
 // The scope's open threads on the Plan tab, above its Drafts
 // (design/plan.md). The parent passes the scope's sessions; closed ones
-// drop out here, so a plan.session close leaves the list live. Rows
-// carry the unread dot but no status badge.
+// drop out here, so a plan.session close leaves the list live.
 const props = defineProps<{ sessions: PlanSession[], mobile?: boolean }>()
 const open = computed(() => props.sessions
   .filter(s => !s.closed)
@@ -91,6 +91,7 @@ async function closeAll() {
             :title="session.title"
             :updated-at="session.updatedAt"
             :unread="session.unread"
+            :badge="planAttention(session)"
             :mobile="mobile"
             data-testid="plan-open-thread"
           />

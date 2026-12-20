@@ -6,8 +6,8 @@ import { provideFlyoutHost } from '#layers/factory/app/composables/useTaskFlyout
 // The Inbox (design/inbox.md, D11): list and task flyout around the selected
 // item, which is the default slot.
 const device = useDevice()
-const { selectedId, selected } = useInboxView()
-const docked = computed(() => !device.isMobile.value && selected.value?.type !== 'plan_thread')
+const { selectedId } = useInboxView()
+const docked = computed(() => !device.isMobile.value)
 provideFlyoutHost({ docked: () => docked.value })
 </script>
 

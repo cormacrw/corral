@@ -10,8 +10,7 @@ import PlanDetailChanges from '#layers/reins/app/features/plan/components/PlanDe
 import PlanDetailGroup from '#layers/reins/app/features/plan/components/PlanDetailGroup.vue'
 
 // A plan's content: its title and counts, its tasks under each delivery, and what
-// changed since the previous version. The plan flyout and a Plan thread in the
-// Inbox both show it. The default slot goes under the counts, as a summary;
+// changed since the previous version. The default slot goes under the counts, as a summary;
 // `title` replaces the heading, for a pane whose own heading says it.
 const props = defineProps<{ plan: Plan, previous: Plan | null }>()
 
