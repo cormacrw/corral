@@ -2,22 +2,20 @@
 import { shortSha } from '@corral/core'
 import { taskPath } from '#layers/factory/app/utils/routes'
 import type { DeliveryReviewTaskRow } from '@corral/contracts'
-import { plural } from '#layers/factory/app/utils/labels'
 
 // The Tasks tab of a delivery in the Inbox (design/inbox.md): one row per task,
-// opening it. A task with human checks still owed has them ticked here.
-const props = defineProps<{ rows: DeliveryReviewTaskRow[], requestedAt: string | null, canTick: boolean, obligations: number, confirmed: number }>()
-const confirmedCriteria = defineModel<string[]>('confirmedCriteria', { required: true })
-const confirmedTasks = defineModel<string[]>('confirmedTasks', { required: true })
+// opening it. A task with human checks still owed lists them: approving the
+// review confirms them (D28).
+const props = defineProps<{ rows: DeliveryReviewTaskRow[], requestedAt: string | null, canAct: boolean }>()
 
 const passedBy = (row: DeliveryReviewTaskRow) => row.reviewedBy === 'human' ? 'You passed it' : row.reviewedBy === 'reviewer' ? 'Reviewer passed it' : 'Not passed yet'
 const KIND = { fix: 'Fix task', conflict: 'Conflict task' } as const
 const kindLabel = (row: DeliveryReviewTaskRow) => row.kind === 'normal' ? null : KIND[row.kind]
-// Only what's owed is ticked here. Other checks were settled on the task.
+// Only what's owed is confirmed here. Other checks were settled on the task.
 const visibleCriteria = (row: DeliveryReviewTaskRow) => row.criteria
   .filter(c => row.humanChecks.includes(c.id) || (props.requestedAt && row.evidence.some(e => e.criterionId === c.id)))
   .map(c => ({ ...c, checkedByHuman: row.humanChecks.includes(c.id) }))
-const owes = (row: DeliveryReviewTaskRow) => props.canTick && (row.humanReview || row.humanChecks.length > 0)
+const owes = (row: DeliveryReviewTaskRow) => props.canAct && (row.humanReview || row.humanChecks.length > 0)
 </script>
 
 <template>
@@ -25,13 +23,6 @@ const owes = (row: DeliveryReviewTaskRow) => props.canTick && (row.humanReview |
     class="flex min-w-0 flex-col gap-2"
     data-testid="inbox-delivery-tasks"
   >
-    <p
-      v-if="canTick && obligations"
-      class="text-sm text-muted-foreground"
-      data-testid="inbox-delivery-checks-left"
-    >
-      {{ confirmed }} of {{ plural(obligations, 'human check') }} confirmed
-    </p>
     <article
       v-for="row in rows"
       :key="row.id"
@@ -78,25 +69,20 @@ const owes = (row: DeliveryReviewTaskRow) => props.canTick && (row.humanReview |
         v-if="owes(row) || (requestedAt && row.evidence.length)"
         class="min-w-0 space-y-2 border-t border-border p-3"
       >
-        <label
-          v-if="canTick && row.humanReview"
-          class="flex items-center gap-2 text-sm"
+        <p
+          v-if="canAct && row.humanReview"
+          class="text-sm"
+          data-testid="inbox-delivery-flagged"
         >
-          <input
-            v-model="confirmedTasks"
-            type="checkbox"
-            :value="row.id"
-          >
-          Marked for human review: I reviewed this task
-        </label>
+          Marked for human review · approving confirms you reviewed it
+        </p>
         <EvidenceList
           v-if="row.humanChecks.length || (requestedAt && row.evidence.length)"
-          v-model:checked="confirmedCriteria"
           :requested-at="requestedAt"
           :evidence="row.evidence"
           :criteria="visibleCriteria(row)"
           :reviews="[]"
-          :human-checklist="canTick"
+          :confirms-on-approve="canAct && row.humanChecks.length > 0"
         />
       </div>
     </article>

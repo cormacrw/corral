@@ -9,7 +9,6 @@ import type { DeliveryInboxItem } from '#layers/factory/app/features/inbox/compo
 import { ApiError } from '#layers/factory/app/queries/client'
 import { reviewDelivery } from '#layers/factory/app/queries/deliveries'
 import { holdsInbox } from '#layers/factory/app/queries/inbox'
-import { plural } from '#layers/factory/app/utils/labels'
 
 type Action = InboxActionInput['action']
 
@@ -17,33 +16,24 @@ const MOVED = 'This task changed while you had it open. Check the refreshed revi
 const REFUSED: Record<string, string> = {
   delivery_review_changed: MOVED,
   delivery_pr_changed: 'The task\'s PR changed on GitHub or was closed. Check the refreshed review, then try again.',
-  human_checks_unconfirmed: 'The human checks changed. Tick them on the Tasks tab, then approve.',
+  human_checks_unconfirmed: 'The human checks changed. Check the refreshed review, then approve.',
   delivery_decision_changed: 'This decision has already been answered, or it changed. Check the refreshed item.'
 }
 
 // What the human can do with a delivery in the Inbox: its owed checks, its actions
 // and its composer. `gone`: the item left the Inbox while open, so nothing can be
-// sent. `showTasks` opens the tab where checks are ticked.
+// sent. `showTasks` opens the tab that lists what approving confirms.
 export function useInboxDeliveryActions(
   props: { item: DeliveryInboxItem, gone?: boolean },
   { viewedHead }: Pick<InboxDeliveryReview, 'viewedHead'>,
   { showTasks, resolved }: { showTasks: () => void, resolved: () => void }
 ) {
-  // Local to the item, like task human checks: the server wants them on approval
-  const confirmedCriteria = ref<string[]>([])
-  const confirmedTasks = ref<string[]>([])
-  // A tick vouches for what was on screen, so a new head or changed checks need
-  // fresh ones. The item's tasks say what's owed, whether or not the review loaded.
+  // Approving confirms every human check and flagged subtask the review shows
+  // (D28). The item's tasks say what's owed, whether or not the review loaded.
   const owedTasks = computed(() => props.item.type === 'delivery_review' ? props.item.tasks : [])
-  const obligations = computed(() => owedTasks.value.reduce((n, t) => n + t.humanChecks.length + (t.humanReview ? 1 : 0), 0))
-  const confirmed = computed(() => owedTasks.value.reduce((n, t) => n + t.humanChecks.filter(id => confirmedCriteria.value.includes(id)).length + (t.humanReview && confirmedTasks.value.includes(t.task.id) ? 1 : 0), 0))
-  const vouchedFor = computed(() => JSON.stringify([props.item.id, viewedHead.value, owedTasks.value.map(t => [
-    t.task.id, t.humanReview, t.humanChecks, t.task.acceptanceCriteria.filter(c => t.humanChecks.includes(c.id)).map(c => c.text)
-  ])]))
-  watch(vouchedFor, () => {
-    confirmedCriteria.value = []
-    confirmedTasks.value = []
-  })
+  const owedChecks = computed(() => owedTasks.value.flatMap(t => t.task.acceptanceCriteria.filter(c => t.humanChecks.includes(c.id)).map(c => ({ id: c.id, text: c.text }))))
+  const flaggedTasks = computed(() => owedTasks.value.filter(t => t.humanReview).map(t => t.task))
+  const confirms = computed(() => [...owedChecks.value.map(c => c.text), ...flaggedTasks.value.map(t => `${t.ref} is marked for human review`)])
 
   const reviewing = useMutation({ ...reviewDelivery, ...holdsInbox })
   const action = ref<Action | null>(null)
@@ -69,18 +59,11 @@ export function useInboxDeliveryActions(
     }
   }
 
+  // The server compares these with what the board owes now, so a check added or
+  // reworded since this was read is refused, not confirmed unseen
   function approve() {
-    const left = obligations.value - confirmed.value
-    if (left > 0) {
-      showTasks()
-      refused.value = `${plural(left, 'human check')} left. Tick ${left === 1 ? 'it' : 'them'} here, then approve.`
-      return Promise.resolve(false)
-    }
-    return send({ action: 'approve', headSha: viewedHead.value!, confirmedCriteria: confirmedCriteria.value, confirmedTasks: confirmedTasks.value })
+    return send({ action: 'approve', headSha: viewedHead.value!, confirmedCriteria: owedTasks.value.flatMap(t => t.humanChecks), confirmedTasks: flaggedTasks.value.map(t => t.id), shownChecks: owedChecks.value })
   }
-  watch(confirmed, () => {
-    if (confirmed.value === obligations.value) refused.value = null
-  })
 
   const actions = computed(() => {
     if (props.item.type === 'delivery_review') {
@@ -136,5 +119,5 @@ export function useInboxDeliveryActions(
     setResolveTo: () => {}
   })
 
-  return { ctx, confirmedCriteria, confirmedTasks, obligations, confirmed }
+  return { ctx, confirms }
 }

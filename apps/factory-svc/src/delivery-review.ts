@@ -35,7 +35,7 @@ export function humanCriteria(db: Executor, board: TaskRow[]) {
 // had human review on their own path. Agent approval can't stand in (D28).
 export async function humanObligations(db: Executor, board: TaskRow[]) {
   const criteria = await humanCriteria(db, board)
-  return board.filter(t => isPrFree(t)).map(t => ({ taskId: t.id, humanReview: t.humanReview, humanChecks: criteria.filter(c => c.taskId === t.id).map(c => c.id) }))
+  return board.filter(t => isPrFree(t)).map(t => ({ taskId: t.id, humanReview: t.humanReview, humanChecks: criteria.filter(c => c.taskId === t.id).map(c => c.id), checks: criteria.filter(c => c.taskId === t.id).map(c => ({ id: c.id, text: c.text })) }))
 }
 
 export async function deliveryReviewContext(db: Executor, delivery: DeliveryRow, project: ProjectRow) {

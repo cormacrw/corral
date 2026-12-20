@@ -1,3 +1,4 @@
+import type { ShownHumanCheck } from '@corral/contracts'
 import { errorText, failedMergeGates, SERVER_ACTOR, shortSha, TRANSITION_RULES, type Actor, type GateCheck, type MergeGateFacts, type TaskStatus } from '@corral/core'
 import { schema, type Database, type Executor, type ProjectRow, type TaskRow } from '@corral/db'
 import { and, asc, eq, exists, isNull, sql } from 'drizzle-orm'
@@ -7,6 +8,7 @@ import { CiReruns } from './ci-reruns.ts'
 import { publishDependents } from './dependent-tasks.ts'
 import { ApiFailure } from './errors.ts'
 import type { EventBus } from './events.ts'
+import { heldHumanChecks, unseenHumanChecks } from './human-checks.ts'
 import { isTransient, SharedReads, type CheckResult, type GateReads, type GitHubClient, type PullRequest } from './github.ts'
 import { activeRebase } from './operations.ts'
 import { carryApproval, latestApproval } from './rebase-review.ts'
@@ -444,12 +446,17 @@ export class MergeOrchestrator {
   // Human review → Ready to merge (design/inbox.md "Approve and merge").
   // The human's part ends here; CI, the gates and the merge follow in the
   // background, and any failure sends the task back like any other.
-  async humanApprove(taskId: string, actor: Actor, note?: string): Promise<void> {
+  // Approving confirms the task's human checks (D28) and records them as worded
+  // now. `shown` are the ones the human had on screen: a check added or reworded
+  // since is never confirmed unseen.
+  async humanApprove(taskId: string, actor: Actor, note?: string, shown?: ShownHumanCheck[]): Promise<void> {
     const { db } = this.#d
     await db.transaction(async (tx) => {
       const { task, project } = await lockTask(tx, taskId)
       if (task.type === 'design') throw new ApiFailure(409, { code: 'conflict', constraint: 'approve_design_version' })
-      await applyTransition(tx, task, project, { type: 'human_approve' }, actor, { event: 'human_approve', headSha: task.headSha })
+      const checks = await heldHumanChecks(tx, taskId)
+      if (unseenHumanChecks(checks, shown)) throw new ApiFailure(409, { code: 'conflict', constraint: 'human_checks_unconfirmed' })
+      await applyTransition(tx, task, project, { type: 'human_approve' }, actor, { event: 'human_approve', headSha: task.headSha, ...(checks.length > 0 && { confirmedChecks: checks.map(c => ({ id: c.id, text: c.text })) }) })
       if (note?.trim()) await addCommentWithTransition(tx, taskId, { body: note.trim() }, actor)
     })
     await this.#publish(taskId)

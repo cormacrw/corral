@@ -17,7 +17,7 @@ Items include the following.
 
 There's no separate notifications feed.
 
-A criterion marked **Checked by a human** always sends an approved task here, even if its task-level human-review flag is off, except a PR-free subtask, whose checks appear on the task review. Its evidence card says **Needs human check** and has a checkbox for the human. Tick every such criterion, in the **Criteria** tab, before **Approve and merge**; approving with one unticked sends nothing, opens that tab and says each check must be ticked. Requesting changes remains available. These ticks are local to the selected item; approval uses the usual merge gates.
+A criterion marked **Checked by a human** always sends an approved task here, even if its task-level human-review flag is off, except a PR-free subtask, whose checks appear on the task review. Its evidence card says **Needs human check**, with no checkbox: approving is the attestation (D28). The top block lists what approving confirms (`InboxHumanChecks`: **Approving confirms 2 human checks** and each check), and **Approve and merge** sends on one click. If a check was added or reworded while the item was open, the approval is refused, the task refreshes, the **Criteria** tab opens and the message says the human checks changed. Requesting changes remains available and confirms nothing. After approval the criterion reads **Checked by you** and counts as met, on the task page and in evidence lists; approval uses the usual merge gates.
 
 ## Layout
 
@@ -49,7 +49,7 @@ Task items (human review, question, blocked, failed, stopped, Activity and Resol
 - **Top block**, which fits at 1280×800 without scrolling:
   - the title, with one quiet line (`InboxPanelMeta`) under it: kind (Code, Design or Spike review, Question, Blocked, Failed, Stopped, Activity, Resolved) · project · ref · sender · time. Task review items put the same line under their titles. The flyout is closed whenever an item opens.
   - shared `InboxMessage` in place of a TL;DR: the short `message` clamped to three lines. Items with no message show **TL;DR** and the first paragraph of the body, cut to two lines.
-  - the verdict on reviews (`InboxPanelVerdict`): reviewer and round, gates passed, criteria met. It's red only when a criterion is unmet; a human check waiting for its tick isn't unmet.
+  - the verdict on reviews (`InboxPanelVerdict`): reviewer and round, gates passed, criteria met. It's red only when a criterion is unmet; a human check waiting for approval isn't unmet.
   - the links (`InboxPanelArtifacts`): **PR #n**, or **Preview vN** and **Review design** on a design, then **Task {ref}** (`aria-pressed`), which opens the task in the docked flyout with one click and closes it with another. Spikes have no PR link. On a phone, which has no flyout, Activity has **Open task** or **Open task** instead.
 - **Bottom bar**, pinned to the bottom of an item you can act on: the actions (`InboxPanelActions`), with the composer above them once an action opens it (below).
 - **Tabs:** **Overview · Criteria n/m · Review · PR description · Code diff N · Message**. Criteria and Review show on reviews that have them. The tab resets when another item opens. A panel with only one tab shows no tab bar (`InboxPanelLayout`).
@@ -93,10 +93,10 @@ Every task item uses `InboxDeliveryPanel`, Option D for a task, on desktop and m
 - **Up front:** the kind, project, sender and time, the task's name linking to it, and `InboxMessage` (a TL;DR with no message). On a review the verdict reads **Rita approved the task · lint, test passed · 3 of 3 tasks merged · You saw 1 of 3**, or says there's no reviewer approval on this head when the review stopped or a merge was refused. *You saw* counts tasks that had their own human review. Then the actions and the task's PR's link. A line under the actions names the target branch, how many commits it has moved when it has, and that approving runs CI and squash-merges; with a pending conflict (D27) it says approving sends the conflict to a developer first.
 - **Tabs:** Overview · Tasks n/m · Review · PR description · Code diff N · Message.
 - **Overview:** a later round leads with **Since your last review**, quoting the human's feedback and naming its fix tasks, with **See only these changes**. Then non-blocking notes, screenshots labelled by task, then the review mode and size. With no screenshots, only the notes and the size. A first review has no such block.
-- **Tasks:** one row per task with who passed it, criteria met, its PR or, for a PR-free task, its commit, and whether it's a **Fix task** or **Conflict task**. A row opens the task. Owed human checks are ticked here. Conflict and CI fixes have no task (D29), so these labels come from a human's Request changes, or from before D29.
+- **Tasks:** one row per task with who passed it, criteria met, its PR or, for a PR-free task, its commit, and whether it's a **Fix task** or **Conflict task**. A row opens the task. Owed human checks and subtasks marked for human review are listed here as what approving confirms; the Overview leads with the same list. Conflict and CI fixes have no task (D29), so these labels come from a human's Request changes, or from before D29.
 - **Review:** the integration findings first, then the reviewer's summary, for every round, newest first.
 - **Code diff:** switches between **Since your last review** and **Whole task** in a later round. After a rebase a file's patch is its whole change on the task, not the change since.
-- **Approve task:** one click when nothing is owed, and the Inbox moves on. A non-blocking note doesn't ask for confirmation. With checks owed it opens Tasks, says what's left, and sends only once all are ticked.
+- **Approve task:** one click when nothing is owed, and the Inbox moves on. A non-blocking note doesn't ask for confirmation. With checks owed it's still one click: approving confirms every owed human check and flagged subtask shown. If they changed since the review was read, it's refused, Tasks opens and the message says to check the refreshed review.
 - **Request changes:** opens the composer, and its text becomes a fix task in Ready in the task, titled by `feedbackFixTitle`.
 - **The head moved while open:** the action carries the head the human was looking at, so it fails with a message, the feedback text is kept and the panel refreshes. If the item leaves the Inbox while open, the panel stays on it with the message and nothing can be sent.
 - **What stopped a task:** a `delivery_conflict` item shows the failure or the fix's question. **Retry** goes round the automatic path again; a question is answered with a **Choose** button or in the composer.
@@ -125,7 +125,7 @@ Every task item uses `InboxDeliveryPanel`, Option D for a task, on desktop and m
 
 - **Loading:** skeleton rows in the list. An item's top block shows at once from the Inbox data, with skeletons for its verdict and tab body until the task and its evidence arrive; Approve reads **Loading task…** and the actions wait.
 - **An action fails:** an inline error above the composer, or above the action bar on a phone with the composer closed. The draft is kept, and an action that opens the composer stays chosen.
-- **The task fails to load:** an inline error at the end of the top block with **Retry**, instead of a spinner. Approval stays blocked, because its human-criteria check needs the task, and its action reads **Task not loaded**. The other actions still work.
+- **The task fails to load:** an inline error at the end of the top block with **Retry**, instead of a spinner. Approval stays blocked, because it confirms the task's human checks and needs the task to show them, and its action reads **Task not loaded**. The other actions still work.
 - **A task changed status elsewhere:** the item shows "Already resolved. This task changed status elsewhere." in Overview, with no actions and no composer, and no action bar on a phone.
 
 ## Responsive

@@ -1,4 +1,5 @@
 import type { DeliveryReviewActionInput } from '@corral/contracts'
+import { unseenHumanChecks } from './human-checks.ts'
 import { APPROVED_STATES, boardComplete, isPrFree, isUuid, richTextToMarkdown, SERVER_ACTOR, shortSha, taskRef, type Actor } from '@corral/core'
 import { schema, type Database, type DeliveryRow, type Executor, type ProjectRow, type TaskRow } from '@corral/db'
 import { and, eq, inArray, isNull, or } from 'drizzle-orm'
@@ -185,10 +186,13 @@ export class DeliveryPullRequests {
       if (input.action === 'approve' && required.some(r => (r.humanReview && !confirmedTasks.includes(r.taskId)) || r.humanChecks.some(id => !confirmedCriteria.includes(id)))) {
         throw new ApiFailure(409, { code: 'conflict', constraint: 'human_checks_unconfirmed' })
       }
+      const checks = required.flatMap(r => r.checks)
+      // Approving confirms what the review showed (D28), so a check reworded since is refused too
+      if (input.action === 'approve' && unseenHumanChecks(checks, input.shownChecks)) throw new ApiFailure(409, { code: 'conflict', constraint: 'human_checks_unconfirmed' })
       await tx.update(deliveries).set({ reviewState: input.action === 'approve' ? 'ready_to_merge' : 'changes_requested', ...snapshot, updatedAt: this.#now() }).where(eq(deliveries.id, delivery.id))
       if (input.action === 'request_changes') fixId = await createFixTask(tx, project, delivery.id, input.text!.trim(), actor)
       const [fix] = fixId ? await tx.select().from(tasks).where(eq(tasks.id, fixId)) : []
-      await appendAudit(tx, { projectId: project.id, actor }, auditEvent('delivery.pr', { parentId, ...(fix && { fixTasks: [{ id: fix.id, ref: taskRef(project.prefix, fix.number), title: fix.title }] }), event: input.action === 'approve' ? 'human_approved' : 'human_changes_requested', headSha: input.headSha, summary: input.text ?? '', ...(input.action === 'approve' && { confirmedCriteria: required.flatMap(r => r.humanChecks), confirmedTasks: required.filter(r => r.humanReview).map(r => r.taskId) }) }))
+      await appendAudit(tx, { projectId: project.id, actor }, auditEvent('delivery.pr', { parentId, ...(fix && { fixTasks: [{ id: fix.id, ref: taskRef(project.prefix, fix.number), title: fix.title }] }), event: input.action === 'approve' ? 'human_approved' : 'human_changes_requested', headSha: input.headSha, summary: input.text ?? '', ...(input.action === 'approve' && { confirmedCriteria: required.flatMap(r => r.humanChecks), confirmedChecks: checks, confirmedTasks: required.filter(r => r.humanReview).map(r => r.taskId) }) }))
     })
     if (fixId) this.#d.events.publish({ type: 'task.created', task: await loadTask(this.#d.db, fixId) })
     await this.publish(parentId)

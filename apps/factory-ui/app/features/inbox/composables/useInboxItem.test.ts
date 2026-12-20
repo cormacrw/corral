@@ -5,6 +5,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as vue from 'vue'
 import { api } from '#layers/factory/app/queries/api'
+import { ApiError } from '#layers/factory/app/queries/client'
 import { readDraft, writeDraft } from '#layers/factory/app/composables/useDraft'
 import { useInboxItem } from '#layers/factory/app/features/inbox/composables/useInboxItem'
 import { actionDisabled } from '#layers/factory/app/features/inbox/composables/useInboxPanel'
@@ -205,21 +206,28 @@ describe('a human review', () => {
     ctx().cancelAction()
     expect(ctx().composerChosen).toBe(false)
     expect(await ctx().act('approve')).toBe(true)
-    expect(api.inbox.act).toHaveBeenCalledExactlyOnceWith(review.taskId, { action: 'approve', text: '' })
+    expect(api.inbox.act).toHaveBeenCalledExactlyOnceWith(review.taskId, { action: 'approve', text: '', shownChecks: [] })
   })
 
-  it('sends nothing for unticked human checks, opens Criteria and says why, then approves once ticked', async () => {
+  it('approves human checks in one click, sending the ones it showed', async () => {
+    const check = { id: 'check', position: 0, text: 'Looks right', met: null, checkedByHuman: true }
+    const other = { id: 'other', position: 1, text: 'Has evidence', met: true, checkedByHuman: false }
+    const review = taskItem(inbox(), 'human_review', 'COR-5')
+    const { ctx } = await mountItem({ selected: review.id, task: t => ({ ...t, acceptanceCriteria: [check, other] }) })
+    expect(await ctx().act('approve')).toBe(true)
+    expect(api.inbox.act).toHaveBeenCalledExactlyOnceWith(review.taskId, { action: 'approve', text: '', shownChecks: [{ id: 'check', text: 'Looks right' }] })
+  })
+
+  it('opens Criteria on the refreshed task when the human checks changed since it was read', async () => {
     const check = { id: 'check', position: 0, text: 'Looks right', met: null, checkedByHuman: true }
     const { ctx } = await mountItem({ selected: taskItem(inbox(), 'human_review', 'COR-5').id, task: t => ({ ...t, acceptanceCriteria: [check] }) })
+    vi.mocked(api.tasks.byRef).mockClear()
+    vi.mocked(api.inbox.act).mockRejectedValueOnce(new ApiError(409, { code: 'conflict', constraint: 'human_checks_unconfirmed' } as never, 'conflict'))
     expect(await ctx().act('approve')).toBe(false)
-    expect(api.inbox.act).not.toHaveBeenCalled()
+    await flushPromises()
     expect(ctx().tab).toBe('criteria')
-    expect(ctx().actionError).toBeTruthy()
-    ctx().setCheckedHumanCriteria(['check'])
-    await vue.nextTick()
-    expect(ctx().actionError).toBeNull()
-    expect(await ctx().act('approve')).toBe(true)
-    expect(api.inbox.act).toHaveBeenCalledOnce()
+    expect(ctx().actionError).toContain('human checks changed')
+    expect(api.tasks.byRef).toHaveBeenCalledWith('COR-5')
   })
 
   it('blocks approval, and only approval, when its task fails to load', async () => {
@@ -293,17 +301,15 @@ describe('the draft', () => {
     expect(again.ctx().text).toBe('my note')
   })
 
-  it('clears the draft and checked criteria on switching to another item and back', async () => {
+  it('clears the draft on switching to another item and back', async () => {
     const data = inbox()
     const review = taskItem(data, 'human_review', 'COR-5')
     const v = await mountItem({ selected: review.id, data })
     v.ctx().setText('my note')
-    v.ctx().setCheckedHumanCriteria(['c1'])
     await v.select(taskItem(data, 'failed').id)
     expect(v.ctx().text).toBe('')
     await v.select(review.id)
     expect(v.ctx().text).toBe('')
-    expect(v.ctx().checkedHumanCriteria).toEqual([])
   })
 })
 

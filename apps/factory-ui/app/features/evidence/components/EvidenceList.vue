@@ -9,9 +9,9 @@ import { evidenceRounds } from '#layers/factory/app/features/evidence/utils/evid
 import type { ViewerFile } from '#layers/factory/app/features/evidence/components/EvidenceViewer.vue'
 
 // Criteria next to their evidence (PRD §7.7, design/inbox.md), with the
-// reviewer's note per criterion from the latest review
-const props = defineProps<{ evidence: Evidence[], criteria: Task['acceptanceCriteria'], reviews: Review[], humanChecklist?: boolean, requestedAt?: string | null | undefined }>()
-const checked = defineModel<string[]>('checked', { default: () => [] })
+// reviewer's note per criterion from the latest review. `confirmsOnApprove`: on
+// a review the human can approve, which confirms its human checks (D28).
+const props = defineProps<{ evidence: Evidence[], criteria: Task['acceptanceCriteria'], reviews: Review[], confirmsOnApprove?: boolean, requestedAt?: string | null | undefined }>()
 const open = ref<ViewerFile | null>(null)
 
 const latest = computed(() => props.reviews[0] ?? null)
@@ -44,20 +44,10 @@ const captions = computed(() => Object.fromEntries(props.evidence.map(e => [e.id
           <p
             v-if="criterion.checkedByHuman"
             class="text-xs text-muted-foreground"
+            data-testid="human-check-state"
           >
-            Needs human check
+            {{ criterion.confirmedByHuman ? 'Checked by you' : confirmsOnApprove ? 'Needs human check · approving confirms it' : 'Needs human check' }}
           </p>
-          <label
-            v-if="humanChecklist && criterion.checkedByHuman"
-            class="mt-2 flex items-center gap-2"
-          >
-            <input
-              v-model="checked"
-              type="checkbox"
-              :value="criterion.id"
-            >
-            I checked this criterion
-          </label>
           <MarkdownText
             v-if="!criterion.checkedByHuman && note(criterion.id)"
             :text="note(criterion.id)"

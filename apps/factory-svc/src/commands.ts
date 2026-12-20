@@ -1,4 +1,4 @@
-import type { Agent, Comment, CreateAgentInput, CreateProjectInput, CreateTaskInput, Delivery, DeliveryDetail, HumanTransitionInput, PatchAgentInput, PatchDeliveryInput, PatchProfileInput, PatchProjectInput, PatchTaskInput, Profile, Project, Task } from '@corral/contracts'
+import type { Agent, Comment, CreateAgentInput, CreateProjectInput, CreateTaskInput, Delivery, DeliveryDetail, HumanTransitionInput, PatchAgentInput, PatchDeliveryInput, PatchProfileInput, PatchProjectInput, PatchTaskInput, Profile, Project, ShownHumanCheck, Task } from '@corral/contracts'
 import type { Actor } from '@corral/core'
 import type { Database, ProjectRow, TaskRow } from '@corral/db'
 import { patchProfile, setAgentAvatar, setUserAvatar, type AvatarImage } from './avatars.ts'
@@ -127,8 +127,8 @@ export class Commands {
   }
 
   // Approve a mergeable task for the merge pass; spikes finish here
-  async approveTask(taskId: string, actor: Actor, note?: string): Promise<Task> {
-    await this.#d.merges.humanApprove(taskId, actor, note)
+  async approveTask(taskId: string, actor: Actor, note?: string, shownChecks?: ShownHumanCheck[]): Promise<Task> {
+    await this.#d.merges.humanApprove(taskId, actor, note, shownChecks)
     return this.taskChanged(taskId)
   }
 

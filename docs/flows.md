@@ -172,7 +172,7 @@ Run: Queued → Running. A heartbeat every 2 minutes renews the lease, and every
 ### Step 7b — Approved
 
 - **Flagged for human review:** → **Human review**. It appears in the Inbox (D11) as a short note with each criterion next to its evidence, and approve and request-changes actions. Human approves → **Ready to merge** (the Inbox item resolves at once), or requests changes → Ready.
-- **Any criterion checked by a human (D28):** → **Human review**, even with `humanReview: false`. The Inbox lists these criteria as **Needs human check**; the human ticks each before approving. Approval resolves the Inbox item and follows the normal merge gates, which do not require agent evidence for these checks.
+- **Any criterion checked by a human (D28):** → **Human review**, even with `humanReview: false`. The Inbox lists these criteria as **Needs human check**; approving confirms them, with nothing to tick. Approval resolves the Inbox item and follows the normal merge gates, which do not require agent evidence for these checks.
 - **Not flagged and no criteria checked by a human:** → **Ready to merge**, unless an existing task-type or task rule requires Human review.
 
 ### Step 7c — Ready to merge: wait for CI and the base branch
@@ -314,7 +314,7 @@ If it requests changes, the task's state becomes `changes_requested` and Corral 
 
 ### Step 5 — Human review and a fix task
 
-The reviewer approves, and the task's PR becomes a **Needs you** item in the Inbox (D11, D27), with the reviewer's verdict, the combined diff, and each task's criteria, evidence and recorded commits or task PR. The tasks' human checks and `humanReview` flags are checkboxes here, and approval is refused until every one is ticked (COR-289). The human tries it and requests changes: "Deleting a saved search doesn't ask for confirmation."
+The reviewer approves, and the task's PR becomes a **Needs you** item in the Inbox (D11, D27), with the reviewer's verdict, the combined diff, and each task's criteria, evidence and recorded commits or task PR. The tasks' human checks and `humanReview` flags are listed here as what approving confirms, and approval is refused when they changed since the review was read (COR-289, D28). The human tries it and requests changes: "Deleting a saved search doesn't ask for confirmation."
 
 The server creates fix task **#44** in E7, in **Ready**, titled from the feedback, with the feedback as its description and each of its points (list items, or paragraphs) as a criterion. The task's PR's review state becomes `changes_requested`, which keeps it from being approved or merged, and the Inbox item is resolved. #44 runs through section 2 like any task in E7: its branch is cut from the task's branch, it's reviewed in `parent` mode, and it squash-merges into the task's branch. A human's change request is new work with its own criteria, so it's a task; a reviewer's goes to a developer run (step 4).
 

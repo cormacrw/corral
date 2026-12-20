@@ -122,11 +122,20 @@ it('integrates sensitive and human-check work on agent approval, leaving both to
     await capture('approve-refused.json', { request: { method: 'POST', url: `/api/deliveries/${delivery.id}/review`, body: { action: 'approve', headSha: item.headSha, ...partial } }, status: 409, response: failure })
     expect((await deliveryRow(delivery.id)).reviewState).toBe('human_review')
   }
-  expect((await approve({ confirmedCriteria: [human.id], confirmedTasks: [flagged.id] })).status).toBe(200)
+  // Approving confirms what the review showed (D28): a check reworded since is refused too
+  const reworded = await approve({ confirmedCriteria: [human.id], confirmedTasks: [flagged.id], shownChecks: [{ id: human.id, text: 'Works on an iPhone' }] })
+  expect(reworded.status).toBe(409)
+  expect(await reworded.json()).toMatchObject({ error: { constraint: 'human_checks_unconfirmed' } })
+  expect((await deliveryRow(delivery.id)).reviewState).toBe('human_review')
+  const subtask = async () => (await t.request('GET', `/api/projects/${project.slug}/tasks/${checked.number}`).then(r => r.json()) as typeof checked).acceptanceCriteria.find(c => c.id === human.id)
+  expect(await subtask()).toMatchObject({ met: null })
+  expect((await approve({ confirmedCriteria: [human.id], confirmedTasks: [flagged.id], shownChecks: [{ id: human.id, text: human.text }] })).status).toBe(200)
   expect((await deliveryRow(delivery.id)).reviewState).toBe('ready_to_merge')
+  // The subtask's check now reads as met, by a person
+  expect(await subtask()).toMatchObject({ checkedByHuman: true, confirmedByHuman: true, met: true })
   await capture('approve-confirmed.json', { request: { method: 'POST', url: `/api/deliveries/${delivery.id}/review`, body: { action: 'approve', headSha: item.headSha, confirmedCriteria: [human.id], confirmedTasks: [flagged.id] } }, status: 200, delivery: await deliveryRow(delivery.id) })
   const audit = await t.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, 'delivery.pr'))
-  expect(audit.map(a => a.detail)).toContainEqual(expect.objectContaining({ parentId: delivery.id, event: 'human_approved', confirmedCriteria: [human.id], confirmedTasks: [flagged.id] }))
+  expect(audit.map(a => a.detail)).toContainEqual(expect.objectContaining({ parentId: delivery.id, event: 'human_approved', confirmedCriteria: [human.id], confirmedChecks: [{ id: human.id, text: human.text }], confirmedTasks: [flagged.id] }))
 })
 
 it('sends a new human check on a Ready to merge PR-free task to the task, not to task review', async () => {

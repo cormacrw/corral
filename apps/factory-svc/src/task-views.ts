@@ -12,6 +12,7 @@ import { draftSessions } from './plan-items.ts'
 import { toReview } from './runs.ts'
 import { toTaskState } from './task-rows.ts'
 import { CRITERIA_ORDER } from './criteria.ts'
+import { confirmedHumanChecks } from './human-checks.ts'
 
 // The API's view of tasks, built from their rows
 
@@ -79,6 +80,7 @@ export async function toTasks(db: Executor, project: ProjectRow, allRows: TaskRo
       .where(and(inArray(runs.taskId, ids), inArray(runs.role, [...ROLES_TAKING_MESSAGES])))
       .orderBy(runs.taskId, runs.role, desc(runs.queuedAt), desc(runs.number))
   ])
+  const confirmed = await confirmedHumanChecks(db, rows, criteriaRows)
   const leaseAgents = new Map(leasedRuns.map(r => [r.id, r.agentId]))
   const criteria = Map.groupBy(criteriaRows, c => c.taskId)
   const dependenciesOf = Map.groupBy(dependencies, d => d.taskId)
@@ -106,7 +108,7 @@ export async function toTasks(db: Executor, project: ProjectRow, allRows: TaskRo
     const stale = pin && isDesignPinStale({ version: pin.version, latestApproved: newest }, { status: row.status, started: pinned.started.has(row.id) })
     const design = pin ? { taskRef: taskRef(project.prefix, pin.number), version: pin.version, screens: pin.screens, newerVersion: stale ? newest : null } : null
     return {
-      ...toTask(project, row, criteria.get(row.id) ?? [], dependenciesOf.get(row.id) ?? [], latest, current, design, owners.get(row.id) ?? null, row.leaseRunId ? leaseAgents.get(row.leaseRunId) ?? null : null, submissionSummary(project, submissionOf.get(row.id))),
+      ...toTask(project, row, criteria.get(row.id) ?? [], confirmed, dependenciesOf.get(row.id) ?? [], latest, current, design, owners.get(row.id) ?? null, row.leaseRunId ? leaseAgents.get(row.leaseRunId) ?? null : null, submissionSummary(project, submissionOf.get(row.id))),
       ...parents.delivery.get(row.id),
       parentTask: row.parentId ? parents.parents.get(row.parentId) ?? null : null,
       rollup: parents.rollups.get(row.id) ?? null,
@@ -144,6 +146,7 @@ function toTask(
   project: ProjectRow,
   row: TaskRow,
   criteria: (typeof acceptanceCriteria.$inferSelect)[],
+  confirmed: Set<string>,
   dependencies: { taskId: string, number: number | null }[],
   latest: typeof reviews.$inferSelect | null,
   current: typeof reviews.$inferSelect | null,
@@ -174,7 +177,10 @@ function toTask(
     branch: row.branch,
     pr: row.prNumber !== null && row.prUrl !== null ? { number: row.prNumber, url: row.prUrl } : null,
     acceptanceCriteria: criteria
-      .map(c => ({ id: c.id, position: c.position, text: c.text, checkedByHuman: c.checkedByHuman, met: c.checkedByHuman ? null : current?.criteria.find(v => v.criterionId === c.id)?.met ?? null })),
+      // A human check has no verdict (D28): it's met once a person's approval confirmed it
+      .map(c => c.checkedByHuman
+        ? { id: c.id, position: c.position, text: c.text, checkedByHuman: true, ...(confirmed.has(c.id) && { confirmedByHuman: true }), met: confirmed.has(c.id) ? true : null }
+        : { id: c.id, position: c.position, text: c.text, checkedByHuman: false, met: current?.criteria.find(v => v.criterionId === c.id)?.met ?? null }),
     dependsOn: dependencies.map(d => taskRef(project.prefix, d.number)),
     lease: row.leaseRunId && row.leaseRole && row.leaseExpiresAt && leaseAgentId
       ? { agentId: leaseAgentId, runId: row.leaseRunId, role: row.leaseRole, expiresAt: row.leaseExpiresAt.toISOString() }
