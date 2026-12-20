@@ -4,9 +4,9 @@ import { computed, ref } from 'vue'
 import type { Ref } from 'vue'
 import type { AuditEntry, Comment, Evidence, Review, Run, Task } from '@corral/contracts'
 import type { AgentRole } from '@corral/core'
-import { actorLabel, actorName } from '#layers/factory/app/features/activity/utils/auditText'
+import { actorName } from '#layers/factory/app/features/activity/utils/auditText'
 
-// The Activity, Evidence, History and Run tabs of a task (design/task.md)
+// The Activity, Evidence and Run tabs of a task (design/task.md)
 const props = defineProps<{
   visible: boolean
   task: Task
@@ -24,11 +24,10 @@ const props = defineProps<{
 
 const shell = useShell()
 // PR bodies link to ?evidence=1
-const tab = ref<'activity' | 'run' | 'evidence' | 'history'>(useRoute().query.evidence ? 'evidence' : 'activity')
+const tab = ref<'activity' | 'run' | 'evidence'>(useRoute().query.evidence ? 'evidence' : 'activity')
 const tabs = computed(() => [
   { label: 'Activity', value: 'activity' },
   { label: `Evidence (${props.evidence.length})`, value: 'evidence' },
-  { label: 'History', value: 'history' },
   { label: 'Run', value: 'run' }
 ])
 
@@ -41,7 +40,7 @@ const agentName = (role: AgentRole, runId: string | null) => {
   return role === 'pm' ? pmName.value : ROLE_LABELS[role]
 }
 const authorName = (actor: Comment['author']) => actorName(actor, agentName)
-const authorLabel = (actor: Comment['author']) => actorLabel(actor, agentName)
+const showAllEvents = ref(false)
 </script>
 
 <template>
@@ -68,7 +67,12 @@ const authorLabel = (actor: Comment['author']) => actorLabel(actor, agentName)
       v-if="tab === 'activity'"
       class="mt-3 flex flex-col gap-3"
     >
+      <AppSwitch
+        v-model="showAllEvents"
+        label="Show all events"
+      />
       <TaskActivityFeed
+        :show-all-events="showAllEvents"
         :comments="comments"
         :runs="runs"
         :history="history"
@@ -89,7 +93,7 @@ const authorLabel = (actor: Comment['author']) => actorLabel(actor, agentName)
       :visible="visible"
     />
     <div
-      v-else-if="tab === 'evidence'"
+      v-else
       class="mt-3"
     >
       <EvidenceList
@@ -98,10 +102,5 @@ const authorLabel = (actor: Comment['author']) => actorLabel(actor, agentName)
         :reviews="reviews"
       />
     </div>
-    <TaskHistoryList
-      v-else
-      :history="history"
-      :author-label="authorLabel"
-    />
   </section>
 </template>
