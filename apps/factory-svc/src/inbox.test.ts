@@ -1,4 +1,4 @@
-import type { Inbox, PlanSessionDetail, PlanThreadItem } from '@corral/contracts'
+import type { Inbox, PlanSessionDetail } from '@corral/contracts'
 import { schema } from '@corral/db'
 import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -8,8 +8,7 @@ import { insertDeliveries } from './test-deliveries.ts'
 
 const { agents, auditLog, messages: conversationMessages, conversations, plans, planDeliveries, planTasks, tasks } = schema
 
-// Open Plan sessions as Plan thread items in the Inbox (D11, amended)
-describe('plan threads in the inbox', () => {
+describe('Chat threads stay out of the Inbox', () => {
   let t: TestApp
   let runner: FakeRunner
 
@@ -24,15 +23,9 @@ describe('plan threads in the inbox', () => {
     await t?.close()
   })
 
-  // Factory's Inbox lists no conversations since Reins took them (D36); the
-  // web merges in Reins' GET /reins/attention, as this does
-  const factoryInbox = async () => t.request('GET', '/api/inbox').then(r => r.json()) as Promise<Inbox>
-  const inbox = async (): Promise<Inbox> => {
-    const box = await factoryInbox()
-    const threads = await t.request('GET', '/api/reins/attention').then(r => r.json()) as PlanThreadItem[]
-    const needsYou = [...box.needsYou, ...threads].sort((a, b) => b.at.localeCompare(a.at))
-    return { ...box, needsYou, count: needsYou.length }
-  }
+  const inbox = async () => t.request('GET', '/api/inbox').then(r => r.json()) as Promise<Inbox>
+  const sessionDetail = async (id: string) => t.request('GET', `/api/reins/sessions/${id}`).then(r => r.json()) as Promise<PlanSessionDetail>
+
   const now = Date.now()
   const at = (minutes: number) => new Date(now - minutes * 60_000)
 
@@ -42,7 +35,7 @@ describe('plan threads in the inbox', () => {
     await expect.poll(async () => (await t.request('GET', `/api/reins/sessions/${job.planSessionId}`).then(r => r.json()) as PlanSessionDetail).activeRunId).toBeNull()
   }
 
-  it('lists questions and waiting plans in one list with tasks, newest first by when each began waiting, and counts every listed item, but not an unread reply', async () => {
+  it('orders task decisions by arrival and excludes questions, plans and unread replies in Chat', async () => {
     const project = await t.createProject()
     const session = async (title: string, minutes: number, values: Partial<typeof conversations.$inferInsert> = {}) => {
       const [row] = await t.db.insert(conversations).values({ projectId: project.id, title, createdBy: t.actor, updatedAt: at(minutes), ...values }).returning()
@@ -78,21 +71,15 @@ describe('plan threads in the inbox', () => {
       { projectId: project.id, taskId: review.id, actor: t.actor, action: 'task.transition', detail: { event: 'head_moved', from: 'human_review', to: 'human_review' }, createdAt: at(4) }
     ])
 
-    const order = ['Needs approval', 'Review task', 'Blocked task', 'Question']
+    const order = ['Review task', 'Blocked task']
     const before = await inbox()
     const mine = before.needsYou.filter(i => i.project?.id === project.id)
     expect(mine.map(i => i.subject)).toEqual(order)
     expect(before.needsYou.map(i => i.at)).toEqual([...before.needsYou.map(i => i.at)].sort().reverse())
-    expect(mine.map(i => i.at)).toEqual([at(10), at(15), at(20), at(30)].map(d => d.toISOString()))
-    expect(mine.find(i => i.id === approval.id)).toMatchObject({ type: 'plan_thread', sessionId: approval.id, status: 'needs_approval', planId: plan!.id, unread: false, taskId: null, preview: 'Plan v2', sender: { role: 'pm' }, failure: null })
-    expect(mine.find(i => i.id === question.id)).toMatchObject({ type: 'plan_thread', status: 'question', planId: null, question: { text: 'Magic links too?', recommendation: 'Email only', options: ['Email only', 'Include magic links'] }, plan: null, failure: null })
-    expect(mine.find(i => i.id === approval.id)).toMatchObject({ question: null, plan: { id: plan!.id, version: 2, title: 'Search', summary: 'Find tasks quickly', deliveryCount: 1, taskCount: 2 } })
-    expect(mine.some(i => i.id === unread.id)).toBe(false)
-    expect(mine.filter(i => i.type === 'plan_thread').every(i => !('body' in i))).toBe(true)
+    expect(mine.map(i => i.at)).toEqual([at(15), at(20)].map(d => d.toISOString()))
+
     expect(before.count).toBe(before.needsYou.length)
     expect([...before.activity, ...before.resolved].some(i => (i as { type: string }).type === 'plan_thread')).toBe(false)
-    // Factory's own Inbox lists only its own items
-    expect((await factoryInbox()).needsYou.filter(i => i.project?.id === project.id).map(i => i.subject)).toEqual(['Review task', 'Blocked task'])
 
     // Reading changes nothing listed or counted, here or on a waiting thread
     await t.request('POST', `/api/reins/sessions/${unread.id}/read`)
@@ -104,41 +91,40 @@ describe('plan threads in the inbox', () => {
     await t.db.delete(conversations).where(eq(conversations.id, idleOld.id))
   })
 
-  it('keeps a question listed after the PM closes its turn, read or not, until the human answers', async () => {
+  it('keeps a question in Chat after the PM closes its turn until the human answers', async () => {
+    const before = await inbox()
     const project = await t.createProject()
     const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan it' }).then(r => r.json()) as PlanSessionDetail
     const job = await runner.nextTurn(m => m.planSessionId === created.id)
     await t.runStarted(runner, job, 'sess-q')
     await runner.call(job.runId, job.leaseEpoch, 'ask_question', { question: 'Fuzzy matching?' })
     await endTurn(job, 'Over to you.')
-    const item = async () => (await inbox()).needsYou.find(i => i.id === created.id)
-    expect(await item()).toMatchObject({ status: 'question', question: { text: 'Fuzzy matching?' } })
+    expect(await sessionDetail(created.id)).toMatchObject({ status: 'question' })
+    expect((await inbox()).needsYou).toEqual(before.needsYou)
+    expect((await inbox()).count).toBe(before.count)
+
     await t.request('POST', `/api/reins/sessions/${created.id}/read`)
-    expect(await item()).toMatchObject({ status: 'question', unread: false })
+    expect(await sessionDetail(created.id)).toMatchObject({ status: 'question', unread: false })
     expect((await t.request('POST', `/api/reins/sessions/${created.id}/messages`, { text: 'Yes' })).status).toBe(201)
-    expect(await item()).toBeUndefined()
+    expect(await sessionDetail(created.id)).toMatchObject({ status: 'none' })
   })
 
   it('keeps a failed PM turn actionable, read or not, until the human messages the session', async () => {
+    const { count } = await inbox()
     const project = await t.createProject()
     const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan it' }).then(r => r.json()) as PlanSessionDetail
     const job = await runner.nextTurn(m => m.planSessionId === created.id)
     runner.send({ type: 'run.ended', runId: job.runId, leaseEpoch: job.leaseEpoch, exit: { kind: 'exited', code: 1 }, headSha: null })
     await expect.poll(async () => (await t.request('GET', `/api/reins/sessions/${created.id}`).then(r => r.json()) as PlanSessionDetail).status).toBe('failed')
-    const thread = async () => {
-      const box = await inbox()
-      return { box, item: box.needsYou.find(i => i.id === created.id) }
-    }
-    expect((await thread()).item).toMatchObject({ type: 'plan_thread', status: 'failed', failure: expect.any(String), question: null, plan: null })
-    const { count } = (await thread()).box
+    expect((await inbox()).needsYou.some(i => i.id === created.id)).toBe(false)
 
     await t.request('POST', `/api/reins/sessions/${created.id}/read`)
-    expect((await thread()).item).toMatchObject({ status: 'failed', unread: false })
-    expect((await thread()).box.count).toBe(count)
+    expect(await sessionDetail(created.id)).toMatchObject({ status: 'failed', unread: false })
+    expect((await inbox()).count).toBe(count)
 
     expect((await t.request('POST', `/api/reins/sessions/${created.id}/messages`, { text: 'Try again' })).status).toBe(201)
-    expect((await thread()).item).toBeUndefined()
-    expect((await thread()).box.count).toBe(count - 1)
+    expect(await sessionDetail(created.id)).toMatchObject({ status: 'none' })
+    expect((await inbox()).count).toBe(count)
   })
 
   it('rejects a human message with question fields, at the start and in a thread', async () => {
@@ -153,7 +139,7 @@ describe('plan threads in the inbox', () => {
     expect(await t.db.select().from(conversationMessages).where(eq(conversationMessages.sessionId, row!.id))).toEqual([])
   })
 
-  it('gives every thread the data its status needs, and lists no thread that is only unread', async () => {
+  it('distinguishes pending questions and plans from ordinary replies in Chat', async () => {
     const project = await t.createProject()
     const session = async (title: string, values: Partial<typeof conversations.$inferInsert> = {}) => {
       const [row] = await t.db.insert(conversations).values({ projectId: project.id, title, createdBy: t.actor, ...values }).returning()
@@ -173,11 +159,10 @@ describe('plan threads in the inbox', () => {
       { sessionId: answered.id, role: 'human', kind: 'message', text: 'This one', createdAt: at(1) }
     ])
 
-    const threads = (await inbox()).needsYou.filter((item): item is PlanThreadItem => item.type === 'plan_thread' && item.project?.id === project.id)
-    expect(threads.find(i => i.sessionId === question.id)).toMatchObject({ status: 'question', question: { text: 'Which one?', recommendation: null, options: null }, plan: null, planId: null, failure: null })
-    expect(threads.find(i => i.sessionId === approval.id)).toMatchObject({ status: 'needs_approval', question: null, plan: { id: plan!.id, title: 'The plan' }, planId: plan!.id, failure: null })
-    expect(threads.find(i => i.sessionId === unread.id)).toBeUndefined()
-    expect(threads.find(i => i.sessionId === answered.id)).toBeUndefined()
+    expect(await sessionDetail(question.id)).toMatchObject({ status: 'question' })
+    expect(await sessionDetail(approval.id)).toMatchObject({ status: 'needs_approval', plans: [{ id: plan!.id }] })
+    expect(await sessionDetail(unread.id)).toMatchObject({ status: 'none', unread: true })
+    expect(await sessionDetail(answered.id)).toMatchObject({ status: 'none' })
   })
 
   it('reads a failure from the last message alone, and a question until the human writes', async () => {
@@ -193,11 +178,11 @@ describe('plan threads in the inbox', () => {
     const failure = { role: 'pm', kind: 'error' } as const
     const question = { role: 'pm', kind: 'question' } as const
 
-    expect(await thread(human, failure)).toEqual({ status: 'failed', listed: true })
+    expect(await thread(human, failure)).toEqual({ status: 'failed', listed: false })
     expect(await thread(human, failure, reply)).toEqual({ status: 'none', listed: false })
-    expect(await thread(human, question, reply)).toEqual({ status: 'question', listed: true })
-    expect(await thread(human, question, failure)).toEqual({ status: 'failed', listed: true })
-    expect(await thread(human, question, failure, reply)).toEqual({ status: 'question', listed: true })
+    expect(await thread(human, question, reply)).toEqual({ status: 'question', listed: false })
+    expect(await thread(human, question, failure)).toEqual({ status: 'failed', listed: false })
+    expect(await thread(human, question, failure, reply)).toEqual({ status: 'question', listed: false })
     expect(await thread(failure, human)).toEqual({ status: 'none', listed: false })
   })
 
@@ -232,7 +217,8 @@ describe('plan threads in the inbox', () => {
 
   it('follows a session through a question, a plan, approval (which closes it) and a new message, with a plan.session event at each step', async () => {
     const project = await t.createProject()
-    const thread = async (id: string) => (await inbox()).needsYou.find((i): i is PlanThreadItem => i.type === 'plan_thread' && i.id === id)
+    const thread = async (id: string) => (await inbox()).needsYou.find(i => i.id === id)
+    const counted = (await inbox()).count
     const lastEvent = (from: number, id: string) => t.events.slice(from).findLast(e => e.type === 'plan.session' && e.session.id === id)
 
     let mark = t.events.length
@@ -246,28 +232,28 @@ describe('plan threads in the inbox', () => {
     mark = t.events.length
     expect(await runner.call(job.runId, job.leaseEpoch, 'ask_question', { question: 'Fuzzy matching?' })).toMatchObject({ ok: true })
     expect(lastEvent(mark, created.id)).toMatchObject({ session: { status: 'question' } })
-    expect(await thread(created.id)).toMatchObject({ status: 'question', preview: 'Fuzzy matching?' })
+    expect(await thread(created.id)).toBeUndefined()
 
     mark = t.events.length
     const proposed = await runner.call(job.runId, job.leaseEpoch, 'propose_plan', { title: 'Search', summary: 'A search box', tasks: [{ key: 't1', title: 'Search box', description: 'Build it', type: 'task', acceptanceCriteria: ['It searches'], dependsOn: [] }] }) as { ok: true, result: { planId: string } }
     expect(proposed).toMatchObject({ ok: true })
     expect(lastEvent(mark, created.id)).toMatchObject({ session: { status: 'needs_approval' } })
-    expect(await thread(created.id)).toMatchObject({ status: 'needs_approval', planId: proposed.result.planId })
+    expect(await thread(created.id)).toBeUndefined()
 
     mark = t.events.length
     await endTurn(job, 'Proposed the plan.')
     expect(lastEvent(mark, created.id)).toMatchObject({ session: { unread: true, activeRunId: null } })
-    expect(await thread(created.id)).toMatchObject({ status: 'needs_approval', unread: true, activeRunId: null })
-    const counted = (await inbox()).count
+    expect(await thread(created.id)).toBeUndefined()
+    expect((await inbox()).count).toBe(counted)
 
-    // Approving closes the session: it leaves Needs you and the count, and isn't Resolved
+    // Approval closes the session without changing either Inbox tab
     mark = t.events.length
     expect((await t.request('POST', `/api/reins/plans/${proposed.result.planId}/approve`, { to: 'backlog' })).status).toBe(200)
     expect(lastEvent(mark, created.id)).toMatchObject({ session: { closed: true } })
     const closed = await inbox()
     expect(closed.needsYou.some(i => i.id === created.id)).toBe(false)
     expect(closed.resolved.some(i => i.id === created.id)).toBe(false)
-    expect(closed.count).toBe(counted - 1)
+    expect(closed.count).toBe(counted)
 
     // A new message reopens it
     mark = t.events.length

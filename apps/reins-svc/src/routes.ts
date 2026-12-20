@@ -6,7 +6,6 @@ import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
 import { patchAgent, toReinsAgent, ensureAgent } from './agent.ts'
-import { attention } from './attention.ts'
 import { ToolError } from './conversations.ts'
 import { isReinsEvent } from './events.ts'
 import type { Reins } from './reins.ts'
@@ -58,7 +57,6 @@ export function reinsRoutes(reins: () => Reins, options: { appToken?: string | u
       if (!await r().turns.stop(turn.id, 'Stopped by the human', { human: true })) throw new ApiFailure(409, { code: 'conflict', constraint: 'run_not_active' })
       return r().conversations.toSession(await findConversation(r().db, turn.conversationId), null)
     },
-    'GET /reins/attention': () => attention(r().db),
     'GET /reins/agent': async () => toReinsAgent(r().db, await ensureAgent(r().db)),
     'PATCH /reins/agent': async ({ body }) => {
       const agent = await toReinsAgent(r().db, await patchAgent(r().db, body))

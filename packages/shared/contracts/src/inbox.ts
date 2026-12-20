@@ -1,7 +1,6 @@
-import { RESOLVE_TARGETS, type AgentRole, type InboxAction, type AgentRuntime, type DeliveryFixKind, type DeliveryRebaseDecision, type DeliveryReviewFinding, type ReviewMode, type DeliveryReviewState, type TaskKind } from '@corral/core'
+import { RESOLVE_TARGETS, type AgentRole, type InboxAction, type DeliveryFixKind, type DeliveryRebaseDecision, type DeliveryReviewFinding, type ReviewMode, type DeliveryReviewState, type TaskKind } from '@corral/core'
 import { z } from 'zod'
 import type { Deployment } from './deployments.ts'
-import type { Plan, PlanQuestion } from './plans.ts'
 import type { PullRequestDetail, PullRequestFile, PullRequestStatus } from './pull-requests.ts'
 import type { Evidence, Task, TaskCommit } from './tasks.ts'
 
@@ -9,7 +8,7 @@ import type { Evidence, Task, TaskCommit } from './tasks.ts'
 
 const TASK_INBOX_ITEM_TYPES = ['human_review', 'question', 'blocked', 'failed', 'stopped', 'activity'] as const
 export type TaskInboxItemType = typeof TASK_INBOX_ITEM_TYPES[number]
-const INBOX_ITEM_TYPES = [...TASK_INBOX_ITEM_TYPES, 'plan_thread', 'delivery_review', 'pm_message', 'release_notes', 'delivery_conflict', 'runner_update', 'delivery_activity'] as const
+const INBOX_ITEM_TYPES = [...TASK_INBOX_ITEM_TYPES, 'delivery_review', 'pm_message', 'release_notes', 'delivery_conflict', 'runner_update', 'delivery_activity'] as const
 
 interface InboxItemBase {
   project: { id: string, slug: string, name: string, thumbnailColor: string | null, thumbnailUrl: string | null }
@@ -19,8 +18,8 @@ interface InboxItemBase {
   message?: string
   sender: { name: string, role: AgentRole | 'system' }
   at: string
-  // Not opened since it arrived (`at`). Plan threads follow their session's
-  // flag. PM messages and release notes store their own read timestamps.
+  // Not opened since it arrived (`at`).
+  // PM messages and release notes store their own read timestamps.
   // Resolved items are always read.
   unread: boolean
 }
@@ -68,6 +67,7 @@ interface ReviewChanges {
 // items carry the review changes; Activity and Resolved ones don't.
 export interface TaskInboxItem extends InboxItemBase, Partial<ReviewChanges> {
   parentId?: undefined
+  recoverySessionId?: string
   body: string
   // The task ID for Needs-you items; the audit entry for Activity and Resolved
   id: string
@@ -105,35 +105,6 @@ export interface DeliveryActivityItem extends InboxItemBase {
   body: string
   resolution: string | null
 }
-
-// An open Plan session waiting on a human decision (D11): a question, a plan
-// needing approval or a failed PM turn. Unread replies stay in Plan.
-interface PlanThreadBase extends Omit<InboxItemBase, 'project'> {
-  project: InboxItemBase['project'] | null
-  // The session ID
-  id: string
-  type: 'plan_thread'
-  // Not about a task, so these are always null
-  taskId: null
-  taskRef: null
-  prUrl: null
-  resolution: null
-  sessionId: string
-  runtime: AgentRuntime
-  // Set while a PM turn is running
-  activeRunId: string | null
-}
-
-type PlanThreadPlan = Pick<Plan, 'id' | 'version' | 'title' | 'summary'> & { deliveryCount: number, taskCount: number }
-
-// What the thread waits on: its status always comes with what that status
-// needs. 'failed' carries the error the PM's last turn ended with.
-export type PlanThreadAttention =
-  | { status: 'question', question: Pick<PlanQuestion, 'text' | 'recommendation' | 'options'>, plan: null, planId: null, failure: null }
-  | { status: 'needs_approval', question: null, plan: PlanThreadPlan, planId: string, failure: null }
-  | { status: 'failed', question: null, plan: null, planId: null, failure: string }
-
-export type PlanThreadItem = PlanThreadBase & PlanThreadAttention
 
 export const deliveryReviewActionInput = z.object({
   // `rebase` sends a delivery PR conflict round the automatic rebase again.
@@ -310,7 +281,7 @@ export interface RunnerUpdateItem extends Omit<InboxItemBase, 'project'> {
   resolution: null
 }
 
-export type InboxItem = PmMessageItem | TaskInboxItem | PmActivityItem | PlanThreadItem | DeliveryReviewItem | ReleaseNotesItem | DeliveryConflictItem | RunnerUpdateItem | DeliveryActivityItem
+export type InboxItem = PmMessageItem | TaskInboxItem | PmActivityItem | DeliveryReviewItem | ReleaseNotesItem | DeliveryConflictItem | RunnerUpdateItem | DeliveryActivityItem
 
 // Decisions and undismissed PM messages (D11). Everything here counts.
 export type ActionableInboxItem = Exclude<InboxItem, ReleaseNotesItem | PmActivityItem | DeliveryActivityItem>
@@ -326,10 +297,10 @@ export interface Inbox {
   count: number
 }
 
-// POST /inbox/read: the human opened an item. Plan threads, PM messages and release notes
+// POST /inbox/read: the human opened an item. PM messages and release notes
 // have their own read routes.
 export const inboxReadInput = z.object({
-  type: z.enum(INBOX_ITEM_TYPES).exclude(['plan_thread', 'pm_message', 'release_notes']),
+  type: z.enum(INBOX_ITEM_TYPES).exclude(['pm_message', 'release_notes']),
   id: z.string().min(1)
 })
 export type InboxReadInput = z.infer<typeof inboxReadInput>

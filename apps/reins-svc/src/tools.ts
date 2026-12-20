@@ -96,7 +96,6 @@ export class ReinsTools {
       return row
     })
     service.messageSaved(message)
-    // The conversation now needs approval: its Inbox item moves up (D11)
     await service.publish(turn.conversationId, turn.id)
   }
 
@@ -117,7 +116,6 @@ export class ReinsTools {
         run: async (input, context) => {
           const { question, recommendation, options, retryOptions } = input as { question: string, recommendation?: string, options?: string[], retryOptions?: string[] }
           if (retryOptions?.some(choice => ![...(options ?? []), recommendation].includes(choice))) throw new ToolError('retryOptions must name exact answer options or the recommendation.')
-          // The conversation now has a question: its Inbox item moves up (D11)
           const message = await service.post(conversationOf(context), { role: 'pm', kind: 'question', text: question, recommendation, options }, { runId: turnOf(context), unread: false })
           await this.#d.factory().questionAsked(conversationOf(context), message.id, retryOptions ?? [])
           return { ok: true, message: 'The question is shown to the human. Finish your turn; their answer arrives as the next message.' }

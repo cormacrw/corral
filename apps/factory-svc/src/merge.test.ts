@@ -91,7 +91,7 @@ describe('merge orchestrator and human controls', () => {
     ])
     expect(task.acceptanceCriteria[1]).toMatchObject({ checkedByHuman: true, met: null })
     const inbox = await t.request('GET', '/api/inbox').then(r => r.json()) as Inbox
-    const item = inbox.needsYou.filter((i): i is TaskInboxItem => i.type !== 'plan_thread').find(i => i.taskId === task.id)!
+    const item = inbox.needsYou.find((i): i is TaskInboxItem => i.taskId === task.id)!
     expect(item.body).toContain('human check')
     await t.mergePass()
     expect(t.github.pulls.get(pr.number)?.merged).toBe(false)
@@ -117,7 +117,7 @@ describe('merge orchestrator and human controls', () => {
     })
     expect((await getTask(project, task.number)).acceptanceCriteria[0]?.checkedByHuman).toBe(true)
     const inbox = await t.request('GET', '/api/inbox').then(r => r.json()) as Inbox
-    const item = inbox.needsYou.filter((i): i is TaskInboxItem => i.type !== 'plan_thread').find(i => i.taskId === task.id)!
+    const item = inbox.needsYou.find((i): i is TaskInboxItem => i.taskId === task.id)!
     expect(item.body).toContain('human check')
   })
 
@@ -271,7 +271,7 @@ describe('merge orchestrator and human controls', () => {
     expect(t.github.pulls.get(pr.number)).toMatchObject({ merged: false })
 
     const inbox = await t.request('GET', '/api/inbox').then(r => r.json()) as Inbox
-    const item = inbox.needsYou.filter((i): i is TaskInboxItem => i.type !== 'plan_thread').find(i => i.taskId === task.id)
+    const item = inbox.needsYou.find((i): i is TaskInboxItem => i.taskId === task.id)
     expect(item).toMatchObject({ type: 'human_review', taskRef: task.ref, prUrl: pr.url, sender: { name: 'Vera', role: 'reviewer' } })
     // It arrived when it entered Human review; an update that keeps the status, such as the PR head moving, doesn't move it
     const [entered] = await t.db.select().from(auditLog).where(and(eq(auditLog.taskId, task.id), eq(auditLog.action, 'task.transition'))).orderBy(desc(auditLog.createdAt)).limit(1)

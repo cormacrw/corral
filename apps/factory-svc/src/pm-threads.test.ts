@@ -1,4 +1,4 @@
-import type { AgentTool, PlanMessage, PlanSession, PlanSessionDetail, PlanThreadItem } from '@corral/contracts'
+import type { AgentTool, PlanMessage, PlanSession, PlanSessionDetail } from '@corral/contracts'
 import { schema } from '@corral/db'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -33,8 +33,6 @@ describe('PM threads', () => {
     if (!response.ok) throw new Error(response.error)
     return response.result as T
   }
-  // Conversations waiting on the human, as the Inbox shows them (Reins', D36)
-  const attention = () => request('GET', '/reins/attention') as Promise<PlanThreadItem[]>
 
   async function finish(job: TurnJob, reply: string) {
     runner.send({ type: 'run.events', runId: job.runId, leaseEpoch: job.leaseEpoch, events: [{ type: 'message', text: reply }] })
@@ -75,7 +73,9 @@ describe('PM threads', () => {
     expect(detail.activeRunId).toBe(parentJob.runId)
     expect(detail.status).toBe('question')
     expect(detail.unread).toBe(false)
-    expect(await attention()).toContainEqual(expect.objectContaining({ sessionId: parent.id, status: 'question', question: expect.objectContaining({ text: 'Which entry point should we prioritize?' }) }))
+    const inbox = await call<{ id: string }[]>(parentJob, 'list_inbox', {})
+    expect(inbox.map(item => item.id)).not.toContain(parent.id)
+    expect(inbox.map(item => item.id)).not.toContain(child.id)
     expect(detail.messages).toContainEqual(expect.objectContaining({ role: 'thread', kind: 'notification', senderSessionId: child.id, text: expect.stringContaining('Inspect test app') }))
     const list = await call<(PlanSession & { running: boolean, project: string | null })[]>(parentJob, 'list_threads', {})
     expect(list).toEqual(expect.arrayContaining([expect.objectContaining({ id: parent.id, project: null, running: true }), expect.objectContaining({ id: child.id, parentSessionId: parent.id, project: 'test-app', running: false })]))
@@ -98,7 +98,6 @@ describe('PM threads', () => {
     const detail = await request('GET', `/reins/sessions/${session.id}`) as PlanSessionDetail
     expect(detail.messages.at(-1)).toMatchObject({ kind: 'action_result' })
     expect(detail.status).toBe('question')
-    expect(await attention()).toContainEqual(expect.objectContaining({ sessionId: session.id, status: 'question', question: expect.objectContaining({ text: 'Should anything keep running?' }) }))
     await finish(job, 'Waiting on your answer.')
   })
 
@@ -133,7 +132,6 @@ describe('PM threads', () => {
     await t.db.update(schema.plans).set({ status: 'superseded' }).where(eq(schema.plans.id, before.plans[0]!.id))
     expect(await runner.call(parentJob.runId, parentJob.leaseEpoch, 'close_thread', { threadId: child.id })).toMatchObject({ ok: false })
     await request('POST', `/reins/sessions/${child.id}/close`)
-    expect((await attention()).some(i => i.sessionId === parent.id)).toBe(false)
     await call(parentJob, 'message_thread', { threadId: child.id, message: 'Begin another check' })
     const interrupted = await runner.nextTurn(m => m.planSessionId === child.id)
     const closed = await call<PlanSession>(parentJob, 'close_thread', { threadId: child.id })
@@ -141,7 +139,6 @@ describe('PM threads', () => {
     await runner.next('run.stop', m => m.runId === interrupted.runId)
     expect(await runner.call(interrupted.runId, interrupted.leaseEpoch, 'list_threads', {})).toMatchObject({ ok: false })
     expect(await request('GET', `/reins/sessions/${parent.id}`)).toMatchObject({ unread: false })
-    expect((await attention()).some(i => i.sessionId === parent.id)).toBe(false)
     await t.reins!.tick()
     expect(await request('GET', `/reins/sessions/${child.id}`)).toMatchObject({ closed: true, activeRunId: null })
     await call(parentJob, 'message_thread', { threadId: child.id, message: 'One more check' })
@@ -194,8 +191,6 @@ describe('PM threads', () => {
     const stoppedJob = await runner.nextTurn(m => m.planSessionId === stopped.id)
     await finish(job, 'Parent reply already seen.')
     await request('POST', `/reins/sessions/${coordinator.id}/read`)
-    const before = await attention()
-    expect(before.some(i => i.sessionId === coordinator.id)).toBe(false)
     await t.reins!.turns.stop(stoppedJob.runId, 'Stopped by the human', { human: true })
     await runner.next('run.stop', m => m.runId === stoppedJob.runId)
     runner.send({ type: 'run.ended', runId: stoppedJob.runId, leaseEpoch: stoppedJob.leaseEpoch, exit: { kind: 'stopped' }, headSha: null })
@@ -206,9 +201,6 @@ describe('PM threads', () => {
     expect(detail.messages.filter(m => m.senderSessionId === stopped.id)).toMatchObject([{ text: expect.stringContaining('Stop helper') }])
     // A stopped turn says nothing more in its own conversation
     expect((await request('GET', `/reins/sessions/${stopped.id}`) as PlanSessionDetail).messages.map(m => m.kind)).not.toContain('error')
-    const after = await attention()
-    expect(after.some(i => i.sessionId === coordinator.id)).toBe(false)
-    expect(after.length).toBe(before.length)
   })
 
   // Thread tools are Reins' own and leave no Factory audit entries (D36)

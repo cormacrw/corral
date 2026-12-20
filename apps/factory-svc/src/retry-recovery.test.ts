@@ -101,7 +101,6 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     await expect.poll(async () => (await turnState(pm.runId)).state).toBe('ended')
     await t.orchestrator.scheduler.schedule()
     const items = await mine(task.projectId)
-    expect(items.map(i => i.id).sort()).toEqual([stop.sessionId, task.id].sort())
-    expect(items.find(i => i.id === task.id)).toMatchObject({ type: 'stopped' })
+    expect(items).toMatchObject([{ id: task.id, type: 'stopped', recoverySessionId: stop.sessionId }])
   })
 })

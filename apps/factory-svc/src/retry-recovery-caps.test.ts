@@ -130,7 +130,7 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     expect(await triageTurns(stop.sessionId!)).toHaveLength(1)
   })
 
-  it('keeps a pending follow-up plan actionable instead of duplicating its capped task', async () => {
+  it('links a capped task to its pending follow-up plan', async () => {
     const { task, job } = await assigned(1)
     await fail(job)
     const stop = (await row(task.id)).retryStop!
@@ -138,7 +138,7 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     expect(await runner.call(pm.runId, pm.leaseEpoch, 'propose_plan', { title: 'Repair the parser', summary: 'Fix the implementation before retrying.', tasks: [{ key: 'parser', title: 'Repair the parser', type: 'bug', description: 'Read the configured target branch.', acceptanceCriteria: ['Reads the configured target branch.'] }] })).toMatchObject({ ok: true })
     await finishPm(pm)
     const items = await mine(task.projectId)
-    expect(items).toMatchObject([{ id: stop.sessionId, type: 'plan_thread', status: 'needs_approval' }])
+    expect(items).toMatchObject([{ id: task.id, type: 'failed', recoverySessionId: stop.sessionId }])
     expect(items).toHaveLength(1)
     expect(await row(task.id)).toMatchObject({ status: 'failed', failedRuns: 1, retryStop: { runId: job.runId } })
   })

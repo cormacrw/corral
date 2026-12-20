@@ -268,9 +268,9 @@ export class Seeder {
     return result.result
   }
 
-  async ended(job: RunJob | TurnJob, headSha: string | null = null): Promise<void> {
+  async ended(job: RunJob | TurnJob, headSha: string | null = null, code = 0): Promise<void> {
     const handled = this.#handled(job, 'run.ended')
-    this.runner.send({ type: 'run.ended', runId: job.runId, leaseEpoch: job.leaseEpoch, exit: { kind: 'exited', code: 0 }, headSha })
+    this.runner.send({ type: 'run.ended', runId: job.runId, leaseEpoch: job.leaseEpoch, exit: { kind: 'exited', code }, headSha })
     await handled
   }
 
