@@ -1,7 +1,8 @@
 name: ci
 
 # Not on main: every change reaches main through a PR branch that already ran
-# this, and auto-deploy.sh deploys main without waiting for CI (D16)
+# this, and auto-deploy.sh deploys main without waiting for CI (D16).
+# turbo-cache.yml runs on main instead, to seed the cache the static job reads.
 on:
   push:
     branches-ignore:
@@ -14,28 +15,13 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# The jobs run at the same time, each on its own 4 vCPU runner, so a run takes
+# as long as its slowest job. The last job, `ci`, is the project's required
+# check: it reports for all of them (.corral/wiki/bounded-checks.md).
 jobs:
-  ci:
+  static:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-
-    # Database tests run on PGlite and, through CORRAL_DATABASE_URL, on real
-    # Postgres. Concurrency is only proven here (D14).
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: corral
-          POSTGRES_PASSWORD: corral
-          POSTGRES_DB: corral
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U corral"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -43,17 +29,19 @@ jobs:
           # Full history, so the migration check can find where the branch left main
           fetch-depth: 0
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v6
+      - name: Set up
+        uses: ./.github/actions/setup
 
-      - name: Install node
-        uses: actions/setup-node@v7
+      # Lint, typecheck and build replay for packages this push didn't touch.
+      # A run restores the newest entry from its own branch, else from main,
+      # and saves under its own commit (.corral/wiki/turbo-cache.md).
+      - name: Turbo cache
+        uses: actions/cache@v6
         with:
-          node-version: 26
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
 
       - name: Lint
         run: pnpm run lint
@@ -86,15 +74,102 @@ jobs:
             exit 1
           fi
 
+  # factory-svc's tests are most of the suite, so they run in shards. Vitest
+  # shards by file, and every file lands in exactly one shard.
+  test-factory:
+    name: test-factory (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      # Every shard reports, so one CI fix sees every failure
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+
+    # Database tests run on PGlite and, through CORRAL_DATABASE_URL, on real
+    # Postgres. Concurrency is only proven here (D14).
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: corral
+          POSTGRES_PASSWORD: corral
+          POSTGRES_DB: corral
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U corral"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up
+        uses: ./.github/actions/setup
+
+      - name: Test
+        run: pnpm --filter @corral/factory-svc exec vitest run --shard=${{ matrix.shard }}/4
+        env:
+          CORRAL_DATABASE_URL: postgres://corral:corral@localhost:5432/corral
+          # GitHub's standard runner for public repositories has 4 vCPUs, and
+          # this is the only Vitest process on it
+          CORRAL_CHECK_CPUS: 4
+
+  test-rest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: corral
+          POSTGRES_PASSWORD: corral
+          POSTGRES_DB: corral
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U corral"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up
+        uses: ./.github/actions/setup
+
       - name: Test exit status regression probes
         run: pnpm run test:exit-codes
         env:
           CORRAL_DATABASE_URL: postgres://corral:corral@localhost:5432/corral
 
       - name: Test
-        run: pnpm run test
+        run: pnpm run test --filter='!@corral/factory-svc'
         env:
           CORRAL_DATABASE_URL: postgres://corral:corral@localhost:5432/corral
-          # GitHub's standard runner for public repositories has 4 vCPUs. The root
-          # test script runs one package at a time, so this caps the whole step.
+          # 4 vCPUs here too. The root test script runs one package at a time,
+          # so this caps the whole step.
           CORRAL_CHECK_CPUS: 4
+
+  # The required check. It runs whatever happened to the jobs above, because a
+  # skipped required check would count as passing.
+  ci:
+    needs: [static, test-factory, test-rest]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "static, test-factory, test-rest: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" != success ]; then exit 1; fi
+          done
