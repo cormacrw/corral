@@ -30,7 +30,7 @@ export const inboxMessages = factory.table('inbox_messages', {
 // When the human last opened an Inbox item, by `<type>:<id>` (the item's type
 // and ID as the Inbox lists them). Items are derived, not stored, so their read
 // state lives here. An item is unread until opened, and again once it arrives
-// anew after that, so a task back in Human review shows as new. Plan threads,
+// anew after that, so a task back in Human review shows as new.
 // PM messages and release notes keep their own flags.
 export const inboxReads = factory.table('inbox_reads', {
   key: text().primaryKey(),

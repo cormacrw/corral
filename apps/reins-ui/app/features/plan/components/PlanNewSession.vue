@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { planAttention } from '#layers/reins/app/features/plan/utils/plan-attention'
 import { computed } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import type { AgentRuntime } from '@corral/core'
@@ -22,8 +23,8 @@ provideFlyoutHost({ sheets: true, docked: () => !device.isMobile.value })
 
 const projectItems = computed(() => [{ label: 'Global', value: 'global', project: null }, ...shell.projects.map(p => ({ label: p.name, value: p.id, project: p }))])
 const sessions = useQuery(planSessionsQuery()).data
-// The scope's sessions for Open threads, kept current by plan.session
-const scopedSessions = computed(() => (sessions.value ?? []).filter(s => s.projectId === (project.value?.id ?? null)))
+// Phones have no sidebar, so include waiting threads from every scope.
+const scopedSessions = computed(() => (sessions.value ?? []).filter(s => s.projectId === (project.value?.id ?? null) || (device.isMobile.value && planAttention(s))))
 // The project's Drafts by session, kept current by plan.drafts, which
 // follows every propose, approve and discard
 const draftsQuery = useQuery(computed(() => ({ ...projectDraftsQuery(project.value?.slug ?? ''), enabled: Boolean(project.value) })))

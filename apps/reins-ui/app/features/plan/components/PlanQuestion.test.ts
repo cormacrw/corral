@@ -5,7 +5,6 @@ import { defineComponent, h } from 'vue'
 import { STOP_ASKING } from '#layers/reins/app/features/plan/utils/plan-questions'
 import PlanGrillButton from '#layers/reins/app/features/plan/components/PlanGrillButton.vue'
 import PlanQuestion from '#layers/reins/app/features/plan/components/PlanQuestion.vue'
-import InboxQuestionAnswer from '#layers/reins/app/features/attention/components/InboxQuestionAnswer.vue'
 
 enableAutoUnmount(afterEach)
 
@@ -18,12 +17,7 @@ const AppButton = defineComponent({
   setup: (props, { emit, attrs }) => () => h('button', { ...attrs, disabled: props.disabled, onClick: () => emit('click') }, props.label)
 })
 const MarkdownText = defineComponent({ props: { text: String }, setup: props => () => h('p', props.text) })
-const AppTextarea = defineComponent({
-  props: { modelValue: String, disabled: Boolean },
-  emits: ['update:modelValue'],
-  setup: (props, { emit, attrs }) => () => h('textarea', { ...attrs, value: props.modelValue, disabled: props.disabled, onInput: (e: Event) => emit('update:modelValue', (e.target as HTMLTextAreaElement).value) })
-})
-const global = { components: { AppButton, AppTextarea, MarkdownText } }
+const global = { components: { AppButton, MarkdownText } }
 
 const question = { text: 'Which database?', recommendation: 'Postgres', options: ['Postgres', 'SQLite', 'MySQL'] }
 const buttons = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('button')
@@ -31,26 +25,6 @@ const labels = (wrapper: ReturnType<typeof mount>) => buttons(wrapper).map(b => 
 const button = (wrapper: ReturnType<typeof mount>, label: string) => buttons(wrapper).find(b => b.text() === label)!
 
 describe('PlanQuestion', () => {
-  it('writes Other… in the card when asked to, and submits it with Cmd or Ctrl+Enter', async () => {
-    const onSubmit = vi.fn()
-    const onUpdate = vi.fn()
-    const closed = mount(PlanQuestion, { props: { message: question, active: true }, global })
-    expect(closed.find('[data-testid="plan-question-other"]').exists()).toBe(false)
-    // The Inbox writes it in the card's other slot
-    const other = () => h(InboxQuestionAnswer, { 'modelValue': '', 'onSubmit': onSubmit, 'onUpdate:modelValue': onUpdate })
-    const wrapper = mount(PlanQuestion, { props: { message: question, active: true, writing: true }, slots: { other }, global })
-    const input = wrapper.get('[data-testid="plan-question-other"]')
-    expect(button(wrapper, 'Other…').attributes('aria-pressed')).toBe('true')
-    await input.setValue('CockroachDB')
-    expect(onUpdate).toHaveBeenCalledWith('CockroachDB')
-    await input.trigger('keydown', { key: 'Enter', metaKey: true })
-    await input.trigger('keydown', { key: 'Enter', ctrlKey: true })
-    expect(onSubmit).toHaveBeenCalledTimes(2)
-    // A past question never opens it
-    const past = mount(PlanQuestion, { props: { message: question, active: false, writing: true }, slots: { other }, global })
-    expect(past.find('[data-testid="plan-question-other"]').exists()).toBe(false)
-  })
-
   it('sends the tapped answer', async () => {
     const onAnswer = vi.fn()
     const onOther = vi.fn()

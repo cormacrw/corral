@@ -1,5 +1,4 @@
-import { DEFAULT_AGENT_RUNTIME } from '@corral/core'
-import type { Inbox, PlanThreadItem, PullRequestDetail, Task, TaskInboxItem } from '@corral/contracts'
+import type { Inbox, PullRequestDetail, Task, TaskInboxItem } from '@corral/contracts'
 
 // Small Inbox data for the inbox tests, so editing the demo data can't break them
 
@@ -29,16 +28,6 @@ export function task(ref: string, fields: Partial<Task> = {}): Task {
     status: 'human_review', statusReason: null, draftSession: null,
     ...fields
   } as Task
-}
-
-export function planThread(id: string, fields: Partial<PlanThreadItem> = {}): PlanThreadItem {
-  return {
-    id, sessionId: id, type: 'plan_thread', taskId: null, taskRef: null, prUrl: null, resolution: null, project,
-    sender: { name: 'Juno', role: 'pm' }, at, subject: `Thread ${id}`, preview: '', runtime: DEFAULT_AGENT_RUNTIME,
-    status: 'question', question: { text: 'Which one?', recommendation: null, options: null }, plan: null, planId: null, failure: null,
-    unread: false, activeRunId: null,
-    ...fields
-  } as PlanThreadItem
 }
 
 export const inboxOf = (needsYou: Inbox['needsYou'], rest: Partial<Inbox> = {}): Inbox => ({ needsYou, activity: [], resolved: [], count: needsYou.length, ...rest })

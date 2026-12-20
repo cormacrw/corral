@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { taskPath } from '#layers/factory/app/utils/routes'
+import { planThreadPath, taskPath } from '#layers/factory/app/utils/routes'
 import type { InboxPanel, InboxPanelContext } from '#layers/factory/app/features/inbox/composables/useInboxPanel'
 
 // The links out of the panel: the PR or a design's preview in a new tab, the
@@ -13,6 +13,14 @@ defineProps<{ ctx: InboxPanelContext, p: InboxPanel, mobile?: boolean }>()
     class="flex flex-wrap items-center gap-2"
     data-testid="inbox-artifacts"
   >
+    <AppButton
+      v-if="ctx.item.taskId && ctx.item.recoverySessionId"
+      :to="planThreadPath(ctx.item.recoverySessionId)"
+      label="Open recovery in Chat"
+      icon="i-hugeicons-bubble-chat"
+      variant="outline"
+      size="sm"
+    />
     <InboxDesignReviewLink
       :task="ctx.task"
       size="sm"

@@ -706,6 +706,12 @@ async function planConversations(t: Seeder, notes: Project): Promise<void> {
   await t.pmReply(markdown.job, 'Before I plan this, one decision shapes everything else.')
   await t.advance('1h')
 
+  // A failed turn waits in Chat even after its error is read.
+  const failed = await t.planSession({ projectId: notes.id, text: 'Check the export formats' })
+  await t.started(failed.job)
+  await t.ended(failed.job, null, 1)
+  await t.advance('10m')
+
   // A global conversation, across projects
   const status = await t.planSession({ text: 'What did the team get done this week?' })
   await t.started(status.job)

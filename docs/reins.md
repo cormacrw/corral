@@ -41,7 +41,6 @@ Active turns go in hello and heartbeats as the app's `activeRuns` (`runId` = tur
 | `POST /sessions/:id/messages`, `/actions/:actionId`, `/close`, `/read` | Message (starts a turn), card decision, close, read receipt |
 | `POST /plans/:id/approve`, `POST /plans/:id/discard` | Forwarded to Factory, which keeps proposals |
 | `GET /turns/:id/transcript`, `POST /turns/:id/stop` | A turn's transcript; the human's Stop. Factory's `GET /api/runs/:id/transcript` also answers for an embedded Reins turn |
-| `GET /attention` | Open conversations waiting on the human, as the Inbox's `plan_thread` items (a bare array) |
 | `GET /agent`, `PATCH /agent` | Juno's settings and pause |
 | `GET /events` | Reins' SSE when standalone; embedded, its events go through Factory's `GET /api/events` |
 | `/app/ready`, `/app/conversations`, `/app/conversations/:id/plan-approved` | Other apps, with the app token: may a turn start, start a conversation (idempotent by id), a plan's approval closed one |
@@ -52,11 +51,11 @@ Factory serves `/api/reins-link/**` (app token) for standalone Reins: a conversa
 
 - Factory publishes its PM tools at `/api/agent-tools` (`@corral/app-tools`): the handlers of `pm-board-tools`, `pm-direct-tools`, `pm-calls`, `pm-decisions`, reading `{ conversationId, projectId, actor }` instead of a plan session row. Their confirm and gate policies become the tool's `confirm`/summary.
 - **Proposals stay Factory's** (`plans`, `plan_tasks`, `plan_deliveries`, keyed by conversation id). `propose_plan` returns the plan; Reins stores it on the message as `attachment: { app: 'factory', kind: 'plan', id }`, and the Reins UI renders Factory's plan card, approving through Factory's API.
-- Factory stops running PM turns: `PmDispatch`, plan sessions, PM cards, the `pm` run role path and `/api/plan/**` went. Recovery triage and a design's build ask Reins to start a conversation, with an id derived from the stop or the design version, so asking twice starts one. `approve_plan` checks Reins' messages for the human's reply. The Inbox lists Factory's items; the web merges in Reins' `/attention`. Factory's agents page keeps its PM entry working: its row stays (historical runs need it), but it shows and edits Reins' agent (name, runtime, pause) and counts its live turns.
+- Factory stops running PM turns: `PmDispatch`, plan sessions, PM cards, the `pm` run role path and `/api/plan/**` went. Recovery triage and a design's build ask Reins to start a conversation, with an id derived from the stop or the design version, so asking twice starts one. `approve_plan` checks Reins' messages for the human's reply. The Inbox lists Factory's items. Chat counts its waiting conversations. Factory's agents page keeps its PM entry working: its row stays (historical runs need it), but it shows and edits Reins' agent (name, runtime, pause) and counts its live turns.
 
 ## 4. Web
 
-`apps/reins-ui` (from `apps/factory-ui/app/features/plan` and the Plan pages): the Reins module in the rail at `/reins/**`, its own API client for `/api/reins/**`, and the Plan sidebar. The Inbox (Factory's layer) shows Reins' waiting conversations through Reins' queries, and uses Reins' thread components.
+`apps/reins-ui` owns Chat at `/chat/**`, its client for `/api/reins/**`, the conversation list and the Chat badge. Old Inbox links with session IDs redirect to Chat.
 
 ## Order of the break-out
 
@@ -64,5 +63,5 @@ Factory serves `/api/reins-link/**` (app token) for standalone Reins: a conversa
 2. Generic agent turns in `stable-runner` (section 1), with Factory's PM path still in place.
 3. Factory's PM tools published as app tools (section 3, first bullet).
 4. The Reins server (section 2), embedded in the Factory server first. **Done.**
-5. Factory stops running PM turns; recovery and Inbox switch to Reins. **Done.** Not yet: SSE for a standalone Reins reaches the web only through `/api/reins/events`, which the web doesn't read yet.
+5. Factory stops running PM turns and starts recovery through Reins. **Done.** The web reads standalone Reins events through `/api/reins/events`.
 6. `apps/reins-ui`; then `apps/reins-svc` standalone, Compose and `pnpm dev`.

@@ -1,3 +1,4 @@
+import { waitingThreads } from '#layers/reins/app/features/plan/utils/plan-attention'
 import { useQuery } from '@tanstack/vue-query'
 import { planSessionsQuery, usePlanStarts } from '#layers/reins/app/queries/conversations'
 import type { Ref } from 'vue'
@@ -48,7 +49,9 @@ export function useOpenPlanSessions() {
   const sessions = computed(() => {
     const byId = new Map(planSessions.value.map(s => [s.id, s]))
     for (const entry of Object.values(pending.entries.value)) if (!byId.has(entry.session.id)) byId.set(entry.session.id, entry.session)
-    return threads.value.map(id => byId.get(id)).filter((s): s is PlanSession => s !== undefined)
+    const tabs = threads.value.map(id => byId.get(id)).filter((s): s is PlanSession => s !== undefined)
+    const openIds = new Set(threads.value)
+    return [...tabs, ...waitingThreads(planSessions.value).filter(s => !openIds.has(s.id))]
   })
 
   // Compare snapshots so read acknowledgements for a reopened, still-closed

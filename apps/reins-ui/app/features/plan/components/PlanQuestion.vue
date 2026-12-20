@@ -17,8 +17,6 @@ const props = defineProps<{
   disabled?: boolean
   // One answer per row, for thumbs (design/mobile.md)
   stacked?: boolean
-  // Other… is being written in the card itself, in its `other` slot
-  writing?: boolean
 }>()
 const emit = defineEmits<{ answer: [text: string], other: [], stop: [] }>()
 
@@ -27,7 +25,7 @@ const interactive = computed(() => Boolean(props.message.recommendation) || opti
 const locked = computed(() => !props.active || props.disabled)
 const answer = computed(() => props.answer ?? null)
 const chose = (text: string) => answer.value === text
-const choseOther = computed(() => (props.writing && props.active) || (answer.value !== null && answer.value !== props.message.recommendation
+const choseOther = computed(() => (answer.value !== null && answer.value !== props.message.recommendation
   && !options.value.includes(answer.value) && answer.value !== STOP_ASKING))
 // Only the open question stacks; past ones keep the compact row, disabled
 const stack = computed(() => props.stacked && props.active)
@@ -100,10 +98,6 @@ const tap = computed(() => stack.value ? 'min-h-11 w-full justify-center whitesp
           @click="emit('stop')"
         />
       </div>
-      <slot
-        v-if="props.writing && props.active"
-        name="other"
-      />
     </div>
   </div>
 </template>

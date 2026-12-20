@@ -8,8 +8,7 @@ interface ThreadScrollState {
   revision?: unknown
 }
 
-// One policy for Plan and both Inbox layouts. The content wrapper (rather
-// than the fixed-height viewport) tells us when images or markdown settle.
+// The content wrapper tells us when images or markdown settle.
 export function usePlanThreadScroll(state: () => ThreadScrollState) {
   const log = ref<HTMLElement | null>(null)
   const content = ref<HTMLElement | null>(null)

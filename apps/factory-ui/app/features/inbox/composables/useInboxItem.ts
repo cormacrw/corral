@@ -66,7 +66,7 @@ export function useInboxItem() {
     if (taskRef.value) void client.resetQueries({ queryKey: keys.tasks.detail(taskRef.value), exact: true })
   }
 
-  const actions = computed(() => selected.value && selected.value.type !== 'plan_thread' ? inboxActions(selected.value.type, task.value, taskLoading.value ? 'loading' : taskLoadFailed.value ? 'failed' : null) : [])
+  const actions = computed(() => selected.value ? inboxActions(selected.value.type, task.value, taskLoading.value ? 'loading' : taskLoadFailed.value ? 'failed' : null) : [])
   // Reset when the item or its type changes, including when its task loads. The
   // composer replies until an action is picked; failures open on Retry and phone questions on Answer.
   const defaultAction = () => selected.value?.type === 'failed' ? 'resolve' : device.isMobile.value && selected.value?.type === 'question' ? 'clarify' : null

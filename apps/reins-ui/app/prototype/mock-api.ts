@@ -173,8 +173,7 @@ const routes: Routes = {
       emit({ type: 'plan.session', session: s })
     }, 1800)
     return message
-  },
-  'GET /attention': () => f.attention()
+  }
 }
 
 // Answers one call as the service would, copied both ways as if over the wire

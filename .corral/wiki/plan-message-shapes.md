@@ -6,4 +6,4 @@ The `plan_messages` CHECK constraints were added `NOT VALID`, after a preflight 
 
 A new message kind has to be added in three places: `planMessageFields`, the `plan_messages_role_kind` check (a new migration), and `toMessage`, which otherwise shows it as a plain message.
 
-`PlanThreadItem` is a union on `status`: `question` requires `question`, `needs_approval` requires `plan` and `planId`, and `none` requires `reply`. `sessionState` returns the question or plan row with its status, so the two can't disagree.
+`conversationState` in `apps/reins-svc/src/state.ts` derives `PlanSession.status` for Chat. A proposed plan takes precedence over a failed turn or pending question.

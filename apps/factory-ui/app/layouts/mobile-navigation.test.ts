@@ -41,7 +41,7 @@ describe('mobile tab navigation', () => {
     const wrapper = shell()
     expect(wrapper.get('[href="/home"]').attributes('aria-current')).toBe('page')
     expect(wrapper.get('[data-testid="inbox-count"]').text()).toBe('3')
-    expect(wrapper.find('[aria-label="Waiting on you"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="chat-count"]').text()).toBe('1')
     await wrapper.get('[href="/inbox"]').trigger('click', { button: 0 })
     expect(go).not.toHaveBeenCalled()
     expect(replace).toHaveBeenCalledWith(tap('/inbox'))

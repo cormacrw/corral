@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { useMutation, useQuery } from '@tanstack/vue-query'
-import type { Agent, Delivery, Project, Run, RunEvent, ServerEvent, Task } from '@corral/contracts'
+import type { Agent, Delivery, PlanSession, Project, Run, RunEvent, ServerEvent, Task } from '@corral/contracts'
 import { enableAutoUnmount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, ref } from 'vue'
@@ -153,6 +153,12 @@ describe('query layer', () => {
   it('subscribes the stream to every event in the map', () => {
     useLive().connect()
     expect([...FakeEventSource.last.handlers.keys()]).toEqual(expect.arrayContaining(serverEventTypes))
+  })
+
+  it('refreshes stopped tasks on system conversation events and ignores ordinary Chat events', () => {
+    const session = { id: 's1', status: 'question' } as PlanSession
+    expect(applyEvent(client, { type: 'plan.session', session })).not.toContainEqual(keys.inbox())
+    expect(applyEvent(client, { type: 'plan.session', session, systemCreated: true })).toContainEqual(keys.inbox())
   })
 
   it('keeps read-only Inbox events out of refetches and leaves the count alone', async () => {

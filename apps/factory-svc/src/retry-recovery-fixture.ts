@@ -1,4 +1,4 @@
-import type { ActionableInboxItem, Inbox, PlanThreadItem, RunJob } from '@corral/contracts'
+import type { ActionableInboxItem, Inbox, RunJob } from '@corral/contracts'
 import { schema } from '@corral/db'
 import { databaseFixture } from '@corral/db/testing'
 import { eq } from 'drizzle-orm'
@@ -49,13 +49,7 @@ export function recoveryFixture(driver: 'pglite' | 'postgres', started: (t: Test
     const pm = await runner.nextTurn(m => m.planSessionId === stop.sessionId)
     return { ...setup, pm, stop }
   }
-  // Needs you as the web shows it: Factory's items and Reins' waiting
-  // conversations (D36), newest first
-  const needsYou = async (): Promise<ActionableInboxItem[]> => {
-    const factory = (await t.request('GET', '/api/inbox').then(r => r.json()) as Inbox).needsYou
-    const reins = await t.request('GET', '/api/reins/attention').then(r => r.json()) as PlanThreadItem[]
-    return [...factory, ...reins].sort((a, b) => b.at.localeCompare(a.at))
-  }
+  const needsYou = async (): Promise<ActionableInboxItem[]> => (await t.request('GET', '/api/inbox').then(r => r.json()) as Inbox).needsYou
   const mine = async (projectId: string) => (await needsYou()).filter(i => i.project?.id === projectId)
   // Triage is a Reins conversation: its turns, not Factory runs (D36)
   const triageTurns = (conversationId: string) => t.db.select().from(turns).where(eq(turns.conversationId, conversationId))

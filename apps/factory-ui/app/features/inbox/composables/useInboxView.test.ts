@@ -128,7 +128,7 @@ describe('the Inbox selection', () => {
   it('reads an unread item when it opens, clearing its dot before the request returns, without refetching the Inbox', async () => {
     const data = inbox()
     const v = await mountView({ data })
-    const item = data.needsYou.find(i => i.unread && i.type !== 'plan_thread')!
+    const item = data.needsYou.find(i => i.unread)!
     vi.mocked(api.inbox.get).mockClear()
     vi.mocked(api.inbox.read).mockReturnValue(new Promise(() => {}))
     v.params.itemId = item.id

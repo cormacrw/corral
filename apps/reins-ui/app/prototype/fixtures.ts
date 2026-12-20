@@ -1,6 +1,6 @@
 import { DEFAULT_AGENT_RUNTIME } from '@corral/core'
-import type { Plan, PlanMessage, PlanSession, PlanThreadAttention, PlanThreadItem } from '@corral/contracts'
-import { agents, ago, LONG_BLOCK, LONG_CODE, LONG_PATH, LONG_URL, plans, projects, WIDE_TABLE } from '#layers/factory/app/prototype/fixtures'
+import type { Plan, PlanMessage, PlanSession } from '@corral/contracts'
+import { ago, LONG_BLOCK, LONG_CODE, LONG_PATH, LONG_URL, WIDE_TABLE } from '#layers/factory/app/prototype/fixtures'
 
 // Reins' prototype data (D20, `pnpm prototype`): its conversations as the
 // Reins server would return them. Their proposed plans and Drafts are
@@ -96,44 +96,4 @@ export const grilling: Record<string, { questions: Pick<PlanMessage, 'text' | 'r
       ]
     }
   }
-}
-
-// What a thread waits on, or nothing when it's missing the data its status needs
-function threadAttention(status: PlanSession['status'], last?: PlanMessage, plan?: Plan): PlanThreadAttention | null {
-  if (status === 'question') {
-    if (last?.kind !== 'question') return null
-    return { status, question: { text: last.text, recommendation: last.recommendation, options: last.options }, plan: null, planId: null, failure: null }
-  }
-  if (status === 'needs_approval') {
-    if (!plan) return null
-    const summary = { id: plan.id, version: plan.version, title: plan.title, summary: plan.summary, deliveryCount: plan.deliveries.length, taskCount: plan.tasks.filter(t => t.change !== 'removed').length }
-    return { status, question: null, plan: summary, planId: plan.id, failure: null }
-  }
-  return status === 'failed' && last?.kind === 'error' ? { status, question: null, plan: null, planId: null, failure: last.text } : null
-}
-
-// The conversations waiting on a decision, as GET /attention lists them for
-// the Inbox: a question, a plan needing approval or a failed turn
-export function attention(): PlanThreadItem[] {
-  const items: PlanThreadItem[] = []
-  for (const session of planSessions.filter(s => !s.closed && s.status !== 'none')) {
-    const project = projects.find(p => p.id === session.projectId)
-    const messages = planMessages[session.id] ?? []
-    const last = messages.at(-1)
-    const plan = plans[session.id]?.find(p => p.status === 'proposed')
-    const waiting = threadAttention(session.status, last, plan)
-    if (!waiting) continue
-    items.push({
-      ...waiting,
-      id: session.id, type: 'plan_thread', sessionId: session.id,
-      project: project ? { id: project.id, slug: project.slug, name: project.name, thumbnailColor: project.thumbnailColor, thumbnailUrl: project.thumbnailUrl } : null,
-      subject: session.title, preview: session.preview ?? '',
-      // When it started waiting: the question or failure, or the plan
-      sender: { name: agents.find(a => a.role === 'pm')?.name ?? 'PM', role: 'pm' }, at: (session.status === 'needs_approval' ? plan?.createdAt : last?.createdAt) ?? session.updatedAt,
-      taskId: null, taskRef: null, prUrl: null, resolution: null,
-      runtime: session.runtime, unread: session.unread,
-      activeRunId: session.activeRunId
-    })
-  }
-  return items
 }

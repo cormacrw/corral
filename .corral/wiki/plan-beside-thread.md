@@ -2,7 +2,7 @@
 
 On desktop, `PlanConversation.vue` floats the session's latest plan as a card
 to the right of the thread, so the conversation and the plan read together.
-Phones keep `PlanPill` and `PlanSheets`; the Inbox's plan threads are unchanged.
+Phones keep `PlanPill` and `PlanSheets`.
 
 **Layout.** The card is absolutely positioned over the log's wrapper, not
 inside the scrolling log, so it stays put while the thread scrolls and never

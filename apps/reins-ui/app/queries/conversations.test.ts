@@ -4,13 +4,12 @@ import { describe, expect, it, vi } from 'vitest'
 import type { PlanSessionDetail } from '@corral/contracts'
 import { reinsApi } from '#layers/reins/app/queries/api'
 import { testQueryClient } from '#layers/ui/app/lib/mount-with-query'
-import { addInboxSource, markRead } from '#layers/factory/app/queries/inbox'
 import { applyReinsEvent as applyEvent } from './events'
-import { planSessionQuery, reinsInboxSource } from './conversations'
+import { planSessionQuery } from './conversations'
 import { reinsKeys } from './keys'
+import { readThread } from './read-thread'
 
 vi.mock('#layers/reins/app/queries/api', () => ({ reinsApi: { session: vi.fn(), read: vi.fn() } }))
-addInboxSource(reinsInboxSource)
 const detail = (): PlanSessionDetail => ({
   id: 's-1', title: 'Search filters', unread: true, updatedAt: '2026-10-29T12:00:00Z',
   messages: [{ id: 'm-1', sessionId: 's-1', role: 'human', kind: 'message', text: 'Add filters' }],
@@ -61,7 +60,7 @@ describe('Plan session cache', () => {
     client.setQueryData(reinsKeys.session(saved.id), saved)
     vi.mocked(reinsApi.read).mockResolvedValue({ ...saved, unread: false })
     const invalidate = vi.spyOn(client, 'invalidateQueries')
-    void new MutationObserver(client, markRead).mutate({ type: 'plan_thread', id: saved.id })
+    void new MutationObserver(client, readThread).mutate(saved.id)
     applyEvent(client, { type: 'plan.session', session: { ...saved, unread: false } })
     await vi.waitFor(() => expect(reinsApi.read).toHaveBeenCalledWith(saved.id))
     expect(invalidate).not.toHaveBeenCalled()

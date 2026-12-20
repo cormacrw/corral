@@ -162,7 +162,7 @@ describe('global and project Plan sessions', () => {
     expect(await call(job, 'ask_question', { question: 'Which board next?' })).toMatchObject({ ok: true })
     await finish(job, 'I checked the Test app board.')
     expect((await t.db.select().from(schema.turns).where(eq(schema.turns.id, job.runId)))[0]).toMatchObject({ state: 'ended', error: null })
-    expect(await request('GET', '/reins/attention')).toEqual(expect.arrayContaining([expect.objectContaining({ sessionId: global.id, project: null })]))
+    expect(await request('GET', `/reins/sessions/${global.id}`)).toMatchObject({ projectId: null, status: 'question' })
     await request('POST', `/reins/sessions/${global.id}/messages`, { text: 'Continue' })
     const followup = await runner.nextTurn(m => m.planSessionId === global.id)
     expect(followup.start.workspace).toEqual({ kind: 'scratch' })

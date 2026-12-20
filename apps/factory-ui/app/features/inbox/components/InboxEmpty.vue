@@ -1,18 +1,14 @@
 <script setup lang="ts">
 import { AGENTS_MAY_BE_WORKING, useInboxView } from '#layers/factory/app/features/inbox/composables/useInboxView'
-import { useInboxThreads } from '#layers/factory/app/features/inbox/composables/useInboxThreads'
 import { inboxItemLink } from '#layers/factory/app/utils/labels'
 
 // The Inbox's detail pane with no item to show. A link can outlive its item:
 // send it to where the item's content lives, not to a new request.
 const { inbox, count, selected, selectedId } = useInboxView()
 const gone = computed(() => Boolean(inbox.value && selectedId.value && !selected.value))
-// A conversation is read in Reins
-const thread = useInboxThreads().value?.useGoneLink(() => gone.value ? selectedId.value : null)
 const source = computed(() => {
   const id = selectedId.value
   if (!gone.value || !id) return null
-  if (thread?.value) return thread.value
   const item = [...inbox.value!.activity, ...inbox.value!.resolved].find(i => i.taskId === id || ('parentId' in i && i.parentId === id))
   const link = item && inboxItemLink(item)
   return link && { to: link.to, label: `Open ${link.label.toLowerCase()}` }

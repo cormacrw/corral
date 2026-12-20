@@ -4,7 +4,7 @@ The Option D panel (`InboxPanel`) has no chips and no default action, except tha
 
 On a phone the same actions sit in `InboxPanelThumbBar`, with Reply beside them. It keeps `InboxPanelTray` mounted behind `v-show`, because a one-tap action sends through the tray's composer: unmounting it on the tap would lose the draft and images. Reply is the bar's own state, not an action, since `action: null` is also the bar at rest.
 
-The page owns default selection. Activity and Plan threads retain their existing reply flows. Live refreshes of the same item must preserve a user's chosen action.
+The page owns default selection. Activity retains its existing reply flow. Live refreshes of the same item must preserve a user's chosen action.
 
 Approval's optional note, on desktop whatever is in the composer when Approve is clicked, is sent as trimmed `text` in the shared desktop/mobile Inbox action. Nonblank notes become unpinned human comments inside the task, bug, spike or design approval transaction; blank notes add nothing. Design notes also reach the PM build session. Request changes keeps the existing single pinned feedback comment. The task's PR reviews use their separate action contract.
 

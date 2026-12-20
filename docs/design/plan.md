@@ -6,7 +6,7 @@
 
 ## Purpose
 
-The main place to work with Juno, the PM. Planning, refining Backlog and unclaimed Ready tasks, answering PM questions and approving plans all happen here (D9). Open sessions with a question or a plan needing approval also appear in the Inbox as Plan threads, showing just that question or plan, where it can be answered or approved too (D11, amended 2026-10-29; see [inbox.md](inbox.md#plan-threads)). The full conversation lives only here. Opening the page fresh should feel like starting a conversation: the composer is front and centre.
+The main place to work with Juno, the PM. Planning, refining Backlog and unclaimed Ready tasks, answering PM questions and approving plans all happen here (D9). The Chat badge and thread list show conversations waiting for you (D11).
 
 ## Views
 
@@ -14,12 +14,12 @@ The main place to work with Juno, the PM. Planning, refining Backlog and unclaim
 
 Open sessions appear as indented sub-items under **Plan** in the left sidebar, in opening order. Both Plan pages use this navigation without a tab strip.
 
-- **Opening:** starting a session or opening one from Open threads, Drafts or the Inbox adds it at the end, including a closed session. Sending a message adds the session back too. Clicking a thread switches conversations without a full reload; the current session is highlighted.
-- **Each thread:** the project dot and truncated title, with the full title on hover. Hover or keyboard focus reveals an **×**, which removes only the nav entry. The session remains under Open threads on the new-session page (and in the Inbox while it has a question or a plan needing approval), and removing the current entry leaves its page open. Each thread also has a **⋯** menu with **Close thread**, which confirms before closing that session without opening it. To abandon the current session, use **Close thread** in the conversation header.
-- **Needs attention:** a plan waiting for approval, a question, a failed Juno turn or an unseen finished Juno reply makes the title bold. The first three are Inbox items too; an unread reply, or an idle session, is shown only here. The right indicator is a `primary` dot for **Needs approval**, an `info` dot for **Question**, an `error` dot for **Failed turn**, otherwise a neutral dot for **Unread reply**, in that priority order. Its tooltip names the reason. While Juno is working (`activeRunId`), a spinner replaces the dot.
-- **Plan badge:** the number of open threads needing attention, including the current session's approval or question. It remains visible when the sidebar is collapsed; the thread list scrolls separately so the badge stays visible.
+- **Opening:** starting a session or opening one from Open threads or Drafts adds it at the end, including a closed session. Sending a message adds the session back too. Clicking a thread switches conversations without a full reload; the current session is highlighted.
+- Each entry shows the title and project. For quiet threads, **×** removes the navigation entry and leaves the conversation available under Open threads. **Close thread** in the conversation header closes the session.
+- **Needs attention.** Waiting threads appear even without a saved tab. Each has a bold title and one label in priority order of **Needs approval**, **Question**, **Failed turn** or **Unread reply**. A spinner shows when Juno is working.
+- The **Chat badge** counts each unclosed conversation with a label once across all projects and Global.
 - **Read state:** a turn finishing in the session being viewed is marked read immediately. That session never displays an unread reply indicator; questions and approvals still need attention.
-- **Live:** `plan.session` events update statuses and the badge without polling, here and in the Inbox. A session becoming `closed`, after its plan is added to the board or Backlog or after **Close thread**, leaves the nav immediately, and an explicit **Close thread** on the current session goes to `/plan`.
+- **Live:** `plan.session` events update statuses and the badge without polling. A session becoming `closed`, after its plan is added to the board or Backlog or after **Close thread**, leaves the nav immediately, and an explicit **Close thread** on the current session goes to `/chat`.
 - **Persistence:** open threads and their order use localStorage (`corral.plan.tabs`, retained for compatibility). Sessions that no longer exist, and closed sessions not being reopened, are dropped on load.
 
 ### New session (default when you open Plan)
@@ -30,7 +30,7 @@ Everything is centred vertically and horizontally, in a column up to 720px wide:
 2. **Composer** (large; see shared pattern): a 3-row minimum and 15px text, with a soft shadow. Its toolbar has **Attach** (paperclip) on the left and, on the right, the **Runtime picker** (below) beside the round Send button. Right beneath it, a row of pills (outlined, fully rounded), left to right:
    - **Project picker:** the project's colour dot, name and a chevron. Opens a listbox of projects, each with thumbnail, name, prefix and a check on the current one. It includes **Global**, which has no repository checkout. It remembers the last scope picked, defaulting to Global. The scope is locked once a session has messages.
    - **Runtime picker** (D18), inside the composer next to Send: which CLI Juno runs on for this session, "Claude" or "Codex". It lists only the CLIs the runner has, and remembers the last one picked (Claude until the runner answers). Like the project, it's locked once the session has messages, because an agent session only resumes on the vendor that made it: the conversation's composer shows it next to Send as muted text with a lock (not a disabled button), and `PATCH /plan/sessions/:id` refuses to change it (409 `plan_session_runtime_locked`).
-3. **Open threads:** shown only when the scope picked in the project picker has open sessions (`closed: false` in `GET /plan/sessions`; **Global** lists sessions without a project), with **Close all** on the right of the **Open threads** heading. One card lists them, most recently updated first, each row like a Drafts header row: chat icon, truncated session title, an unread dot while unread, and the time. Unlike Drafts, rows carry no status badge. A row opens `/plan/:id`; on phones rows are full width and at least 48px tall. `plan.session` keeps it current, so a thread closed from the side nav, the Inbox or its conversation leaves straight away. A session with Drafts appears here and under Drafts. Past sessions to reopen live in the side nav on desktop; this page has no Resume pill.
+3. **Open threads** lists unclosed sessions in the selected scope, most recently updated first, with **Close all** on the right of the **Open threads** heading. Phones also include every waiting thread across scopes. Rows show the title, attention label, unread dot and time and open `/chat/:id`. Session events update the list live.
 
    **Close all** asks once for confirmation. The dialog shows the current count and explains that closing discards each thread’s Draft tasks and unapproved plan and stops running Juno turns. Tasks on the board or in the Backlog are kept. **Cancel** leaves everything open. Confirming closes only the threads listed at that moment, removes them from the side nav and reports the count in a toast without leaving the page. If any closes fail, those threads stay listed and an error toast gives the failure count and first error.
 
@@ -39,7 +39,7 @@ Everything is centred vertically and horizontally, in a column up to 720px wide:
 ### Conversation
 
 - **Header** (48px): the project dot and name (or **Global**), the session title, a neutral badge naming the session's runtime ("Claude" or "Codex"), **Close thread** (ghost) and a **New session** ghost button.
-- **Close thread:** asks for confirmation ("Close this thread?", with **Close thread** in `error` and **Cancel**), then discards the session's Draft tasks and its unapproved plan, stops a running Juno turn and closes the session, the same action as in the Inbox ([inbox.md](inbox.md#close-thread)). The thread leaves the side nav and the Inbox at once; closing the current session navigates to `/plan` (the new-session view). Closing another session from its side nav menu keeps the current page open. Sending a message to a closed session reopens it, without the discarded drafts and plan. Tasks already added to the board or Backlog are left as they are; any dependency they had on a discarded draft is dropped rather than blocking them. It's hidden on a session that's already closed.
+- **Close thread:** asks for confirmation ("Close this thread?", with **Close thread** in `error` and **Cancel**), then discards the session's Draft tasks and its unapproved plan, stops a running Juno turn and closes the session. The thread leaves the side nav at once; closing the current session navigates to `/plan` (the new-session view). Closing another session from its side nav menu keeps the current page open. Sending a message to a closed session reopens it, without the discarded drafts and plan. Tasks already added to the board or Backlog are left as they are; any dependency they had on a discarded draft is dropped rather than blocking them. It's hidden on a session that's already closed.
 - **Message log** (`UChatMessages`, `role="log"`), centred and up to 768px wide:
   - **Your messages:** right-aligned, in a `bg-muted` bubble.
   - **Juno's messages:** left-aligned with the avatar and "Juno · PM".
@@ -87,8 +87,8 @@ On the mobile layout ([mobile.md](mobile.md)) the same two routes keep their beh
 - Only a human can approve a plan: with the buttons, or by telling Juno to in chat, which Juno carries out with `approve_plan` (D9). The approve endpoint rejects any other actor, and Juno's tool is refused unless the human has written since the plan was proposed.
 - Editing a plan through chat creates a new plan version (v2, v3…), which replaces the one in the plan flyout and shows what changed.
 - Editing a task directly in the flyout saves it to the task and logs you as the author. It doesn't create a plan version (flows.md).
-- PM questions appear here as Juno messages. The Inbox shows the same session's question or plan as a Plan thread, not a copy, so answering in either place answers it in both (D11).
-- Closing a thread discards its Drafts and unapproved plan and stops a running turn; only the human closes a thread, from the Inbox or here (D11).
+- Juno's questions, plans awaiting approval and failed turns wait only in Chat (D11).
+- Closing a thread discards its Drafts and unapproved plan and stops a running turn; only the human closes a thread, here (D11).
 
 ## Data
 

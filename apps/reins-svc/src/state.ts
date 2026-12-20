@@ -4,8 +4,7 @@ import { schema, type ConversationRow, type Executor, type MessageRow } from '@c
 import { and, asc, desc, eq, inArray, ne, notInArray, or } from 'drizzle-orm'
 
 // Reins' conversations as the API shows them, and the one way messages are
-// written (D9, D11, D36). Read by Reins itself, and by Factory, which shares
-// the database, for the Inbox's recovery items.
+// written (D9, D11, D36).
 
 const { conversations, messages, plans, turns } = schema
 

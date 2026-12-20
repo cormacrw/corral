@@ -4,7 +4,7 @@ import { createDeploymentInput, type Deployment } from './deployments.ts'
 import { approveDesignInput, type DesignVersion } from './designs.ts'
 import { patchDeliveryInput, setDeliveryDependenciesInput, type Delivery, type DeliveryDetail, type DeliveryHistoryEntry } from './deliveries.ts'
 import { flowMetricsQuery, type FlowMetrics, type WorkspaceFlow } from './flow-metrics.ts'
-import { deliveryReviewActionInput, inboxActionInput, inboxReadInput, type DeliveryReview, type Inbox, type PlanThreadItem } from './inbox.ts'
+import { deliveryReviewActionInput, inboxActionInput, inboxReadInput, type DeliveryReview, type Inbox } from './inbox.ts'
 import { createMcpTokenInput } from './mcp-inputs.ts'
 import type { CreatedMcpToken, McpSettings, McpToken } from './mcp.ts'
 import { uploadAttachmentQuery, type Attachment } from './media.ts'
@@ -170,8 +170,6 @@ export const endpoints = {
   'GET /reins/turns/:id/transcript': { app: 'reins', response: reply<RunEvent[]>(), web: true, noPm: 'The live turn and its tool steps for the web conversation; read_thread gives the agent the conversation itself.' },
   // The human stops a conversation's live turn; answers with the conversation
   'POST /reins/turns/:id/stop': { app: 'reins', response: reply<PlanSession>(), web: true, noPm: 'The human\'s Stop on a live turn; the agent ends its own turn by finishing, and stops threads with close_thread.' },
-  // Open conversations waiting on the human, as Inbox items (D11); the web merges them into Factory's Inbox
-  'GET /reins/attention': { app: 'reins', response: reply<PlanThreadItem[]>(), web: true, noPm: 'The Inbox\'s Reins items for the web; the agent lists conversations with list_threads.' },
   'GET /reins/agent': { app: 'reins', response: reply<ReinsAgent>(), web: true, noPm: 'Reins\' own agent settings for the human; the agent doesn\'t change its own runtime or pause itself.' },
   'PATCH /reins/agent': { app: 'reins', body: patchReinsAgentInput, response: reply<ReinsAgent>(), web: true, noPm: 'Human-only: pausing or renaming the agent and choosing its default runtime.' },
   // Factory's proposed plans (D9, D36): Reins forwards the human's decision

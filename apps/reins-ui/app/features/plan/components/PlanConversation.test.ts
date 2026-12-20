@@ -2,8 +2,6 @@
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { reinsKeys } from '#layers/reins/app/queries/keys'
 import { applyEvent } from '#layers/factory/app/queries/dependencies'
-import { addInboxSource } from '#layers/factory/app/queries/inbox'
-import { reinsInboxSource } from '#layers/reins/app/queries/conversations'
 import { applyReinsEvent } from '#layers/reins/app/queries/events'
 import { testQueryClient } from '#layers/ui/app/lib/mount-with-query'
 import type { Plan, PlanMessage, PlanSession, PlanSessionDetail, ServerEvent } from '@corral/contracts'
@@ -31,8 +29,6 @@ vi.mock('#layers/reins/app/queries/shell', () => ({
     }
   })
 }))
-// Reading a conversation goes through Reins, as its plugin sets up
-addInboxSource(reinsInboxSource)
 
 // Starts in flight are set by each test
 vi.mock('#layers/reins/app/queries/conversations', async original => ({

@@ -50,7 +50,7 @@ describe('inbox read state', () => {
     expect((await inbox()).needsYou.find(i => i.id === task.id)).toMatchObject({ unread: true })
   })
 
-  it('refuses plan threads and release notes, which have their own read routes', async () => {
+  it('refuses retired thread IDs and release notes on the Inbox read route', async () => {
     expect((await t.request('POST', '/api/inbox/read', { type: 'plan_thread', id: 'x' })).status).toBe(400)
     expect((await t.request('POST', '/api/inbox/read', { type: 'release_notes', id: 'x' })).status).toBe(400)
   })

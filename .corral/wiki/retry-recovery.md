@@ -33,16 +33,14 @@ Plan-session recovery error, never a new automatic triage loop.
 
 The PM reads the task, run diagnostics and code, and comments with actionable
 findings or proposes work for human plan approval. Only requirements,
-authority and recovery decisions become `ask_question` items in Needs you,
-with the block, attempted recovery, decision and recommendation. The original
-Failed, Blocked or stopped item is suppressed while a triage run is dispatched or
-its open recovery conversation has a pending question or plan. A queued run
-hides nothing, since a paused PM or offline runner may never start it, and a
-stop with no session (no PM agent) stays listed and releases like any other. Comment-only or failed
-triage restores the original task decision to Needs you, including any D27 alternatives, with PM
-findings and recovery guidance. A failed or closed recovery conversation cannot
-hide the task permanently. The task
-comment links the conversation and names the triage run.
+authority and recovery decisions become `ask_question` prompts in Chat,
+with the block, attempted recovery, decision and recommendation. Factory
+hides the Failed, Blocked or stopped task only while its first triage turn
+is dispatched (`placed`). Queued turns and missing sessions hide nothing.
+When triage ends, even with a pending question or plan, the task returns to
+Needs you with its findings, guidance and any D27 alternatives. Its
+`recoverySessionId` links the panel to Chat. The task comment also links
+the conversation. Only an explicitly authorized choice can retry the task.
 
 A no-progress stop has no Failed or Blocked status: the task stays In progress
 or Agent review with no lease, so `openTaskFilter` selects it through

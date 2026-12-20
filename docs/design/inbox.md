@@ -2,7 +2,7 @@
 
 **Canvas frames:** `App shell · Inbox`, `Inbox (component)`
 **Route:** `/inbox` and `/inbox/:itemId`
-**Scope:** global. Items are tagged with their project, or **Global** for global Plan threads and PM messages.
+**Scope:** global. Items are tagged with their project, or **Global** for global PM messages.
 
 ## Purpose
 
@@ -13,7 +13,7 @@ Items include the following.
 - **Messages from Juno** appear immediately. Opening one clears its dot and shows the markdown body, task links and a link to the source conversation if it still exists. Only Dismiss moves the message to Resolved and lowers the count.
 
 - **Developer and reviewer runs:** human reviews, blocked, failed and stopped tasks, and questions. Their informational events aren't listed (D33).
-- **Plan sessions that need you** (D11): each open session with a question from Juno, a plan needing approval or a failed Juno turn is a **Plan thread** item. They can be handled from the Inbox or from Plan; both act on the same session. A session with only an unread reply is informational and stays in Plan. See [Plan threads](#plan-threads).
+- **Chat threads** wait in Chat. A stopped task links to its recovery conversation when available.
 
 There's no separate notifications feed.
 
@@ -33,22 +33,21 @@ There are three columns. The list divider can be resized (280–560px, default 3
   - an unread dot
   - the sender's avatar
   - the sender name and time (bold when unread)
-  - the subject, which is the task title (bold when unread), prefixed with what the item is in muted text: **Task Review**, **Question**, **Blocked**, **Failed**, **Stopped**, **Plan Review**, **Task Review**, **Conflict**, **Runner Update** or **Activity** (`inboxTitlePrefix`). Release notes have no prefix; their subject says it already.
+  - the subject, which is the task title (bold when unread), prefixed with what the item is in muted text: **Task Review**, **Question**, **Blocked**, **Failed**, **Stopped**, **Conflict**, **Runner Update** or **Activity** (`inboxTitlePrefix`). Release notes have no prefix; their subject says it already.
   - a two-line preview
   - the project tag (a colour dot and project name)
   - no badges or tags beyond these
-- **Plan thread rows** have the same layout; see [Plan threads](#plan-threads).
 - The selected row uses `bg-muted`.
 - **Empty state:** the Inbox tab says "Your Inbox is clear. Agents may still be working." It never implies that background work has finished. The detail pane says the same. Resolved and a search with no matches each have their own line.
 - **Live updates:** an Activity item arriving adds no Inbox row, doesn't change the count or badge, and doesn't move the selection. It isn't listed (D33).
-- **A link to an item:** a resolved item opens with the list on Resolved. A link to something no longer listed, including an informational item, shows "This isn't waiting on you any more" with, when known, its source: **Open in Plan**, **Open task** or **Open task**. It's never presented as a new request.
+- **A link to an item:** a resolved item opens with the list on Resolved. A link to something no longer listed, including an informational item, shows "This isn't waiting on you any more" with, when known, its source: **Open task** or **Open task**. It's never presented as a new request. Old links to sessions open in Chat.
 
 ### 2. Selected message
 
-Task items (human review, question, blocked, failed, stopped, Activity and Resolved) use **Option D** (`InboxPanel`, with `useInboxPanel` deriving what it shows). What's needed to decide sits up front, and everything else is one click away in tabs. On a phone the actions and composer move to a bottom bar ([mobile.md](mobile.md#inbox)). Plan threads, task items and release notes have their own layouts.
+Task items (human review, question, blocked, failed, stopped, Activity and Resolved) use **Option D** (`InboxPanel`, with `useInboxPanel` deriving what it shows). What's needed to decide sits up front, and everything else is one click away in tabs. On a phone the actions and composer move to a bottom bar ([mobile.md](mobile.md#inbox)). Task items and release notes have their own layouts.
 
 - **Top block**, which fits at 1280×800 without scrolling:
-  - the title, with one quiet line (`InboxPanelMeta`) under it: kind (Code, Design or Spike review, Question, Blocked, Failed, Stopped, Activity, Resolved) · project · ref · sender · time. Task review items and Plan threads put the same line under their titles. The flyout is closed whenever an item opens.
+  - the title, with one quiet line (`InboxPanelMeta`) under it: kind (Code, Design or Spike review, Question, Blocked, Failed, Stopped, Activity, Resolved) · project · ref · sender · time. Task review items put the same line under their titles. The flyout is closed whenever an item opens.
   - shared `InboxMessage` in place of a TL;DR: the short `message` clamped to three lines. Items with no message show **TL;DR** and the first paragraph of the body, cut to two lines.
   - the verdict on reviews (`InboxPanelVerdict`): reviewer and round, gates passed, criteria met. It's red only when a criterion is unmet; a human check waiting for its tick isn't unmet.
   - the links (`InboxPanelArtifacts`): **PR #n**, or **Preview vN** and **Review design** on a design, then **Task {ref}** (`aria-pressed`), which opens the task in the docked flyout with one click and closes it with another. Spikes have no PR link. On a phone, which has no flyout, Activity has **Open task** or **Open task** instead.
@@ -75,7 +74,7 @@ Task items (human review, question, blocked, failed, stopped, Activity and Resol
 ### What each kind shows
 
 - Needs-you task and task items show the short `message` from shared `InboxMessage`, with no row of files under it: a review's files are in the Overview tab's carousel and the Criteria tab. Evidence is untrusted, so the viewer never frames HTML: images, video and text show in the app, a PDF in an iframe, and anything else is a download link.
-- The complete `body`, including spike findings, is in the **Message** tab, and the tab resets when another item opens. Items without `message` keep their existing rendering, including Plan threads, release notes, Activity and Resolved.
+- The complete `body`, including spike findings, is in the **Message** tab, and the tab resets when another item opens. Items without `message` keep their existing rendering, including release notes, Activity and Resolved.
 - **Spikes always stop in Human review**, whatever their human-review flag says. They appear under Needs you and add one to its count. The **Message** tab renders the latest `## Findings` comment as markdown; criteria verdicts and evidence remain below it. Desktop and mobile label approval **Accept findings**, keep **Request changes**, and hide PR links and check badges. The success toast and Resolved entry say **You accepted the findings**. The preview is the start of the short message; approval finishes the spike in Merged; requesting changes returns it to the developer with the feedback.
 - **Designs** use **Approve design** on desktop and mobile. Approval marks the latest submitted version Approved, supersedes earlier versions and moves the task to Approved, then advances to the next item. There is no PR to merge; approval opens a Plan session and starts the PM’s build-planning turn.
 
@@ -85,84 +84,7 @@ PM activity can have no task, including activity for a deleted task. It keeps it
 
 Docked, stacked layout, from [task.md](task.md). It's closed when an item opens, including when acting moves on to the next one; the **Task {ref}** button beside the PR link opens it, and it closes with its own × or the same button. A shared link with `?task=` still opens it.
 
-## Plan threads
-
-An open Plan session (D9) that's waiting on you, shown as an Inbox item (D11). A session is open until its plan is approved, to the board or the Backlog, or you close it with **Delete thread** here or **Close thread** in Plan (it's then `closed`), and opens again when you send it a message from Plan. Closed sessions leave the Inbox; they aren't listed under Resolved.
-
-### Where they're listed
-
-- Open sessions with a decision are listed under **Needs you**:
-  - a pending **question** from Juno (`question` holds it)
-  - a plan **needing approval** (`plan` holds its summary)
-  - a **failed turn**: Juno's last turn ended in an error and nothing will retry it (`failure` holds the error). Reading doesn't clear it; messaging the session or deleting the thread does.
-- A session with only an **unread reply** is informational: it isn't listed and doesn't count, and the conversation stays in Plan.
-- Idle sessions, with none of the three, aren't Inbox items. They stay in Plan and its side nav threads ([plan.md](plan.md#side-nav-threads)). There's no "Open in Plan" divider or group.
-- **Order:** Needs you is one list of task items, threads and task review items, **newest first** by when each arrived (`at`), with no grouping or divider. The page shows it in the server's order. A task arrives when it enters Human review, Blocked or Failed (its latest transition into that status), so an update that keeps its status, such as its PR head moving, doesn't move it. A stopped task keeps its working status and arrives when the run that stopped it ended. A thread arrives when it started waiting: when the question was asked, the plan was proposed or the turn failed.
-- The **Needs you** count is every listed item. Global, project and mobile counts all come from this list.
-- `plan.session` events add, re-sort and remove threads live: a question, a new plan version or a failed turn adds or moves a thread up; answering its question (until Juno asks again), approving its plan, messaging it after a failed turn or closing it, here or in Plan, removes it at once.
-
-### Row
-
-One button, in the same list as the other items, with no delete control on a wide screen:
-
-- the **sender's avatar** and **name** (Juno, under the PM's current name), with the **time** it started waiting. While Juno is working (`activeRunId`), a spinner sits next to the time.
-- the **session title** (bold)
-- a two-line **preview**: Juno's question, the plan summary ("Plan v2 · 2 tasks · 4 subtasks"), or the failed turn's error
-- the **project tag** (a thumbnail and the project name), with no status badge: the title's prefix (**Plan Review**, **Question** or **Failed**) says why it's here. The unread dot sits before the avatar while the turn is unseen.
-
-### Detail pane
-
-The selected message column shows only what needs you, **not the conversation**. The full conversation stays in Plan ([plan.md](plan.md#conversation)), one click away with **Open in Plan**.
-
-It shares the task panel's frame (`InboxPanelLayout`), so a plan to approve reads like a task to review.
-
-- **Header:** the session title with the `InboxPanelMeta` line (Plan review, Question or Failed · project · sender · time) under it, "Runs on Claude" or "Codex", then **Open in Plan**. There's no Task button; a plan's tasks open in the flyout instead.
-- **Question:** Juno's question in its `info` card, with "Recommended: …" when Juno gave one, and the one-tap answers: **Accept recommendation**, one button per option, **Other…** (focuses the reply box) and **Stop and propose the plan**. Below it, a reply box ("Reply to Juno…") for a free-text answer. A tap or a sent reply sends the answer to the session and starts a PM turn, exactly as in Plan; the thread then leaves the list unless Juno asks again or proposes a plan.
-- **Plan:** the whole plan in the body (`PlanDetailBody`, shared with the plan flyout): its title (left out when it matches the session title), counts and summary, its subtasks under each task as a list or graph, and what changed since the previous version. A task opens in the task flyout. At the bottom, as on a task review: **Approve to board**, **Approve to Backlog** and **Request changes**, which opens the composer ("What should Juno change?") above them; sending it starts a PM turn.
-- **Failed turn:** what happened and the turn's error (`failure`), with **Open in Plan** under it and the reply box ("Reply to Juno…") below. Sending starts a PM turn, as for a question.
-- Earlier messages, Steps and the live turn's transcript aren't shown. While Juno is working, the pane shows a working line in place of the answers, and they're disabled.
-
-### Actions
-
-| Action | Shown | What it does |
-|---|---|---|
-| **Answer** | A question is pending | A one-tap answer, or the reply box, sends the answer to the session and starts a PM turn, as in Plan. Disabled while Juno is working. |
-| **Approve to board** | A plan is waiting for approval | Approves the latest plan version to the board (the plan flyout's **Add to board**). The session closes and leaves the Inbox. |
-| **Approve to Backlog** | A plan is waiting for approval | Approves it to the Backlog (**Add to backlog**). The session closes and leaves the Inbox. |
-| **Request changes** | A plan is waiting for approval | Opens the composer; what's sent goes to the session and starts a PM turn. |
-| **Open in Plan** | Always | Goes to `/plan/:sessionId`, with the full conversation, keeping the thread in the side nav. |
-| **Delete thread** | Always, last in the bottom bar's actions | Removes the thread at once with an Undo toast, then closes the session (below). |
-
-- Only a human can approve (D9).
-- After approving, the pane shows a green "Resolved" `AppAlert` ("✓ 4 tasks on the board.") and selection moves to the next item that needs you.
-
-### Delete thread
-
-**Delete thread** abandons a session without approving anything. It's with the other actions at the bottom of the thread. It closes the session exactly as **Close thread** in Plan's conversation header ([plan.md](plan.md#conversation)) does, but with Undo instead of a confirmation.
-
-- **No confirmation:** the row leaves the list at once and a toast says "Thread deleted · its drafts were discarded", with **Undo**, for 5 seconds. Deleting the selected thread moves selection to the next item, as resolving does.
-- **Undo** within the 5 seconds cancels the close: the row comes back and nothing was discarded.
-- When the toast runs out, the page calls `POST /plan/sessions/:id/close`. The pending delete lives outside the page (`usePlanThreadDelete`), so leaving the Inbox doesn't cancel it, and one still pending when the tab closes or reloads is sent then (a `keepalive` request).
-- **What closing does:**
-  - discards the session's **Draft** tasks (deleted, as removed Drafts are; D10) and its **unapproved plan**; Backlog tasks the plan was revising are only un-staged and stay as they were
-  - **stops a running PM turn**
-  - marks the session `closed`
-- **Afterwards:** the thread leaves the Inbox and the side nav at once (`plan.session` and `plan.drafts` events, here and in Plan), isn't listed under Resolved, and the session's drafts leave Drafts on the new-session page. Selection moves to the next item that needs you. The session stays in Plan's **Resume** list.
-- **Reopening:** sending the session a message from Plan reopens it, as after an approval. The discarded drafts and plan don't come back; Juno can propose a new plan.
-- **Fails:** an error toast, and the row comes back; nothing is discarded.
-
-### Mobile
-
-On the mobile layout ([mobile.md](mobile.md#inbox)), a Plan thread opens as its own screen at `/inbox/:itemId`:
-
-- **Header:** "Inbox · n of m" above the session title, a back button to the list, **Open in Plan** in place of the Task button, and a **⋯** menu with **Delete thread**. The tab bar is hidden, as on any item.
-- **Body:** only the question or the plan, full width, not the conversation. A question's answers are stacked, full-width buttons at least 44px tall, as in Plan on mobile, with the reply box ("Reply to Juno…") pinned below. A failed turn shows its error with the same reply box. A plan shows its title, summary and counts, with **View plan** (opens the plan in a bottom sheet; a task from it opens in a taller sheet over it) and **Approve to board** and **Approve to Backlog** side by side, full width.
-- **Delete thread** doesn't ask first. It returns to `/inbox` without the thread and offers **Undo**, as a swipe does (below).
-- Approving returns to `/inbox`; a failed approval keeps the screen and sheet open with the error.
-- **Row:** the sender's avatar, name and time, the session title, the preview, and the status badge beside the project tag, in the same list as the other items. The first tab is named **Inbox** (the web's Needs you), newest first, with no group for threads.
-- **Swipe to delete:** swiping a thread row left reveals a red **Delete** button; a full swipe deletes at once, and a short one snaps back. Task items don't swipe. Deleting removes the row immediately and shows a "Thread deleted · its drafts were discarded" toast with **Undo** for 5 seconds; only then is the thread closed (as [Delete thread](#delete-thread), discarding its drafts and unapproved plan). Undo puts the row back with nothing discarded. If the close fails, the row comes back with an error toast. `usePlanThreadDelete` holds the pending deletes, shared with desktop, so a delete started on the thread screen carries on after it returns to the list or the layout changes. Reloading or closing the tab during Undo sends the close immediately with a keepalive request.
-
-### Task items (D27)
+## Task items (D27)
 
 A task fix's question (D29) is a `delivery_conflict` item whose Overview leads with the question, any binding decision, each alternative with its effect and a **Choose** button, and the affected changes. Choosing resumes the fix; **Answer** writes a free-form answer, which counts as a behaviour change.
 
@@ -193,11 +115,11 @@ Every task item uses `InboxDeliveryPanel`, Option D for a task, on desktop and m
 
 ## Data
 
-- **Items:** id, project, task ref, type (question / human review / blocked / failed / stopped / activity / plan thread), sender agent and role, time, subject, preview, body, unread, resolved outcome.
-- **Type-specific fields:** PR, checks, criteria with evidence, positions, suggested answers. A plan thread has the session id, title, status (needs approval / question / failed), `activeRunId`, preview, `failure` and the time it started waiting; its question and plan come from the Plan session endpoints.
+- **Items:** id, project, task ref, type (question / human review / blocked / failed / stopped / activity), sender agent and role, time, subject, preview, body, unread, resolved outcome.
+- **Type-specific fields:** PR, checks, criteria with evidence, positions, suggested answers. A stopped task can carry `recoverySessionId` for **Open recovery in Chat**.
 - **What changed since the last review:** a needs-you task or subtask item carries `since` and `newArtifacts`. `since` is null until the human has acted, then holds when they last requested changes or answered, what they said, the developers' one-line notes after it, and a task's fix tasks. `newArtifacts` lists the files added after that action, plus a design's latest version with its preview link, and on a task each file names its task. Before any action everything is new. Written (`note`) evidence is never listed. Actions and artifacts are compared by time, because review rounds reset when a task is resolved.
 - **Counts per filter.**
-- New items stream in over SSE; plan threads follow `plan.session` events.
+- New items stream in over SSE.
 
 ## States
 
@@ -217,10 +139,6 @@ Every task item uses `InboxDeliveryPanel`, Option D for a task, on desktop and m
 - The tabs use `role="tablist"`. Actions are plain buttons named with their full label, so a phone's **Send back** is announced as "Send back to Backlog".
 - Every icon-only control has an `aria-label`.
 - Pane dividers are `role="separator"` with `aria-valuenow` and work with the arrow keys.
-
-## Mobile Plan threads
-
-Mobile Plan threads reuse Plan's `PlanQuestion`, composer and `PlanDetail` bottom sheet, without `PlanConversation`. `InboxMobile` renders its focused Plan thread through `InboxMobilePlanThread`; the Inbox header keeps Back to Inbox and Open in Plan (the session route), with Delete thread in the overflow menu. Deleting returns to `/inbox` at once and closes the session after the 5-second Undo toast (`usePlanThreadDelete`); list rows use `SwipeToDelete` for the same action. A waiting plan has View plan and side-by-side approval destinations. The thread provides a flyout host with sheets, so `useTaskFlyout` keeps a task or task opened from the plan sheet on the Inbox route (`?task=`/`?parent=`) in a taller sheet over the plan, and dismissing it goes back to the plan; either successful approval closes the sheet and returns to `/inbox`. Failed approvals keep the screen and sheet open.
 
 ## Release notes (COR-129)
 

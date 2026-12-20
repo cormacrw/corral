@@ -189,7 +189,7 @@ function plainPreview<T extends { preview: string }>(item: T): T {
 }
 
 // Items with their own read routes
-const OWN_READ_STATE = new Set<InboxItem['type']>(['plan_thread', 'pm_message', 'release_notes'])
+const OWN_READ_STATE = new Set<InboxItem['type']>(['pm_message', 'release_notes'])
 
 const inboxReadKey = (item: Pick<InboxItem, 'type' | 'id'>) => `${item.type}:${item.id}`
 
@@ -265,7 +265,7 @@ async function openTasks(db: Executor, reins: Pick<ReinsLink, 'triage'>, taskId?
     // No PM has it yet, and there may never be one
     if (!sessionId) return true
     const state = recovery.get(sessionId)
-    return !state || state.closed || (!triage(sessionId)?.placed && !['question', 'needs_approval'].includes(state.status))
+    return !state || state.closed || !state.triage?.placed
   })
   const histories = await taskTransitions(db, open.map(o => o.task.id))
   // No status change marks a stop's arrival: it arrived when its last run ended.
@@ -354,8 +354,10 @@ async function prepareTaskItems(db: Executor, open: Open[]): Promise<PreparedIte
       : stopOf(task)
         ? recoveryNote(task, notes, triageStart)
         : (task.statusReason ?? '')
+    const recoverySessionId = stopOf(task)?.sessionId
     const item: TaskInboxItem = {
       id: task.id,
+      ...(recoverySessionId && { recoverySessionId }),
       type,
       project: projectTag(project),
       taskId: task.id,

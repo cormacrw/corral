@@ -74,8 +74,9 @@ export class Conversations {
 
   // Tells the web app a conversation changed: its state, unread flag or running turn
   async publish(conversationId: string, activeTurnId?: string | null): Promise<PlanSession> {
-    const session = await this.toSession(await findConversation(this.#d.db, conversationId), activeTurnId)
-    this.#d.events.publish({ type: 'plan.session', session })
+    const row = await findConversation(this.#d.db, conversationId)
+    const session = await this.toSession(row, activeTurnId)
+    this.#d.events.publish({ type: 'plan.session', session, ...(row.createdBy.kind === 'system' && { systemCreated: true }) })
     return session
   }
 
@@ -153,11 +154,11 @@ export class Conversations {
   // first turn while live (later turns answer the human)
   async triage(conversationIds: string[]): Promise<TriageState[]> {
     if (conversationIds.length === 0) return []
-    const rows = await this.#d.db.select().from(conversations).where(inArray(conversations.id, conversationIds))
+    const rows = await this.#d.db.select({ id: conversations.id, createdAt: conversations.createdAt, closedAt: conversations.closedAt }).from(conversations).where(inArray(conversations.id, conversationIds))
     const live = new Map((await liveTurns(this.#d.db, conversationIds)).filter(t => t.first).map(t => [t.conversationId, t]))
-    return (await conversationStates(this.#d.db, rows)).map(({ session }) => {
+    return rows.map((session) => {
       const turn = live.get(session.id)
-      return { id: session.id, createdAt: session.createdAt, closed: session.closed, status: session.status, triage: turn ? { placed: turn.placed } : null }
+      return { id: session.id, createdAt: session.createdAt.toISOString(), closed: session.closedAt !== null, triage: turn ? { placed: turn.placed } : null }
     })
   }
 

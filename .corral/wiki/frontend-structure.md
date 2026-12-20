@@ -7,17 +7,16 @@ The web app is one Nuxt app made of [Nuxt layers](https://nuxt.com/docs/guide/go
 | Package | Folder | What it holds |
 |---|---|---|
 | `@corral/web-ui` | `apps/web-ui` | The shell: `app.vue`, the header with the Corral logo (`PlatformHeader`), the module rail, the installable app's head and `public/`, the `/api` proxy, the Dockerfile. `extends` the layers below. |
-| `@corral/reins-ui` | `apps/reins-ui` | Reins (D36), talking to Juno, at `/reins`: the conversations (`features/plan`), their Inbox panes (`features/attention`), its sidebar and layout, and its own API client for `/api/reins`. |
+| `@corral/reins-ui` | `apps/reins-ui` | Reins (D36), talking to Juno, at `/chat`: the conversations (`features/plan`), its sidebar and layout, and its own API client for `/api/reins`. |
 | `@corral/factory-ui` | `apps/factory-ui` | Corral as it was: features, pages, queries, layouts, the prototype fixtures. The default module, so it keeps the root URLs (`/`, `/projects/…`, `/inbox`, `/settings/…`). |
 | `@corral/stable-ui` | `apps/stable-ui` | The machines that run agents, at `/stable`, with its own API client for `/api/stable`. |
 | `@corral/ui` | `packages/frontend/ui` | The shared base: stock shadcn-vue, the `App*` composites, tone, the theme CSS and fonts, icons, colour mode, the query client and the module registry. |
 
 A layer may use the ones below it, never above: Reins → Factory → Stable → ui. Reins imports Factory (a conversation shows Factory's tasks, plans, flyouts, `TaskLink`, `RunTranscript`), Factory imports Stable's machine helpers (`lib/machines.ts`, `utils/stable-routes.ts`), Stable and Factory use ui, and nothing but the shell imports the shell. Factory is a client of Stable, as its server is.
 
-**Where Factory shows Reins.** Factory never imports Reins. Where it shows Reins' data it offers an extension point, and Reins' plugin (`plugins/reins.client.ts`) fills it:
+**Factory and Reins.** Factory never imports Reins. Each module publishes its own badge through `useModuleBadges`.
 
-- The Inbox's items: `addInboxSource` (Factory's `queries/inbox.ts`). The Inbox query fetches Factory's `/api/inbox` and each source's items (Reins' `GET /api/reins/attention`), merges them into Needs you newest first by `at` and adds them to `count`, so the rail badge, the list and per-project counts agree. An item both list shows once; a source that fails (or 404s, until Reins serves it) adds nothing. Reading an item of a source's type goes through the source.
-- The Inbox's panes: `provideInboxThreads` (`features/inbox/composables/useInboxThreads.ts`): the desktop and phone panes for a conversation, its delete with Undo, and where a conversation gone from the Inbox can still be read.
+- Factory uses `/api/inbox` for its list and count. Reins counts unclosed sessions waiting in Chat. Its middleware redirects old Inbox links to those sessions.
 - The sidebar: Factory's `default` layout has a `sidebar` slot. Reins' `reins` layout renders Factory's `default` with `PlanSidebar` in it on the web, and Factory's `mobile` layout on a phone, where Reins keeps its tab.
 - `MobilePageHeader` takes a `page` prop, for a page such as a conversation to name itself.
 - Drafts and proposed plans are Factory's (D36): `draftsQuery` and `keys.drafts` stay in Factory; the Backlog reads them, not Reins' sessions.

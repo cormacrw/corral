@@ -11,7 +11,7 @@ const { runs } = schema
 describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (driver) => {
   let t: TestApp
   let runner: FakeRunner
-  const { row, assigned, stopped, needsYou, mine, triageTurns, turnState, act, stoppedInReview, finishPm } = recoveryFixture(driver, (app, connected) => {
+  const { row, assigned, stopped, mine, triageTurns, turnState, act, stoppedInReview, finishPm } = recoveryFixture(driver, (app, connected) => {
     t = app
     runner = connected
   })
@@ -45,8 +45,7 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     await expect.poll(async () => (await turnState(pm.runId)).state).toBe('ended')
     await t.orchestrator.scheduler.schedule()
     const items = await mine(project.id)
-    expect(items.map(i => i.id).sort()).toEqual([stop.sessionId, task.id].sort())
-    expect(items.find(i => i.id === task.id)).toMatchObject({ type: 'stopped' })
+    expect(items).toMatchObject([{ id: task.id, type: 'stopped', recoverySessionId: stop.sessionId }])
   })
 
   it.each([
@@ -89,14 +88,15 @@ describe.each(['pglite', 'postgres'] as const)('no-progress recovery on %s', (dr
     expect((await t.request('POST', `/api/projects/${project.slug}/tasks/${task.number}/transitions`, { type: 'release_stop', to: null })).status).toBe(400)
   })
 
-  it('shows a structured PM question in Needs you and resumes after the human answers', async () => {
+  it('links the stopped task to a pending recovery question and resumes after the human answers', async () => {
     const { task, pm, stop } = await stopped()
     const question = { question: 'Blocked: the repository is archived. Recovery cannot write to it. Decision: unarchive or move the work?', recommendation: 'Unarchive the test repository and retry.', options: ['Unarchive and retry', 'Cancel the work'], retryOptions: ['Unarchive and retry'] }
     expect(await runner.call(pm.runId, pm.leaseEpoch, 'ask_question', question)).toMatchObject({ ok: true })
-    expect((await needsYou()).find(i => i.id === stop.sessionId)).toMatchObject({ question: expect.objectContaining({ text: question.question, recommendation: question.recommendation }) })
+    expect(await mine(task.projectId)).toEqual([])
     runner.send({ type: 'run.events', runId: pm.runId, leaseEpoch: pm.leaseEpoch, events: [{ type: 'message', text: 'Waiting for your recovery decision.' }] })
     runner.send({ type: 'run.ended', runId: pm.runId, leaseEpoch: pm.leaseEpoch, exit: { kind: 'exited', code: 0 }, headSha: null })
     await expect.poll(async () => (await turnState(pm.runId)).state).toBe('ended')
+    expect(await mine(task.projectId)).toMatchObject([{ id: task.id, type: 'stopped', recoverySessionId: stop.sessionId }])
     expect((await t.request('POST', `/api/reins/sessions/${stop.sessionId}/messages`, { text: 'Unarchive and retry' })).status).toBe(201)
     await t.orchestrator.scheduler.schedule()
     expect((await runner.next('run.assign', m => m.job.taskId === task.id)).job.role).toBe('developer')

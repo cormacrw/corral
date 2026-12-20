@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { InboxPanelContext } from '#layers/factory/app/features/inbox/composables/useInboxPanel'
 import { useInboxView, type DeliveryInboxItem } from '#layers/factory/app/features/inbox/composables/useInboxView'
-import { useInboxThreads } from '#layers/factory/app/features/inbox/composables/useInboxThreads'
 import { isOwnPane } from '#layers/factory/app/utils/inbox-kinds'
 import { inboxItemLink } from '#layers/factory/app/utils/labels'
 
@@ -10,7 +9,6 @@ import { inboxItemLink } from '#layers/factory/app/utils/labels'
 // are the Option D panel under the focused header.
 const props = defineProps<{ deliveryItem: DeliveryInboxItem | null, deliveryGone?: boolean, ctx: InboxPanelContext }>()
 const { list, inbox, error, selected } = useInboxView()
-const threads = useInboxThreads()
 const panel = ref<{ send: () => Promise<boolean> } | null>(null)
 defineExpose({ send: () => panel.value?.send() ?? Promise.resolve(false) })
 
@@ -23,13 +21,7 @@ const taskLink = computed(() => {
 </script>
 
 <template>
-  <component
-    :is="threads.mobilePane"
-    v-if="selected?.type === 'plan_thread' && threads"
-    :item="selected"
-  />
   <div
-    v-else
     class="flex h-full min-h-0 flex-col"
     :data-testid="ownPane ? undefined : 'inbox-item'"
   >

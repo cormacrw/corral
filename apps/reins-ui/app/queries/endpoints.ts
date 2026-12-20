@@ -1,4 +1,4 @@
-import type { PlanThreadItem, Plan, RunEvent, PlanMessage, PlanSession, PlanSessionDetail, PmActionDecision } from '@corral/contracts'
+import type { Plan, RunEvent, PlanMessage, PlanSession, PlanSessionDetail, PmActionDecision } from '@corral/contracts'
 import type { AgentRuntime, PlanApprovalTarget } from '@corral/core'
 
 // Reins' endpoints under /api/reins (docs/reins.md §2): what each takes and
@@ -29,8 +29,6 @@ export interface ReinsEndpoints {
   'POST /plans/:id/approve': { request: { params: { id: string }, body: { to: PlanApprovalTarget } }, response: Plan }
   // A turn's steps: a message's runId or a conversation's activeRunId
   'GET /turns/:id/transcript': { request: { params: { id: string } }, response: RunEvent[] }
-  // Conversations waiting on the human, as the Inbox lists them
-  'GET /attention': { request: undefined, response: PlanThreadItem[] }
 }
 export type ReinsEndpoint = keyof ReinsEndpoints
 export type ReinsRequest<K extends ReinsEndpoint> = ReinsEndpoints[K]['request']

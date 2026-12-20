@@ -218,10 +218,9 @@ export const eventDependencies: EventDependencies = {
     write: ({ status }, cache) => cache.set(keys.status(), merge(status)),
     invalidates: () => []
   },
-  // Reins' conversations still arrive on this stream until Reins has its own.
-  // Reins' layer handles them (apps/reins-ui/app/queries/events.ts); these
-  // entries only subscribe the stream to them.
-  'plan.session': { invalidates: () => [] },
+  // A system-started turn can dispatch or finish recovery triage, hiding
+  // or restoring the stopped task. Chat handles the conversation itself.
+  'plan.session': { invalidates: ({ systemCreated }) => systemCreated ? [keys.inbox()] : [] },
   'plan.message': { invalidates: () => [] },
   'plan.updated': { invalidates: () => [] },
   'plan.drafts': {

@@ -47,18 +47,15 @@ async function selectTab(event: MouseEvent, to: string) {
   }
 }
 
-// Reins keeps its count on the rail (conversations waiting on you); the tab
-// shows it as a dot
 const badges = useModuleBadges()
-const reinsWaiting = computed(() => Boolean(badges.value.reins))
 
 const chrome = computed(() => mobileChrome(route.path))
 const tabs = computed(() => chrome.value.tabs.map(tab => ({
   ...SECTIONS[tab.section],
+  section: tab.section,
   icon: tab.icon,
   active: tab.active,
-  dot: tab.section === 'chat' && reinsWaiting.value,
-  badge: tab.section === 'inbox' ? shell.inboxCount : 0
+  badge: tab.section === 'inbox' ? shell.inboxCount : tab.section === 'chat' ? badges.value.reins : 0
 })))
 </script>
 
@@ -124,12 +121,7 @@ const tabs = computed(() => chrome.value.tabs.map(tab => ({
                   size="xs"
                   class="absolute -end-2.5 -top-1.5 min-w-4 tabular-nums"
                   :aria-label="`${tab.badge} open`"
-                  data-testid="inbox-count"
-                />
-                <span
-                  v-else-if="tab.dot"
-                  class="absolute -end-0.5 -top-0.5 size-2 rounded-full bg-primary"
-                  aria-label="Waiting on you"
+                  :data-testid="`${tab.section}-count`"
                 />
               </span>
               {{ tab.label }}

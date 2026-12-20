@@ -1,10 +1,9 @@
 import type { QueryClient, QueryKey } from '@tanstack/vue-query'
 import { MutationObserver } from '@tanstack/vue-query'
-import type { Inbox, Plan, PlanMessage, PlanSession, PlanSessionDetail, ServerEvent } from '@corral/contracts'
+import type { Plan, PlanMessage, PlanSession, PlanSessionDetail, ServerEvent } from '@corral/contracts'
 import { createInvalidationQueue, merge, upsert, writeQuery, type Update } from '#layers/ui/app/lib/query'
-import { inboxWithRead } from '#layers/factory/app/queries/dependencies'
-import { markRead } from '#layers/factory/app/queries/inbox'
-import { isPendingId, keys } from '#layers/factory/app/queries/keys'
+import { readThread } from './read-thread'
+import { isPendingId } from '#layers/factory/app/queries/keys'
 import { subscribeLive } from '#layers/factory/app/queries/stream'
 import { reinsKeys } from './keys'
 
@@ -52,20 +51,17 @@ function writeSession(client: QueryClient, id: string, update: Update<PlanSessio
 }
 
 // A thread on screen is read, as it opens and as each reply lands (D11). Only
-// an open conversation or Inbox pane observes a session, so an observed
+// an open conversation observes a session, so an observed
 // session is one on screen.
 const threadOnScreen = (client: QueryClient, id: string) =>
   client.getQueryCache().find({ queryKey: reinsKeys.session(id), exact: true })?.isActive() ?? false
 
 // Writes the event into Reins' cache and returns the keys it leaves stale.
-// The Inbox lists the conversations waiting on you, so a change to one
-// refreshes it; a read receipt only clears its dot.
 export function applyReinsEvent(client: QueryClient, event: ServerEvent): readonly QueryKey[] {
   if (!isReinsEvent(event)) return []
   switch (event.type) {
     case 'plan.session': {
-      const { session, markedRead } = event
-      if (markedRead) set<Inbox>(client, keys.inbox(), inbox => inbox && inboxWithRead(inbox, session.id))
+      const { session } = event
       set<PlanSession[]>(client, reinsKeys.sessions(), (list) => {
         if (!list) return list
         const previous = list.find(s => s.id === session.id)
@@ -73,7 +69,7 @@ export function applyReinsEvent(client: QueryClient, event: ServerEvent): readon
         return previous?.updatedAt === session.updatedAt ? upsert(list, session) : [session, ...list.filter(s => s.id !== session.id)]
       })
       writeSession(client, session.id, merge<PlanSessionDetail>(session), { sessionReceived: true })
-      return markedRead ? [] : [keys.inbox()]
+      return []
     }
     case 'plan.message':
       writeSession(client, event.message.sessionId, withPlanMessage(event.message), {})
@@ -95,7 +91,7 @@ export function applyReinsEvent(client: QueryClient, event: ServerEvent): readon
 // Feeds Reins' events from Factory's stream into the cache. Returns a stop.
 export function connectReins(client: QueryClient): () => void {
   const queue = createInvalidationQueue(client)
-  const reads = new MutationObserver(client, markRead)
+  const reads = new MutationObserver(client, readThread)
   // Deduplicates dual-stream plan.session delivery (Factory + Reins streams)
   const lastReadAt = new Map<string, string>()
   const stop = subscribeLive((event) => {
@@ -106,8 +102,8 @@ export function connectReins(client: QueryClient): () => void {
       event = { ...event, session: { ...event.session, unread: false } }
       if (lastReadAt.get(id) !== updatedAt) {
         lastReadAt.set(id, updatedAt)
-        // A failure is handled by markRead itself
-        reads.mutate({ type: 'plan_thread', id }).catch(() => {})
+        // A failure is handled by readThread itself
+        reads.mutate(id).catch(() => {})
       }
     }
     queue.add(applyReinsEvent(client, event))

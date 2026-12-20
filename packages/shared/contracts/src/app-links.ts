@@ -1,6 +1,6 @@
 import { ApiFailure } from './api-failure.ts'
 import type { ApiErrorBody } from './errors.ts'
-import type { Plan, PlanSession } from './plans.ts'
+import type { Plan } from './plans.ts'
 import { AGENT_ROLES, type Actor } from '@corral/core'
 import { z } from 'zod'
 
@@ -40,13 +40,11 @@ export interface StartFor {
   shown?: boolean | undefined
 }
 
-// Where a recovery triage conversation stands, for Factory's Inbox: whether
-// the human must answer it, and whether its first turn (the triage) is live
+// Only dispatch of the first recovery turn affects the task's Inbox item.
 export interface TriageState {
   id: string
   createdAt: string
   closed: boolean
-  status: PlanSession['status']
   // The first turn while it's live: `placed` once a runner has it. One with
   // no runner may never start while Juno is paused or no runner can take it.
   triage: { placed: boolean } | null
