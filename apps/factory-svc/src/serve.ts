@@ -54,7 +54,7 @@ export async function serveFactory(config: ServerConfig, embeds?: Embeds): Promi
   })
   const [server, runnerServer] = booted.servers as [RunningServer, RunningServer | undefined]
   const stopDemoRunner = demo
-    ? await demo.startDemoRunner(server.url, async () => (await database.db.select({ repository: schema.projects.repository }).from(schema.projects)).map(p => p.repository))
+    ? await demo.startDemoRunner(server.url, booted.services.runner.embedded!.hub, async () => (await database.db.select({ repository: schema.projects.repository }).from(schema.projects)).map(p => p.repository))
     : undefined
   printReady(`Corral API ready in ${formatDuration(process.uptime() * 1000)}`, {
     API: `${server.url}/api`,

@@ -45,6 +45,30 @@ export async function git(...args: string[]): Promise<string> {
   return result.stdout.trim()
 }
 
+// Answers integration jobs with the runner's real git code
+export function serve(peer: FakeRunner, intercept: () => Faults = () => null): void {
+  const fallback = peer.onJob
+  peer.onJob = async (job) => {
+    const real = async () => {
+      switch (job.kind) {
+        case 'integration_prepare': return prepareIntegration(dataDir, null, job)
+        case 'integration_push': return pushIntegration(dataDir, job)
+        case 'integration_inspect': return inspectIntegration(dataDir, job)
+        default: return fallback(job)
+      }
+    }
+    const fault = intercept()
+    return (fault ? await fault(job, real) : await real()) as Awaited<ReturnType<FakeRunner['onJob']>>
+  }
+}
+
+// A new runner process in the same place, which is what clears a drain
+export async function reconnect(): Promise<void> {
+  runner?.close()
+  runner = await FakeRunner.connect(t.server!.url)
+  serve(runner, () => faults)
+}
+
 export function useTaskIntegration(): void {
   // Real git processes, so these need more time than the default on a busy machine
   vi.setConfig({ testTimeout: 30_000 })
@@ -56,19 +80,7 @@ export function useTaskIntegration(): void {
     project = await t.createProject({ repository: TEST_REPOSITORY })
     t.github.branchHead = async (_, branch) => git('rev-parse', '--verify', '--quiet', `refs/heads/${branch}`).catch(() => null)
     t.github.deleteBranch = async (_, branch) => void await git('branch', '-D', branch)
-    runner = await FakeRunner.connect(t.server!.url)
-    const fallback = runner.onJob
-    runner.onJob = async (job) => {
-      const real = async () => {
-        switch (job.kind) {
-          case 'integration_prepare': return prepareIntegration(dataDir, null, job)
-          case 'integration_push': return pushIntegration(dataDir, job)
-          case 'integration_inspect': return inspectIntegration(dataDir, job)
-          default: return fallback(job)
-        }
-      }
-      return (faults ? await faults(job, real) : await real()) as Awaited<ReturnType<FakeRunner['onJob']>>
-    }
+    await reconnect()
   })
   afterAll(async () => {
     runner?.close()

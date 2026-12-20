@@ -44,6 +44,9 @@ export interface AppChannel {
 interface ConnectionHandlers {
   // Read on connect and once a minute while connected
   capacity(refresh?: boolean): Promise<RunnerCapacity>
+  // Host usage and the CLI rows of the last check, for the machine's detail.
+  // Read after each heartbeat; it must not run a CLI check.
+  details?(): Promise<Pick<RunnerCapacity, 'host' | 'clis'>>
   onStatus(status: 'connected' | 'disconnected', detail?: string): void
 }
 
@@ -300,6 +303,10 @@ export class StableConnection {
     } satisfies RunnerToStable))
     this.#lastRuntimes = capacity.runtimes
     this.#helloSent = true
+    // Never wait for filesystem I/O on the heartbeat path: each heartbeat sends
+    // the last snapshot, and the next one is read behind it.
+    let details = usage(capacity)
+    let refreshing = false
     this.#heartbeat = setInterval(() => {
       // A half-open connection stays OPEN until the kernel gives up, so silence
       // is the only sign of it. Anything from Stable counts as an answer.
@@ -309,9 +316,18 @@ export class StableConnection {
         return
       }
       liveness.answered = false
-      this.#send({ type: 'heartbeat', sentAt: Date.now(), apps: Object.fromEntries([...this.#capabilities.values()].map(c => [c.app, c.activeRuns()])) })
+      // Display only. Runtimes change through runner.capacity alone, so a
+      // snapshot taken earlier can't undo a sign-in or sign-out reported since.
+      this.#send({ type: 'heartbeat', ...details, sentAt: Date.now(), apps: Object.fromEntries([...this.#capabilities.values()].map(c => [c.app, c.activeRuns()])) })
       // Keeps proxies from dropping an idle socket (D12)
       socket.ping()
+      if (refreshing || !this.#handlers.details) return
+      refreshing = true
+      void this.#handlers.details().then((next) => {
+        details = usage(next)
+      }).catch(() => console.warn('Could not refresh machine details')).finally(() => {
+        refreshing = false
+      })
     }, RUNNER_HEARTBEAT_MS)
   }
 
@@ -334,4 +350,9 @@ export class StableConnection {
     if (this.#heartbeat) clearInterval(this.#heartbeat)
     this.#heartbeat = null
   }
+}
+
+// What a heartbeat repeats: the host figures that change, and the CLI rows
+function usage({ host, clis }: Pick<RunnerCapacity, 'host' | 'clis'>): Pick<RunnerCapacity, 'host' | 'clis'> {
+  return { clis, host: host && { load: host.load, freeMemory: host.freeMemory, diskFree: host.diskFree, diskTotal: host.diskTotal } }
 }

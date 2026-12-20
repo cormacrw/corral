@@ -160,7 +160,8 @@ export function runnerSummary(status: RunnerStatus | null): string {
   const online = runners.filter(r => r.online)
   if (!runners.length) return 'not connected'
   if (runners.length === 1) return runners[0]!.needsUpdate ? `${runners[0]!.name} needs an update` : runners[0]!.name
-  return `${online.length} of ${runners.length} online`
+  const paused = online.filter(r => r.paused).length
+  return `${online.length} of ${runners.length} online${paused ? ` · ${paused} paused` : ''}`
 }
 
 // The runtimes whose CLI the runner found installed, for the runtime menu (D18)
@@ -259,7 +260,8 @@ export function projectColor(project: Pick<Project, 'thumbnailColor' | 'name'>):
 
 export function duration(startIso: string | null, endIso: string | null, now = Date.now()): string {
   if (!startIso) return '—'
-  const ms = (endIso ? new Date(endIso).getTime() : now) - new Date(startIso).getTime()
+  // A live start event can be newer than the last tick of the shared clock.
+  const ms = Math.max(0, (endIso ? new Date(endIso).getTime() : now) - new Date(startIso).getTime())
   const minutes = Math.floor(ms / 60_000)
   const seconds = Math.floor((ms % 60_000) / 1000)
   if (minutes >= 60) return `${Math.floor(minutes / 60)}h ${minutes % 60}m`

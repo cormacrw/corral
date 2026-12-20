@@ -29,7 +29,7 @@ export function useAgentsOverview() {
 
   const runner = computed(() => ({
     online: Boolean(shell.runner?.online),
-    label: shell.runner?.online ? 'Online' : 'Offline',
+    label: !shell.runner?.online ? 'Offline' : shell.runner.runners.some(r => r.online && !r.paused) ? 'Online' : 'Paused',
     hint: runnerSummary(shell.runner ?? null)
   }))
 

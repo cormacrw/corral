@@ -9,9 +9,9 @@ export const PAGE_PATTERNS = [
   '/tasks/[ref]', '/deliveries/[id]', '/designs/[versionId]',
   '/inbox', '/inbox/[itemId]',
   '/settings', '/settings/[section]', '/settings/profile',
-  '/settings/runner', '/settings/performance', '/settings/mcp', '/settings/appearance',
+  '/settings/performance', '/settings/mcp', '/settings/appearance',
   '/stable/dashboard', '/stable/agents', '/stable/agents/[name]/[[runId]]',
-  '/stable'
+  '/stable', '/stable/machines/[id]'
 ] as const
 
 export const PERF_WINDOWS = ['1h', '24h', '7d'] as const

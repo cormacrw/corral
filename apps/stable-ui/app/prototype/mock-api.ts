@@ -21,6 +21,8 @@ const JOIN_MS = 4_000
 
 type Routes = { [K in StableEndpoint]: (request: StableEndpoints[K]['request']) => StableResponse<K> }
 const routes: Routes = {
+  'POST /machines/:id/pause': ({ params }) => Object.assign(machine(params.id), { paused: true }),
+  'POST /machines/:id/resume': ({ params }) => Object.assign(machine(params.id), { paused: false }),
   'GET /status': () => status,
   'POST /runners/:runnerId/update': ({ params }) => {
     const runner = machine(params.runnerId)

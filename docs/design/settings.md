@@ -1,14 +1,14 @@
 # Settings
 
 **Canvas frames:** `App shell · Settings`, `Settings (component)`
-**Route:** `/settings/:section` (`profile`, `agents`, `runner`, `performance`, `mcp`, `appearance`)
+**Route:** `/settings/:section` (`profile`, `agents`, `performance`, `mcp`, `appearance`; `/settings/runner` redirects to `/stable`)
 **Scope:** global. These settings apply to every project. Per-project settings are in [project-settings.md](project-settings.md).
 
 **Status: stub.** The structure is set. Most controls don't save yet in the design.
 
 ## Layout
 
-- **Section menu** (left, 200–240px): "Settings" as the title, then a vertical `UNavigationMenu` (Profile, Agents, Runner, Performance, Appearance), and the note "Settings here apply to every project. Each project has its own settings in the sidebar." The active item uses `bg-muted` with `text-primary`.
+- **Section menu** (left, 200–240px): "Settings" as the title, then a vertical `UNavigationMenu` (Profile, Agents, Performance, MCP, Appearance), and the note "Settings here apply to every project. Each project has its own settings in the sidebar." The active item uses `bg-muted` with `text-primary`.
 - **Content** (up to 880px): one bordered card per section. Rows use the same two-column pattern as project settings. Below about 800px the menu stacks on top.
 
 ## Sections
@@ -31,11 +31,7 @@ Pictures are optional; without one, an avatar shows initials. The browser crops 
 
 ### Runner
 
-- **Runner list** (`RunnerList.vue`, live from `runner.status`): one row per runner the server knows, offline ones included. Each row has a server icon, the runner's name and a state badge, **Online** (`success`), **Offline** (`error`) or **Needs update** (`warning`). Under it: "{in use} of {slots} slots in use · {runtimes} · {roles}" (an offline runner shows just "{slots} slots"), and "Last heartbeat {time ago}". The slot count changes as runs start and end.
-- **Needs update:** a runner whose hello speaks another protocol than the server is turned away (closed with 4000) but stays in the list with **Needs update** and "Speaks protocol {n}; this server expects protocol {m}. Update the runner to reconnect." It's listed until it reconnects on the current protocol. (The **Update now** button comes with the updater.)
-- **Reconnect** (mobile) reloads the live state and scans the logins again.
-- **Data directory:** where the runner keeps clones, worktrees and its spool. It's read-only here: it comes from the runner's configuration and is a Docker volume (D12), never a hard-coded `~/.corral`.
-- **Logins:** each CLI's version and whether `claude`, `codex`, `agy` and `gh` are signed in inside the runner container, with the `docker exec -it` command to sign in (`codex login --device-auth` for Codex, `agy login --no-browser` for Antigravity, shown next to it when signed out). Corral shows the state only and never reads the credentials (D2).
+Settings has no runner section. Machines, their host details, CLI logins and Pause/Resume are in Stable → Machines and the machine detail ([../stable.md](../stable.md)); `/settings/runner` redirects to `/stable`. Corral shows login state only and never reads the credentials (D2).
 
 ### Performance
 

@@ -18,3 +18,8 @@ export const stableJoinTokens = stable.table('join_tokens', {
   name: text(),
   expiresAt: timestamp({ withTimezone: true }).notNull()
 }, t => [index().on(t.expiresAt)])
+
+// Private-network and shared-token runners have no enrollment row.
+export const stablePauses = stable.table('pauses', {
+  runnerId: text().primaryKey()
+})

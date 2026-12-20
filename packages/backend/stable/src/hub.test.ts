@@ -35,6 +35,81 @@ const hello = (apps: Record<string, string>, runnerId = 'm1'): RunnerToStable =>
 })
 
 describe('StableHub', () => {
+  it('keeps pauses across a drain, reconnect and a fresh hub, including private machines', async () => {
+    const paused = new Set<string>()
+    const storage = {
+      load: async () => ({ machines: [], joinTokens: [] }), save: async () => {},
+      pausedIds: async () => [...paused],
+      setPaused: async (id: string, value: boolean) => {
+        if (value) paused.add(id)
+        else paused.delete(id)
+      }
+    }
+    const open = async () => new StableHub({ commit: 'abc', enroller: await Enrollment.open(storage) })
+    const connect = async (hub: StableHub) => {
+      const peer = hub.connect(socket().socket, { kind: 'open' })
+      await peer.onMessage(JSON.stringify(hello({})))
+      return peer
+    }
+    const hub = await open()
+    const peer = await connect(hub)
+    expect(hub.status().runners[0]?.online).toBe(true)
+    expect(hub.status().runners[0]?.host).toBeUndefined()
+    await hub.pause('m1')
+    expect(hub.drain('m1', true)).toMatchObject({ draining: true, paused: true })
+    peer.onClose()
+    await connect(hub)
+    expect(hub.status().runners[0]).toMatchObject({ paused: true, draining: false })
+    const fresh = await open()
+    const again = await connect(fresh)
+    expect(fresh.status().runners[0]).toMatchObject({ paused: true, enrolled: false })
+    again.onClose()
+    expect(await fresh.resume('m1')).toMatchObject({ paused: false, online: false })
+    expect(paused.size).toBe(0)
+  })
+
+  it.for(['stored', 'in memory'] as const)('drops a forgotten machine\'s pause, so it takes work when it joins again (%s)', async (kind) => {
+    const paused = new Set<string>()
+    const storage = {
+      load: async () => ({ machines: [], joinTokens: [] }), save: async () => {},
+      pausedIds: async () => [...paused],
+      setPaused: async (id: string, value: boolean) => {
+        if (value) paused.add(id)
+        else paused.delete(id)
+      }
+    }
+    const open = async () => kind === 'stored' ? new StableHub({ enroller: await Enrollment.open(storage) }) : new StableHub()
+    const connect = async (hub: StableHub) => {
+      const peer = hub.connect(socket().socket, { kind: 'open' })
+      await peer.onMessage(JSON.stringify(hello({})))
+      return peer
+    }
+    const hub = await open()
+    const peer = await connect(hub)
+    await hub.pause('m1')
+    peer.onClose()
+    hub.forget('m1')
+    expect(hub.status().runners).toEqual([])
+    await connect(hub)
+    expect(hub.status().runners[0]).toMatchObject({ online: true, paused: false })
+    if (kind === 'in memory') return
+    await vi.waitFor(() => expect(paused.size).toBe(0))
+    const fresh = await open()
+    await connect(fresh)
+    expect(fresh.status().runners[0]).toMatchObject({ paused: false })
+  })
+
+  it('refreshes logins and host usage without reconnecting and tolerates malformed fields', async () => {
+    const hub = new StableHub()
+    const peer = hub.connect(socket().socket, { kind: 'open' })
+    await peer.onMessage(JSON.stringify({ ...hello({}), host: { platform: 'linux', cpuCount: 'unknown' }, clis: false }))
+    const clis = [{ id: 'codex', version: '1', signedIn: true }]
+    await peer.onMessage(JSON.stringify({ type: 'runner.capacity', runtimes: ['codex'] }))
+    // Only runner.capacity changes runtimes: a list in a heartbeat is ignored
+    await peer.onMessage(JSON.stringify({ type: 'heartbeat', apps: {}, host: { diskFree: 12 }, clis, runtimes: ['claude-code'] }))
+    expect(hub.status().runners[0]).toMatchObject({ online: true, host: { platform: 'linux', diskFree: 12 }, clis, runtimes: ['codex'] })
+  })
+
   it('welcomes a runner only once every attached app has reconciled it', async () => {
     const hub = new StableHub({ commit: 'abc' })
     const a = peer()
@@ -91,7 +166,7 @@ describe('StableHub', () => {
     d.setInUse(new Map([['m1', 1]]))
     f.setInUse(new Map([['m1', 2]]))
     expect(f.status().runners[0]).toMatchObject({ slotsInUse: 3, slotsInUseElsewhere: 1 })
-    expect(hub.status().runners[0]).toMatchObject({ slotsInUse: 3, slotsInUseElsewhere: 0 })
+    expect(hub.status().runners[0]).toMatchObject({ slotsInUse: 3, slotsInUseElsewhere: 0, slotsInUseByApp: { factory: 2, docs: 1 } })
   })
 
   it('turns away another protocol with the version to update to', async () => {

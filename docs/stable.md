@@ -17,6 +17,12 @@ On its first connect the runner swaps the join token for its own credential, kep
 
 `--roles` and `--slots` on `join.sh` set what the machine takes, for example `--roles developer,reviewer,design`. Without them it takes every role, with slots derived from its CPU and memory.
 
+## Inspecting and pausing a machine
+
+Open a machine in **Stable → Machines** for its host, slot use by app, version, CLI logins and Factory runs. The runner reports CLI versions and sign-in state without sending credentials. Machines on the same protocol that predate these fields can still work. Update them to see host and login details.
+
+**Pause** lets work finish and prevents new assignments across Factory, Chat and Library. The confirmation lists roles losing their last machine. Setup and cleanup still work, and you can update a paused machine. **Resume** allows placement again when the machine is online and ready. Stable keeps pauses by machine ID in its database across updates and restarts, including for private-network runners. Juno can request either change by machine name with a confirmation card.
+
 ## Updating and removing machines
 
 - **Update** on a machine drains it: it finishes what it's running, takes nothing new, and the host updater ([Linux/WSL timer](runner-wsl2.md#enable-the-host-updater) or [macOS LaunchAgent](runner-macos.md)) rebuilds it at Stable's commit. A machine whose code for an app differs from that app's drains on its own.

@@ -1,24 +1,21 @@
 <script setup lang="ts">
 import { useQuery } from '@tanstack/vue-query'
-import { profileQuery, runnerQuery } from '#layers/factory/app/queries/system'
-import { runnerSummary } from '#layers/factory/app/utils/labels'
+import { profileQuery } from '#layers/factory/app/queries/system'
 import { settingsPath, settingsSection } from '#layers/factory/app/utils/routes'
 
 // Settings on mobile (design/settings.md, design/mobile.md): one screen that
 // lists the sections, each opening its own screen, with Appearance (colour
 // mode and the layout override) set right here
 const { data: profile } = useQuery(profileQuery())
-const { data: runner } = useQuery(runnerQuery())
 const install = useInstall()
 const name = computed(() => profile.value?.name || 'You')
-const row = (section: 'profile' | 'runner' | 'performance' | 'mcp') => {
+const row = (section: 'profile' | 'performance' | 'mcp') => {
   const { label, icon } = settingsSection(section)!
   return { to: settingsPath(section), label, icon }
 }
 // A phone has no module rail, so the other modules are listed here
 const { modules, active } = useModules()
 const otherModules = computed(() => modules.value.filter(module => module.id !== active.value?.id))
-const runnerStatus = computed(() => `${runner.value?.online ? 'Online' : 'Offline'} · ${runnerSummary(runner.value ?? null)}`)
 </script>
 
 <template>
@@ -43,20 +40,6 @@ const runnerStatus = computed(() => `${runner.value?.online ? 'Online' : 'Offlin
         <SettingsRow
           v-bind="row('profile')"
         />
-      </li>
-      <li>
-        <SettingsRow
-          v-bind="row('runner')"
-          :description="runnerStatus"
-          data-testid="settings-runner"
-        >
-          <template #trailing>
-            <span
-              :class="['size-2.5 shrink-0 rounded-full', runner?.online ? 'bg-success' : 'bg-destructive']"
-              aria-hidden="true"
-            />
-          </template>
-        </SettingsRow>
       </li>
       <li>
         <SettingsRow

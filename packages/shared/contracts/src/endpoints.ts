@@ -201,7 +201,7 @@ export const endpoints = {
   'POST /deployments/:id/dismiss': { response: reply<Deployment>(), web: true, noPm: 'Human release-note dismissal; no PM deployment dismissal tool.' },
 
   'GET /runs': { query: runListQuery, response: reply<Run[]>(), web: true, pm: ['list_runs'] },
-  'GET /runs/:id': { response: reply<Run>(), pm: ['get_run'] },
+  'GET /runs/:id': { response: reply<Run>(), web: true, pm: ['get_run'] },
   'GET /runs/:id/transcript': { response: reply<RunEvent[]>(), web: true, pm: ['get_run'] },
   'POST /runs/:id/stop': { response: reply<Run>(), web: true, pm: ['stop_run'] },
   // A human's message to a live developer or reviewer run, kept as their

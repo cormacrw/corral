@@ -158,7 +158,7 @@ describe.each([
       ],
       library: ['items', 'page_revisions', 'pages', 'projects', 'reads', 'sources', 'turns'],
       reins: ['agent', 'conversations', 'messages', 'turns'],
-      stable: ['join_tokens', 'machines']
+      stable: ['join_tokens', 'machines', 'pauses']
     })
   })
 

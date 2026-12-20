@@ -1,3 +1,4 @@
+import { hostDetails, hostUsage } from './stable/host.ts'
 import { printReady, shortenHome } from '@corral/contracts/banner'
 import { loadConfig, startFactory } from './factory/index.ts'
 import { ToolServer } from './factory/mcp.ts'
@@ -23,9 +24,19 @@ await installSkills(pinnedSkillsDir, skillTargets(runtimes))
 const runnerId = await loadRunnerId(config.dataDir)
 const credentials = await Credentials.load(config.dataDir, { joinToken: config.joinToken, runnerToken: config.runnerToken })
 
+const host = hostDetails(config.dataDir)
 let announced = false
 const connection = new StableConnection(config.stableUrl, { runnerId, name: config.name }, {
-  capacity: async refresh => ({ slots: config.slots, slotSource: config.slotSource, roles: config.roles, runtimes: await runtimes.signedIn(refresh) }),
+  capacity: async (refresh) => {
+    // signedIn() runs the CLI check when asked to, or when no recent full result can be reused
+    const [signedIn, usage] = await Promise.all([runtimes.signedIn(refresh), hostUsage(config.dataDir)])
+    return {
+      slots: config.slots, slotSource: config.slotSource, roles: config.roles,
+      host: { ...host, ...usage },
+      clis: runtimes.clis, runtimes: signedIn
+    }
+  },
+  details: async () => ({ host: await hostUsage(config.dataDir), clis: runtimes.clis }),
   onStatus(status, detail) {
     if (status === 'connected') {
       printReady('Corral runner connected', {

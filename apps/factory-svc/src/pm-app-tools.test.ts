@@ -28,13 +28,25 @@ describe('the PM with other apps\' tools', () => {
   it('is offered Stable\'s tools with its turn, after Reins\' and Factory\'s', () => {
     const offered = job.start.tools.map(tool => `${tool.app}.${tool.name}:${tool.confirm}`)
     expect(offered.filter(tool => tool.startsWith('stable.'))).toEqual([
-      'stable.stable_list_machines:never', 'stable.stable_update_machine:always', 'stable.stable_forget_machine:always'
+      'stable.stable_list_machines:never', 'stable.stable_pause_machine:always', 'stable.stable_resume_machine:always', 'stable.stable_update_machine:always', 'stable.stable_forget_machine:always'
     ])
     expect(offered).toEqual(expect.arrayContaining(['reins.ask_question:never', 'factory.list_tasks:never', 'factory.delete_task:always']))
   })
 
   it('lists the machines straight away', async () => {
     expect(await runner.call(job.runId, job.leaseEpoch, 'stable_list_machines', {})).toMatchObject({ ok: true, result: [expect.objectContaining({ id: 'gaming-pc', online: true, slots: 10 })] })
+  })
+
+  it('keeps the current Chat turn alive while confirmed pauses prevent new turns until confirmed resume', async () => {
+    for (const action of ['pause', 'resume'] as const) {
+      const proposed = await runner.call(job.runId, job.leaseEpoch, `stable_${action}_machine`, { machine: 'gaming-pc' }) as { result: { actionId: string, confirmationPending: boolean } }
+      expect(proposed.result.confirmationPending).toBe(true)
+      expect(t.reins!.turns.online()).toBe(action === 'pause')
+      const confirmed = await t.request('POST', `/api/reins/sessions/${session.id}/actions/${proposed.result.actionId}`, { decision: 'confirm' })
+      expect(await confirmed.json()).toMatchObject({ pendingAction: { status: 'confirmed' } })
+      expect(t.reins!.turns.online()).toBe(action === 'resume')
+      expect(await runner.call(job.runId, job.leaseEpoch, 'stable_list_machines', {})).toMatchObject({ ok: true, result: [{ paused: action === 'pause' }] })
+    }
   })
 
   it('updates a machine only once the human confirms the card', async () => {

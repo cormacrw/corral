@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { shortSha } from '@corral/core'
-import { STABLE_PATH } from '#layers/stable/app/utils/stable-routes'
+import { machinePath } from '#layers/stable/app/utils/stable-routes'
 import type { RunnerUpdateItem } from '@corral/contracts'
 import { useMutation } from '@tanstack/vue-query'
 import { updateRunner } from '#layers/factory/app/queries/system'
@@ -50,10 +50,10 @@ const retry = useMutation(updateRunner)
           @click="retry.mutate(item.runnerId)"
         />
         <AppButton
-          label="Machines"
+          label="Open machine"
           size="sm"
           variant="outline"
-          :to="STABLE_PATH"
+          :to="machinePath(item.runnerId)"
         />
       </div>
       <p

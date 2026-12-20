@@ -122,7 +122,7 @@ export class Librarian implements GitHubReader {
       r.slots - (r.slotsInUseElsewhere ?? 0) - (this.#running?.runnerId === r.id ? 1 : 0)
     return this.#status.runners
       .filter(r => r.online && this.#reconciled.has(r.id) && !r.draining && !r.toolContractReason && (r.apps ?? [LIBRARY_APP]).includes(LIBRARY_APP))
-      .filter(r => !runtime || (r.roles.includes(LIBRARIAN_RUNNER_ROLE) && r.runtimes.includes(runtime) && free(r) > 0))
+      .filter(r => !runtime || (!r.paused && r.roles.includes(LIBRARIAN_RUNNER_ROLE) && r.runtimes.includes(runtime) && free(r) > 0))
       .sort((a, b) => free(b) - free(a))
   }
 
@@ -334,6 +334,7 @@ export class Librarian implements GitHubReader {
 
   #send(runnerId: string, message: AgentAppMessage): boolean {
     try {
+      if (message.type === 'agent.start' && this.#status.runners.some(r => r.id === runnerId && r.paused)) return false
       return this.#session?.send(runnerId, message) ?? false
     } catch {
       return false

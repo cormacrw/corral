@@ -16,7 +16,7 @@ vi.mock('#layers/factory/app/queries/shell', () => ({
   useShell: () => ({ loaded: true, agents, projects: [], runner: null })
 }))
 
-vi.mock('#layers/factory/app/queries/api', () => ({ api: { runs: { list: vi.fn(), transcript: vi.fn() } } }))
+vi.mock('#layers/factory/app/queries/api', () => ({ api: { runs: { get: vi.fn(), list: vi.fn(), transcript: vi.fn() } } }))
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -49,6 +49,13 @@ it('keeps the runs list and ignores an old transcript after switching runs', asy
     await flushPromises()
     expect(view.events.value).toEqual([{ type: 'message', text: 'new run' }])
     expect(view.selected.value?.id).toBe(list[1]!.id)
+    vi.mocked(api.runs.get).mockResolvedValue(run('older'))
+    vi.mocked(api.runs.transcript).mockResolvedValue([])
+    route.params.runId = 'older'
+    await flushPromises()
+    expect(api.runs.get).toHaveBeenCalledWith('older')
+    expect(view.selected.value?.id).toBe('older')
+    expect(api.runs.transcript).toHaveBeenCalledWith('older')
   } finally {
     wrapper.unmount()
   }

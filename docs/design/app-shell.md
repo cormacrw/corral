@@ -41,7 +41,7 @@ There is no top header on desktop; every page owns the full height. Below 1024px
 
 ### Sidebar footer
 
-- **Runner card** (`bg-muted`): server icon, "Runner online" while any runner is online, then the runner's name when there's one, or "{online} of {total} online" when there are several, and a status dot (`success`, `warning` while reconnecting, `error` when no runner is online). Settings · Runner lists each one ([settings.md](settings.md)).
+- **Runner card** (`bg-muted`): server icon, "Runner online" while any runner is online, then the runner's name when there's one, or "{online} of {total} online" when there are several, and a status dot (`success`, `warning` while reconnecting, `error` when no runner is online). Stable → Machines lists each one, and a machine's detail shows its host, version, logins and runs ([../stable.md](../stable.md)).
 - **User row:** avatar and name (not a menu), a colour-mode button (`AppColorModeButton`) and a collapse button (`UiSidebarTrigger`).
 
 ### Active state
