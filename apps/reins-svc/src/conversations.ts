@@ -1,5 +1,5 @@
 import { ApiFailure, notFound, type NewPlanMessageFields, type PlanMessage, type PlanSession, type PlanSessionDetail } from '@corral/contracts'
-import { AGENT_RUNTIMES, clip, errorText, parseTaskRef, taskRef, type Actor, type AgentRuntime } from '@corral/core'
+import { AGENT_RUNTIMES, CHAT_MODELS, clip, errorText, parseTaskRef, taskRef, type Actor, type AgentRuntime } from '@corral/core'
 import { schema, type ConversationRow, type Database, type MessageRow, type ProjectRow, type TurnRow } from '@corral/db'
 import { and, asc, desc, eq, gt, inArray, isNull, lte, ne, or } from 'drizzle-orm'
 import { agentHeld, ensureAgent } from './agent.ts'
@@ -22,7 +22,14 @@ interface ConversationsDeps {
   now(): Date
 }
 
+function validateModel(runtime: AgentRuntime, model: string | null) {
+  if (model !== null && !CHAT_MODELS[runtime].some(item => item.id === model)) {
+    throw new ApiFailure(400, { code: 'invalid_input', issues: [{ path: ['model'], message: `Choose a model available for ${runtime}` }] })
+  }
+}
+
 export interface StartInput {
+  model?: string | null | undefined
   id?: string | undefined
   text: string
   taskRef?: string | undefined
@@ -176,13 +183,15 @@ export class Conversations {
     const project = await this.#project(projectId)
     if (projectId && !project) throw new ApiFailure(400, { code: 'invalid_input', issues: [{ path: ['projectId'], message: 'Unknown project' }] })
     const runtime = input.runtime ?? (await ensureAgent(db)).runtime as AgentRuntime
+    const sender = input.parentSessionId ? await findConversation(db, input.parentSessionId) : null
+    const model = sender ? (sender.runtime === runtime ? sender.model : null) : input.model ?? null
+    validateModel(runtime, model)
     await this.assertTurnPossible(runtime)
     const attached = await this.#attached(project, input.taskRef)
     const text = input.text || `Refine ${attached}`
-    const sender = input.parentSessionId ? await findConversation(db, input.parentSessionId) : null
     const fallback = input.title ?? titleFrom(input.text || `Refine ${input.taskRef}`)
     const created = await db.transaction(async (tx) => {
-      const [conversation] = await tx.insert(conversations).values({ ...(input.id ? { id: input.id } : {}), projectId, title: fallback, parentSessionId: sender?.id ?? null, runtime, createdBy: actor })
+      const [conversation] = await tx.insert(conversations).values({ ...(input.id ? { id: input.id } : {}), projectId, title: fallback, parentSessionId: sender?.id ?? null, runtime, model, createdBy: actor })
         .onConflictDoNothing({ target: conversations.id }).returning()
       if (!conversation) return null
       const message = await insertMessage(tx, conversation.id, { role: sender ? 'thread' : 'human', kind: 'message', text }, { senderSessionId: sender?.id ?? null, senderTitle: sender?.title ?? null })
@@ -193,7 +202,7 @@ export class Conversations {
     const detail = await this.get(conversation.id)
     const session: PlanSession = {
       id: detail.id, parentSessionId: detail.parentSessionId ?? null, projectId: detail.projectId, title: detail.title,
-      runtime: detail.runtime, preview: detail.preview, unread: detail.unread, closed: detail.closed,
+      runtime: detail.runtime, model: detail.model, preview: detail.preview, unread: detail.unread, closed: detail.closed,
       status: detail.status, activeRunId: detail.activeRunId, createdAt: detail.createdAt, updatedAt: detail.updatedAt
     }
     this.#d.events.publish({ type: 'plan.session', session })
@@ -266,15 +275,22 @@ export class Conversations {
 
   // A conversation's runtime can only change while it has no messages, since
   // an agent session ID only resumes on the vendor that made it (D18)
-  async setRuntime(conversationId: string, runtime: AgentRuntime): Promise<PlanSession> {
+  async configure(conversationId: string, input: Pick<StartInput, 'runtime' | 'model'>): Promise<PlanSession> {
     const { db } = this.#d
     await db.transaction(async (tx) => {
       const [conversation] = await tx.select().from(conversations).where(eq(conversations.id, conversationId)).for('update')
       if (!conversation) throw notFound()
-      if (conversation.runtime === runtime) return
-      const [message] = await tx.select({ id: messages.id }).from(messages).where(eq(messages.sessionId, conversationId)).limit(1)
-      if (message || conversation.agentSessionId) throw new ApiFailure(409, { code: 'conflict', constraint: 'plan_session_runtime_locked' })
-      await tx.update(conversations).set({ runtime, updatedAt: this.#d.now() }).where(eq(conversations.id, conversationId))
+      const runtime = input.runtime ?? conversation.runtime as AgentRuntime
+      let model = conversation.model
+      if (conversation.runtime !== runtime) {
+        const [message] = await tx.select({ id: messages.id }).from(messages).where(eq(messages.sessionId, conversationId)).limit(1)
+        if (message || conversation.agentSessionId) throw new ApiFailure(409, { code: 'conflict', constraint: 'plan_session_runtime_locked' })
+        if (!CHAT_MODELS[runtime].some(item => item.id === model)) model = null
+      }
+      if (input.model !== undefined) model = input.model
+      validateModel(runtime, model)
+      if (conversation.runtime === runtime && conversation.model === model) return
+      await tx.update(conversations).set({ runtime, model, updatedAt: this.#d.now() }).where(eq(conversations.id, conversationId))
     })
     return this.publish(conversationId)
   }
@@ -342,16 +358,15 @@ export class Conversations {
     const prompt = pmPrompt({ ...about, text: turn.text, fresh: turn.fresh })
     const history = (await this.#history(conversation.id)).filter(m => m.id !== turn.messageId)
     const fallbackPrompt = pmFallbackPrompt({ ...about, text: turn.attributed, history })
-    const agent = await ensureAgent(db)
     const queued = await db.transaction(async (tx) => {
       // A delayed first turn must not start after close: queueing and closing
       // both take the conversation's lock
-      const [current] = await tx.select({ closedAt: conversations.closedAt, runtime: conversations.runtime }).from(conversations).where(eq(conversations.id, conversation.id)).for('update')
+      const [current] = await tx.select({ closedAt: conversations.closedAt, runtime: conversations.runtime, model: conversations.model }).from(conversations).where(eq(conversations.id, conversation.id)).for('update')
       if (!current) throw notFound()
       if (current.closedAt) throw new ApiFailure(409, { code: 'conflict', constraint: 'plan_session_closed' })
       const [active] = await tx.select({ id: turns.id }).from(turns).where(and(eq(turns.conversationId, conversation.id), ne(turns.state, 'ended'))).limit(1)
       if (active) throw new ApiFailure(409, { code: 'conflict', constraint: 'pm_turn_in_progress' })
-      return this.#d.turns.queueIn(tx, conversation.id, { runtime: current.runtime, model: agent.model, prompt, fallbackPrompt })
+      return this.#d.turns.queueIn(tx, conversation.id, { runtime: current.runtime, model: current.model, prompt, fallbackPrompt })
     })
     await this.publish(conversation.id, queued.id)
     await this.#d.turns.dispatch()

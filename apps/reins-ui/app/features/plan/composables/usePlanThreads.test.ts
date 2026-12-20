@@ -12,7 +12,7 @@ import type { PlanSession } from '@corral/contracts'
 vi.mock('#layers/reins/app/queries/api', () => ({ reinsApi: { sessions: vi.fn() } }))
 
 const session = (id: string, closed = false): PlanSession => ({
-  id, closed, projectId: 'p-1', title: id, preview: '', runtime: 'codex',
+  id, closed, projectId: 'p-1', title: id, preview: '', runtime: 'codex', model: null,
   unread: false, status: 'none', activeRunId: null, createdAt: '', updatedAt: ''
 })
 

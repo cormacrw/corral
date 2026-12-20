@@ -29,7 +29,7 @@ const real = (s: PlanSessionDetail): PlanSessionDetail => ({ ...s, messages: s.m
 describe('optimistic Plan starts', () => {
   it('shares the seeded message and context across routes before any request finishes', async () => {
     const pending = usePending()
-    const id = pending.seed('project', 'Build this\n\n![design](attachment:image)', 'codex', 'TA-1')
+    const id = pending.seed('project', 'Build this\n\n![design](attachment:image)', 'codex', 'TA-1', 'gpt-6.3-astra')
     const second = usePending()
     expect(entries()[id]?.session.messages[0]?.text).toContain('![design]')
     expect(client.getQueryData<PlanSessionDetail>(reinsKeys.session(id))?.messages[0]?.text).toContain('![design]')
@@ -44,7 +44,7 @@ describe('optimistic Plan starts', () => {
     await request
     expect(entries()[id]?.session.messages.map(m => m.id)).toEqual(['server-human'])
     expect(client.getQueryData<PlanSessionDetail>(reinsKeys.session(id))?.messages.map(m => m.id)).toEqual(['server-human'])
-    expect(reinsApi.start).toHaveBeenCalledWith('project', expect.any(String), 'TA-1', 'codex', id)
+    expect(reinsApi.start).toHaveBeenCalledWith({ projectId: 'project', text: expect.any(String), taskRef: 'TA-1', runtime: 'codex', model: 'gpt-6.3-astra', id })
   })
 
   it('keeps a failed message and retries with the same UUID', async () => {
@@ -55,7 +55,7 @@ describe('optimistic Plan starts', () => {
     expect(entries()[id]).toMatchObject({ state: 'failed', error: 'Network unavailable', message: 'Keep my text' })
     vi.mocked(reinsApi.start).mockResolvedValue(real(entries()[id]!.session))
     await pending.start(id)
-    expect(vi.mocked(reinsApi.start).mock.calls.map(c => c[4])).toEqual([id, id])
+    expect(vi.mocked(reinsApi.start).mock.calls.map(([body]) => body.id)).toEqual([id, id])
     expect(entries()[id]?.state).toBe('accepted')
     expect(entries()[id]?.session.messages).toHaveLength(1)
   })

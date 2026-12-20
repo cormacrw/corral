@@ -20,7 +20,7 @@ const id = () => props.sessionId
 
 // A phone goes to a new thread once a plan is approved, so the next request
 // is a tap away; desktop stays on the session
-const { pending, starting, detail, session, accepted, waitingForStart, error, latest, previous, activeRunId, liveEvents, pm, text, taskRef, busy, approving, cantApprove, cantSend, send, quick, approve }
+const { pending, starting, detail, session, accepted, waitingForStart, error, latest, previous, activeRunId, liveEvents, pm, text, taskRef, busy, approving, cantApprove, cantSend, savingModel, setModel, send, quick, approve }
   = usePlanThread(id, { moveOn: () => device.isMobile.value ? () => router.push(planPath()) : null })
 const restored = useRestoredStart()
 const pmName = computed(() => pm.value?.name ?? 'PM')
@@ -203,8 +203,10 @@ const { log, content, onLogScroll } = usePlanThreadScroll(() => {
           :session-id="props.sessionId"
           :session="session"
           :project="project"
-          :busy="busy || approving !== null"
+          :busy="busy || approving !== null || savingModel"
+          :model-disabled="!accepted || savingModel || busy"
           :cant-send="cantSend"
+          @model="setModel"
           @send="send"
           @grill="quick($event, false)"
         />

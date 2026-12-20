@@ -194,7 +194,7 @@ function onPick(event: Event) {
   <InputGroup
     ref="box"
     :data-disabled="props.disabled || undefined"
-    :class="['bg-background', dragging && 'border-primary ring-3 ring-primary/50']"
+    :class="['bg-background', slots['send-tools'] && 'has-disabled:opacity-100', dragging && 'border-primary ring-3 ring-primary/50']"
     @paste="onPaste"
     @dragover="onDragOver"
     @dragleave="onDragLeave"
@@ -266,8 +266,9 @@ function onPick(event: Event) {
     <InputGroupAddon
       v-if="props.bare"
       align="inline-end"
-      class="absolute right-2 bottom-2 cursor-default p-0 has-[>button]:mr-0"
+      class="absolute inset-x-2 bottom-2 cursor-default justify-end gap-1 p-0 has-[>button]:mr-0"
     >
+      <slot name="send-tools" />
       <AppButton
         v-bind="submitAppearance"
         :color="props.submitColor"

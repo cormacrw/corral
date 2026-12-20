@@ -1,5 +1,5 @@
 import type { ApiErrorBody, PlanThreadItem, PmActionDecision, RunEvent } from '@corral/contracts'
-import type { AgentRuntime, PlanApprovalTarget } from '@corral/core'
+import type { PlanApprovalTarget } from '@corral/core'
 import { interpolatePath, requestJson } from '#layers/ui/app/lib/http'
 import { api } from '#layers/factory/app/queries/api'
 import { ApiError, describeApiError } from '#layers/factory/app/queries/client'
@@ -35,8 +35,8 @@ async function call<K extends ReinsEndpoint>(key: K, ...[request]: Args<K>): Pro
 export const reinsApi = {
   sessions: () => call('GET /sessions'),
   session: (id: string) => call('GET /sessions/:id', { params: { id } }),
-  start: (projectId: string | null, text: string, taskRef?: string, runtime?: AgentRuntime, id?: string) =>
-    call('POST /sessions', { body: { projectId, text, ...(id && { id }), ...(taskRef && { taskRef }), ...(runtime && { runtime }) } }),
+  start: (body: ReinsRequest<'POST /sessions'>['body']) => call('POST /sessions', { body }),
+  setModel: (id: string, model: string | null) => call('PATCH /sessions/:id', { params: { id }, body: { model } }),
   message: (id: string, text: string, taskRef?: string) => call('POST /sessions/:id/messages', { params: { id }, body: { text, ...(taskRef && { taskRef }) } }),
   resolveAction: (sessionId: string, actionId: string, decision: PmActionDecision) =>
     call('POST /sessions/:id/actions/:actionId', { params: { id: sessionId, actionId }, body: { decision } }),

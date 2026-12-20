@@ -46,7 +46,7 @@ export function reinsRoutes(reins: () => Reins, options: { appToken?: string | u
     'POST /reins/sessions': ({ body }) => r().conversations.start(body.projectId, body, r().actor),
     // With each ended turn's step count, for the web's "N steps"
     'GET /reins/sessions/:id': async ({ params }) => ({ ...await r().conversations.get(params.id), turnSteps: await r().turns.stepCounts(params.id) }),
-    'PATCH /reins/sessions/:id': ({ params, body }) => r().conversations.setRuntime(params.id, body.runtime),
+    'PATCH /reins/sessions/:id': ({ params, body }) => r().conversations.configure(params.id, body),
     'POST /reins/sessions/:id/messages': ({ params, body }) => r().conversations.message(params.id, { text: body.text, taskRef: body.taskRef }, r().actor),
     'POST /reins/sessions/:id/actions/:actionId': ({ params, body }) => r().actions.resolve(params.id, params.actionId, body.decision, r().actor),
     'POST /reins/sessions/:id/close': ({ params }) => r().conversations.close(params.id, r().actor),

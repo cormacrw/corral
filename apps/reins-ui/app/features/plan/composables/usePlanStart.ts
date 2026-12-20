@@ -1,6 +1,6 @@
 import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
-import { DEFAULT_AGENT_RUNTIME, type AgentRuntime } from '@corral/core'
+import { CHAT_MODELS, DEFAULT_AGENT_RUNTIME, type AgentRuntime } from '@corral/core'
 import { useDraft } from '#layers/factory/app/composables/useDraft'
 import type { PlanStart } from '#layers/reins/app/queries/events'
 import { usePlanStarts } from '#layers/reins/app/queries/conversations'
@@ -40,11 +40,18 @@ export function usePlanStart(initialProjectId: () => string | undefined) {
   const lastRuntime = useLocalStorage<AgentRuntime>('corral.plan.runtime', DEFAULT_AGENT_RUNTIME)
   const runtime = computed<AgentRuntime>(() => runtimes.value.includes(lastRuntime.value) ? lastRuntime.value : runtimes.value[0]!)
 
+  const lastModels = useLocalStorage<Partial<Record<AgentRuntime, string | null>>>('corral.plan.models', {})
+  const model = computed({
+    get: () => CHAT_MODELS[runtime.value].find(item => item.id === lastModels.value[runtime.value])?.id ?? null,
+    set: (value: string | null) => { lastModels.value[runtime.value] = value }
+  })
+
   const restored = restoredStart.value
   restoredStart.value = null
   if (restored) {
     projectId.value = restored.session.projectId
     lastRuntime.value = restored.session.runtime
+    lastModels.value[restored.session.runtime] = restored.session.model
   }
   const restoredImages = [...(restored?.message ?? '').matchAll(ATTACHED_IMAGE)].map(m => ({ name: m[1]!, id: m[2]! }))
   const text = useDraft('plan:new')
@@ -60,7 +67,7 @@ export function usePlanStart(initialProjectId: () => string | undefined) {
     if (busy.value) return false
     busy.value = true
     try {
-      const id = pending.seed(project.value?.id ?? null, message, runtime.value, taskRef.value ?? undefined)
+      const id = pending.seed(project.value?.id ?? null, message, runtime.value, taskRef.value ?? undefined, model.value)
       threads.add(id)
       text.value = ''
       await router.push(planThreadPath(id))
@@ -71,5 +78,5 @@ export function usePlanStart(initialProjectId: () => string | undefined) {
     }
   }
 
-  return { projectId, project, runtime, runtimeItems, lastRuntime, restoredImages, text, taskRef, busy, start }
+  return { projectId, project, runtime, model, runtimeItems, lastRuntime, restoredImages, text, taskRef, busy, start }
 }

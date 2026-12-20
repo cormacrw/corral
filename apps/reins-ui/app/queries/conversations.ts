@@ -56,6 +56,15 @@ export const closePlanThread = defineMutation<PlanSession, string>({
   invalidates: [reinsKeys.sessions(), keys.drafts.all(), keys.inbox()]
 })
 
+export const changePlanModel = defineMutation<PlanSession, { id: string, model: string | null }>({
+  mutationFn: ({ id, model }) => reinsApi.setModel(id, model),
+  write: (client, { id, model }) => {
+    writeQuery<PlanSessionDetail>(client, reinsKeys.session(id), session => session && { ...session, model })
+    writeQuery<PlanSession[]>(client, reinsKeys.sessions(), sessions => sessions?.map(s => s.id === id ? { ...s, model } : s))
+  },
+  invalidates: []
+})
+
 export const sendPlanMessage = defineMutation<PlanMessage, { id: string, text: string, taskRef?: string }>({
   mutationFn: ({ id, text, taskRef }) => reinsApi.message(id, text, taskRef),
   invalidates: [keys.inbox()],
@@ -77,12 +86,12 @@ export function usePlanStarts() {
   const update = (id: string, change: (start: PlanStart) => Partial<PlanStart>) =>
     writeQuery<PlanStarts>(client, reinsKeys.starts(), starts => starts?.[id] ? { ...starts, [id]: { ...starts[id], ...change(starts[id]) } } : starts)
 
-  function seed(projectId: string | null, message: string, runtime: AgentRuntime, taskRef?: string): string {
+  function seed(projectId: string | null, message: string, runtime: AgentRuntime, taskRef?: string, model: string | null = null): string {
     const id = crypto.randomUUID()
     const now = new Date().toISOString()
     const text = message || `Refine ${taskRef}`
     const session: PlanSessionDetail = {
-      id, projectId, runtime, title: text.split('\n')[0]!.slice(0, 60), preview: message,
+      id, projectId, runtime, model, title: text.split('\n')[0]!.slice(0, 60), preview: message,
       unread: false, closed: false, status: 'none', activeRunId: null, createdAt: now, updatedAt: now,
       messages: [{ id: pendingId(id), sessionId: id, role: 'human', kind: 'message', text, recommendation: null, options: null, planId: null, runId: null, createdAt: now }], plans: []
     }
@@ -112,7 +121,8 @@ export function usePlanStarts() {
     if (!entry || entry.state === 'accepted' || entry.sending) return
     update(id, () => ({ sending: true, state: 'starting', error: null }))
     try {
-      accept(id, await reinsApi.start(entry.session.projectId, entry.message, entry.taskRef, entry.session.runtime, id))
+      const { projectId, runtime, model } = entry.session
+      accept(id, await reinsApi.start({ id, projectId, runtime, model, text: entry.message, ...(entry.taskRef && { taskRef: entry.taskRef }) }))
     } catch (error) {
       // A live message or session proves acceptance even if the response was lost
       update(id, start => start.state === 'accepted' ? {} : { state: 'failed', error: errorText(error) })

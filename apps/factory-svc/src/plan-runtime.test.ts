@@ -74,6 +74,36 @@ describe('plan session runtime', () => {
     expect(juno!.runtime).toBe('claude-code')
   })
 
+  it('snapshots the model per turn and resumes the session after changing it', async () => {
+    const created = await t.request('POST', '/api/reins/sessions', { text: 'Hello', model: 'opus' }).then(r => r.json()) as PlanSession
+    const url = `/api/reins/sessions/${created.id}`
+    const first = await pmJob(created.id)
+    expect(first.model).toBe('opus')
+    expect(await t.request('PATCH', url, { model: 'sonnet' }).then(r => r.json())).toMatchObject({ model: 'sonnet' })
+    expect((await t.reins!.turns.find(first.runId))?.model).toBe('opus')
+    await endTurn(first, 'same-session', 'Hi')
+    expect(await t.request('GET', url).then(r => r.json())).toMatchObject({ model: 'sonnet' })
+    await t.request('POST', `${url}/messages`, { text: 'More' })
+    const second = await pmJob(created.id)
+    expect(second).toMatchObject({ model: 'sonnet', agentSessionId: 'same-session' })
+    await endTurn(second, 'same-session', 'Done')
+    await t.request('PATCH', url, { model: null })
+    await t.request('POST', `${url}/messages`, { text: 'Again' })
+    expect((await pmJob(created.id)).model).toBeNull()
+  })
+
+  it('rejects foreign models at creation and when changing a conversation', async () => {
+    for (const [runtime, model] of [['codex', 'opus'], ['antigravity', 'sonnet'], ['claude-code', 'gpt-6.3-astra']]) {
+      const res = await t.request('POST', '/api/reins/sessions', { runtime, model, text: 'Hello' })
+      expect(res.status).toBe(400)
+      expect(await res.json()).toMatchObject({ error: { code: 'invalid_input', issues: [{ path: ['model'] }] } })
+    }
+    const [row] = await t.db.insert(conversations).values({ title: 'Empty', model: 'haiku', createdBy: t.actor }).returning()
+    const url = `/api/reins/sessions/${row!.id}`
+    expect(await t.request('PATCH', url, { runtime: 'codex' }).then(r => r.json())).toMatchObject({ model: null })
+    expect((await t.request('PATCH', url, { model: 'haiku' })).status).toBe(400)
+  })
+
   it('locks the runtime once the session has messages', async () => {
     const project = await t.createProject()
     const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Hello' }).then(r => r.json()) as PlanSessionDetail

@@ -4,7 +4,7 @@ import type { Plan } from '@corral/contracts'
 import { approvedPlanSummary, errorText, type PlanApprovalTarget } from '@corral/core'
 import { useDraft, writeDraft } from '#layers/factory/app/composables/useDraft'
 import { holdsInbox } from '#layers/factory/app/queries/inbox'
-import { approvePlan, sendPlanMessage, turnTranscriptQuery, usePlanStarts, useThreadSession } from '#layers/reins/app/queries/conversations'
+import { approvePlan, changePlanModel, sendPlanMessage, turnTranscriptQuery, usePlanStarts, useThreadSession } from '#layers/reins/app/queries/conversations'
 import { withoutMessages } from '#layers/factory/app/features/runs/utils/tool-steps'
 import { latestPlan, previousPlan } from '#layers/reins/app/features/plan/utils/plan-versions'
 import { usePlanRunner } from '#layers/reins/app/features/plan/composables/usePlanRunner'
@@ -52,6 +52,15 @@ export function usePlanThread(id: () => string, options: PlanThreadOptions = {})
   const repliesOf = (runId: string) => session.value?.messages.filter(m => m.role === 'pm' && m.runId === runId).map(m => m.text) ?? []
   const liveEvents = computed(() => activeRunId.value ? withoutMessages(transcript.data.value ?? [], repliesOf(activeRunId.value)) : [])
 
+  const changingModel = useMutation(changePlanModel)
+  const savingModel = computed(() => changingModel.isPending.value && changingModel.variables.value?.id === id())
+  function setModel(model: string | null) {
+    if (!accepted.value || savingModel.value) return
+    changingModel.mutate({ id: id(), model }, {
+      onError: error => toast.add({ title: 'Could not change model', description: errorText(error), color: 'error' })
+    })
+  }
+
   const sending = useMutation(sendPlanMessage)
   const approval = useMutation(options.holdsInbox ? { ...approvePlan, ...holdsInbox } : approvePlan)
   const text = useDraft(() => draftKey(id()))
@@ -76,7 +85,7 @@ export function usePlanThread(id: () => string, options: PlanThreadOptions = {})
   })
   const working = computed(() => sent.value || Boolean(activeRunId.value))
   const cantApprove = computed(() => Boolean(starting.value && (!accepted.value || waitingForStart.value)) || busy.value || approving.value !== null || working.value)
-  const cantSend = computed(() => cantApprove.value || offline.value)
+  const cantSend = computed(() => cantApprove.value || savingModel.value || offline.value)
 
   // Resolves false when not sent, so the composer keeps its images
   async function send(message: string): Promise<boolean> {
@@ -142,6 +151,6 @@ export function usePlanThread(id: () => string, options: PlanThreadOptions = {})
 
   return {
     pending, starting, detail, session, accepted, waitingForStart, error, latest, previous, activeRunId, liveEvents,
-    pm, offline, text, taskRef, busy, approving, working, cantApprove, cantSend, send, quick, approve
+    pm, offline, text, taskRef, busy, approving, working, cantApprove, cantSend, savingModel, setModel, send, quick, approve
   }
 }

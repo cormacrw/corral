@@ -10,12 +10,13 @@ const props = defineProps<{
   session: PlanSession | null
   project: Project | null
   busy: boolean
+  modelDisabled: boolean
   // Grill me sends straight away, so it stops whenever a send would
   cantSend: boolean
   // Bound with @send. Resolving to false means it wasn't sent, as on PromptComposer.
   onSend: (message: string) => Promise<boolean>
 }>()
-const emit = defineEmits<{ grill: [message: string] }>()
+const emit = defineEmits<{ grill: [message: string], model: [value: string | null] }>()
 const text = defineModel<string>('text', { required: true })
 const taskRef = defineModel<string | null>('taskRef', { required: true })
 
@@ -51,10 +52,9 @@ defineExpose({ focus: () => composer.value?.focus() })
         </template>
         <template #send-tools>
           <!-- Locked: an agent session only resumes on the vendor that made it
-               (D18). Plain text, not a disabled button, which would grey out
-               the whole composer. -->
+               (D18). Leave space for the model on phones. -->
           <AppTooltip
-            v-if="props.session"
+            v-if="props.session && !device.isMobile.value"
             text="A session keeps the runtime it started with"
           >
             <span
@@ -70,6 +70,14 @@ defineExpose({ focus: () => composer.value?.focus() })
               {{ runtimeLabel(props.session.runtime) }}
             </span>
           </AppTooltip>
+          <PlanModelPicker
+            v-if="props.session"
+            :model-value="props.session.model"
+            :runtime="props.session.runtime"
+            :disabled="props.modelDisabled"
+            :class="device.isMobile.value && 'max-w-32'"
+            @update:model-value="emit('model', $event)"
+          />
         </template>
         <template #tools>
           <PlanRefineMenu

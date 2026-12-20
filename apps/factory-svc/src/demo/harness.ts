@@ -324,7 +324,7 @@ export class Seeder {
     await this.ended(job, job.headSha ?? null)
   }
 
-  async planSession(input: { projectId?: string | null, text: string }): Promise<{ session: PlanSessionDetail, job: TurnJob }> {
+  async planSession(input: { projectId?: string | null, model?: string, text: string }): Promise<{ session: PlanSessionDetail, job: TurnJob }> {
     const session = await this.request<PlanSessionDetail>('POST', '/api/reins/sessions', input)
     const job = await this.runner.nextTurn(m => m.planSessionId === session.id)
     return { session, job }
