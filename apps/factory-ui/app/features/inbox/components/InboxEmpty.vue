@@ -37,7 +37,7 @@ const source = computed(() => {
         name="i-hugeicons-inbox"
         class="size-8"
       />
-      <span class="font-medium text-foreground">No decisions waiting</span>
+      <span class="font-medium text-foreground">Your Inbox is clear</span>
       <span>{{ AGENTS_MAY_BE_WORKING }}</span>
     </template>
     <span v-else>Pick an item.</span>

@@ -45,6 +45,8 @@ core.
 | Runner status, roles and sign-in commands | `runner-status.ts` (`RUNNER_ROLES`, `runnerRoleFor`, `cliLoginCommand`, `GH_LOGIN_COMMAND`) |
 | Run cost weights | `run-cost.ts` |
 
+`send_message` is in `pmDirectTools` in `pm-tools.ts`. Its key feeds `PM_TOOL_NAMES` and the Factory tool registry. Its title and body limits live in `limits.ts`.
+
 The web app imports the zod-free parts through `@corral/contracts/client`.
 
 ## Enforced

@@ -26,6 +26,11 @@ const preview = computed(() => markdownToPlainText(props.item.preview))
       aria-label="Unread"
     >Unread</span>
     <span :class="['flex items-center gap-2', !mobile && 'text-xs', tone]">
+      <span
+        v-if="item.type === 'pm_message' && item.unread"
+        class="size-2 shrink-0 rounded-full bg-brand"
+        aria-hidden="true"
+      />
       <span :class="['min-w-0 truncate', tone, item.unread ? 'font-bold' : mobile ? 'font-semibold' : 'font-medium']">{{ item.sender.name }}</span>
       <span :class="['ms-auto flex shrink-0 items-center gap-2 text-xs', tone]">
         <Icon
@@ -46,9 +51,9 @@ const preview = computed(() => markdownToPlainText(props.item.preview))
       v-if="item.type === 'release_notes'"
       :class="['font-mono text-xs', tone, !mobile && 'block']"
     >{{ item.fromSha ? `${item.fromSha}…` : '' }}{{ item.toSha }}</span>
-    <!-- A Plan thread can have no project, so it reads Global -->
+    <!-- Global conversations and messages have no project -->
     <span
-      v-if="item.project || thread"
+      v-if="item.project || thread || item.type === 'pm_message'"
       :class="['flex min-w-0 items-center gap-1 text-xs', tone, mobile ? 'mt-0.5' : 'mt-1']"
     >
       <ProjectThumbnail

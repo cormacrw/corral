@@ -2,13 +2,15 @@
 
 **Canvas frames:** `App shell · Inbox`, `Inbox (component)`
 **Route:** `/inbox` and `/inbox/:itemId`
-**Scope:** global. Items are tagged with their project, or **Global** for global Plan threads and PM activity about the factory.
+**Scope:** global. Items are tagged with their project, or **Global** for global Plan threads and PM messages.
 
 ## Purpose
 
-One place for everything an agent needs you to decide, from every project, with the means to resolve it right there (D11). It works like an email client: a list on the left, the selected message on the right, with its actions and a composer.
+One place for PM messages and everything an agent needs you to decide, from every project, with the means to resolve it right there (D11). It works like an email client: a list on the left, the selected message on the right, with its actions and a composer.
 
-Items come from two places:
+Items include the following.
+
+- **Messages from Juno** appear immediately. Opening one clears its dot and shows the markdown body, task links and a link to the source conversation if it still exists. Only Dismiss moves the message to Resolved and lowers the count.
 
 - **Developer and reviewer runs:** human reviews, blocked, failed and stopped tasks, and questions. Their informational events aren't listed (D33).
 - **Plan sessions that need you** (D11): each open session with a question from Juno, a plan needing approval or a failed Juno turn is a **Plan thread** item. They can be handled from the Inbox or from Plan; both act on the same session. A session with only an unread reply is informational and stays in Plan. See [Plan threads](#plan-threads).
@@ -24,7 +26,7 @@ There are three columns. The list divider can be resized (280–560px, default 3
 ### 1. Message list
 
 - **Search** input.
-- **Filter tabs** (`UTabs`, pill): **Inbox** (with count; the Needs you list, decisions only) and **Resolved** (with count). There is no Activity tab (D33): agent progress and undismissed release notes aren't shown in the Inbox.
+- **Filter tabs** (`UTabs`, pill): **Inbox** (with count; the Needs you list, decisions and undismissed PM messages) and **Resolved** (with count). There is no Activity tab (D33): agent progress and undismissed release notes aren't shown in the Inbox.
   - Each tab has an icon: inbox tray, pulse, check circle.
   - Below 360px of list width the labels hide. Only icons and counts remain; the names move to tooltips and `aria-label`, e.g. "Inbox, 4".
 - **Rows**, each a button:
@@ -37,8 +39,8 @@ There are three columns. The list divider can be resized (280–560px, default 3
   - no badges or tags beyond these
 - **Plan thread rows** have the same layout; see [Plan threads](#plan-threads).
 - The selected row uses `bg-muted`.
-- **Empty state:** the Inbox tab says "No decisions are waiting on you. Agents may still be working." It never implies that background work has finished. The detail pane says the same. Resolved and a search with no matches each have their own line.
-- **Live updates:** an informational item arriving adds no Inbox row, doesn't change the count or badge, and doesn't move the selection. It isn't listed (D33).
+- **Empty state:** the Inbox tab says "Your Inbox is clear. Agents may still be working." It never implies that background work has finished. The detail pane says the same. Resolved and a search with no matches each have their own line.
+- **Live updates:** an Activity item arriving adds no Inbox row, doesn't change the count or badge, and doesn't move the selection. It isn't listed (D33).
 - **A link to an item:** a resolved item opens with the list on Resolved. A link to something no longer listed, including an informational item, shows "This isn't waiting on you any more" with, when known, its source: **Open in Plan**, **Open task** or **Open task**. It's never presented as a new request.
 
 ### 2. Selected message

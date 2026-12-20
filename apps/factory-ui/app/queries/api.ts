@@ -129,6 +129,11 @@ export const api = {
     message: (slug: string, runId: string, text: string) => call('POST /projects/:slug/runs/:runId/messages', { params: { slug, runId }, body: { text } })
   },
 
+  pmMessages: {
+    read: (id: string) => call('POST /pm-messages/:id/read', { params: { id } }),
+    dismiss: (id: string) => call('POST /pm-messages/:id/dismiss', { params: { id } })
+  },
+
   deployments: {
     read: (id: string) => call('POST /deployments/:id/read', { params: { id } }),
     dismiss: (id: string) => call('POST /deployments/:id/dismiss', { params: { id } })

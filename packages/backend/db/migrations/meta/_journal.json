@@ -533,6 +533,13 @@
       "when": 1797041647241,
       "tag": "0075_one_tasks_table",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1797729464129,
+      "tag": "0076_blue_loki",
+      "breakpoints": true
     }
   ]
 }

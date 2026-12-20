@@ -765,7 +765,7 @@ describe('plan sessions', () => {
 
   it('stores each delivery\'s review mode from the plan or the project\'s default, and rejects an unknown one (D27)', async () => {
     const project = await t.createProject()
-    expect(project.defaultReviewMode).toBe('delivery')
+    expect(project.defaultReviewMode).toBe('parent')
     await t.db.update(schema.projects).set({ paused: true }).where(eq(schema.projects.id, project.id))
     const created = await t.request('POST', '/api/reins/sessions', { projectId: project.id, text: 'Plan login' }).then(r => r.json()) as PlanSessionDetail
     const job = await runner.nextTurn(m => m.repository === project.repository)
@@ -783,14 +783,14 @@ describe('plan sessions', () => {
 
     expect(await propose([{ key: 'e1', title: 'Login' }, { key: 'e2', title: 'Logout', reviewMode: 'direct' }])).toMatchObject({ ok: true })
     const [v1] = (await session(created.id)).plans
-    expect(v1!.deliveries.map(e => [e.title, e.reviewMode])).toEqual([['Login', 'delivery'], ['Logout', 'direct']])
+    expect(v1!.deliveries.map(e => [e.title, e.reviewMode])).toEqual([['Login', 'parent'], ['Logout', 'direct']])
 
     // The next new delivery takes the changed default; a revision that leaves
     // the mode out keeps each existing delivery's
     expect((await t.request('PATCH', `/api/projects/${project.slug}`, { defaultReviewMode: 'direct' })).status).toBe(200)
     expect(await propose([{ key: 'e1', title: 'Login' }, { key: 'e2', title: 'Logout' }, { key: 'e3', title: 'Reset' }])).toMatchObject({ ok: true })
     const v2 = (await session(created.id)).plans[1]!
-    expect(v2.deliveries.map(e => [e.title, e.reviewMode])).toEqual([['Login', 'delivery'], ['Logout', 'direct'], ['Reset', 'direct']])
+    expect(v2.deliveries.map(e => [e.title, e.reviewMode])).toEqual([['Login', 'parent'], ['Logout', 'direct'], ['Reset', 'direct']])
 
     const approved = await t.request('POST', `/api/reins/plans/${v2.id}/approve`, { to: 'backlog' })
     expect(approved.status).toBe(200)
@@ -1028,7 +1028,7 @@ describe('plan sessions', () => {
     const [v1] = (await session(created.id)).plans
     const [delivery] = await insertDeliveries(t.db, { projectId: project.id, title: 'Login', createdBy: t.actor }).returning()
     await t.db.update(schema.plans).set({ parentId: delivery!.id }).where(eq(schema.plans.id, v1!.id))
-    await t.db.update(tasks).set({ parentId: delivery!.id }).where(eq(tasks.projectId, project.id))
+    await t.db.update(tasks).set({ parentId: delivery!.id }).where(inArray(tasks.id, v1!.tasks.map(x => x.taskId!)))
     return { project, created, job, delivery: delivery! }
   }
 
@@ -1325,12 +1325,12 @@ describe('plan sessions', () => {
     const job = await runner.nextTurn(m => m.repository === project.repository)
     await runner.call(job.runId, job.leaseEpoch, 'propose_plan', plan([{ title: 'Only task' }]))
     await endTurn(job, 'Proposed.')
-    const planId = (await session(created.id)).plans[0]!.id
+    const [proposal] = (await session(created.id)).plans
     // Its only task is in a direct delivery, so it merges through its own PR
     const [delivery] = await insertDeliveries(t.db, { projectId: project.id, title: 'Ship', reviewMode: 'direct', createdBy: t.actor }).returning()
-    await t.db.update(tasks).set({ parentId: delivery!.id }).where(eq(tasks.projectId, project.id))
+    await t.db.update(tasks).set({ parentId: delivery!.id }).where(eq(tasks.id, proposal!.tasks[0]!.taskId!))
     await t.request('POST', `/api/reins/sessions/${created.id}/read`)
-    await t.request('POST', `/api/reins/plans/${planId}/approve`)
+    await t.request('POST', `/api/reins/plans/${proposal!.id}/approve`)
 
     // Developer and reviewer runs, then the merge
     await t.orchestrator.scheduler.schedule()

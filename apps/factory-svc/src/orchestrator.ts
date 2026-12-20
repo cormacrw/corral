@@ -147,7 +147,7 @@ export class Orchestrator implements RunnerHandlers {
     // as Factory's app tools for Juno in Reins (D36)
     const pmRunner = new PmToolRunner(db, {
       ...pmBoardTools({ db, blobs, owner: deps.owner, proposals, commands }),
-      ...pmDirectTools({ db, runner, reins: deps.reins, transcripts, controls, human, commands }),
+      ...pmDirectTools({ db, events, runner, reins: deps.reins, transcripts, controls, human, commands }),
       ...pmCalls({ db, runs, human, controls, commands }),
       ...pmDecisions({ db, human })
     })

@@ -446,6 +446,18 @@ const routes: MockRoutes = {
     return { runId: run.id, comment }
   },
 
+  'POST /pm-messages/:id/read': ({ params }) => {
+    const item = f.pmMessages.find(m => m.id === params.id) ?? notFound()
+    item.unread = false
+    emit({ type: 'inbox.read', itemType: item.type, id: item.id })
+  },
+  'POST /pm-messages/:id/dismiss': ({ params }) => {
+    const item = f.pmMessages.find(m => m.id === params.id) ?? notFound()
+    item.unread = false
+    if (!item.resolution) item.at = new Date().toISOString()
+    item.resolution = 'You dismissed this message'
+    emit({ type: 'pm_message.updated', id: item.id })
+  },
   'POST /deployments/:id/read': ({ params }) => {
     const item = f.releaseNotes.find(r => r.deploymentId === params.id) ?? notFound()
     item.unread = false

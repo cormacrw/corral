@@ -197,6 +197,8 @@ export const endpoints = {
   // What a deploy shipped, also from auto-deploy.sh once the new server
   // answers. 201 when recorded, 200 when this toSha already was.
   'POST /deployments': { body: createDeploymentInput, response: reply<Deployment>(), noPm: 'Called by the deploy script to record a deployment, not by PM.' },
+  'POST /pm-messages/:id/read': { response: reply<void>(), status: 204, web: true, noPm: 'Only the human can mark a PM message read.' },
+  'POST /pm-messages/:id/dismiss': { response: reply<void>(), status: 204, web: true, noPm: 'Only the human can dismiss a PM message.' },
   'POST /deployments/:id/read': { response: reply<Deployment>(), web: true, noPm: 'Human release-note read receipt; PM must not clear human unread state.' },
   'POST /deployments/:id/dismiss': { response: reply<Deployment>(), web: true, noPm: 'Human release-note dismissal; no PM deployment dismissal tool.' },
 

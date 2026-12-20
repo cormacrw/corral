@@ -1,5 +1,5 @@
 import { inboxActionInput, toolName, type InboxActionInput } from '@corral/contracts'
-import { clip, inboxActionApplies, isDesignApprovable, statusWords, taskRef } from '@corral/core'
+import { clip, inboxActionApplies, isDesignApprovable, isUuid, statusWords, taskRef } from '@corral/core'
 import { schema, type Database, type TaskRow } from '@corral/db'
 import { and, desc, eq } from 'drizzle-orm'
 import { z } from 'zod'
@@ -49,6 +49,11 @@ export function pmDecisions(deps: PmDecisionsDeps): Pick<PmToolHandlers, 'act_on
   const { db, human } = deps
 
   const target = async (ref: string) => {
+    if (isUuid(ref)) {
+      const { pmMessages } = schema
+      const [message] = await db.select({ id: pmMessages.id }).from(pmMessages).where(eq(pmMessages.id, ref))
+      if (message) throw new ToolError('Inbox messages are dismissed by the human. This tool only acts on tasks.')
+    }
     const { task, project } = await taskByAnyRef(db, ref)
     return { task, project, ref: taskRef(project.prefix, task.number) }
   }
@@ -73,8 +78,8 @@ export function pmDecisions(deps: PmDecisionsDeps): Pick<PmToolHandlers, 'act_on
       // A Blocked task's question, answered for the human: the same pinned
       // comment as Clarify, by the PM's own transition (D30)
       async run({ input: { taskRef: ref, action, text }, actor }) {
-        if (action !== 'clarify' || !text) throw new Error('clarify needs text: your answer for the developer')
         const { task, project, ref: answered } = await target(ref)
+        if (action !== 'clarify' || !text) throw new Error('clarify needs text: your answer for the developer')
         await human.clarify(task.id, text, actor)
         return { result: { ref: answered, status: 'in_progress' }, projectId: project.id, target: { taskId: task.id, taskRef: answered }, summary: `Answered ${answered}: ${clip(text, LIST_TEXT_MAX)}` }
       },
