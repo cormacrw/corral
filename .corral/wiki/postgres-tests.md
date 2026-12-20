@@ -17,7 +17,9 @@ Test databases aren't migrated one by one. `createTestDatabase('postgres')` clon
 to while it's built. `pglite` loads a snapshot of a migrated instance, kept in
 `packages/backend/db/node_modules/.cache/corral/`. The key hashes every migration file (and,
 for PGlite, the installed build), so a new migration can't reuse an old copy.
-`openDatabase` still runs on each copy, and `migrations.test.ts` doesn't use either.
+`openDatabase` still runs on each copy, and the `migrations*.test.ts` files use neither: they migrate from scratch, split by
+migration number (0015–0030, 0034–0045, 0046–0057, and 0062 on in `migrations.test.ts`) so
+the files run on different workers, with their shared set-up in `migrations-fixture.ts`.
 Delete old `corral_template_*` databases by hand if a shared server collects them.
 
 For an explicit local Postgres check, import `startTestPostgres` from
