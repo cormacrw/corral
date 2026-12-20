@@ -33,7 +33,10 @@ durations and ages.
   takes PM turns only, replying that this is a demo. Developers, designers
   and reviewers are never offered to it, so no agent starts and nothing runs
   `claude`. Work that needs them waits, queued, as it would with a runner
-  offline.
+  offline. The seed and the demo use the same home-server ID so its Factory
+  history is visible. Additional demo machines have no roles and illustrate
+  update, offline, legacy and pause states. The seed pauses studio once so
+  a subsequent Resume survives restarting the demo.
 
 **Extending the story.** Keep at most one task runnable at a time. Every
 `schedule()` hands all runnable work to the fake runner, and a run nobody
