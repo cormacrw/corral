@@ -12,6 +12,7 @@ export class Runtimes {
   #missed = new Set<RuntimeId>()
   #reuseUntil = 0
   #detection: Promise<DetectedCli[]> | null = null
+  #clis: DetectedCli[] = []
 
   constructor(runtimes: AgentRuntime[]) {
     // Apps send messages to live runs only on these; a runtime with a
@@ -57,7 +58,13 @@ export class Runtimes {
       return { id: AGENT_RUNTIMES[id], version: result.version, signedIn: result.signedIn === true }
     })
     this.#reuseUntil = clis.every(cli => cli.signedIn) ? Date.now() + CLI_DETECTION_TTL_MS : 0
+    this.#clis = clis
     return clis
+  }
+
+  // Each CLI's version and login as the last check found them, for the machine's detail
+  get clis(): DetectedCli[] {
+    return this.#clis
   }
 
   get available(): RuntimeId[] {

@@ -13,6 +13,8 @@ export type SlotSource = { kind: 'explicit' } | {
 // What a runner takes on, sent in its hello. Stable doesn't interpret roles:
 // each app decides what its own role names mean (Factory's are in contracts).
 export interface RunnerCapacity {
+  clis?: import('./runtimes.ts').DetectedCli[] | undefined
+  host?: import('./telemetry.ts').RunnerHost | undefined
   // Optional for runners deployed before resource-based sizing
   slotSource?: SlotSource | undefined
   // Most agent runs the machine runs at once, across every app
@@ -27,6 +29,9 @@ export interface RunnerInfo extends RunnerCapacity {
   // no new work for that app until it has updated
   toolContractReason?: string | null
   activeRunCount?: number
+  paused?: boolean
+  autoUpdate?: boolean | undefined
+  slotsInUseByApp?: Record<string, number>
   updateState?: string
   updateError?: string
   commit: string

@@ -300,6 +300,8 @@ export class StableConnection {
     } satisfies RunnerToStable))
     this.#lastRuntimes = capacity.runtimes
     this.#helloSent = true
+    // Never wait for CLI processes or filesystem I/O on the heartbeat path.
+    let refreshing = false
     this.#heartbeat = setInterval(() => {
       // A half-open connection stays OPEN until the kernel gives up, so silence
       // is the only sign of it. Anything from Stable counts as an answer.
@@ -309,9 +311,19 @@ export class StableConnection {
         return
       }
       liveness.answered = false
-      this.#send({ type: 'heartbeat', sentAt: Date.now(), apps: Object.fromEntries([...this.#capabilities.values()].map(c => [c.app, c.activeRuns()])) })
+      const { clis, runtimes } = capacity
+      const { load, freeMemory, diskFree, diskTotal } = capacity.host ?? {}
+      const host = capacity.host && { load, freeMemory, diskFree, diskTotal }
+      this.#send({ type: 'heartbeat', clis, runtimes, host, sentAt: Date.now(), apps: Object.fromEntries([...this.#capabilities.values()].map(c => [c.app, c.activeRuns()])) })
       // Keeps proxies from dropping an idle socket (D12)
       socket.ping()
+      if (refreshing) return
+      refreshing = true
+      void this.#handlers.capacity().then((next) => {
+        capacity = next
+      }).catch(() => console.warn('Could not refresh machine details')).finally(() => {
+        refreshing = false
+      })
     }, RUNNER_HEARTBEAT_MS)
   }
 

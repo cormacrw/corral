@@ -368,6 +368,23 @@ describe('runner update status on the wire', () => {
     await vi.waitFor(() => expect(received.filter(m => m.type === 'hello')).toHaveLength(2), { timeout: 4000 })
   })
 
+  it('refreshes signed-in runtimes and CLI versions on the same connection', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      await start(false, socket => socket.send(JSON.stringify(WELCOME)))
+      await vi.waitFor(() => expect(connection.connected).toBe(true))
+      const clis = [{ id: 'codex' as const, signedIn: false, version: '2' }]
+      capacity = async () => ({ slots: 2, roles: ['developer'], runtimes: [], clis, host: { diskFree: 100 } })
+      await vi.advanceTimersByTimeAsync(RUNNER_HEARTBEAT_MS)
+      await vi.waitFor(() => expect(received.some(m => m.type === 'heartbeat')).toBe(true))
+      await vi.advanceTimersByTimeAsync(RUNNER_HEARTBEAT_MS)
+      await vi.waitFor(() => expect(received).toContainEqual(expect.objectContaining({ type: 'heartbeat', clis, runtimes: [], host: { diskFree: 100 } })))
+      expect(received.filter(m => m.type === 'hello')).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('keeps a quiet socket whose server answers its pings', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     try {
