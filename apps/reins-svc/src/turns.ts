@@ -159,7 +159,7 @@ export class Turns {
   // and taking `pm` with the runtime when one is given
   available(runtime?: string): RunnerInfo[] {
     return this.#status.runners
-      .filter(r => this.isOnline(r.id) && !r.draining && !r.toolContractReason && r.roles.includes(REINS_RUNNER_ROLE) && (!runtime || r.runtimes.includes(runtime)))
+      .filter(r => this.isOnline(r.id) && !r.paused && !r.draining && !r.toolContractReason && r.roles.includes(REINS_RUNNER_ROLE) && (!runtime || r.runtimes.includes(runtime)))
       .sort((a, b) => a.connectedAt.localeCompare(b.connectedAt))
   }
 
@@ -182,6 +182,7 @@ export class Turns {
   // not strand the turns placed with it
   #send(runnerId: string, message: AgentAppMessage): boolean {
     try {
+      if (message.type === 'agent.start' && this.#status.runners.some(r => r.id === runnerId && r.paused)) return false
       return this.#session?.send(runnerId, message) ?? false
     } catch (error) {
       console.error(`Sending ${message.type} to runner ${runnerId} failed`, error)

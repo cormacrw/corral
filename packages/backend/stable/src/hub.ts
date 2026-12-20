@@ -71,6 +71,8 @@ export interface Enroller {
   seen(runnerId: string, name: string): void
   forget(runnerId: string): void
   enrolled(runnerId: string): boolean
+  paused(runnerId: string): boolean
+  setPaused(runnerId: string, paused: boolean): Promise<void>
 }
 
 export class RunnerOffline extends Error {
@@ -126,6 +128,7 @@ export class StableHub implements ToolRegistry {
   #listeners = new Set<(status: RunnerStatus) => void>()
   #toolListeners = new Set<(apps: RegisteredTools[]) => void>()
   #enroller: Enroller | null
+  #paused = new Set<string>()
   #connections = 0
 
   readonly commit: string
@@ -210,9 +213,15 @@ export class StableHub implements ToolRegistry {
   }
 
   #info(id: string, runner: Runner, app: string | undefined): RunnerInfo {
-    let total = 0
-    for (const entry of this.#apps.values()) total += entry.inUse.get(id) ?? 0
-    const own = app ? this.#apps.get(app)?.inUse.get(id) ?? 0 : total
+    // Attached apps own their counts. During an app restart keep reserving
+    // the slots its runner still reports, until reconciliation takes over.
+    const counts = new Map(Object.entries(runner.apps).map(([name, entry]) => [name, entry.activeRuns.length]))
+    for (const [name, entry] of this.#apps) {
+      if (counts.has(name) || entry.inUse.has(id)) counts.set(name, entry.inUse.get(id) ?? 0)
+    }
+    const slotsInUseByApp = Object.fromEntries(counts)
+    const total = Object.values(slotsInUseByApp).reduce((sum, count) => sum + count, 0)
+    const own = app ? counts.get(app) ?? 0 : total
     const reasons = (app ? [app] : [...this.#apps.keys()])
       .flatMap((name) => {
         const entry = this.#apps.get(name)
@@ -221,6 +230,8 @@ export class StableHub implements ToolRegistry {
       })
     return {
       ...runner.status,
+      slotsInUseByApp,
+      paused: this.#enroller?.paused(id) ?? this.#paused.has(id),
       enrolled: this.#enroller?.enrolled(id) ?? false,
       apps: Object.keys(runner.apps),
       toolContractReason: reasons[0] ?? null,
@@ -362,6 +373,9 @@ export class StableHub implements ToolRegistry {
         connectedAt: now,
         lastHeartbeatAt: now,
         ...capacity(message),
+        host: message.host,
+        clis: message.clis,
+        autoUpdate: message.autoUpdate,
         commit: message.commit,
         serverCommit: this.commit,
         behind: message.commit !== this.commit,
@@ -460,6 +474,25 @@ export class StableHub implements ToolRegistry {
     return !!runner?.socket && runner.status.online
   }
 
+  pause(runnerId: string) {
+    return this.#setPaused(runnerId, true)
+  }
+
+  resume(runnerId: string) {
+    return this.#setPaused(runnerId, false)
+  }
+
+  async #setPaused(id: string, paused: boolean): Promise<RunnerInfo> {
+    if (!this.#runners.has(id)) throw new RunnerOffline()
+    if (this.#enroller) await this.#enroller.setPaused(id, paused)
+    else if (paused) this.#paused.add(id)
+    else this.#paused.delete(id)
+    this.#publish()
+    const runner = this.#runners.get(id)
+    if (!runner) throw new RunnerOffline()
+    return this.#info(id, runner, undefined)
+  }
+
   drain(runnerId: string, updateRequested = false): RunnerInfo {
     const runner = this.#runners.get(runnerId)
     if (!runner?.socket || !runner.status.online) throw new RunnerOffline()
@@ -527,6 +560,9 @@ export class StableHub implements ToolRegistry {
         this.drain(runnerId, message.updateRequested)
         return
       case 'heartbeat': {
+        if (message.host) runner.status.host = { ...runner.status.host, ...message.host }
+        if (message.clis) runner.status.clis = message.clis
+        if (message.runtimes) runner.status.runtimes = message.runtimes
         runner.status.lastHeartbeatAt = new Date().toISOString()
         for (const [name, known] of Object.entries(runner.apps)) {
           known.activeRuns = message.apps[name] ?? []

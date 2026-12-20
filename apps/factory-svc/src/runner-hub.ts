@@ -249,8 +249,8 @@ export class RunnerHub {
   }
 
   // With a runtime, only a runner that has it signed in
-  pick(runtime?: string): string | null {
-    return this.#status.runners.filter(r => this.isOnline(r.id) && (!runtime || r.runtimes.includes(runtime)))
+  pick(runtime?: string, agentWork = !!runtime): string | null {
+    return this.#status.runners.filter(r => this.isOnline(r.id) && (!agentWork || !r.paused) && (!runtime || r.runtimes.includes(runtime)))
       .sort((a, b) => Number(a.draining) - Number(b.draining) || a.connectedAt.localeCompare(b.connectedAt))[0]?.id ?? null
   }
 
@@ -258,7 +258,7 @@ export class RunnerHub {
   // runner whose agent tools differ from the server's is a different build, so
   // it gets neither until it has updated.
   available(): RunnerInfo[] {
-    return this.#status.runners.filter(r => this.isOnline(r.id) && !r.draining && !r.toolContractReason)
+    return this.#status.runners.filter(r => this.isOnline(r.id) && !r.paused && !r.draining && !r.toolContractReason)
       .sort((a, b) => a.connectedAt.localeCompare(b.connectedAt))
   }
 
@@ -273,9 +273,11 @@ export class RunnerHub {
 
   send(message: ServerMessage, runnerId: string | null): boolean {
     if (!runnerId || !this.#session) return false
-    if (message.type === 'run.assign') {
+    if (message.type === 'job.request' && 'prompt' in message.job && this.#status.runners.some(r => r.id === runnerId && r.paused)) return false
+    if (message.type === 'run.assign' || (message.type === 'job.request'
+      && (message.job.kind.startsWith('integration_') || message.job.kind.startsWith('delivery_rebase_')))) {
       const runner = this.#status.runners.find(r => r.id === runnerId)
-      if (!runner || runner.draining || runner.toolContractReason) return false
+      if (!runner || runner.paused || runner.draining || runner.toolContractReason) return false
     }
     return this.#session.send(runnerId, message)
   }
@@ -311,7 +313,7 @@ export class RunnerHub {
   // given) and waits for its result. Throws an API failure when no runner is
   // online, so routes report it plainly.
   request<K extends SetupJob['kind']>(job: Extract<SetupJob, { kind: K }>, timeoutMs: number = SETUP_JOB_TIMEOUTS[job.kind].waitMs, runtime?: string): Promise<Extract<SetupJobResult, { kind: K }>> {
-    const runnerId = this.pick(runtime)
+    const runnerId = this.pick(runtime, 'prompt' in job)
     if (!runnerId) return Promise.reject(runnerOffline())
     return this.#request(job, timeoutMs, runnerId)
   }
@@ -333,7 +335,8 @@ export class RunnerHub {
   // Every online runner sweeps. Each answer settles on its own, so one runner
   // failing doesn't lose what the others removed.
   sweepWorktrees(job: Extract<SetupJob, { kind: 'sweep_worktrees' }>, timeoutMs: number = SETUP_JOB_TIMEOUTS.sweep_worktrees.waitMs): Promise<PromiseSettledResult<Extract<SetupJobResult, { kind: 'sweep_worktrees' }>>[]> {
-    return Promise.allSettled(this.available().map(r => this.#request(job, timeoutMs, r.id)))
+    const ready = this.#status.runners.filter(r => this.isOnline(r.id) && !r.draining && !r.toolContractReason)
+    return Promise.allSettled(ready.map(r => this.#request(job, timeoutMs, r.id)))
   }
 
   #request<K extends SetupJob['kind']>(job: Extract<SetupJob, { kind: K }>, timeoutMs: number, runnerId: string): Promise<Extract<SetupJobResult, { kind: K }>> {

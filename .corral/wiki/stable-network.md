@@ -16,3 +16,9 @@ D34 and `docs/stable.md` say what Stable is. These are the choices behind the co
 - **A warm process is reused only if nothing fixed at spawn changed**: same agent session, runtime and model as Factory's, plus a fingerprint of the system prompt, tool specs and workspace, since those can't change in a live CLI. A turn whose key has a warm process but keeps none kills it, so two processes never hold one session.
 - **A checkout is reset before each turn**: `checkout --force` to the ref (`origin/<ref>` when it names a branch) and `git clean -fd`, keeping ignored files such as installed dependencies. "Read-only" is that plus the agent environment's failing push URL; files aren't made unwritable.
 - **The agent capability has its own `ToolServer`** listener, so it doesn't depend on Factory being registered. `ToolServer.close()` now closes open connections too: an MCP client's notification stream used to keep it, and Factory's `mcp.test.ts`, waiting forever.
+
+## Machine details and placement (COR-540)
+
+Protocol 6 accepts optional host and CLI data. The hello includes static hardware and process details. The runner refreshes usage and login state off the heartbeat path and sends the last completed snapshot with the next heartbeat. Missing fields leave an older runner connected. App slot reports come from setInUse, with the runner's active list as a fallback while an app is detached.
+
+Pause and Resume use POST /api/stable/machines/:id/pause and /resume. Enrollment loads the independent stable.pauses table before accepting sockets. Writes are ordered and awaited before publishing, including for shared-token and private runners. Drain is still an update concern. A fresh process resets a drain but keeps its pause. Factory, Reins and Library check placement and guard sends without blocking existing traffic or setup. Juno's two stable.act cards bind the confirmed machine ID to the original proposal.

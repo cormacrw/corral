@@ -547,6 +547,13 @@
       "when": 1797734861215,
       "tag": "0077_mushy_black_crow",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1797737175636,
+      "tag": "0078_glorious_hitman",
+      "breakpoints": true
     }
   ]
 }
