@@ -2,12 +2,16 @@
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { reinsKeys } from '#layers/reins/app/queries/keys'
 import { applyEvent } from '#layers/factory/app/queries/dependencies'
-import { applyReinsEvent } from '#layers/reins/app/queries/events'
+import { connectQueries } from '#layers/factory/app/queries/live'
+import { forwardLive } from '#layers/factory/app/queries/stream'
+import { applyReinsEvent, connectReins } from '#layers/reins/app/queries/events'
 import { testQueryClient } from '#layers/ui/app/lib/mount-with-query'
 import type { Plan, PlanMessage, PlanSession, PlanSessionDetail, ServerEvent } from '@corral/contracts'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as vue from 'vue'
+import RunSystemDivider from '#layers/factory/app/features/runs/components/RunSystemDivider.vue'
+import PlanTurnSteps from '#layers/reins/app/features/plan/components/PlanTurnSteps.vue'
 import PlanConversation from '#layers/reins/app/features/plan/components/PlanConversation.vue'
 import PlanLiveTurn from '#layers/reins/app/features/plan/components/PlanLiveTurn.vue'
 import PlanMessages from '#layers/reins/app/features/plan/components/PlanMessages.vue'
@@ -147,12 +151,14 @@ async function open(id = 's-1', mobile = false) {
     global: {
       plugins: [[VueQueryPlugin, { queryClient: client }]],
       stubs: {
-        PlanConfirmAction: true, AgentAvatar: true, PlanTurnSteps: true,
+        PlanConfirmAction: true, AgentAvatar: true, AppLoadError: true,
         TaskFlyout: true, AppDrawer: true, AppBadge: true, Icon: true,
         UiSkeleton: true, AppTooltip: true, AppSelectMenu: true,
         PlanGrillButton: true
       },
       components: {
+        RunSystemDivider, PlanTurnSteps,
+        TaskRefText: vue.defineComponent({ props: ['text'], setup: props => () => vue.h('span', props.text) }),
         PromptComposer, PlanDetail, PlanSheets, PlanQuestion, PlanLiveTurn, PlanMessages, PlanPill, PlanRefineMenu, PlanRelatedThreads, PlanReplyComposer, PlanRunnerOffline, PlanSessionHeader,
         NuxtLink: vue.defineComponent({ name: 'NuxtLink', props: ['to'], setup: (props, { slots }) => () => vue.h('a', { href: props.to }, slots.default?.()) }),
         AppAlert: alertComponent,
@@ -283,15 +289,69 @@ describe('Plan conversation', () => {
     expect(reinsApi.message).toHaveBeenCalledWith('s-1', 'Keep this small.', undefined)
     listener({ type: 'plan.session', session: { ...planSessions[0]!, activeRunId: 'live-run' } })
     await flushPromises()
-    applyEvent(client, { type: 'run.events', runId: 'live-run', offset: 0, events: [{ type: 'message', text: 'I am checking the scope.' }] })
+    applyEvent(client, { type: 'run.events', runId: 'live-run', offset: 0, events: [
+      { type: 'system', text: 'Checkout main' },
+      { type: 'system', text: 'Started session' },
+      { type: 'message', text: 'I am checking the scope.' }
+    ] })
     await vue.nextTick()
     expect(wrapper.get('[data-transcript]').text()).toContain('I am checking the scope.')
+    expect(wrapper.get('[data-transcript]').text()).not.toContain('Checkout main')
+    expect(wrapper.text()).toContain('Checkout main')
+    expect(wrapper.text()).toContain('Started session')
     expect(composer(wrapper).get('textarea').attributes('disabled')).toBeDefined()
     const reply = { ...message('s-1', 'reply', 'pm', 'The scope is small.'), runId: 'live-run' }
     listener({ type: 'plan.message', message: reply })
+    await vue.nextTick()
+    expect(wrapper.text().match(/Checkout main/g)).toHaveLength(1)
     listener({ type: 'plan.session', session: { ...planSessions[0]!, activeRunId: null } })
     await vue.nextTick()
     expect(wrapper.text()).toContain('The scope is small.')
+    expect(wrapper.text().match(/Checkout main/g)).toHaveLength(1)
+    expect(wrapper.text()).toContain('Started session')
+  })
+
+  it('keeps setup when a zero-tool turn finishes before its last frame', async () => {
+    const runId = 'fast-run'
+    vi.mocked(reinsApi.session).mockResolvedValue({ ...detail(), activeRunId: runId })
+    vi.mocked(reinsApi.transcript).mockResolvedValue([{ type: 'system', text: 'Checkout main' }])
+    const wrapper = await open()
+    expect(wrapper.text()).toContain('Checkout main')
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => frames.push(run))
+    vi.stubGlobal('cancelAnimationFrame', () => {})
+    const stopQueries = connectQueries(client)
+    const stopReins = connectReins(client)
+    try {
+      forwardLive({ type: 'run.events', runId, offset: 1, events: [
+        { type: 'system', text: 'Started session' },
+        { type: 'message', text: 'Ready' }
+      ] })
+      await vue.nextTick()
+      expect(wrapper.text()).not.toContain('Started session')
+      forwardLive({ type: 'plan.message', message: { ...message('s-1', 'reply', 'pm', 'Ready'), runId } })
+      forwardLive({ type: 'plan.session', session: { ...planSessions[0]!, activeRunId: null, unread: false } })
+      for (const frame of frames) frame(0)
+      await vue.nextTick()
+      expect(wrapper.text()).toContain('Ready')
+      expect(wrapper.text().match(/Checkout main/g)).toHaveLength(1)
+      expect(wrapper.text().match(/Started session/g)).toHaveLength(1)
+      expect(reinsApi.session).toHaveBeenCalledTimes(1)
+    } finally {
+      stopReins()
+      stopQueries()
+    }
+  })
+
+  it('shows setup once on reopening a zero-step turn without fetching its transcript', async () => {
+    const saved = detail()
+    saved.messages[1]!.runId = 'r'
+    saved.messages.push({ ...message('s-1', 'another', 'pm', 'More details'), runId: 'r' })
+    vi.mocked(reinsApi.session).mockResolvedValue({ ...saved, turnSteps: { r: 0 }, turnSetup: { r: ['Checkout main'] } })
+    const wrapper = await open()
+    expect(wrapper.text().match(/Checkout main/g)).toHaveLength(1)
+    expect(wrapper.text()).toContain('More details')
+    expect(reinsApi.transcript).not.toHaveBeenCalled()
   })
 
   it('opens a cached proposal on mount before a background snapshot returns', async () => {

@@ -54,7 +54,12 @@ export function connectQueries(client: QueryClient): () => void {
   const lines = createLineBuffer(event => queue.add(applyEvent(client, event)))
   const stopEvents = subscribeLive((event) => {
     if (event.type === 'run.events') lines.add(event)
-    else queue.add(applyEvent(client, event))
+    else {
+      // Reins subscribes after Factory and snapshots the ending turn's
+      // setup on plan.session, which can arrive before the next frame.
+      if (event.type === 'plan.session') lines.flush()
+      queue.add(applyEvent(client, event))
+    }
   })
   // Anything could have been missed while disconnected. Leave polling modules
   // (Library, Stable) and local optimistic starts alone.

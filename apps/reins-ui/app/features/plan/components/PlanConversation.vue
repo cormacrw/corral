@@ -21,8 +21,15 @@ const id = () => props.sessionId
 
 // A phone goes to a new thread once a plan is approved, so the next request
 // is a tap away; desktop stays on the session
-const { pending, starting, detail, session, accepted, waitingForStart, error, latest, previous, activeRunId, liveEvents, pm, text, taskRef, busy, approving, cantApprove, cantSend, savingModel, setModel, send, quick, approve }
+const { pending, starting, detail, session, accepted, waitingForStart, error, latest, previous, activeRunId, liveTurn, pm, text, taskRef, busy, approving, cantApprove, cantSend, savingModel, setModel, send, quick, approve }
   = usePlanThread(id, { moveOn: () => device.isMobile.value ? () => router.push(planPath()) : null })
+// Streaming work shouldn't re-render the saved messages. They only need
+// setup once this turn posts a message, and only when those lines change.
+const postedSetup = computed<string[] | undefined>((previous) => {
+  const { posted, setup } = liveTurn.value
+  if (!posted) return undefined
+  return previous?.length === setup.length && previous.every((line, i) => line === setup[i]) ? previous : setup
+})
 const restored = useRestoredStart()
 const pmName = computed(() => pm.value?.name ?? 'PM')
 const project = computed(() => shell.projects.find(p => p.id === session.value?.projectId) ?? null)
@@ -81,7 +88,7 @@ const { log, content, onLogScroll } = usePlanThreadScroll(() => {
     messageId: last?.id,
     human: last?.role === 'human',
     questionId: last?.kind === 'question' ? last.id : undefined,
-    revision: liveEvents.value.length
+    revision: liveTurn.value.setup.length + liveTurn.value.events.length
   }
 })
 </script>
@@ -156,6 +163,7 @@ const { log, content, onLogScroll } = usePlanThreadScroll(() => {
                 :session="session"
                 :pm-name="pmName"
                 :active-run-id="activeRunId"
+                :live-setup="postedSetup"
                 :latest="latest"
                 :cant-send="cantSend"
                 :refining="starting?.taskRef"
@@ -176,7 +184,8 @@ const { log, content, onLogScroll } = usePlanThreadScroll(() => {
               />
               <PlanLiveTurn
                 v-if="activeRunId || waitingForStart"
-                :events="liveEvents"
+                :events="liveTurn.events"
+                :setup="liveTurn.posted ? [] : liveTurn.setup"
                 :pm-name="pmName"
                 :working="project ? 'Reading the code, wiki and board…' : 'Checking the board…'"
               />

@@ -2,10 +2,15 @@
 import type { RunEvent } from '@corral/contracts'
 
 // The PM's turn in progress, at the end of the log
-defineProps<{ events: RunEvent[], pmName: string, working: string }>()
+defineProps<{ setup: string[], events: RunEvent[], pmName: string, working: string }>()
 </script>
 
 <template>
+  <RunSystemDivider
+    v-for="(line, index) in setup"
+    :key="index"
+    :text="line"
+  />
   <div class="flex max-w-full min-w-0 gap-2 motion-safe:animate-rise-in">
     <AgentAvatar
       :name="pmName"

@@ -8,7 +8,7 @@ import { countSteps, withoutMessages } from '#layers/factory/app/features/runs/u
 // none shows nothing; the transcript loads the first time it's opened, unless
 // it's here already from watching the turn live. `replies` are the turn's
 // messages already in the log, left out so they aren't shown twice.
-const props = defineProps<{ runId: string, replies: string[], agentName: string, steps?: number | null }>()
+const props = defineProps<{ runId: string, replies: string[], agentName: string, steps?: number | null, setupCount?: number }>()
 
 const open = ref(false)
 const transcript = useQuery(computed(() => ({ ...turnTranscriptQuery(props.runId), enabled: open.value })))
@@ -16,7 +16,8 @@ const events = transcript.data
 const loading = computed(() => open.value && transcript.isPending.value)
 const error = computed(() => transcript.error.value?.message ?? null)
 const load = () => transcript.refetch()
-const shown = computed(() => events.value ? withoutMessages(events.value, props.replies) : [])
+// Older Factory runs have no setup summary. Leave their lines in the transcript.
+const shown = computed(() => events.value ? withoutMessages(events.value.slice(props.setupCount ?? 0), props.replies) : [])
 // Unknown for a turn from before Reins counted them: offered, and counted once opened
 const count = computed(() => events.value ? countSteps(events.value) : props.steps ?? null)
 const label = computed(() => count.value === null ? 'Steps' : count.value === 1 ? '1 step' : `${count.value} steps`)

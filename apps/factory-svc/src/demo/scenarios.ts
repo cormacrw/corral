@@ -726,6 +726,12 @@ async function planConversations(t: Seeder, notes: Project): Promise<void> {
   // A question the PM is waiting on
   const markdown = await t.planSession({ projectId: notes.id, model: 'sonnet', text: 'People want formatting in notes. What should we support?' })
   await t.started(markdown.job)
+  await t.transcript(markdown.job, [
+    { type: 'system', text: `Checking out ${notes.repository} at main` },
+    { type: 'system', text: 'Session started (demo)' },
+    { type: 'tool_call', id: 'read', tool: 'Read', input: { file_path: 'README.md' } },
+    { type: 'tool_result', id: 'read', output: 'Field Notes uses Yjs documents.', isError: false }
+  ])
   await t.call(markdown.job, 'ask_question', {
     question: 'Should notes store Markdown, or rich text the editor owns?',
     recommendation: 'Markdown: notes stay readable in exports and in the Yjs documents, and the editor only needs bold, lists and checkboxes.',

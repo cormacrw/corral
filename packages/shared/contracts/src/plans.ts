@@ -121,6 +121,8 @@ export interface PlanSessionDetail extends PlanSession {
   // How many steps each ended turn took, by turn id (a message's runId).
   // Older turns that ran as Factory's runs aren't counted.
   turnSteps?: Record<string, number>
+  // Leading system lines above each ended turn's first reply, keyed by runId.
+  turnSetup?: Record<string, string[]>
 }
 
 // A client UUID makes a start safe to retry within the same project.

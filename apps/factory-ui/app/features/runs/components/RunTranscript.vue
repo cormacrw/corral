@@ -87,18 +87,11 @@ watch(() => props.events.length, async () => {
     <!-- A live turn inside a thread eases each new line in; the full log doesn't -->
     <div :class="['flex w-full flex-col gap-3 [&>*]:[contain-intrinsic-block-size:auto_2.5rem] [&>*]:[content-visibility:auto]', !props.inline && 'mx-auto max-w-[880px]', props.inline && props.live && 'motion-safe:[&>*]:animate-rise-in']">
       <template v-for="entry in entries">
-        <div
+        <RunSystemDivider
           v-if="entry.type === 'system'"
           :key="`s${entry.key}`"
-          class="flex items-center gap-2 text-xs text-muted-foreground"
-        >
-          <span class="h-px flex-1 bg-border" />
-          <TaskRefText
-            :text="entry.text"
-            class="max-w-[80%] truncate"
-          />
-          <span class="h-px flex-1 bg-border" />
-        </div>
+          :text="entry.text"
+        />
         <div
           v-else-if="entry.type === 'message' && isMine(entry.text)"
           :key="`y${entry.key}`"

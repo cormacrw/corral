@@ -1,10 +1,19 @@
 import type { RunEvent } from '@corral/contracts'
 import { describe, expect, it, vi } from 'vitest'
-import { transcriptEntries, transcriptFold } from '#layers/factory/app/features/runs/utils/tool-steps.ts'
+import { splitTurnSetup, transcriptEntries, transcriptFold } from '#layers/factory/app/features/runs/utils/tool-steps.ts'
 
 const call = (id: string, command: string): RunEvent => ({ type: 'tool_call', id, tool: 'Bash', input: { command } })
 const result = (id: string): RunEvent => ({ type: 'tool_result', id, output: 'ok', isError: false })
 const shape = (events: RunEvent[]) => transcriptEntries(events).map(e => (e.type === 'steps' ? `steps(${e.steps.length})` : e.type))
+
+it('separates only the initial system events, even before work starts', () => {
+  const setup: RunEvent[] = [{ type: 'system', text: 'Checkout' }, { type: 'system', text: 'Started' }]
+  const work: RunEvent[] = [{ type: 'message', text: 'Reply' }, { type: 'system', text: 'Later' }]
+  expect(splitTurnSetup([])).toEqual({ setup: [], work: [] })
+  expect(splitTurnSetup(setup)).toEqual({ setup: ['Checkout', 'Started'], work: [] })
+  expect(splitTurnSetup(work)).toEqual({ setup: [], work })
+  expect(splitTurnSetup([...setup, ...work])).toEqual({ setup: ['Checkout', 'Started'], work })
+})
 
 describe('transcriptEntries', () => {
   it('groups consecutive tool calls', () => {
