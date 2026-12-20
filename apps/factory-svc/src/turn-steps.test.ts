@@ -22,18 +22,22 @@ it('reads each ended turn\'s step count with the conversation, counted as the tr
   const turn = (events: unknown[], ended = true) => ({ conversationId: conversation!.id, runtime: 'claude-code', events, ...ended ? { state: 'ended' as const, endedAt: new Date() } : { state: 'running' as const } })
   const [worked, chatted, running] = await t.db.insert(turns).values([
     turn([
+      { type: 'system', text: 'Checkout' },
+      { type: 'system', text: 'Started' },
       { type: 'thinking', text: '' },
+      { type: 'system', text: 'Later' },
       { type: 'tool_call', id: 'a', tool: 'ToolSearch', input: {} },
       { type: 'tool_call', id: 'b', tool: 'Read', input: { file_path: 'a.ts' } },
       { type: 'tool_result', id: 'b', output: 'x', isError: false },
       { type: 'tool_call', id: 'c', tool: 'mcp__corral__list_tasks', input: {} },
       { type: 'message', text: 'Done.' }
     ]),
-    turn([{ type: 'thinking', text: '' }, { type: 'message', text: 'Hi.' }]),
+    turn([{ type: 'system', text: 'Ready' }, { type: 'message', text: 'Hi.' }]),
     turn([{ type: 'tool_call', id: 'd', tool: 'Read', input: {} }], false)
   ]).returning()
 
   const detail = await t.request('GET', `/api/reins/sessions/${conversation!.id}`).then(r => r.json()) as PlanSessionDetail
   expect(detail.turnSteps).toEqual({ [worked!.id]: 2, [chatted!.id]: 0 })
+  expect(detail.turnSetup).toEqual({ [worked!.id]: ['Checkout', 'Started'], [chatted!.id]: ['Ready'] })
   expect(detail.turnSteps).not.toHaveProperty(running!.id)
 })

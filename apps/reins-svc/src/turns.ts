@@ -216,16 +216,24 @@ export class Turns {
     return row ?? null
   }
 
-  // How many steps each of a conversation's ended turns took, counted where
-  // the events are kept, so the web needn't load every transcript to leave
-  // out the turns that took none. Counted as the transcript counts them.
-  async stepCounts(conversationId: string): Promise<Record<string, number>> {
+  // Keep tool inputs and outputs in the lazy transcript. Only the initial
+  // uninterrupted sequence of system lines belongs in the conversation.
+  async summaries(conversationId: string) {
     const hidden = sql.join(HIDDEN_TRANSCRIPT_TOOLS.map(tool => sql`${tool}`), sql`, `)
     const rows = await this.#d.db.select({
       id: turns.id,
-      steps: sql<number>`(select count(*)::int from jsonb_array_elements(${turns.events}) as e where e->>'type' = 'tool_call' and e->>'tool' not in (${hidden}))`
+      steps: sql<number>`(select count(*)::int from jsonb_array_elements(${turns.events}) as e where e->>'type' = 'tool_call' and e->>'tool' not in (${hidden}))`,
+      setup: sql<string[]>`array(
+        select line from (
+          select e->>'text' as line, pos, bool_and(e->>'type' = 'system') over (order by pos) as is_setup
+          from jsonb_array_elements(${turns.events}) with ordinality as events(e, pos)
+        ) lines where is_setup order by pos
+      )`
     }).from(turns).where(and(eq(turns.conversationId, conversationId), eq(turns.state, 'ended')))
-    return Object.fromEntries(rows.map(row => [row.id, row.steps]))
+    return {
+      turnSteps: Object.fromEntries(rows.map(row => [row.id, row.steps])),
+      turnSetup: Object.fromEntries(rows.map(row => [row.id, row.setup]))
+    }
   }
 
   // The turn's transcript so far
