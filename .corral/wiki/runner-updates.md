@@ -37,6 +37,21 @@ Pre-created temporary/destination symlinks and concurrent task replacement
 cannot overwrite or chmod external host files. The dedicated host checkout must
 not be mounted into agent containers. Host Python 3 is a documented prerequisite.
 
+## Docker Desktop on macOS (COR-557)
+
+With jq and Python 3, `join.sh` enables auto-update before building on Darwin
+and runs `install-runner-update.sh` after connecting. The per-user LaunchAgent
+uses the absolute checkout path, runs at load and every 60 seconds and logs to
+`~/Library/Logs/corral-runner-update.log`. See [the Mac guide](../../docs/runner-macos.md)
+for retrofitting existing machines and removal. Linux still uses the systemd timer.
+
+Both jobs take a nonblocking Python fcntl lock on the shell's fd 9.
+Docker Desktop's mount source belongs to its VM. On Darwin or with an
+unreachable mount, the host sends the Python helper via `docker exec -i` to
+the running container for credential, status and atomic feedback operations.
+The host validates the returned credential and probes Stable itself. No socket
+is mounted. When Docker Desktop or the runner is down, the Mac skips that tick.
+
 ## Tool contracts (COR-435)
 
 COR-431's `stuck` reports were refused for a missing `decision` the agents couldn't send: `gaming-pc` was still on an older build while the server enforced the field. Being behind doesn't stop work unless `CORRAL_RUNNER_AUTO_UPDATE=true`, and that flag was off with the host timer installed, so the timer logged "Behind; automatic updates disabled" until a human pressed Update now.
