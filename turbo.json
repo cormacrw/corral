@@ -28,6 +28,21 @@
     "test": {
       "cache": false,
       "env": ["CORRAL_DATABASE_URL"]
+    },
+    "@corral/factory-svc#test": {
+      "cache": false,
+      "env": ["CORRAL_DATABASE_URL"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/deploy/**", "$TURBO_ROOT$/apps/runner/src/**"]
+    },
+    "@corral/runner#test": {
+      "cache": false,
+      "env": ["CORRAL_DATABASE_URL"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/deploy/**"]
+    },
+    "@corral/factory-ui#test": {
+      "cache": false,
+      "env": ["CORRAL_DATABASE_URL"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/*/app/pages/**"]
     }
   }
 }
