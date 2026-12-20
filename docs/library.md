@@ -4,12 +4,16 @@ Library is the app that keeps Corral's knowledge current. Integrations bring raw
 
 ```
 GitHub PRs ─┐                       ┌──────────── librarian turns (Stable agent capability, role pm) ──┐
-code on main┴─▶ sources ─▶ staged items ─▶ librarian ─▶ pages (+ revisions) ─▶ library.read ─▶ every agent
+branch head ┴─▶ sources ─▶ staged items ─▶ librarian ─▶ pages (+ revisions) ─▶ library.read ─▶ every agent
                  (sync)    library.items    library.curate        library.pages        │          (D37)
                                                                                        └─▶ query log ─▶ librarian
 ```
 
 ## Sources and staging
+
+Library automatically adds pull requests and code for every Factory project with a repository, including paused projects. It reads Factory's projects on startup, every 15 seconds and before each sync. Registration needs no runner. A change to the project's default branch resets the sources' cursors so the librarian gets a fresh code survey.
+
+Use **Add source** for repositories outside Factory. It checks the repository through a runner. Removing a source leaves the other sources and pages in place and turns off automatic setup for that repository. **Add source** restores missing sources and turns automatic setup back on.
 
 A **source** is one kind of information from one repository. A source kind is a module with one function, `sync(context, cursor) → { items, cursor }`; adding Slack or Jira later means adding a module and registering it. Two kinds exist:
 
@@ -20,7 +24,7 @@ A **source** is one kind of information from one repository. A source kind is a 
 
 - **GitHub through the runner.** Library never holds a GitHub credential (D8). It asks a runner for each read with a `github` job of the agent capability (`gh api -X GET`, read-only).
 - **Staging** (`library.items`) is idempotent: an item is keyed by its source and external id, and a content hash says whether it changed. A changed item goes back to `pending`.
-- **Sync** runs every `CORRAL_LIBRARY_SYNC_MINUTES` (default 15) and on **Sync now**. After a sync, pending items start a librarian turn if none is running.
+- **Sync** runs every `CORRAL_LIBRARY_SYNC_MINUTES` (default 15) and on **Sync now**. The first sync waits for a runner that can read GitHub. Setting the interval to 0 disables scheduled reads but keeps project discovery running. After a sync, pending items start a librarian turn if none is running.
 
 ## The librarian
 
@@ -56,6 +60,7 @@ When a PR merges, the librarian moves what it described from `in_progress` to `e
 
 The Library is split by **project**. Each repository it reads is a project (`library.projects`), keyed by the repository's name (`corral`; `owner-name` when two repositories share a name), and nearly every page belongs to one. A few pages are **top-level** (no project): only what spans projects, such as how they relate, shared conventions or a glossary. A page is addressed by its project and its path within it; the same path can exist in each project.
 
+- Factory projects sharing a GitHub repository share one Library project and one set of sources. The oldest Factory project supplies the branch. When a Factory project changes repositories or is deleted, Library keeps the previous repository's sources and pages.
 - Within a project, pages form a hierarchy by path: folders and sub-folders to any depth (`architecture/runner/worktrees`), and a folder can have its own page at its path (`architecture`) introducing what's under it.
 - The librarian works on one repository's items per turn, and its pages go in that repository's project unless it names another, or null for the top level.
 - `library_search` takes an optional project: that project's pages and the top level. Every hit names its project. `library_list` without a project lists the projects and the top-level pages; with one, that project's pages.

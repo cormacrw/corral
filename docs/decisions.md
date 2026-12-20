@@ -242,10 +242,10 @@ Details, runner rules and resource estimates are in [architecture.md](architectu
 
 **Decision:** **Library** is an app on Stable, and a module of the web app. Sources stage raw information; an agent, the **librarian**, keeps a store of pages from it; every agent reads the pages through the Corral MCP (D37), and every read is logged for the librarian. The design is in [library.md](library.md).
 
-- **Sources** start with GitHub pull requests and the code on the default branch. A source kind is one `sync` function; staging is idempotent by source and external id, and a changed item is staged again.
+- **Sources** follow Factory's projects automatically, including paused projects. Library adds GitHub pull requests and code on the project's default branch without waiting for a runner. People can add other repositories and restore removed sources with **Add source**. Manual removal disables automatic setup for that repository until then. A source kind is one `sync` function; staging is idempotent by source and external id, and a changed item is staged again.
 - **GitHub reads go through a runner's `gh`** with the agent capability's read-only `github` job (D8): Library never holds a credential.
 - **The code isn't copied.** The librarian reads it from a read-only checkout; the code source stages only that the default branch moved, and what changed.
-- **Split by project.** Each repository is a project, and nearly every page belongs to one; a few top-level pages hold what spans projects. A page is addressed by its project and path.
+- **Split by project.** Each repository has one Library project even if several Factory projects share it. Library keeps sources and pages when a Factory project is deleted or changes repositories. Nearly every page belongs to a project. A few top-level pages hold what spans projects. A page is addressed by its project and path.
 - **Fact and work in progress** are a status on each section of a page: `established` (on the default branch), `in_progress` (open PRs), `proposed`, `superseded`, each naming the items it came from.
 - **The librarian organises the pages as it sees fit**, through `library.curate`, and reads the query log. One turn at a time, on runners taking `pm`.
 - **Readers** get `library.read`: Factory's developers, designers and reviewers, Juno, and agents outside Corral given it in Settings → MCP.
