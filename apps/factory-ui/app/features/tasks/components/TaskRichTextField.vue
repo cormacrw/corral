@@ -50,16 +50,10 @@ async function saveDoc() {
     v-if="!collapsible || hasContent || editing"
     :aria-label="collapsible ? label : undefined"
   >
-    <AppButton
+    <TaskSectionToggle
       v-if="collapsible"
+      v-model="open"
       :label="label"
-      :icon="open ? 'i-hugeicons-arrow-down-01' : 'i-hugeicons-arrow-right-01'"
-      variant="link"
-      color="neutral"
-      size="xs"
-      class="mb-1 px-0 text-xs font-medium text-muted-foreground"
-      :aria-expanded="open"
-      @click="open = !open"
     />
     <h3
       v-else

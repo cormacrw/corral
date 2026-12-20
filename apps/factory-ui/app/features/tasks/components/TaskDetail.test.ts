@@ -12,6 +12,7 @@ import TaskActivity from '#layers/factory/app/features/activity/components/TaskA
 import TaskActivityFeed from '#layers/factory/app/features/activity/components/TaskActivityFeed.vue'
 import DetailLoading from '#layers/factory/app/components/shared/DetailLoading.vue'
 import DraftComposer from '#layers/factory/app/components/shared/DraftComposer.vue'
+import TaskSectionToggle from '#layers/factory/app/features/tasks/components/TaskSectionToggle.vue'
 import TaskCriteria from '#layers/factory/app/features/tasks/components/TaskCriteria.vue'
 import TaskDeleteSection from '#layers/factory/app/features/tasks/components/TaskDeleteSection.vue'
 import TaskDependencies from '#layers/factory/app/features/tasks/components/TaskDependencies.vue'
@@ -84,7 +85,7 @@ const UiSkeleton = defineComponent({ name: 'UiSkeleton', setup: () => () => h('d
 
 // The detail's own parts render; everything they're built from stays an inert tag
 const components = {
-  TaskActivity, TaskActivityFeed, TaskCriteria, TaskDeleteSection, TaskDependencies, TaskRichTextField, TaskStatusNotices, DetailLoading, DraftComposer,
+  TaskActivity, TaskActivityFeed, TaskSectionToggle, TaskCriteria, TaskDeleteSection, TaskDependencies, TaskRichTextField, TaskStatusNotices, DetailLoading, DraftComposer,
   AppButton, AppInput, AppTabs, AppModal, PromptComposer, MarkdownText, AsyncTaskDescription, UiSkeleton
 }
 const stubs = { TimeAgo: true, CriterionMetIcon: true, AuditActivity: true, teleport: true }
@@ -131,6 +132,31 @@ const switchTo = async (wrapper: VueWrapper, taskRef: string) => {
   await wrapper.setProps({ taskRef })
   await flushPromises()
 }
+
+it('keeps the count visible when folding criteria and resets on another task', async () => {
+  vi.mocked(api.tasks.byRef).mockResolvedValueOnce({ ...taskA, acceptanceCriteria: [
+    { id: 'a', position: 0, text: 'First check', met: true },
+    { id: 'b', position: 1, text: 'Second check', met: null }
+  ] })
+  const wrapper = await mounted()
+  const criteria = () => wrapper.get('[aria-label="Acceptance criteria"]')
+  const toggle = () => criteria().get('button')
+  function checkClosed() {
+    expect(toggle().attributes('aria-expanded')).toBe('false')
+    expect(toggle().text()).toContain('1 of 2')
+    expect(criteria().find('li, form, p').exists()).toBe(false)
+  }
+  checkClosed()
+  await toggle().trigger('click')
+  expect(toggle().attributes('aria-expanded')).toBe('true')
+  expect(criteria().text()).toContain('First check')
+  expect(criteria().find('form').exists()).toBe(true)
+  await toggle().trigger('click')
+  checkClosed()
+  await toggle().trigger('click')
+  await switchTo(wrapper, 'COR-2')
+  expect(toggle().attributes('aria-expanded')).toBe('false')
+})
 
 it('opens the next task on the default tab', async () => {
   const wrapper = await mounted()
@@ -277,6 +303,7 @@ describe('a save that fails', () => {
 
   it('keeps a new criterion\'s text', async () => {
     const wrapper = await mounted()
+    await wrapper.get('[aria-label="Acceptance criteria"] button').trigger('click')
     const input = () => wrapper.get<HTMLInputElement>('input[placeholder="Add criterion"]')
     await input().setValue('It works')
     vi.mocked(api.tasks.patch).mockRejectedValue(new Error('Conflict'))
