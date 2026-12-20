@@ -20,7 +20,7 @@ Open sessions appear as indented sub-items under **Plan** in the left sidebar, i
 - The **Chat badge** counts each unclosed conversation with a label once across all projects and Global.
 - **Read state:** a turn finishing in the session being viewed is marked read immediately. That session never displays an unread reply indicator; questions and approvals still need attention.
 - **Live:** `plan.session` events update statuses and the badge without polling. A session becoming `closed`, after its plan is added to the board or Backlog or after **Close thread**, leaves the nav immediately, and an explicit **Close thread** on the current session goes to `/chat`.
-- **Approval:** desktop Chat confirms button approval and replaces the current page with the next open thread in sidebar order, then the previous one if there is no next thread, then a new conversation if none remain. When Juno approves in chat, navigation waits for the turn to finish.
+- **Approval:** desktop Chat confirms button approval and replaces the current page with the next thread in sidebar order, saved or waiting without a saved tab, then the previous one if there is no next thread, then a new conversation if none remain. When Juno approves in chat, navigation waits for the turn to finish.
 - **Persistence:** open threads and their order use localStorage (`corral.plan.tabs`, retained for compatibility). Closed and missing sessions are dropped on load.
 
 ### New session (default when you open Plan)

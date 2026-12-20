@@ -4,6 +4,7 @@ import { planPath, planThreadPath } from '#layers/factory/app/utils/routes'
 import { computed, ref, watch } from 'vue'
 import { useElementSize } from '@vueuse/core'
 import { provideFlyoutHost } from '#layers/factory/app/composables/useTaskFlyout'
+import { planNavOrder } from '#layers/reins/app/features/plan/utils/plan-attention'
 import { STOP_ASKING } from '#layers/reins/app/features/plan/utils/plan-questions'
 import { usePlanArrivalFocus } from '#layers/reins/app/features/plan/composables/usePlanArrivalFocus'
 import { useReinsShell } from '#layers/reins/app/queries/shell'
@@ -20,26 +21,36 @@ const device = useDevice()
 provideFlyoutHost({ sheets: true, docked: () => !device.isMobile.value })
 const id = () => props.sessionId
 
-// The session event can remove the tab before either the approval response
-// or the PM's final reply arrives. Keep its position in the last open order.
+// The session event can take the thread out of the nav before either the
+// approval response or the PM's final reply arrives. Keep its position in the
+// last order the sidebar showed it in: tabs, then waiting threads without one.
 const { threads, remove } = usePlanThreads()
 const reins = useReinsShell()
+const nav = computed(() => planNavOrder(threads.value, reins.sessions))
 let order: string[] = []
-watch([id, threads], ([current, tabs], [previous]) => {
-  if (current !== previous || tabs.includes(current)) order = tabs
+watch([id, nav], ([current, shown], [previous]) => {
+  if (current !== previous || shown.includes(current)) order = shown
 }, { immediate: true })
 
-// Phones start fresh. Desktop prefers the next open tab, then the previous.
-function moveOn() {
+// Phones start fresh. Desktop prefers the next thread in the nav, then the previous.
+function nextPath() {
   const open = new Set(reins.sessions.filter(s => !s.closed).map(s => s.id))
-  const neighbors = order.filter(tab => tab === id() || (threads.value.includes(tab) && open.has(tab)))
+  const shown = new Set(nav.value)
+  const neighbors = order.filter(thread => thread === id() || (shown.has(thread) && open.has(thread)))
   const index = neighbors.indexOf(id())
   const next = neighbors[index + 1] ?? neighbors[index - 1]
-  return router.replace(!device.isMobile.value && next ? planThreadPath(next) : planPath())
+  return !device.isMobile.value && next ? planThreadPath(next) : planPath()
 }
 
+// Asked for before the approved thread loses its tab, which would otherwise
+// list it again as a waiting thread until its session event arrives
 const { pending, starting, detail, session, accepted, waitingForStart, error, latest, previous, activeRunId, liveTurn, pm, text, taskRef, busy, approving, cantApprove, cantSend, savingModel, setModel, send, quick, approve }
-  = usePlanThread(id, { moveOn: () => moveOn })
+  = usePlanThread(id, {
+    moveOn: () => {
+      const path = nextPath()
+      return () => router.replace(path)
+    }
+  })
 
 // Only follow a closure observed here. Opening an already approved plan
 // should leave it readable. Button approvals handle their own navigation.
@@ -55,8 +66,9 @@ watch([session, activeRunId, latest], ([current, run, plan], [previous, previous
   if (!previous.closed && (run || previousRun || justApproved)) closedDuringTurn = true
   if (closedDuringTurn && !run) {
     closedDuringTurn = false
+    const path = nextPath()
     remove(current.id)
-    void moveOn()
+    void router.replace(path)
   }
 })
 // Streaming work shouldn't re-render the saved messages. They only need

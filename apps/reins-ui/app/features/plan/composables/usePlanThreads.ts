@@ -1,4 +1,4 @@
-import { waitingThreads } from '#layers/reins/app/features/plan/utils/plan-attention'
+import { planNavOrder } from '#layers/reins/app/features/plan/utils/plan-attention'
 import { useQuery } from '@tanstack/vue-query'
 import { planSessionsQuery, usePlanStarts } from '#layers/reins/app/queries/conversations'
 import type { Ref } from 'vue'
@@ -56,11 +56,8 @@ export function useOpenPlanSessions() {
     if (loaded) prune([...byId.value.values()].filter(s => !s.closed).map(s => s.id))
   }, { immediate: true })
 
-  const sessions = computed(() => {
-    const tabs = threads.value.map(id => byId.value.get(id)).filter((s): s is PlanSession => s !== undefined)
-    const openIds = new Set(threads.value)
-    return [...tabs, ...waitingThreads(planSessions.value).filter(s => !openIds.has(s.id))]
-  })
+  const sessions = computed(() => planNavOrder(threads.value, planSessions.value)
+    .map(id => byId.value.get(id)).filter((s): s is PlanSession => s !== undefined))
 
   // Remove live closures even when the conversation isn't on screen.
   watch(planSessions, (next, previous) => {

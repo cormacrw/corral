@@ -45,12 +45,17 @@ so the plan panel and the approved task agree.
 
 ## Chat after approval
 
-Chat replaces the approved conversation's route with the next open tab in
-sidebar order, falling back to the previous tab and then a new conversation.
-Phones always go to a new conversation. Inbox keeps its own next-item action.
+Chat replaces the approved conversation's route with the next thread in
+sidebar order, falling back to the previous one and then a new conversation.
+The order is the sidebar's (`planNavOrder`): saved tabs, then waiting threads
+without a tab, so a waiting thread is moved to as well. Phones always go to a
+new conversation.
 The session event can remove a tab before the approval request returns, so
-`PlanConversation.vue` remembers the order while the tab is present. For an
-approval in chat it waits for the PM turn to finish before navigating.
+`PlanConversation.vue` remembers the order while the thread is in the nav, and
+`usePlanThread.approve` asks where to go before it removes the tab: until the
+event arrives, a thread without a tab that still needs approval is listed again
+as waiting, at the end. For an approval in chat it waits for the PM turn to
+finish before navigating.
 
 A closed conversation remains readable by link. Loading it does not add it
 to `corral.plan.tabs`. Sending another message reopens it and restores the tab.

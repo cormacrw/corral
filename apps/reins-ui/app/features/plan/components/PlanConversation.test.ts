@@ -191,6 +191,8 @@ beforeEach(() => {
   listener = (event) => {
     applyEvent(client, event)
     applyReinsEvent(client, event)
+    // The app's sessions list is the same query the event updates
+    if (event.type === 'plan.session') state.value.planSessions = state.value.planSessions.map(s => s.id === event.session.id ? event.session : s)
   }
   for (const name of ['ref', 'computed', 'watch', 'nextTick', 'onMounted', 'onBeforeUnmount'] as const) vi.stubGlobal(name, vue[name])
   vi.stubGlobal('useRouter', () => ({ push, replace }))
@@ -412,19 +414,34 @@ describe('Plan conversation', () => {
     expect(draft(wrapper)).toBe('New draft')
   })
 
-  it.each([
-    { tabs: ['s-3', 's-1', 'closed', 's-2'], to: 'ready', path: '/chat/s-2' },
-    { tabs: ['s-2', 's-3', 's-1'], to: 'backlog', path: '/chat/s-3' },
-    { tabs: ['s-1', 'closed'], to: 'ready', path: '/chat' }
-  ])('after approval to $to replaces the route with $path', async ({ tabs, to, path }) => {
+  // The sessions list as the nav reads it: s-1 waits for approval, the rest
+  // are quiet unless named
+  function list(waiting: string[]) {
     state.value.planSessions = [...planSessions, session('s-3', 'Third'), { ...session('closed', 'Closed'), closed: true }]
+      .map(s => ({ ...s, unread: waiting.includes(s.id), status: s.id === 's-1' ? 'needs_approval' as const : s.status }))
+  }
+
+  it.each([
+    { tabs: ['s-3', 's-1', 'closed', 's-2'], waiting: [], to: 'ready', eventFirst: true, path: '/chat/s-2' },
+    { tabs: ['s-2', 's-3', 's-1'], waiting: [], to: 'backlog', eventFirst: true, path: '/chat/s-3' },
+    { tabs: ['s-1', 'closed'], waiting: [], to: 'ready', eventFirst: true, path: '/chat' },
+    // A waiting thread has a place in the nav without a saved tab
+    { tabs: ['s-2', 's-1'], waiting: ['s-3'], to: 'ready', eventFirst: true, path: '/chat/s-3' },
+    { tabs: ['s-1'], waiting: ['s-3'], to: 'backlog', eventFirst: true, path: '/chat/s-3' },
+    // The response can arrive before the session event closes the thread
+    { tabs: ['s-1', 's-2', 's-3'], waiting: [], to: 'ready', eventFirst: false, path: '/chat/s-2' },
+    { tabs: ['s-1'], waiting: ['s-3'], to: 'ready', eventFirst: false, path: '/chat/s-3' }
+  ])('after approval to $to with tabs $tabs and waiting $waiting replaces the route with $path (event first: $eventFirst)', async ({ tabs, waiting, to, eventFirst, path }) => {
+    list(waiting)
     threads.value = tabs
     columnWidth.value = 1000
     const wrapper = await open()
     vi.mocked(reinsApi.approve).mockImplementation(async () => {
-      remove('s-1')
-      listener({ type: 'plan.session', session: { ...planSessions[0]!, closed: true } })
-      await vue.nextTick()
+      if (eventFirst) {
+        remove('s-1')
+        listener({ type: 'plan.session', session: { ...planSessions[0]!, closed: true } })
+        await vue.nextTick()
+      }
       return { ...plan, status: 'approved' }
     })
     await wrapper.get(`[data-approve="${to}"]`).trigger('click')
@@ -433,9 +450,13 @@ describe('Plan conversation', () => {
     expect(toast.add).toHaveBeenCalledWith(expect.objectContaining({ color: 'success' }))
   })
 
-  it('waits for the PM to finish after closing the active thread', async () => {
-    threads.value = ['s-3', 's-1', 's-2']
-    state.value.planSessions = [...planSessions, session('s-3', 'Third')]
+  it.each([
+    { tabs: ['s-3', 's-1', 's-2'], waiting: [], path: '/chat/s-2' },
+    { tabs: ['s-2', 's-1'], waiting: ['s-3'], path: '/chat/s-3' },
+    { tabs: ['s-1'], waiting: ['s-3'], path: '/chat/s-3' }
+  ])('waits for the PM to finish after it closes the active thread, then goes to $path', async ({ tabs, waiting, path }) => {
+    list(waiting)
+    threads.value = tabs
     await open()
     const closed = { ...planSessions[0]!, closed: true }
     remove('s-1')
@@ -444,7 +465,7 @@ describe('Plan conversation', () => {
     expect(replace).not.toHaveBeenCalled()
     listener({ type: 'plan.session', session: closed })
     await flushPromises()
-    expect(replace).toHaveBeenCalledExactlyOnceWith('/chat/s-2')
+    expect(replace).toHaveBeenCalledExactlyOnceWith(path)
   })
 
   it('moves on when one refresh delivers both approval and the end of the turn', async () => {
