@@ -11,15 +11,17 @@ import { seedDemo } from './scenarios.ts'
 
 // The demo is told through the real flows, so a change to one can break it.
 // This runs the whole story and checks the states the demo promises.
-it('seeds every board state, the Inbox items and a GitHub that reloads', async () => {
+it('seeds waiting work, the Inbox items and a GitHub that reloads', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'corral-demo-test-'))
   const seeder = await Seeder.open(dir, 'http://corral.test', testEmbeds())
   try {
     await seedDemo(seeder)
-    const statuses = (await seeder.db.select({ status: schema.tasks.status }).from(schema.tasks)).map(r => r.status)
-    for (const status of ['backlog', 'ready', 'in_progress', 'agent_review', 'human_review', 'ready_to_merge', 'merged', 'blocked', 'failed', 'parent', 'draft'] as const) {
+    const work = await seeder.db.select().from(schema.tasks)
+    const statuses = work.map(r => r.status)
+    for (const status of ['backlog', 'ready', 'agent_review', 'human_review', 'ready_to_merge', 'merged', 'blocked', 'failed', 'parent', 'draft'] as const) {
       expect(statuses, status).toContain(status)
     }
+    expect(work.every(t => t.status !== 'in_progress' || t.leaseRunId)).toBe(true)
     const inbox = await seeder.request<Inbox>('GET', '/api/inbox')
     expect(inbox.needsYou.map(i => i.type)).toEqual(expect.arrayContaining(['delivery_review', 'human_review']))
     const sessions = await seeder.request<PlanSession[]>('GET', '/api/reins/sessions')

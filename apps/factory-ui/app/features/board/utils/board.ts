@@ -59,11 +59,11 @@ type StageDelivery = Pick<Delivery, 'reviewMode' | 'branch' | 'reviewState' | 't
 // Pass deliveryWithLiveCounts so task events can move a delivery between filters.
 type OverviewDeliveryFilter = 'open' | 'in-progress' | 'closed'
 
-export function matchesOverviewDeliveryFilter(delivery: StageDelivery, tasks: Pick<Task, 'status'>[], filter: OverviewDeliveryFilter): boolean {
+export function matchesOverviewDeliveryFilter(delivery: StageDelivery, tasks: Pick<Task, 'status' | 'started'>[], filter: OverviewDeliveryFilter): boolean {
   const finished = parentStage(delivery, tasks) === 'done'
   if (filter === 'closed') return finished
   if (finished) return false
-  return filter === 'open' || tasks.some(task => !isNotStarted(task.status))
+  return filter === 'open' || tasks.some(task => task.started || !isNotStarted(task.status))
 }
 
 // Whether a delivery belongs on the Board: it has work left or tasks on the Board.
@@ -222,7 +222,7 @@ export function boardMove(task: Pick<Task, 'status' | 'type'>, status: TaskStatu
   if (events.includes('resolve') && isResolveTarget(status)) return { type: 'resolve', to: status }
   if (events.includes('approve') && status === 'ready') return { type: 'approve' }
   if (events.includes('send_back') && status === 'backlog') return { type: 'send_back' }
-  if (events.includes('human_request_changes') && task.status !== 'approved' && status === 'in_progress') return { type: 'human_request_changes' }
+  if (events.includes('human_request_changes') && task.status !== 'approved' && status === 'ready') return { type: 'human_request_changes' }
   return null
 }
 

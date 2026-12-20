@@ -20,7 +20,7 @@ export function statusOptions(task: Task): StatusOption[] {
 
 // Unstarted work can gain sub-tasks; the server has the last word (D31)
 export function canAddSubtask(task: Task, runs: Run[]): boolean {
-  return canGainSubtasks({ ...task, leased: Boolean(task.lease) }) && !task.pr && !task.design && runs.length === 0
+  return canGainSubtasks({ ...task, leased: Boolean(task.lease) }) && !task.started && !task.branch && !task.pr && !task.design && runs.length === 0
 }
 
 export const agentHolds = (task: Pick<Task, 'status'>) => ['in_progress', 'blocked', 'agent_review', 'human_review'].includes(task.status)

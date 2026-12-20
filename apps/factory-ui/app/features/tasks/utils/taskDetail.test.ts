@@ -9,7 +9,7 @@ describe('statusOptions', () => {
   it.each([
     ['backlog', { type: 'approve' }, 'ready'],
     ['ready', { type: 'send_back' }, 'backlog'],
-    ['human_review', { type: 'human_request_changes' }, 'in_progress'],
+    ['human_review', { type: 'human_request_changes' }, 'ready'],
     ['failed', { type: 'resolve', to: 'ready' }, 'ready']
   ] as const)('moves a %s task', (from, input, status) => {
     const option = statusOptions(task(from)).find(o => o.value === status)
