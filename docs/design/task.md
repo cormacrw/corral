@@ -64,7 +64,7 @@ Ready tasks whose task has unfinished prerequisites, or with a Merged dependency
    - Supported content: paragraphs, headings, lists, inline code, code blocks, links, bold and italic.
 5. **Acceptance criteria:** a count ("2 of 3 met") and one row per criterion, each with a met or open icon, an expanding, inline-editable text area and a remove button. The **Checked by a human** toggle sits below the text so complete criteria remain readable on mobile. There's an **Add criterion** button and the note "The reviewer marks criteria met from evidence." Each row has a **Checked by a human** toggle. Those criteria are reserved for the human, excluded from agent evidence and verdict requirements, and show **Needs human check** alongside the evidence. The Inbox provides their checkboxes before approval, on the task or, for a PR-free subtask, on the task review.
 6. **Activity:**
-   - Two tabs, **Activity** and **Evidence**. A link with `?evidence=1` opens Evidence.
+   - Three tabs: **Activity**, **Evidence** and **Run** (the transcript of the task's active or latest run). A link with `?evidence=1` opens Evidence.
    - **Activity** starts with comments, failed runs with their errors, and task creation, edits, moves, pauses, resumes and deletion. **Show all events** adds the full audit trail in time order among the comments. Each event shows its actor and time. Run errors appear once. Rebased PRs include the review choice and conflicted files. The switch starts off for each task.
    - **Comments:** an avatar and a bubble.
    - **Composer** (shared pattern), with no recipient picker. The destination is implicit:
