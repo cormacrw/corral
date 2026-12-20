@@ -15,12 +15,10 @@ const reviews = computed(() => props.p.history.value)
 <template>
   <EvidenceList
     v-if="section === 'criteria'"
-    :checked="ctx.checkedHumanCriteria"
     :evidence="ctx.evidence"
-    :human-checklist="p.canAct.value"
+    :confirms-on-approve="p.humanChecks.value.length > 0"
     :criteria="p.criteria.value"
     :reviews="reviews"
-    @update:checked="ctx.setCheckedHumanCriteria"
   />
   <ol
     v-else-if="section === 'review'"

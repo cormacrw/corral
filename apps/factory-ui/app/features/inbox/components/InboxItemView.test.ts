@@ -137,7 +137,7 @@ it('sends a one-click approval without a draft typed for a cancelled action', as
   expect(view.composer().exists()).toBe(false)
   await view.primary().trigger('click')
   await flushPromises()
-  expect(api.inbox.act).toHaveBeenCalledExactlyOnceWith(item.taskId, { action: 'approve', text: '' })
+  expect(api.inbox.act).toHaveBeenCalledExactlyOnceWith(item.taskId, { action: 'approve', text: '', shownChecks: [] })
 })
 
 // Approval has no composer open, so only Retry, which opens on its note, can

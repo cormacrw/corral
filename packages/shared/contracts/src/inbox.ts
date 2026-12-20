@@ -106,6 +106,10 @@ export interface DeliveryActivityItem extends InboxItemBase {
   resolution: string | null
 }
 
+// A human check as a review showed it when the human approved (D28)
+export const shownHumanCheck = z.object({ id: z.uuid(), text: z.string() })
+export type ShownHumanCheck = z.infer<typeof shownHumanCheck>
+
 export const deliveryReviewActionInput = z.object({
   // `rebase` sends a delivery PR conflict round the automatic rebase again.
   // `decide` answers a delivery fix's question, by alternative or in writing.
@@ -116,7 +120,10 @@ export const deliveryReviewActionInput = z.object({
   // What the human confirmed on this approval (D27, D28). The server compares
   // these with what the delivery's tasks need now, not with what the client saw.
   confirmedCriteria: z.array(z.uuid()).default([]),
-  confirmedTasks: z.array(z.uuid()).default([])
+  confirmedTasks: z.array(z.uuid()).default([]),
+  // The human checks as the review showed them. A check reworded since is
+  // refused like one added since: approving vouches for what was on screen.
+  shownChecks: z.array(shownHumanCheck).optional()
 }).refine(input => input.action !== 'request_changes' || Boolean(input.text), { message: 'Describe the changes needed', path: ['text'] })
   .refine(input => input.action !== 'decide' || input.alternative !== undefined || Boolean(input.text), { message: 'Pick an alternative or write an answer', path: ['text'] })
 export type DeliveryReviewActionInput = z.input<typeof deliveryReviewActionInput>
@@ -315,7 +322,9 @@ export const inboxActionInput = z.discriminatedUnion('action', [
   // Stopped without progress: try again from the status it stopped in
   z.object({ action: z.literal('retry'), text: z.string().trim().optional() }),
   // Human review
-  z.object({ action: z.literal('approve'), text: z.string().trim().optional() }),
+  // Approving confirms the task's human checks (D28). `shownChecks` are the ones
+  // the review showed: the server refuses when they differ from the current ones.
+  z.object({ action: z.literal('approve'), text: z.string().trim().optional(), shownChecks: z.array(shownHumanCheck).optional() }),
   z.object({ action: z.literal('request_changes'), text: z.string().trim().min(1) }),
   z.object({ action: z.literal('delete'), text: z.string().trim().optional() })
 ])

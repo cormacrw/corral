@@ -47,10 +47,8 @@ export interface InboxPanelContext extends InboxComposerContext {
   alreadyResolved: boolean
   evidenceLoading: boolean
   tab: InboxPanelTab
-  checkedHumanCriteria: string[]
   taskOpen: boolean
   setTab: (value: InboxPanelTab) => void
-  setCheckedHumanCriteria: (value: string[]) => void
   retryTask: () => void
   toggleTask: () => void
 }
@@ -94,6 +92,8 @@ export function useInboxPanel(ctx: InboxPanelContext) {
   const history = computed(() => !isReview.value ? [] : ctx.reviews.length > 0 ? ctx.reviews : latestReview.value ? [latestReview.value] : [])
   const criteria = computed(() => isReview.value ? task.value?.acceptanceCriteria ?? [] : [])
   const met = computed(() => criteria.value.filter(c => c.met).length)
+  // What approving this review confirms (D28)
+  const humanChecks = computed(() => canAct.value && item.value.type === 'human_review' ? criteria.value.filter(c => c.checkedByHuman).map(c => c.text) : [])
   const gates = computed(() => isReview.value && !isSpike.value ? task.value?.gateChecks ?? [] : [])
   const files = computed(() => evidenceRounds(ctx.evidence).ordered.filter(e => e.kind !== 'note' && e.url))
   const images = computed(() => files.value.filter(e => e.contentType?.startsWith('image/')))
@@ -144,6 +144,6 @@ export function useInboxPanel(ctx: InboxPanelContext) {
     retry: 'Starts another run from where the task stopped.'
   }))
 
-  return { task, isReview, canAct, kind, readOnlyNote, latestReview, history, criteria, met, gates, images, others, hasVerdict, pr, hasPullRequest, prDetail, prLoading, prFailed, prError, retryPullRequest, preview, explanations }
+  return { task, isReview, canAct, kind, readOnlyNote, latestReview, history, criteria, met, humanChecks, gates, images, others, hasVerdict, pr, hasPullRequest, prDetail, prLoading, prFailed, prError, retryPullRequest, preview, explanations }
 }
 export type InboxPanel = ReturnType<typeof useInboxPanel>

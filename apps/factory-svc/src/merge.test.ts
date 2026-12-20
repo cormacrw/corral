@@ -103,6 +103,67 @@ describe('merge orchestrator and human controls', () => {
     await vi.waitFor(async () => expect((await getTask(project, task.number)).status).toBe('merged'), { timeout: 5000 })
   })
 
+  // D28: approving is the attestation, for the checks the review showed
+  describe('approving a review with human checks', () => {
+    const checked = () => approved({ humanReview: false, task: { acceptanceCriteria: ['Login works', { text: 'Plays on a real iPhone', checkedByHuman: true }] } })
+    const itemOf = async (task: Task) => (await t.request('GET', '/api/inbox').then(r => r.json()) as Inbox).needsYou.find((i): i is TaskInboxItem => i.taskId === task.id)!
+    const act = (item: TaskInboxItem, body: object) => t.request('POST', `/api/inbox/${item.id}/actions`, body)
+
+    it('confirms the checks it was shown, records them, and shows them met by a person', async () => {
+      const { project, task } = await checked()
+      const check = task.acceptanceCriteria[1]!
+      expect(check).toMatchObject({ checkedByHuman: true, met: null })
+      const res = await act(await itemOf(task), { action: 'approve', shownChecks: [{ id: check.id, text: check.text }] })
+      expect(res.status).toBe(200)
+      const after = await getTask(project, task.number)
+      expect(after.status).toBe('ready_to_merge')
+      expect(after.acceptanceCriteria[1]).toMatchObject({ id: check.id, checkedByHuman: true, confirmedByHuman: true, met: true })
+      expect(after.acceptanceCriteria[0]).not.toHaveProperty('confirmedByHuman')
+      // No verdict is invented for it: the reviewer's record still leaves it to a person
+      expect(after.latestReview?.criteria[1]).toMatchObject({ met: null, note: 'Needs human check' })
+      const audit = await t.db.select().from(auditLog).where(and(eq(auditLog.taskId, task.id), eq(auditLog.action, 'task.transition')))
+      expect(audit.map(a => a.detail)).toContainEqual(expect.objectContaining({ event: 'human_approve', confirmedChecks: [{ id: check.id, text: check.text }] }))
+
+      // Rewording it afterwards reopens it: the approval was for the old wording
+      await t.request('PATCH', `/api/projects/${project.slug}/tasks/${task.number}`, {
+        acceptanceCriteria: after.acceptanceCriteria.map(c => ({ id: c.id, text: c.id === check.id ? 'Plays on a real Android phone' : c.text, checkedByHuman: c.checkedByHuman }))
+      })
+      const reworded = (await getTask(project, task.number)).acceptanceCriteria[1]!
+      expect(reworded).toMatchObject({ checkedByHuman: true, met: null })
+      expect(reworded).not.toHaveProperty('confirmedByHuman')
+    })
+
+    it.each([
+      ['added', (task: Task) => task.acceptanceCriteria.map(c => ({ id: c.id, text: c.text, checkedByHuman: true }))],
+      ['reworded', (task: Task) => task.acceptanceCriteria.map(c => ({ id: c.id, text: c.checkedByHuman ? `${c.text}, in landscape` : c.text, checkedByHuman: c.checkedByHuman }))]
+    ])('refuses when a check was %s after the review was read, and confirms nothing', async (_change, edit) => {
+      const { project, task } = await checked()
+      const shownChecks = task.acceptanceCriteria.filter(c => c.checkedByHuman).map(c => ({ id: c.id, text: c.text }))
+      const item = await itemOf(task)
+      expect((await t.request('PATCH', `/api/projects/${project.slug}/tasks/${task.number}`, { acceptanceCriteria: edit(task) })).status).toBe(200)
+      const res = await act(item, { action: 'approve', shownChecks })
+      expect(res.status).toBe(409)
+      expect(await res.json()).toMatchObject({ error: { constraint: 'human_checks_unconfirmed' } })
+      const current = await getTask(project, task.number)
+      expect(current.status).toBe('human_review')
+      expect(current.acceptanceCriteria.filter(c => c.checkedByHuman).every(c => c.met === null && !c.confirmedByHuman)).toBe(true)
+      // The refreshed checks approve
+      expect((await act(item, { action: 'approve', shownChecks: current.acceptanceCriteria.filter(c => c.checkedByHuman).map(c => ({ id: c.id, text: c.text })) })).status).toBe(200)
+    })
+
+    it('leaves the checks unconfirmed when the human requests changes', async () => {
+      const { project, task } = await checked()
+      const res = await act(await itemOf(task), { action: 'request_changes', text: 'The sound is missing' })
+      expect(res.status).toBe(200)
+      const after = await getTask(project, task.number)
+      expect(after.status).not.toBe('human_review')
+      expect(after.acceptanceCriteria[1]).toMatchObject({ checkedByHuman: true, met: null })
+      expect(after.acceptanceCriteria[1]).not.toHaveProperty('confirmedByHuman')
+      const audit = await t.db.select().from(auditLog).where(and(eq(auditLog.taskId, task.id), eq(auditLog.action, 'task.transition')))
+      expect(audit.some(a => 'confirmedChecks' in (a.detail as object))).toBe(false)
+    })
+  })
+
   it('returns to Human review when the human adds a check after agent approval', async () => {
     const { project, task } = await approved({ humanReview: false })
     expect(task.status).toBe('ready_to_merge')

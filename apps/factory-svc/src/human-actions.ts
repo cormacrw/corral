@@ -197,7 +197,7 @@ export class HumanActions {
           return this.#d.commands.transitionTask(taskId, { type: 'resolve', to: input.to }, actor, { comment: input.text })
         case 'approve':
           if (row.type === 'design') await this.approveDesign(taskId, undefined, input.text, actor)
-          else return this.#d.commands.approveTask(taskId, actor, input.text)
+          else return this.#d.commands.approveTask(taskId, actor, input.text, input.shownChecks)
           break
         case 'request_changes':
           return this.#d.commands.transitionTask(taskId, { type: 'human_request_changes', feedback: input.text }, actor)

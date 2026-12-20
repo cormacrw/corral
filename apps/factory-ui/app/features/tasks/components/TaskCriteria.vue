@@ -78,6 +78,11 @@ async function addCriterion() {
                 @change="toggleHuman(criterion.id, ($event.target as HTMLInputElement).checked)"
               >
               Checked by a human
+              <span
+                v-if="criterion.confirmedByHuman"
+                class="text-success"
+                data-testid="criterion-confirmed"
+              >· Checked by you</span>
             </label>
           </div>
           <AppButton

@@ -156,7 +156,9 @@ interface TaskFields {
   branch: string | null
   pr: { number: number, url: string } | null
   // `met` comes from the latest review of the current commit (design/task.md)
-  acceptanceCriteria: { id: string, position: number, text: string, checkedByHuman?: boolean, met: boolean | null }[]
+  // `confirmedByHuman`: a human check that a person's approval confirmed, so it's
+  // met. Agents never give these a verdict (D28).
+  acceptanceCriteria: { id: string, position: number, text: string, checkedByHuman?: boolean, confirmedByHuman?: boolean, met: boolean | null }[]
   // Refs of the tasks this one waits on
   dependsOn: string[]
   // Unfinished prerequisite deliveries, and unfinished deliveries of Merged dependencies

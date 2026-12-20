@@ -7,15 +7,15 @@ import { actionOpensComposer, type InboxPanelContext, type InboxPanelTab, type R
 import { isDeliveryItem, isTaskItem, useInboxView, type DeliveryInboxItem } from '#layers/factory/app/features/inbox/composables/useInboxView'
 import { isOwnPane } from '#layers/factory/app/utils/inbox-kinds'
 import { inboxActions } from '#layers/factory/app/features/inbox/utils/inbox-actions'
+import { ApiError } from '#layers/factory/app/queries/client'
 import { actOnInboxItem, holdsInbox } from '#layers/factory/app/queries/inbox'
 import { keys } from '#layers/factory/app/queries/keys'
 import { seededTaskQuery, taskEvidenceQuery, taskReviewsQuery } from '#layers/factory/app/queries/tasks'
 
-const HUMAN_CHECK_ERROR = 'Tick each human check before approving.'
+const HUMAN_CHECKS_CHANGED = 'The human checks changed. Check the refreshed review, then approve.'
 
 // The selected Inbox item's data and actions (design/inbox.md). Set up once per
-// selection: the page remounts with it, leaving no draft, checked criteria or
-// error behind.
+// selection: the page remounts with it, leaving no draft or error behind.
 export function useInboxItem() {
   const toast = useToast()
   const device = useDevice()
@@ -34,7 +34,6 @@ export function useInboxItem() {
   const panelView = ref<{ send: () => Promise<boolean> } | null>(null)
   let quickActionPending = false
   const failedAction = ref<string | null>(null)
-  const checkedHumanCriteria = ref<string[]>([])
   const tab = ref<InboxPanelTab>('overview')
 
   // The key ties the task to the selection, so nothing of the last item shows
@@ -54,12 +53,9 @@ export function useInboxItem() {
   // Stays until a fetch settles it, whatever refetches meanwhile. A query with
   // data keeps showing it through a failed refetch.
   const taskLoadFailed = computed(() => taskRef.value !== null && taskResult.isError.value && !task.value)
-  // Approval needs the task for its human-criteria check. The other actions don't.
+  // Approval needs the task for the human checks it confirms. The other actions don't.
   const approveBlocked = computed(() => taskLoadFailed.value && action.value === 'approve')
   const alreadyResolved = computed(() => selected.value !== null && selected.value.type !== 'activity' && !inbox.value?.needsYou.some(i => i.id === selected.value!.id))
-  watch(checkedHumanCriteria, () => {
-    if (failedAction.value === HUMAN_CHECK_ERROR) failedAction.value = null
-  })
   function retryTask() {
     failedAction.value = null
     // Back to pending, for the loading state and a fresh failure
@@ -101,7 +97,9 @@ export function useInboxItem() {
       case 'delete': return { action: 'delete', ...(message && { text: message }) }
       case 'send_back':
       case 'retry': return { action: action.value }
-      default: return { action: 'approve', text: message }
+      // Approving confirms the human checks on screen (D28): the server refuses
+      // when they aren't the task's current ones
+      default: return { action: 'approve', text: message, ...(task.value && { shownChecks: task.value.acceptanceCriteria.filter(c => c.checkedByHuman).map(c => ({ id: c.id, text: c.text })) }) }
     }
   }
 
@@ -110,11 +108,6 @@ export function useInboxItem() {
     // Only actions send: a comment belongs on the task
     if (!isTaskItem(selected.value) || isOwnPane(selected.value) || !action.value) return false
     if (taskLoading.value || approveBlocked.value) return false
-    if (action.value === 'approve' && task.value?.acceptanceCriteria.some(c => c.checkedByHuman && !checkedHumanCriteria.value.includes(c.id))) {
-      failedAction.value = HUMAN_CHECK_ERROR
-      tab.value = 'criteria'
-      return false
-    }
     const actedOn = selected.value
     busy.value = true
     failedAction.value = null
@@ -131,7 +124,13 @@ export function useInboxItem() {
       } else await moveToNext()
       return true
     } catch (e) {
-      if (selectedId.value === actedOn.id) failedAction.value = errorText(e)
+      // A check was added or reworded while the item was open: show the current ones
+      const checksChanged = e instanceof ApiError && e.status === 409 && (e.body as { constraint?: string } | null)?.constraint === 'human_checks_unconfirmed'
+      if (checksChanged) void client.invalidateQueries({ queryKey: keys.tasks.detail(actedOn.taskRef), exact: true })
+      if (selectedId.value === actedOn.id) {
+        failedAction.value = checksChanged ? HUMAN_CHECKS_CHANGED : errorText(e)
+        if (checksChanged) tab.value = 'criteria'
+      }
       return false
     } finally {
       if (selectedId.value === actedOn.id) busy.value = false
@@ -160,7 +159,7 @@ export function useInboxItem() {
     item: computed(() => selected.value as InboxPanelContext['item']),
     task, evidence, reviews, alreadyResolved, taskLoading, taskLoadFailed,
     evidenceLoading: computed(() => address.value !== null && evidenceResult.isPending.value),
-    actions, action, resolveTo, text, draftKey, busy, actionError: failedAction, placeholder, submitLabel, needsText, tab, checkedHumanCriteria,
+    actions, action, resolveTo, text, draftKey, busy, actionError: failedAction, placeholder, submitLabel, needsText, tab,
     composerChosen: computed(() => action.value !== null && actionOpensComposer(action.value)),
     taskOpen: computed(() => flyout.ref.value !== null),
     submit, act, retryTask, toggleTask,
@@ -182,9 +181,6 @@ export function useInboxItem() {
     },
     setTab: (value: InboxPanelTab) => {
       tab.value = value
-    },
-    setCheckedHumanCriteria: (value: string[]) => {
-      checkedHumanCriteria.value = value
     }
   }) as InboxPanelContext
 

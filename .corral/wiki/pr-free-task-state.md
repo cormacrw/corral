@@ -67,10 +67,15 @@ merge. Approval or pending integration never means done.
 `review_approved` always lands in Ready to merge; the row keeps `humanReview`
 and the criteria keep `checkedByHuman`. `humanObligations` in `delivery-review.ts` turns
 those into the task approval's obligations, for PR-free tasks only. The Inbox gets
-them as `humanReview` and `humanChecks` on each `DeliveryReviewTask`. Approve must send
-`confirmedCriteria` and `confirmedTasks` covering the board read under the task
-lock, or it's a 409 `human_checks_unconfirmed`, and the audit entry records them.
-`met` stays null: confirming is the human's approval, not a verdict.
+them as `humanReview` and `humanChecks` on each `DeliveryReviewTask`. Approving is
+the attestation (D28): there's nothing to tick, and the Inbox sends every owed check
+and flagged subtask it showed. Approve must send `confirmedCriteria` and
+`confirmedTasks` covering the board read under the task lock, or it's a 409
+`human_checks_unconfirmed`; `shownChecks` carries the checks' wording, so one reworded
+since is refused the same way. The audit entry records them, with each check's text
+as `confirmedChecks`. While that approval stands, the subtask's check reads `met: true`
+and `confirmedByHuman` (`human-checked-criteria.md`); the reviewer's record keeps
+`met: null`, because confirming is the human's approval, not a verdict.
 
 `Task.submission` carries the latest submission's commits with GitHub URLs, shown by
 `TaskCommitLinks`. An integrated SHA is as recorded; a later task rebase rewrites the

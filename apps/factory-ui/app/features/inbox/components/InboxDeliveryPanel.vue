@@ -5,6 +5,7 @@ import { useInboxDeliveryReview } from '#layers/factory/app/features/inbox/compo
 import type { DeliveryInboxItem } from '#layers/factory/app/features/inbox/composables/useInboxView'
 import InboxDeliveryDiff from '#layers/factory/app/features/inbox/components/InboxDeliveryDiff.vue'
 import InboxDeliveryVerdict from '#layers/factory/app/features/inbox/components/InboxDeliveryVerdict.vue'
+import InboxHumanChecks from '#layers/factory/app/features/inbox/components/InboxHumanChecks.vue'
 import InboxItemSummary from '#layers/factory/app/features/inbox/components/InboxItemSummary.vue'
 import InboxPanelLayout from '#layers/factory/app/features/inbox/components/InboxPanelLayout.vue'
 import { FOR_INFORMATION, shownTab } from '#layers/factory/app/features/inbox/composables/useInboxPanel'
@@ -24,7 +25,7 @@ const r = useInboxDeliveryReview(props)
 const { review, loading, rows, merged, rounds, canAct, feedback } = r
 const requestedAt = computed(() => review.value?.lastFeedback?.at ?? (props.item.type === 'delivery_review' ? props.item.since?.at : null) ?? null)
 const tab = ref<Tab>('overview')
-const { ctx, confirmedCriteria, confirmedTasks, obligations, confirmed } = useInboxDeliveryActions(props, r, {
+const { ctx, confirms } = useInboxDeliveryActions(props, r, {
   showTasks: () => {
     tab.value = 'tasks'
   },
@@ -131,6 +132,10 @@ const skeleton = computed(() => loading.value && (['pr', 'diff'].includes(openTa
         :retry="r.refresh"
         data-testid="inbox-delivery-error"
       />
+      <InboxHumanChecks
+        v-if="canAct"
+        :checks="confirms"
+      />
       <InboxDeliveryOverview
         :item="item"
         :review="review"
@@ -144,13 +149,9 @@ const skeleton = computed(() => loading.value && (['pr', 'diff'].includes(openTa
     </div>
     <InboxDeliveryTasks
       v-else-if="openTab === 'tasks'"
-      v-model:confirmed-criteria="confirmedCriteria"
-      v-model:confirmed-tasks="confirmedTasks"
       :rows="rows"
       :requested-at="requestedAt"
-      :can-tick="canAct"
-      :obligations="obligations"
-      :confirmed="confirmed"
+      :can-act="canAct"
     />
     <InboxDeliveryRounds
       v-else-if="openTab === 'review' && rounds.length"

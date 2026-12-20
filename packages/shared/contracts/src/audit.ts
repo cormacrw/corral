@@ -21,7 +21,8 @@ export type TransitionDetail =
   | { event: 'review_approved', runId?: string, headSha: string | null }
   | { event: 'approval_carried', runId?: string, headSha: string | null }
   | { event: 'changes_requested', runId: string, headSha: string, similarity?: number }
-  | { event: 'human_approve', headSha: string | null }
+  // `confirmedChecks`: the human checks this approval confirmed, as worded then (D28)
+  | { event: 'human_approve', headSha: string | null, confirmedChecks?: { id: string, text: string }[] }
   | { event: 'head_moved', headSha: string }
   | { event: 'merged', pr: number, mergeCommitSha: string | null, outside?: true }
   // A delivery rebase task with nothing left to merge
@@ -60,7 +61,7 @@ export interface ApprovalChange {
 // The delivery PR events that go with a review state change
 export type DeliveryPrDetail =
   | { event: 'opened' | 'review_started', prNumber: number }
-  | { event: 'approved' | 'changes_requested' | 'human_approved' | 'human_changes_requested' | 'review_failed', headSha: string | null, summary: string, confirmedCriteria?: string[], confirmedTasks?: string[], fixTasks?: { id: string, ref: string, title: string }[] }
+  | { event: 'approved' | 'changes_requested' | 'human_approved' | 'human_changes_requested' | 'review_failed', headSha: string | null, summary: string, confirmedCriteria?: string[], confirmedChecks?: { id: string, text: string }[], confirmedTasks?: string[], fixTasks?: { id: string, ref: string, title: string }[] }
   | { event: 'closed' }
   | { event: 'rebased', from: string | null, to: string }
   | { event: 'conflict', summary: string, files: string[] }
