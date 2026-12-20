@@ -42,7 +42,7 @@ Needs you with its findings, guidance and any D27 alternatives. Its
 `recoverySessionId` links the panel to Chat. The task comment also links
 the conversation. Only an explicitly authorized choice can retry the task.
 
-A no-progress stop has no Failed or Blocked status: the task stays In progress
+A no-progress stop has no Failed or Blocked status: the task waits in Ready
 or Agent review with no lease, so `openTaskFilter` selects it through
 `idleStopFilter` under the same suppression rule, as a `stopped` item dated
 by the stopping run's end. D10's `resolve` transition does not apply to those

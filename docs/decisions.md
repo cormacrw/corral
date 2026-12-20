@@ -328,8 +328,8 @@ A spike goes through the same columns and review as any task, minus the branch, 
 |---|---|
 | **Draft** | Proposed by the PM in a plan and not yet confirmed. Belongs to the Plan session of the latest proposed plan that includes it, listed on the Plan tab under that session, never on the board or in the Backlog. The PM's revisions can change or remove it. |
 | **Backlog** | Created by the human, or a Draft kept for later, or sent back for rethinking. Never scheduled, and not on the board. |
-| **Ready** | Approved and fully specified, possibly with unfinished dependencies. The scheduler starts it once they're done; until then its card shows an amber blocked icon whose **Waiting on** popover lists them, including unfinished prerequisite tasks with subtasks (D22). |
-| **In progress** | The developer's (or designer's) turn. |
+| **Ready** | Approved work waiting for a developer or designer, including kicked-back work and retries. Dependencies may still be unfinished. The scheduler starts it once they're done; until then its card shows an amber blocked icon whose **Waiting on** popover lists them, including unfinished prerequisite tasks with subtasks (D22). |
+| **In progress** | A developer or designer run actively holds the task lease. |
 | **Agent review** | The reviewer's turn. |
 | **Human review** | Approved by the reviewer and waiting on the human (D5). |
 | **Ready to merge** | Approved. Corral waits for CI and the base, re-checks the gates and merges, or integrates a PR-free subtask (D27). Nobody's turn but Corral's. |
@@ -342,12 +342,11 @@ A task with subtasks has the internal status `parent`, which never goes through 
 
 **Backlog vs the board:** the Backlog has its own view in the main navigation. The board shows only approved work, Ready through Failed. Backlog → Ready moves a task onto the board; Ready → Backlog takes it off.
 
-#### Status = whose turn; lease = whether someone is working
+#### Status and leases
 
-A status says whose turn it is. Whether a run is active is shown by the lease. The scheduler starts a run for any task in **Ready**, **In progress** or **Agent review** that has no lease and whose agent has capacity, so:
+Only a scheduler claim moves a task from Ready to In progress. The developer or designer holds its lease for the run. Ending the run releases the lease in the same transaction and returns unfinished work to Ready unless it reached a cap or was blocked. Agent review still means the reviewer's turn, with or without a reviewer lease.
 
-- A failed run under the cap, an interrupted, stopped or `rate_limited` run leaves the task in its status with no lease, and the scheduler retries.
-- Changes requested puts the task back in **In progress**, and the next developer run continues on the same branch and worktree.
+The scheduler claims eligible Ready and Agent review tasks when capacity permits. At equal priority, previously claimed Ready work goes first. It keeps its branch, PR, submitted head and round state. A retry waits for any pause, rate limit or recovery stop to clear. Sending work to Backlog retains the branch and PR but discards unfinished rebase approval.
 
 #### Transitions
 
@@ -360,23 +359,24 @@ A status says whose turn it is. Whether a run is active is shown by the lease. T
 | Ready | Backlog | Sent back for rethinking | Human |
 | Ready | In progress | Scheduler claims it; all dependencies done | Scheduler |
 | In progress | Agent review | Valid `pr_opened`, `pr_updated`, `commit_submitted` (D27), `findings_reported` (D19) or `design_submitted` (D20): pushed at the expected commit, with evidence for every agent-checkable criterion (D28) | Server |
-| Agent review | In progress | Reviewer requests changes | Server |
+| In progress | Ready | Run fails below the cap, hits a rate limit, stops, is interrupted or loses its lease | Server |
+| Agent review | Ready | Reviewer requests changes below the cap without repeated feedback | Server |
 | Agent review | Human review | Reviewer approved and D5 routes it to the human | Server |
 | Agent review | Ready to merge | Reviewer approved and no human review required (D5) | Server |
 | Human review | Ready to merge | Human approves | Human |
 | Human review | Merged | Human approves a spike | Human |
 | Human review | Approved | Human approves a design | **Human only** |
-| Approved | In progress | Human reopens a design with feedback | **Human only** |
-| Human review, Ready to merge | In progress | Human requests changes | Human |
+| Approved | Ready | Human reopens a design with feedback | **Human only** |
+| Human review, Ready to merge | Ready | Human requests changes | Human |
 | Ready to merge | Human review | Human adds a human check (`require_human_check`, D28), except on a PR-free subtask | Server |
-| Ready to merge | In progress | CI fails (D29); base conflict (D24) | Server |
+| Ready to merge | Ready | CI fails (D29); base conflict (D24) | Server |
 | Ready to merge | Agent review | A new commit other than a mechanical base update; it needs a fresh review | Server |
 | Ready to merge | Merged | All gates pass on live GitHub data and GitHub confirms the merge, or the integrated commit is recorded (D27) | Server |
 | Agent review, Human review, Ready to merge | Merged | GitHub shows the PR merged outside Corral | Server |
 | Ready … Ready to merge | Blocked | See causes below | Server |
 | In progress, Agent review, Ready to merge | Failed | See causes below | Server |
-| Blocked | In progress | The PM answers a developer's own `stuck` question (`answer`, D30) | PM |
-| Blocked, Failed | Backlog, Ready or In progress | Human resolves it (In progress keeps the branch and PR) | **Human only** |
+| Blocked | Ready | The PM answers a developer's own `stuck` question (`answer`, D30) | PM |
+| Blocked, Failed | Backlog or Ready | Human resolves it (Ready continues work on the same branch and PR) | **Human only** |
 
 All transitions go through `packages/shared/core` and are enforced by the server; anything not in this table is rejected. The PM can propose any human transition on a confirm card, and it runs on the human's click with the human as actor (D30). Merged work can't be edited, by the PM or the human (`409 task_merged`, COR-240).
 
@@ -568,7 +568,7 @@ Every runner on runner protocol 5 supports integration protocol 1 and takes inte
 
 **Scope:** a PR into the target branch (standalone and `direct` subtasks) or into the task's branch (protocol-0 subtasks). A task's branch is rebased by D27 instead.
 
-When an approved PR's base moves, Corral asks GitHub to rebase it (GraphQL `updatePullRequestBranch` with `updateMethod: REBASE`) and records that it asked, so a clean result is mechanical: approval stands and CI runs again. A conflict (`base_conflict`) moves **Ready to merge → In progress** for a **rebase-only round**, which doesn't count against `reviewRoundCap`.
+When an approved PR's base moves, Corral asks GitHub to rebase it (GraphQL `updatePullRequestBranch` with `updateMethod: REBASE`) and records that it asked, so a clean result is mechanical: approval stands and CI runs again. A conflict (`base_conflict`) moves **Ready to merge → Ready** for a **rebase-only round**, which doesn't count against `reviewRoundCap`.
 
 #### Developer mode
 
@@ -672,7 +672,7 @@ Each submission is a new, **immutable** version, numbered per task (v1, v2, …)
 
 - Valid `design_submitted` → **Agent review**: the reviewer checks the version with `get_design` against the criteria and the real components. Approval → **Human review**, always.
 - **Request changes** (reviewer or human) sends feedback to the designer, who resumes its session on the same branch; the next submission is a new version.
-- **Approve** (human only; the PM can propose it on a card, D30) marks the version approved, supersedes earlier ones and moves the task to **Approved**. Nothing merges, so no CI wait or merge gates. A dependency on a design is satisfied once it's Approved. The human can reopen an Approved design (Approved → In progress, with feedback); the approved version stays approved until a newer one is.
+- **Approve** (human only; the PM can propose it on a card, D30) marks the version approved, supersedes earlier ones and moves the task to **Approved**. Nothing merges, so no CI wait or merge gates. A dependency on a design is satisfied once it's Approved. The human can reopen an Approved design (Approved → Ready, with feedback); the approved version stays approved until a newer one is.
 
 #### Building the design
 
@@ -733,7 +733,7 @@ Destructive or decision-making tools don't act directly: they post a **confirm c
 - **Setting an update hold** (`set_update_hold`, COR-323). `clear_update_hold` is direct, but can't run from a queued turn.
 - **Approving** tasks or designs.
 - **Moving a task** through a human board transition (`move_task`).
-- **Inbox decisions** (`act_on_inbox` `retry`, `resolve`, `send_back`, `delete`). `clarify` is direct: it answers a developer's own `stuck` question through the PM's `answer` transition (Blocked → In progress), which keeps the counters and clears the triage stop the question raised. It's refused on a block from a cap, repeated feedback or a human decision, and on a Stopped item, so it can't lift a cap (COR-246).
+- **Inbox decisions** (`act_on_inbox` `retry`, `resolve`, `send_back`, `delete`). `clarify` is direct: it answers a developer's own `stuck` question through the PM's `answer` transition (Blocked → Ready), which keeps the counters and clears the triage stop the question raised. It's refused on a block from a cap, repeated feedback or a human decision, and on a Stopped item, so it can't lift a cap (COR-246).
 - **Lowering a gate:** turning off a task's human review, creating a task without it where the project reviews by default, moving a task somewhere with less review, rewording, removing or clearing a human check, resuming a paused task or project, a review mode with less human review, removing a required check, turning off a project's human review default, or raising its review-round or failed-run cap. The card names exactly what's lowered and shows the other values the call changes. Raising a gate is direct. A delete card names the human gates the task loses, and a `resolve` card says what counter it resets.
 
 This isn't a role restriction: the PM can propose any of these at any time. Task approval cards name every current human check (D28).
@@ -770,7 +770,7 @@ Ordinary unread replies, release notes, internal agent reviews, handoffs, progre
 
 **Default feature loop:** the human agrees requirements and approves a plan for a feature as a task with subtasks in `parent` mode. Agents implement, review, revise and integrate the subtasks, then present the finished feature for one approval or request for changes. Requested changes become a fix subtask, and the result goes through integration review before returning to the human (D27). Internal reviews and handoffs are informational, not checkpoints. Sensitive flags and human checks on PR-free subtasks are confirmed at that final approval; agents neither judge nor auto-confirm them. Approval invalidation, CI and merge gates are unchanged.
 
-**Recovery contract (COR-436):** a new no-progress stop and every cap (failed runs, review rounds and repeated feedback, CI fixes in a row, integration attempts, merge attempts) get one PM triage turn, as do a developer's `stuck` and a rebase review's `blocked` before they escalate. The task's item is hidden only while a triage run is dispatched. Triage that's queued, or can't be created because there's no PM, hides nothing. When triage ends, the task returns to Needs you with findings, guidance and a link to the recovery conversation. It stays listed while a question or plan waits there. A no-progress stop keeps its In progress or Agent review status and shows as a Stopped item with Retry, Give direction, Send back and Delete, which release the stop without resetting the failed-run counter. Only an explicitly marked retry option on a pending recovery question authorizes a retry.
+**Recovery contract (COR-436):** a new no-progress stop and every cap (failed runs, review rounds and repeated feedback, CI fixes in a row, integration attempts, merge attempts) get one PM triage turn, as do a developer's `stuck` and a rebase review's `blocked` before they escalate. The task's item is hidden only while a triage run is dispatched. Triage that's queued, or can't be created because there's no PM, hides nothing. When triage ends, the task returns to Needs you with findings, guidance and a link to the recovery conversation. It stays listed while a question or plan waits there. A no-progress stop waits in Ready or Agent review and shows as a Stopped item with Retry, Give direction, Send back and Delete, which release the stop without resetting the failed-run counter. Only an explicitly marked retry option on a pending recovery question authorizes a retry.
 
 A failed run isn't necessarily a Failed task. While reconciliation, retry, conflict resolution or a CI fix is still within its limits, the failure is informational and recovery continues. Keep the caps (D10: three failed runs, five review rounds; D27: three failed merge attempts on a task's PR). When recovery is exhausted, unsafe or needs authority the agents lack, show a persistent decision with what was tried and why progress stopped. Never hide it, retry past the cap or auto-approve it. Human resolution resets counters only as D10 says.
 

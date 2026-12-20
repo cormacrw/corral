@@ -1,8 +1,6 @@
 # Designer task claims (COR-157)
 
-Design authoring belongs only to designers (D23). Developers claim Ready or
-unleased In progress tasks other than design; designers claim only design
-in those statuses. Both use the same priority/status ordering, dependency and
+Design authoring belongs only to designers (D23). Developers claim Ready tasks other than design. Designers claim only Ready designs. Both use the same priority and rework ordering, dependency and
 task-dependency gates, pause controls and capacity limits. Without an eligible
 designer a design stays Ready. Reviewers still review every task type.
 
@@ -26,7 +24,7 @@ task pinned to a design. Build tasks pinned to approved designs still receive
 read-only reference context.
 
 Coverage: claim.test.ts exercises exclusive task types, paused designers and
-both dependency gates in Ready/In progress. design.test.ts exercises designer
+both dependency gates in new and returning Ready work. design.test.ts exercises designer
 revisions producing v2.
 run-messages.test.ts and runner run-manager-messages.test.ts cover delivery
 through the server socket and into an agent process, respectively.

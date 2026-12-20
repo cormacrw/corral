@@ -13,8 +13,8 @@ and `p90Ms`, using continuous linear interpolation on sorted samples (like
 size. With no merged tasks, the scalar metrics are zero and lists are empty.
 
 `leadTime` measures creation to merge. `cycleTime` starts at the first recorded
-transition out of Draft/Backlog/Ready into a working status, and never resets on
-rework. A task initially in a working status starts at creation. A direct merge
+transition (including task.claimed) out of Draft/Backlog/Ready into a working status, and never resets on
+rework. Time between author runs counts as Ready wait. A task initially in a working status starts at creation. A direct merge
 without a recorded start contributes zero cycle time.
 
 `timeInStatus` contains `{ status, medianMs, p90Ms }` per visited status. Each

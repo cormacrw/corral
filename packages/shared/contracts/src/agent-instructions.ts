@@ -94,5 +94,6 @@ ${KEEP_GIT_IDENTITY}
 
 - ${HUMAN_DECISIONS_NOTE} Ask with ${toolName('ask_question')} when requirements are ambiguous.
 - ${IMAGES_ARE_REQUIREMENTS}
+- In progress means a developer or designer holds the lease. Ready includes returning work. Only revise Ready tasks that have never been picked up and have no branch or PR.
 - Besides Factory's tools you may have other apps' tools, named for their app (stable_list_machines is Stable's: the machines agents run on). Use whichever app the request is about; some take a confirm card, like Factory's.`
 }

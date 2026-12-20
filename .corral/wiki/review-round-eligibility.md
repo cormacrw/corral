@@ -42,8 +42,8 @@ Run history displays the outcome as “PR rebased”.
 
 Rebase review approval clears `rebaseOnly` before Ready to merge, while
 retaining `approvedHeadSha`. Later merge failures resolved to
-In progress therefore start ordinary developer rounds. Blocking an unfinished
-rebase and resolving it to In progress preserves rebase-only mode. The Inbox
+Ready therefore start ordinary developer rounds. Blocking an unfinished
+rebase and resolving it to Ready preserves rebase-only mode. The Inbox
 activity feed records `pr_rebased` as a rebase handed to the reviewer.
 
 Rebase reviewer assignments use a dedicated conflict-check prompt with the approved
