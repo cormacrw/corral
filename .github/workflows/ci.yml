@@ -1,12 +1,21 @@
 name: ci
 
-# Not on main: every change reaches main through a PR branch that already ran
-# this, and auto-deploy.sh deploys main without waiting for CI (D16).
+# Not on a push to main: every change reaches main through a PR branch that
+# already ran this, and auto-deploy.sh deploys main without waiting for CI (D16).
 # turbo-cache.yml runs on main instead, to seed the cache the static job reads.
+#
+# A push runs the tests of the packages the branch affects. The nightly run on
+# main, and a run started by hand on any branch, run every package's tests, to
+# catch what a dependency nobody declared let through. Nothing waits for the
+# nightly run: a failure reaches GitHub's own failed-workflow notification.
 on:
   push:
     branches-ignore:
       - main
+  schedule:
+    # 03:17 UTC, off the hour, when GitHub starts scheduled runs late
+    - cron: '17 3 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,10 +24,38 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# The jobs run at the same time, each on its own 4 vCPU runner, so a run takes
-# as long as its slowest job. The last job, `ci`, is the project's required
-# check: it reports for all of them (.corral/wiki/bounded-checks.md).
+# `affected` picks the test jobs, which then run at the same time as `static`,
+# each on its own 4 vCPU runner, so a run takes as long as its slowest job. The
+# last job, `ci`, is the project's required check: it reports for all of them
+# (.corral/wiki/bounded-checks.md).
 jobs:
+  # Which packages' tests this run needs: the ones the branch changed since it
+  # left main and everything that depends on them, or all of them when that
+  # can't be known. Nothing is installed, so the test jobs start seconds later.
+  affected:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      any: ${{ steps.select.outputs.any }}
+      factory: ${{ steps.select.outputs.factory }}
+      db: ${{ steps.select.outputs.db }}
+      rest: ${{ steps.select.outputs.rest }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # Full history, to find where the branch left main
+          fetch-depth: 0
+
+      - name: Install node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      - name: Select tests
+        id: select
+        run: node scripts/ci-affected.ts
+
   static:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -78,6 +115,8 @@ jobs:
   # shards by file, and every file lands in exactly one shard.
   test-factory:
     name: test-factory (${{ matrix.shard }}/4)
+    needs: affected
+    if: needs.affected.outputs.factory == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -121,6 +160,45 @@ jobs:
   # @corral/db is the slowest package outside factory-svc and the only other
   # one whose tests use the Postgres service, so it has its own job.
   test-db:
+    needs: affected
+    if: needs.affected.outputs.db == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: corral
+          POSTGRES_PASSWORD: corral
+          POSTGRES_DB: corral
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U corral"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up
+        uses: ./.github/actions/setup
+
+      - name: Test
+        run: pnpm run test --filter=@corral/db --continue
+        env:
+          CORRAL_DATABASE_URL: postgres://corral:corral@localhost:5432/corral
+          CORRAL_CHECK_CPUS: 4
+
+  # The exit-status probes (.corral/wiki/test-exit-status.md), whenever any
+  # package's tests run: a test job's green means nothing if a failing test
+  # can exit 0. They probe every package, whichever were selected.
+  test-exit-codes:
+    needs: affected
+    if: needs.affected.outputs.any == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -151,15 +229,11 @@ jobs:
         env:
           CORRAL_DATABASE_URL: postgres://corral:corral@localhost:5432/corral
 
-      - name: Test
-        run: pnpm run test --filter=@corral/db --continue
-        env:
-          CORRAL_DATABASE_URL: postgres://corral:corral@localhost:5432/corral
-          CORRAL_CHECK_CPUS: 4
-
-  # Every other package. None of their tests use real Postgres, so there is no
-  # service to wait for.
+  # The other affected packages. None of their tests use real Postgres, so
+  # there is no service to wait for.
   test-rest:
+    needs: affected
+    if: needs.affected.outputs.rest != ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -173,25 +247,52 @@ jobs:
       # --continue: a failing package doesn't stop the rest, so one CI fix
       # sees every failure, as with the shards
       - name: Test
-        run: pnpm run test --filter='!@corral/factory-svc' --filter='!@corral/db' --continue
+        run: pnpm run test $FILTERS --continue
         env:
+          # One --filter for each affected package, or every package but the
+          # two with their own job
+          FILTERS: ${{ needs.affected.outputs.rest }}
           # 4 vCPUs here too. The root test script runs one package at a time,
           # so this caps the whole step.
           CORRAL_CHECK_CPUS: 4
 
   # The required check. It runs whatever happened to the jobs above, because a
-  # skipped required check would count as passing.
+  # skipped required check would count as passing. A test job may be skipped
+  # only when `affected` succeeded and switched it off.
   ci:
-    needs: [static, test-factory, test-db, test-rest]
+    needs: [affected, static, test-factory, test-db, test-exit-codes, test-rest]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Every job succeeded
+      - name: Every job succeeded or was switched off
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          AFFECTED: ${{ needs.affected.result }}
+          STATIC: ${{ needs.static.result }}
+          FACTORY: ${{ needs.test-factory.result }}
+          FACTORY_ON: ${{ needs.affected.outputs.factory == 'true' }}
+          DB: ${{ needs.test-db.result }}
+          DB_ON: ${{ needs.affected.outputs.db == 'true' }}
+          EXIT_CODES: ${{ needs.test-exit-codes.result }}
+          EXIT_CODES_ON: ${{ needs.affected.outputs.any == 'true' }}
+          REST: ${{ needs.test-rest.result }}
+          REST_ON: ${{ needs.affected.outputs.rest != '' }}
         run: |
-          echo "static, test-factory, test-db, test-rest: $RESULTS"
-          for result in $RESULTS; do
-            if [ "$result" != success ]; then exit 1; fi
-          done
+          failed=0
+          # check <job> <result> [<switched on>]: a job that was switched on,
+          # or has no switch, must have succeeded. One switched off must have
+          # been skipped.
+          check() {
+            if [ "${3:-true}" = true ]; then want=success; else want=skipped; fi
+            echo "$1: $2 (expected $want)"
+            if [ "$2" != "$want" ]; then failed=1; fi
+          }
+          check affected "$AFFECTED"
+          check static "$STATIC"
+          if [ "$AFFECTED" = success ]; then
+            check test-factory "$FACTORY" "$FACTORY_ON"
+            check test-db "$DB" "$DB_ON"
+            check test-exit-codes "$EXIT_CODES" "$EXIT_CODES_ON"
+            check test-rest "$REST" "$REST_ON"
+          fi
+          exit $failed

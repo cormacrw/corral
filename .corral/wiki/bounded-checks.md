@@ -14,22 +14,27 @@ limit.
 
 ## CI jobs
 
-`.github/workflows/ci.yml` runs as jobs that start together, each on its own
-4 vCPU runner, so a run takes as long as its slowest job:
+`.github/workflows/ci.yml` runs on every push to a branch other than `main`.
+`affected` picks the test jobs, which then start together with `static`, each
+on its own 4 vCPU runner, so a run takes as long as its slowest job:
 
-| Job | Runs | Postgres service |
-|---|---|---|
-| `static` | Lint, typecheck and build from the Turbo cache ([turbo-cache.md](turbo-cache.md)), and the two migration checks | No |
-| `test-factory (1/4)` to `(4/4)` | `vitest run --shard=<n>/4` in `apps/factory-svc` | Yes, one per shard |
-| `test-db` | The exit-status probes, then `@corral/db`'s tests through the root `pnpm run test --filter=@corral/db --continue` | Yes |
-| `test-rest` | Every other package's tests through the root `pnpm run test --filter='!@corral/factory-svc' --filter='!@corral/db' --continue`, still one package at a time | No |
-| `ci` | Nothing but the others' results | No |
+| Job | Runs | When | Postgres service |
+|---|---|---|---|
+| `affected` | `node scripts/ci-affected.ts`, which picks the test jobs below | Always | No |
+| `static` | Lint, typecheck and build from the Turbo cache ([turbo-cache.md](turbo-cache.md)), and the two migration checks | Always | No |
+| `test-factory (1/4)` to `(4/4)` | `vitest run --shard=<n>/4` in `apps/factory-svc` | factory-svc is affected | Yes, one per shard |
+| `test-db` | `@corral/db`'s tests through the root `pnpm run test --filter=@corral/db --continue` | `@corral/db` is affected | Yes |
+| `test-exit-codes` | The exit-status probes ([test-exit-status.md](test-exit-status.md)) | Any package is affected | Yes |
+| `test-rest` | The other affected packages' tests through the root `pnpm run test --filter=<each> --continue`, still one package at a time | Any of them is affected | No |
+| `ci` | Nothing but the others' results | Always | No |
 
 - **`ci` is the required check.** It needs the other jobs, runs `if: always()`
-  and fails unless each of them succeeded, so a failed, cancelled or skipped job
-  turns it red. Without `always()` it would be skipped when a job fails, and
-  GitHub counts a skipped required check as passing. Add a new job to its
-  `needs`, or nothing gates on it.
+  and fails unless `affected` and `static` succeeded and each test job either
+  succeeded or was skipped because `affected` switched it off. A failed or
+  cancelled job turns it red, and so does a failed `affected`: the test jobs
+  are skipped then, and none of those skips count. Without `always()` it would
+  be skipped when a job fails, and GitHub counts a skipped required check as
+  passing. Add a new job to its `needs` and its step, or nothing gates on it.
 - **Shards.** Vitest shards by file path, not duration, and every file lands in
   exactly one shard, so a shard is as slow as its slowest file. The shards don't
   stop each other (`fail-fast: false`), and `test-db` and `test-rest` pass Turbo `--continue`
@@ -38,16 +43,69 @@ limit.
 - **`test-db` is separate** because `@corral/db` is the slowest package outside
   factory-svc (about 43s) and the only other one whose tests use real Postgres.
   In one job with the rest, that job ran about a minute longer than the slowest
-  shard and set the run time. The exit-status probes run there too. A new
-  package whose tests read `CORRAL_DATABASE_URL` belongs in `test-db`, or its
-  Postgres cases are skipped in CI.
+  shard and set the run time. A new package whose tests read
+  `CORRAL_DATABASE_URL` needs its own job with the service, and a name in
+  `scripts/ci-affected.ts`, or its Postgres cases are skipped in CI.
 - **Each shard is its own machine**, so each builds `corral_template_<key>` in
   its own Postgres and its own PGlite snapshot ([postgres-tests.md](postgres-tests.md)).
   The snapshot takes about 6s to build and is a 43 MB file, so caching it
   between runs wouldn't pay for its restore.
-- **`CORRAL_CHECK_CPUS: 4`** in every test job. A shard is the only Vitest
-  process on its runner; `test-db` and `test-rest` run one package at a time.
-- `.github/actions/setup` is the pnpm, Node and install steps every job shares.
+- **`CORRAL_CHECK_CPUS: 4`** in the shards, `test-db` and `test-rest`. A shard
+  is the only Vitest process on its runner; `test-db` and `test-rest` run one
+  package at a time.
+- `.github/actions/setup` is the pnpm, Node and install steps every job but
+  `affected` shares. `affected` installs nothing, so the test jobs start a few
+  seconds after the push.
+
+## Which tests a push runs
+
+`scripts/ci-affected.ts` lists what the branch changed since it left `main`
+(`git merge-base origin/main HEAD`, since CI runs on pushes and has no PR base)
+and selects the packages those files belong to plus every package that depends
+on them, through `package.json` workspace dependencies. A subtask branch is
+compared with `main` too, which selects more than it changed. Selection is not
+caching: `test` stays `cache: false` in `turbo.json`, so a selected package's
+tests run fresh on every run, a re-run included.
+
+| Change | Tests that run |
+|---|---|
+| A file in a package | That package and everything that depends on it |
+| `docs/**`, `.corral/**`, a root `*.md` | None, unless a test declares it (below) |
+| `pnpm-lock.yaml`, root `package.json`, `pnpm-workspace.yaml`, `turbo.json`, `.github/**`, `patches/**`, `scripts/ci-affected.ts`, and `turbo.json`'s `globalDependencies` (`eslint.config.mjs`, `scripts/check-cpus.ts`) | Every package |
+| Any other file outside every package (`docker-compose.yml`, `deploy/**`, a new root file) | Every package |
+| Nothing to compare with: no commit beyond `main`, or `origin/main` can't be found | Every package |
+
+The two lists are `RUN_EVERYTHING` and `NO_TESTS` in the script. Its output is
+in the `affected` job's log and run summary: the reason, and the packages
+selected and not selected.
+
+**A test that reads outside its package must declare it.** The selection only
+knows `package.json` dependencies. A test, fixture or config that imports or
+reads another package's files needs either that package as a workspace
+dependency, or the paths as `$TURBO_ROOT$/` `inputs` on a `<package>#test` task
+in `turbo.json`, which the script reads. An input inside another package's
+folder also makes that package a dependency, so a change to what it depends on
+selects the reader: `@corral/db` changes run the runner's tests, because they
+read `scripts/deploy` and `@corral/scripts` depends on `@corral/db`. A package task replaces the `test` task
+rather than adding to it, so repeat `cache: false` and `env`
+(`scripts/ci-affected.test.ts` fails on a cached test task). Declared so far:
+
+| Package | Reads | Declared as |
+|---|---|---|
+| `@corral/factory-svc` | `scripts/deploy/**` (`auto-deploy.test.ts`) and `apps/runner/src/**` (the delivery, integration and mixed-workflow fixtures) | `inputs` |
+| `@corral/runner` | `scripts/deploy/**` (`host-updater.test.ts`) | `inputs` |
+| `@corral/factory-ui` | Every layer's `apps/*/app/pages/**` (`page-patterns.test.ts`) | `inputs` |
+| The UI apps | `packages/frontend/ui/vitest.shared.ts` and the `#layers/<name>/` aliases | Workspace dependencies they already had |
+| Every package | `scripts/check-cpus.ts` from its Vitest config | `globalDependencies` |
+
+**The nightly run** covers what a missed declaration lets through. The same
+workflow runs on `main` at 03:17 UTC with every package selected, and
+`workflow_dispatch` starts the same full run by hand on any branch. Pushes to
+`main` still don't run CI and deploys don't wait for the nightly run (D16). A
+failure reaches GitHub's failed-workflow notification; Corral does nothing
+with it.
+
+Local `pnpm run check` and `pnpm run test` run every package as before.
 
 Developer runs check what the project's required CI leaves to them. The server
 puts `checkScope` on the job, and the runner sets `CORRAL_CHECK_SCOPE` in the

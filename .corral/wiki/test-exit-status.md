@@ -8,14 +8,17 @@ patch stays for that path; it preserves the beforeExit event's status while
 retaining signal handling and asynchronous cleanup.
 
 Test caching is disabled in turbo.json so old false-success cache entries cannot
-pass the gate. --passWithNoTests in core/contracts only permits an empty suite;
+pass the gate. That covers each `<package>#test` task too: one replaces the `test`
+task, so it repeats `cache: false`. CI choosing which packages to test from the
+branch's changes is selection, not caching (`bounded-checks.md`). --passWithNoTests in core/contracts only permits an empty suite;
 it does not suppress assertion failures.
 
 Run pnpm run test:exit-codes to inject temporary assertion failures in all six
 test packages, kill workers in server/db, time out a server hook, and run a
 passing control. Each probe invokes the root test command with a package filter,
 checks its status and intended diagnostic, and removes its fixture in finally.
-CI's `test-db` job runs these probes before its ordinary unguarded pnpm run test step.
+CI's `test-exit-codes` job runs these probes whenever a run tests any package
+(`bounded-checks.md`).
 
 Throwaway Postgres databases are dropped without FORCE after the pool ends.
 pg.Pool.end can resolve before its client sockets finish disconnecting; forcing
