@@ -1,18 +1,20 @@
 <script setup lang="ts">
 import type { Agent, CreateAgentInput } from '@corral/contracts'
-import type { AgentRuntime } from '@corral/core'
+import { CHAT_MODELS, type AgentRuntime } from '@corral/core'
 import { workerRoles } from '#layers/factory/app/features/agents/utils/agents'
 import type { AgentSettings } from '#layers/factory/app/features/agents/composables/useAgentSettings'
 
 // The fields both layouts edit. `compact` sizes them for the desktop row;
 // otherwise they're full width. The `after-runtime` slot takes what only one
 // layout has there.
-const props = defineProps<{ agent: Agent, settings: AgentSettings, compact?: boolean }>()
+const props = defineProps<{ agent: Agent, settings: AgentSettings, compact?: boolean, hideName?: boolean }>()
 const { runtimeItems, patchAgent, changeModel, renameAgent, patchWakeInterval } = props.settings
+const models = computed(() => CHAT_MODELS[props.agent.runtime as AgentRuntime] ?? [])
 </script>
 
 <template>
   <AppFormField
+    v-if="!hideName"
     v-slot="{ id }"
     label="Name"
   >
@@ -26,7 +28,7 @@ const { runtimeItems, patchAgent, changeModel, renameAgent, patchWakeInterval } 
     />
   </AppFormField>
   <AppFormField
-    v-if="agent.role !== 'pm'"
+    v-if="agent.role !== 'pm' && agent.role !== 'librarian'"
     v-slot="{ id }"
     label="Role"
   >
@@ -58,7 +60,17 @@ const { runtimeItems, patchAgent, changeModel, renameAgent, patchWakeInterval } 
     v-slot="{ id }"
     label="Model"
   >
+    <AppSelectMenu
+      v-if="agent.role === 'librarian'"
+      :id="id"
+      :model-value="models.find(item => item.id === agent.model)?.id ?? null"
+      :items="[{ id: null, label: 'CLI default' }, ...models]"
+      value-key="id"
+      :class="compact ? 'w-44' : 'w-full'"
+      @update:model-value="patchAgent(agent, { model: $event as string | null })"
+    />
     <AppInput
+      v-else
       :id="id"
       :model-value="agent.model ?? ''"
       placeholder="CLI default"
@@ -71,7 +83,7 @@ const { runtimeItems, patchAgent, changeModel, renameAgent, patchWakeInterval } 
   </AppFormField>
   <slot name="after-runtime" />
   <AppFormField
-    v-if="agent.role !== 'pm'"
+    v-if="agent.role !== 'pm' && agent.role !== 'librarian'"
     label="Wake interval (min)"
     help="Blank: every check"
   >

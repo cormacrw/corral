@@ -18,7 +18,7 @@ export function todayStats(runs: Run[], now = Date.now()): { runs: number, token
 export const agentLimit = (agent: Pick<Agent, 'role' | 'concurrency'>): string =>
   agent.role === 'pm' ? 'one turn per session' : `concurrency ${agent.concurrency}`
 
-const WHERE: Record<Agent['role'], string> = {
+const WHERE: Record<Exclude<Agent['role'], 'librarian'>, string> = {
   developer: 'one worktree per task',
   designer: 'one task worktree on design/<ref>',
   reviewer: 'a read-only task worktree',
@@ -27,6 +27,7 @@ const WHERE: Record<Agent['role'], string> = {
 
 // The facts line on the agent detail screens, web and mobile
 export function agentFacts(agent: Pick<Agent, 'role' | 'concurrency'>): string {
+  if (agent.role === 'librarian') return 'Concurrency 1 · The librarian runs one turn at a time.'
   const limit = agentLimit(agent)
   return `${limit[0]!.toUpperCase()}${limit.slice(1)} · ${WHERE[agent.role]} · .corral/agents/${agent.role}.md`
 }

@@ -145,7 +145,7 @@ export function useSetup() {
       const project = await projectMutation.mutateAsync({ name, prefix: prefix.value, repository: picked.value.nameWithOwner, defaultBranch: defaultBranch.value, mergeMethod: mergeMethod.value })
       if (!adding.value) {
         for (const agent of await client.ensureQueryData(agentsQuery())) {
-          const wanted = agent.role === 'designer' ? undefined : agentNames[agent.role]
+          const wanted = agent.role === 'designer' || agent.role === 'librarian' ? undefined : agentNames[agent.role]
           if (wanted && wanted !== agent.name) await agentMutation.mutateAsync({ id: agent.id, input: { name: wanted } })
         }
       }

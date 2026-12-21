@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { agentFacts } from '#layers/factory/app/features/agents/utils/agents'
 import { agentPath } from '#layers/factory/app/utils/routes'
 import { ROLE_LABELS } from '@corral/core'
 import type { AgentSettings } from '#layers/factory/app/features/agents/composables/useAgentSettings'
@@ -57,6 +58,9 @@ watch([() => route.hash, () => agents.value?.map(agent => agent.id).join(',')], 
         class="font-medium text-foreground"
       >
         One turn per chat
+      </p>
+      <p v-else-if="agent.role === 'librarian'">
+        {{ agentFacts(agent) }}
       </p>
       <div
         v-else

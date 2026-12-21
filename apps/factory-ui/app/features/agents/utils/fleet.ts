@@ -54,7 +54,7 @@ export function runBars(runs: Run[], agents: Pick<Agent, 'id' | 'name'>[], hours
 
 // Tokens per local day by role, for the last `days` days, today last
 export const TOKEN_ROLES = ['developer', 'reviewer', 'pm', 'designer'] as const satisfies readonly AgentRole[]
-export interface TokenDay { date: Date, index: number, byRole: Record<AgentRole, number> }
+export interface TokenDay { date: Date, index: number, byRole: Record<typeof TOKEN_ROLES[number], number> }
 export function tokensByDay(runs: Pick<Run, 'role' | 'queuedAt' | 'inputTokens' | 'cacheWriteTokens' | 'outputTokens'>[], days: number, now: number): TokenDay[] {
   const { rows, rowAt } = dayRows<TokenDay>(days, now, (date, index) => ({ date, index, byRole: { developer: 0, reviewer: 0, pm: 0, designer: 0 } }))
   for (const run of runs) {

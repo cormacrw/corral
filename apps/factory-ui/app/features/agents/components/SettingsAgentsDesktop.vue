@@ -2,7 +2,7 @@
 import { agentPath } from '#layers/factory/app/utils/routes'
 import { ROLE_LABELS } from '@corral/core'
 import type { AgentSettings } from '#layers/factory/app/features/agents/composables/useAgentSettings'
-import { agentLimit } from '#layers/factory/app/features/agents/utils/agents'
+import { agentFacts, agentLimit } from '#layers/factory/app/features/agents/utils/agents'
 import { runtimeLabel } from '#layers/factory/app/utils/labels'
 
 const props = defineProps<{ settings: AgentSettings }>()
@@ -51,7 +51,12 @@ const { agents, patchAgent, saveAvatar } = props.settings
             />
           </div>
           <p class="text-xs text-muted-foreground">
-            <span data-testid="agent-runtime-label">{{ runtimeLabel(agent.runtime) }}</span> · {{ agentLimit(agent) }} · <span class="font-mono">.corral/agents/{{ agent.role }}.md</span>
+            <template v-if="agent.role === 'librarian'">
+              {{ agentFacts(agent) }}
+            </template>
+            <template v-else>
+              <span data-testid="agent-runtime-label">{{ runtimeLabel(agent.runtime) }}</span> · {{ agentLimit(agent) }} · <span class="font-mono">.corral/agents/{{ agent.role }}.md</span>
+            </template>
           </p>
           <AvatarUpload
             :name="agent.name"
@@ -70,7 +75,7 @@ const { agents, patchAgent, saveAvatar } = props.settings
           >
             <template #after-runtime>
               <ConcurrencyField
-                v-if="agent.role !== 'pm'"
+                v-if="agent.role !== 'pm' && agent.role !== 'librarian'"
                 :agent="agent"
               />
             </template>
