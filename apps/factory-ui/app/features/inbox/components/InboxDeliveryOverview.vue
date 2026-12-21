@@ -4,7 +4,7 @@ import type { DeliveryReview, DeliveryReviewFeedback, DeliveryReviewRound, Deliv
 import type { DeliveryInboxItem } from '#layers/factory/app/features/inbox/composables/useInboxView'
 import { DELIVERY_REVIEW_MODE, plural } from '#layers/factory/app/utils/labels'
 import { evidenceCriterion } from '#layers/factory/app/features/evidence/utils/evidenceFile'
-import { evidenceRounds } from '#layers/factory/app/features/evidence/utils/evidenceRounds'
+import { evidenceRounds, outdatedLast } from '#layers/factory/app/features/evidence/utils/evidenceRounds'
 import InboxEvidenceCarousel from '#layers/factory/app/features/inbox/components/InboxEvidenceCarousel.vue'
 
 // The Overview tab of a delivery in the Inbox (design/inbox.md): what changed
@@ -29,7 +29,8 @@ const screenshots = computed(() => props.rows
   .sort((a, b) => Number(b.items.some(e => e.state === 'new')) - Number(a.items.some(e => e.state === 'new')))
   .flatMap(({ row, items }) => items
     .filter(e => e.url && e.contentType?.startsWith('image/'))
-    .map(evidence => ({ evidence, caption: `${row.ref} · ${evidenceCriterion(evidence, row.criteria)}` }))))
+    .map(evidence => ({ evidence, caption: `${row.ref} · ${evidenceCriterion(evidence, row.criteria)}` })))
+  .sort((a, b) => outdatedLast(a.evidence, b.evidence)))
 const screenshotFiles = computed(() => screenshots.value.map(s => s.evidence))
 const screenshotCaptions = computed(() => Object.fromEntries(screenshots.value.map(s => [s.evidence.id, s.caption])))
 const conflict = computed(() => props.item.type === 'delivery_conflict' ? props.item : null)

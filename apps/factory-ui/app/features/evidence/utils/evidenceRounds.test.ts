@@ -23,6 +23,15 @@ describe('evidenceRounds', () => {
     expect(rounds.group(null).ordered.map(e => e.state)).toEqual(['before-request', 'outdated'])
   })
 
+  it('lists current screenshots first within and across criteria', () => {
+    const rounds = evidenceRounds([
+      item('a1', 'a', 'r1', 0, 0), item('a2', 'a', 'r1', 0, 1), item('b1', 'b', 'r1', 0, 2),
+      item('a3', 'a', 'r2', 1, 10), item('a4', 'a', 'r2', 1, 11), item('b2', 'b', 'r2', 1, 12)
+    ].map(e => ({ ...e, kind: 'screenshot' as const, fileName: e.id, url: '/' + e.id, contentType: 'image/png' })))
+    expect(ids(rounds.group('a').ordered)).toEqual(['a3', 'a4', 'a1', 'a2'])
+    expect(ids(rounds.ordered)).toEqual(['a3', 'a4', 'b2', 'a1', 'a2', 'b1'])
+  })
+
   it('treats two runs in one round as separate submissions', () => {
     const evidence = [item('old', 'a', 'r1', 1, 0), item('new', 'a', 'r2', 1, 5)]
     const group = evidenceRounds(evidence).group('a')
@@ -36,19 +45,19 @@ describe('evidenceRounds', () => {
     expect(ids(group.current)).toEqual(['new'])
   })
 
-  it('keeps replacements adjacent across resets and gives replacement precedence over request time', () => {
+  it('orders runs across round resets and gives replacement precedence over request time', () => {
     const items = [item('one', 'a', 'r1', 3, 1), item('two', 'a', 'r2', 0, 2), item('three', 'a', 'r3', 1, 3)]
       .map(e => ({ ...e, kind: 'screenshot' as const, fileName: e.id, url: '/' + e.id, contentType: 'image/png', changesRequestedAt: at(0) }))
     const rounds = evidenceRounds(items)
     expect(rounds.ordered.map(e => [e.id, e.state])).toEqual([['three', 'new'], ['two', 'outdated'], ['one', 'outdated']])
   })
 
-  it('keeps new comparisons ahead of carried evidence and groups same-round retries', () => {
+  it('keeps carried evidence ahead of outdated evidence and groups same-round retries', () => {
     const rounds = evidenceRounds([
       item('carried', 'b', 'r1', 0, 1), item('old', 'a', 'r1', 0, 1),
       item('retry', 'a', 'r2', 0, 2), item('latest', 'a', 'r3', 0, 3)
     ], at(2))
-    expect(ids(rounds.ordered)).toEqual(['latest', 'retry', 'old', 'carried'])
+    expect(ids(rounds.ordered)).toEqual(['latest', 'carried', 'retry', 'old'])
     expect(rounds.group('a').earlier).toHaveLength(1)
   })
 
