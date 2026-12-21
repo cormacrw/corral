@@ -16,6 +16,7 @@
   "dependencies": {
     "@corral/contracts": "workspace:*",
     "@corral/factory-ui": "workspace:*",
+    "@corral/design-ui": "workspace:*",
     "@corral/library-ui": "workspace:*",
     "@corral/reins-ui": "workspace:*",
     "@corral/stable-ui": "workspace:*",

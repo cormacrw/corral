@@ -14,12 +14,12 @@ describe('the tests CI selects for this repository', () => {
   it('skips factory-svc and every backend package for a UI-only change', () => {
     const selection = select('apps/factory-ui/app/pages/index.vue')
     expect(selection.all).toBe(false)
-    expect(selection.packages).toEqual(['@corral/factory-ui', '@corral/library-ui', '@corral/reins-ui', '@corral/web-ui'])
+    expect(selection.packages).toEqual(['@corral/design-ui', '@corral/factory-ui', '@corral/library-ui', '@corral/reins-ui', '@corral/web-ui'])
     expect(jobOutputs(selection)).toMatchObject({
       any: 'true',
       factory: 'false',
       db: 'false',
-      rest: '--filter=@corral/factory-ui --filter=@corral/library-ui --filter=@corral/reins-ui --filter=@corral/web-ui'
+      rest: '--filter=@corral/design-ui --filter=@corral/factory-ui --filter=@corral/library-ui --filter=@corral/reins-ui --filter=@corral/web-ui'
     })
   })
 
