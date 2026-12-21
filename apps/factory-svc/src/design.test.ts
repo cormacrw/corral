@@ -1,4 +1,4 @@
-import { toolRefusal, type DesignVersion, type Project, type RunJob, type Task } from '@corral/contracts'
+import { toolRefusal, type TaskDesignVersion, type Project, type RunJob, type Task } from '@corral/contracts'
 import { schema } from '@corral/db'
 import { and, asc, eq } from 'drizzle-orm'
 import { execFileSync } from 'node:child_process'
@@ -287,7 +287,7 @@ describe('design tasks submit versions instead of a PR', () => {
     // The version links to it, for the design view
     const [version] = await versionsOf(task)
     expect(version).toMatchObject({ status: 'approved', planSessionId: session!.id })
-    const listed = await t.request('GET', `/api/projects/${project.slug}/tasks/${task.number}/designs`).then(r => r.json()) as DesignVersion[]
+    const listed = await t.request('GET', `/api/projects/${project.slug}/tasks/${task.number}/designs`).then(r => r.json()) as TaskDesignVersion[]
     expect(listed[0]).toMatchObject({ version: 1, planSessionId: session!.id })
 
     // The human's first message names the design and version, with the note,

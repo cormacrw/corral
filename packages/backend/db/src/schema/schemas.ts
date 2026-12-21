@@ -12,7 +12,8 @@ export const reins = pgSchema('reins')
 export const stable = pgSchema('stable')
 // Library, the living documentation store (D38)
 export const library = pgSchema('library')
+export const design = pgSchema('design')
 
-export const SCHEMAS = ['factory', 'reins', 'stable', 'library', 'corral'] as const
+export const SCHEMAS = ['factory', 'reins', 'stable', 'library', 'design', 'corral'] as const
 // Each schema, then public for the extensions and functions older migrations made
 export const SEARCH_PATH = [...SCHEMAS, 'public'].join(', ')

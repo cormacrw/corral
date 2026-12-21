@@ -1,3 +1,4 @@
+import type { DesignStoryRef, DesignVersion } from './design.ts'
 import { ApiFailure } from './api-failure.ts'
 import type { ApiErrorBody } from './errors.ts'
 import type { Plan } from './plans.ts'
@@ -176,4 +177,14 @@ export function factoryOverHttp(url: string, token: string): FactoryLink {
       await call('POST', `${conversation(id)}/answer`, { questionId, text, actor })
     }
   }
+}
+
+// Factory reads a frozen session version for get_design and build pins (D41).
+export interface DesignLink {
+  getVersion(sessionId: string, number?: number): Promise<{
+    version: DesignVersion
+    spec: string
+    bundle: { dataBase64: string }
+    screenshots: (DesignStoryRef & { fileName: string, contentType: string, dataBase64: string })[]
+  }>
 }

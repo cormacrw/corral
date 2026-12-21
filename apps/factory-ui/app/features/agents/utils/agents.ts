@@ -1,4 +1,4 @@
-import type { Agent, DesignVersion, Run } from '@corral/contracts'
+import type { Agent, TaskDesignVersion, Run } from '@corral/contracts'
 import { sameDay } from '#layers/factory/app/utils/days'
 
 // The tokens a run used, as the usage totals count them
@@ -39,7 +39,7 @@ export const agentIdleNote = (agent: Pick<Agent, 'name' | 'role'>): string => ag
 // Match immutable version commits to authoring runs, so another designer's
 // work and reviewer approvals never inflate this agent's totals. A superseded
 // approved version retains its Plan session, recording the human approval.
-export function designerStats(runs: Run[], designs: { taskId: string, versions: DesignVersion[] }[]): { submitted: number, approved: number } {
+export function designerStats(runs: Run[], designs: { taskId: string, versions: TaskDesignVersion[] }[]): { submitted: number, approved: number } {
   let submitted = 0
   let approved = 0
   for (const design of designs) {
