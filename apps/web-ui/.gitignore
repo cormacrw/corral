@@ -1,6 +1,7 @@
-# Nuxt dev/build outputs, and `pnpm prototype`'s bundle
+# Nuxt dev/build outputs, `pnpm prototype`'s bundle and `pnpm catalog`'s
 .output
 prototype-dist
+catalog-dist
 .data
 .nuxt
 .nitro

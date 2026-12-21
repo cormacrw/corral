@@ -31,6 +31,9 @@ export default defineNuxtConfig({
   // is this layer's app folder everywhere. `~` stays the extending app's.
   alias: { '@': app() },
 
+  // Story files (D41) sit beside their components and aren't components
+  ignore: ['**/*.stories.ts'],
+
   // Swaps each module's API for fixtures (app/prototype in each layer); a
   // constant, so dev and production builds drop the fixtures entirely
   vite: {
