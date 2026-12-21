@@ -13,6 +13,11 @@ import { darkNeutralInit } from '../../packages/frontend/ui/app/utils/dark-neutr
 const prototype = process.env.CORRAL_PROTOTYPE === '1'
 const viewport = { name: 'viewport', content: 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover' }
 const serverUrl = process.env.CORRAL_SERVER_URL || DEFAULT_SERVER_URL
+// Frames show only Corral's own pages (evidence, design previews). An agent's
+// ```html block is a sandboxed srcdoc frame (D39) whose own policy stops it
+// loading anything, but a frame may still navigate itself; this stops that
+// leaving the origin, so a block can't open or ping an outside page.
+const frameSources = { 'http-equiv': 'Content-Security-Policy', 'content': 'frame-src \'self\' blob:' }
 
 export default defineNuxtConfig({
   // Earlier layers win where they overlap. Adding a module is adding its layer here.
@@ -37,6 +42,7 @@ export default defineNuxtConfig({
           script: [{ innerHTML: darkNeutralInit }],
           meta: [
             viewport,
+            frameSources,
             { name: 'theme-color', content: '#ffffff', media: '(prefers-color-scheme: light)' },
             { name: 'theme-color', content: '#0f172b', media: '(prefers-color-scheme: dark)' },
             { name: 'mobile-web-app-capable', content: 'yes' },

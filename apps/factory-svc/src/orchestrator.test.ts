@@ -126,6 +126,9 @@ describe('orchestrator', () => {
     expect(await runner.call(job.runId, job.leaseEpoch, 'add_comment', { body })).toMatchObject({ ok: true })
     const broken = await runner.call(job.runId, job.leaseEpoch, 'add_comment', { body: '```chart\n{"type":"bar","labels":["a"],"series":[{"name":"x","values":[1,2]}]}\n```' })
     expect(broken).toMatchObject({ ok: false, error: expect.stringContaining('2 values for 1 labels') })
+    // An html mockup over the size cap is refused too
+    const huge = await runner.call(job.runId, job.leaseEpoch, 'add_comment', { body: `\`\`\`html\n<p>${'a'.repeat(200 * 1024)}</p>\n\`\`\`` })
+    expect(huge).toMatchObject({ ok: false, error: expect.stringContaining('200 KB') })
     const posted = await t.request('GET', `/api/projects/${project.slug}/tasks/${task.number}/comments`).then(r => r.json()) as { body: string }[]
     expect(posted.map(c => c.body)).toEqual([body])
     await pause(project)

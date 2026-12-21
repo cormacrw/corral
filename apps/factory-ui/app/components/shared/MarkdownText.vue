@@ -17,6 +17,9 @@ const RichChart = defineAsyncComponent({
 const RichDiagram = defineAsyncComponent({
   loader: () => import('#layers/factory/app/components/shared/RichDiagram.vue')
 })
+const RichHtml = defineAsyncComponent({
+  loader: () => import('#layers/factory/app/components/shared/RichHtml.vue')
+})
 
 function unescapeHtml(text: string): string {
   return text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&#39;', '\'').replaceAll('&amp;', '&')
@@ -29,7 +32,9 @@ function unescapeHtml(text: string): string {
 // output can never inject markup. Images show only when they're attachments
 // (![name](attachment:<id>)), as thumbnails that open full size; a video
 // attachment (titled "video") plays inline. A ```chart block draws a chart and a
-// ```mermaid block a diagram (D39); both load their library only when used.
+// ```mermaid block a diagram, and a ```html block shows as a live preview in a
+// sandboxed frame, the one place agent markup runs (D39); each loads its code
+// only when used.
 // `breaks` keeps single newlines, for text a person typed into a composer.
 // Long paths, URLs and inline code wrap anywhere, so they never widen the
 // thread on a phone; code blocks and tables scroll in their own box instead.
@@ -42,6 +47,7 @@ const lightboxOpen = shallowRef(false)
 function code(token: Tokens.Code): VNode[] {
   const lang = token.lang?.trim().split(/\s/)[0]?.toLowerCase()
   if (lang === 'mermaid') return [h(RichDiagram, { source: token.text })]
+  if (lang === 'html') return [h(RichHtml, { source: token.text })]
   const pre = h('pre', { class: CODE }, h('code', textNode(token.text)))
   if (lang !== 'chart') return [pre]
   const parsed = parseChart(token.text)
