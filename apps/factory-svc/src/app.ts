@@ -95,6 +95,7 @@ export interface AppDeps {
   // Reins (D36) and Library (D38) in this process, when they're embedded
   reins: EmbeddedReins | null
   library: EmbeddedApp | null
+  design: EmbeddedApp | null
   // Tokens for agents outside Corral, and the gateway they connect to (D37)
   mcp: McpTokens
   gateway: Pick<EmbeddedGateway, 'handle'> | null

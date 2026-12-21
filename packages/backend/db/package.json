@@ -6,7 +6,8 @@
     ".": "./src/index.ts",
     "./testing": "./src/testing.ts",
     "./test-setup": "./src/test-setup.ts",
-    "./dev-postgres": "./src/dev-postgres.ts"
+    "./dev-postgres": "./src/dev-postgres.ts",
+    "./blob-store": "./src/blob-store.ts"
   },
   "scripts": {
     "generate": "drizzle-kit generate",

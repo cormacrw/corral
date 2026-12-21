@@ -30,6 +30,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@corral/design-svc": "workspace:*",
     "@corral/library-svc": "workspace:*",
     "@corral/mcp-svc": "workspace:*",
     "@corral/reins-svc": "workspace:*",

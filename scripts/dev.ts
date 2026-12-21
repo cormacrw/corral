@@ -46,6 +46,9 @@ const reinsUrl = reinsPort ? `http://${host}:${reinsPort}` : null
 // And Library (D38); the demo keeps it inside the server
 const libraryPort = demo ? null : await pickPort(process.env.CORRAL_LIBRARY_PORT, 4600)
 const libraryUrl = libraryPort ? `http://${host}:${libraryPort}` : null
+// And Design (D41); the demo keeps it inside the server
+const designPort = demo ? null : await pickPort(process.env.CORRAL_DESIGN_PORT, 4700)
+const designUrl = designPort ? `http://${host}:${designPort}` : null
 // And the MCP gateway (D37); the demo serves /mcp from the server
 const mcpPort = demo ? null : await pickPort(process.env.CORRAL_MCP_PORT, 4500)
 const mcpUrl = mcpPort ? `http://${host}:${mcpPort}` : null
@@ -85,6 +88,12 @@ const env = {
     CORRAL_LIBRARY_PORT: String(libraryPort),
     CORRAL_LIBRARY_URL: libraryUrl
   }),
+  ...(designUrl && {
+    CORRAL_DESIGN_HOST: host,
+    CORRAL_DESIGN_PORT: String(designPort),
+    CORRAL_DESIGN_URL: designUrl,
+    CORRAL_DESIGN_DATA_DIR: join(instanceDir, 'design')
+  }),
   ...(mcpUrl && {
     CORRAL_MCP_HOST: host,
     CORRAL_MCP_PORT: String(mcpPort),
@@ -113,10 +122,10 @@ const instance: DevInstance = {
 }
 await mkdir(instanceDir, { recursive: true })
 await writeFile(join(root, DEV_INSTANCE_FILE), JSON.stringify(instance, null, 2) + '\n')
-console.log(`corral dev${demo ? ' (demo)' : ''}: web ${instance.webUrl}, server ${serverUrl}${stableUrl ? `, Stable ${stableUrl}` : ''}${reinsUrl ? `, Reins ${reinsUrl}` : ''}${libraryUrl ? `, Library ${libraryUrl}` : ''}${mcpUrl ? `, MCP ${mcpUrl}/mcp` : ''} (details in .corral/dev.json)`)
+console.log(`corral dev${demo ? ' (demo)' : ''}: web ${instance.webUrl}, server ${serverUrl}${stableUrl ? `, Stable ${stableUrl}` : ''}${reinsUrl ? `, Reins ${reinsUrl}` : ''}${libraryUrl ? `, Library ${libraryUrl}` : ''}${designUrl ? `, Design ${designUrl}` : ''}${mcpUrl ? `, MCP ${mcpUrl}/mcp` : ''} (details in .corral/dev.json)`)
 
 // The demo's one process replaces every service's own
-const skipped = demo ? ['runner', 'factory-svc', 'stable-svc', 'reins-svc', 'library-svc', 'mcp-svc'] : ['demo-svc']
+const skipped = demo ? ['runner', 'factory-svc', 'stable-svc', 'reins-svc', 'library-svc', 'design-svc', 'mcp-svc'] : ['demo-svc']
 const turbo = spawn('turbo', ['run', 'dev', ...skipped.map(name => `--filter=!@corral/${name}`), ...turboArgs], { cwd: root, env, stdio: 'inherit' })
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => turbo.kill(signal))
