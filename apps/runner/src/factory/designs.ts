@@ -1,7 +1,7 @@
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path'
+import { mkdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { basename, extname, isAbsolute, join, resolve } from 'node:path'
 import { DESIGN_TOO_LARGE, DESIGN_VERSION_MAX_BYTES, megabytes, RUNNER_MAX_MESSAGE_BYTES, type DesignForAgent } from '@corral/contracts'
+import { inspectBundle, packBundle } from '../bundle.ts'
 import { exec } from '../stable/exec.ts'
 import { inside } from '../stable/media-file.ts'
 
@@ -181,7 +181,6 @@ interface DesignSubmission {
 // socket's limit
 export const MAX_SPEC_BYTES = RUNNER_MAX_MESSAGE_BYTES / 20
 export const MAX_SCREENSHOT_BYTES = RUNNER_MAX_MESSAGE_BYTES / 10
-const BUNDLE_TOO_BIG = `Not submitted. The packed bundle is over ${megabytes(DESIGN_VERSION_MAX_BYTES)}; leave out what the prototype doesn't need.`
 const SCREENSHOT_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }
 
 // Reads what the designer passed to submit_design and packs the bundle.
@@ -198,20 +197,9 @@ export async function packDesign(baseDir: string, input: Record<string, unknown>
   }
   const bundleDir = at(input.bundleDir ?? '')
   const realBundleDir = input.bundleDir ? await contained(bundleDir) : null
-  if (!realBundleDir || !(await stat(realBundleDir).catch(() => null))?.isDirectory()) return { ok: false, error: `Not submitted. No bundle folder at ${bundleDir}. Build the static bundle the way the project documents and pass its folder.` }
-  if (!(await stat(join(realBundleDir, 'index.html')).catch(() => null))?.isFile()) {
-    return { ok: false, error: `Not submitted. The bundle has no index.html at its root (${join(bundleDir, 'index.html')}). Pass the folder that holds index.html and its assets, with relative paths.` }
-  }
-  const entries = await readdir(realBundleDir, { recursive: true, withFileTypes: true })
-  const links = entries.filter(e => e.isSymbolicLink())
-  if (links.length > 0) return { ok: false, error: `Not submitted. The bundle can't contain symlinks: ${links.map(e => relative(realBundleDir, join(e.parentPath, e.name))).join(', ')}. Copy the files in instead.` }
-
-  // Sizes first: a folder holding node_modules must not reach tar or memory
-  let bundleBytes = 0
-  for (const entry of entries.filter(e => e.isFile())) {
-    bundleBytes += (await stat(join(entry.parentPath, entry.name)).catch(() => null))?.size ?? 0
-    if (bundleBytes > DESIGN_VERSION_MAX_BYTES) return { ok: false, error: BUNDLE_TOO_BIG }
-  }
+  const inspected = await inspectBundle(bundleDir, realBundleDir)
+  if (!inspected.ok) return inspected
+  const { bundleBytes } = inspected.result
 
   const specPath = at(input.specPath ?? '')
   const realSpecPath = input.specPath ? await contained(specPath) : null
@@ -239,17 +227,7 @@ export async function packDesign(baseDir: string, input: Record<string, unknown>
     screenshots.push({ fileName: basename(path), contentType, dataBase64: data.toString('base64') })
   }
 
-  const scratch = await mkdtemp(join(tmpdir(), 'corral-bundle-'))
-  try {
-    const archive = join(scratch, 'bundle.tar')
-    const tar = await exec('tar', ['-cf', archive, '-C', realBundleDir, '.'])
-    if (tar.code !== 0) return { ok: false, error: `Corral could not pack the bundle: ${tar.stderr.trim() || 'tar is missing'}` }
-    const packed = (await stat(archive)).size
-    if (packed > DESIGN_VERSION_MAX_BYTES) return { ok: false, error: BUNDLE_TOO_BIG }
-    if (packed + screenshotBytes > DESIGN_VERSION_MAX_BYTES) return { ok: false, error: DESIGN_TOO_LARGE }
-    const data = await readFile(archive)
-    return { ok: true, result: { bundle: { dataBase64: data.toString('base64'), files: entries.filter(e => e.isFile()).length }, spec, screenshots } }
-  } finally {
-    await rm(scratch, { recursive: true, force: true })
-  }
+  const packed = await packBundle(inspected.result, screenshotBytes)
+  if (!packed.ok) return packed
+  return { ok: true, result: { bundle: packed.result, spec, screenshots } }
 }
