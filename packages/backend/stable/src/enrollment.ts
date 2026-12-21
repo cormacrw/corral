@@ -27,12 +27,15 @@ export interface EnrollmentState {
 // Where enrollment is kept: the `stable` schema of the Corral database (D35),
 // written by whichever process hosts Stable
 export interface EnrollmentStorage {
+  pausedIds(): Promise<string[]>
+  setPaused(runnerId: string, paused: boolean): Promise<void>
   load(): Promise<EnrollmentState>
   save(state: EnrollmentState): Promise<void>
 }
 
 export class Enrollment implements Enroller {
   #storage: EnrollmentStorage | null
+  #paused = new Set<string>()
   #data: EnrollmentState
   #now: () => number
   #saving: Promise<void> = Promise.resolve()
@@ -52,7 +55,23 @@ export class Enrollment implements Enroller {
 
   // Reads what storage holds, replacing what's in memory
   async load(): Promise<void> {
-    if (this.#storage) this.#data = await this.#storage.load()
+    if (!this.#storage) return
+    this.#data = await this.#storage.load()
+    this.#paused = new Set(await this.#storage.pausedIds())
+  }
+
+  paused(runnerId: string): boolean {
+    return this.#paused.has(runnerId)
+  }
+
+  setPaused(runnerId: string, paused: boolean): Promise<void> {
+    const write = this.#saving.then(async () => {
+      await this.#storage?.setPaused(runnerId, paused)
+      if (paused) this.#paused.add(runnerId)
+      else this.#paused.delete(runnerId)
+    })
+    this.#saving = write.catch(() => {})
+    return write
   }
 
   // Resolves once every change so far is stored
@@ -113,6 +132,11 @@ export class Enrollment implements Enroller {
     const before = this.#data.machines.length
     this.#data.machines = this.#data.machines.filter(m => m.runnerId !== runnerId)
     if (this.#data.machines.length !== before) this.#save()
+    // Gone from memory at once; the stored row follows behind any pause still being written
+    this.#paused.delete(runnerId)
+    this.#saving = this.setPaused(runnerId, false).catch((error: unknown) => {
+      console.error(`Could not clear the pause of forgotten machine ${runnerId}`, error)
+    })
   }
 
   enrolled(runnerId: string): boolean {

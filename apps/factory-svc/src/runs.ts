@@ -69,8 +69,9 @@ function toRun({ run, agentName, agentRuntime, prefix, taskNumber, taskTitle, de
 // many, so a dashboard's chart isn't cut at the default page of 50
 const RUN_HISTORY_LIMIT = 2000
 
-export async function listRuns(db: Executor, filter: { agentId?: string, taskId?: string, projectId?: string, role?: AgentRole, state?: RunState, active?: boolean, since?: Date }, limit?: number): Promise<Run[]> {
+export async function listRuns(db: Executor, filter: { runnerId?: string, agentId?: string, taskId?: string, projectId?: string, role?: AgentRole, state?: RunState, active?: boolean, since?: Date }, limit?: number): Promise<Run[]> {
   const where: SQL[] = []
+  if (filter.runnerId) where.push(eq(runs.runnerId, filter.runnerId))
   if (filter.agentId) where.push(eq(runs.agentId, filter.agentId))
   if (filter.taskId) where.push(eq(runs.taskId, filter.taskId))
   if (filter.projectId) where.push(eq(runs.projectId, filter.projectId))
@@ -126,11 +127,12 @@ export async function listAgents(db: Executor): Promise<Agent[]> {
   // live turns, read from the same database; Factory's row keeps its history
   const [juno] = await db.select().from(schema.reinsAgent).orderBy(schema.reinsAgent.createdAt).limit(1)
   const [turns] = juno ? await db.select({ n: count() }).from(schema.turns).where(ne(schema.turns.state, 'ended')) : []
-  return rows.map(a => a.role === 'pm' && juno ? { ...a, name: juno.name, runtime: juno.runtime, paused: juno.paused, pausedUntil: juno.pausedUntil, live: turns?.n ?? 0 } : { ...a, live: null }).map(a => ({
+  return rows.map(a => a.role === 'pm' && juno ? { ...a, name: juno.name, runtime: juno.runtime, model: juno.model, paused: juno.paused, pausedUntil: juno.pausedUntil, live: turns?.n ?? 0 } : { ...a, live: null }).map(a => ({
     id: a.id,
     name: a.name,
     role: a.role,
     runtime: a.runtime,
+    model: a.model,
     concurrency: a.concurrency,
     paused: a.paused,
     wakeIntervalSeconds: a.wakeIntervalSeconds,
@@ -174,8 +176,11 @@ export async function patchAgent(db: Executor, agentId: string, input: PatchAgen
     // PM turns are limited only to one per Plan session (D9, D13), and start
     // when the human writes, never on the tick
     if ((input.concurrency !== undefined || input.wakeIntervalSeconds !== undefined) && current.role === 'pm') throw new ApiFailure(400, { code: 'concurrency_not_applicable' })
-    if (input.runtime !== undefined && input.runtime !== current.runtime) {
-      // A queued or running run was started for the old runtime
+    if (input.role !== undefined && current.role === 'pm') throw new ApiFailure(409, { code: 'conflict', constraint: 'single_pm' })
+    if ((input.runtime !== undefined && input.runtime !== current.runtime)
+      || (input.role !== undefined && input.role !== current.role)
+      || (input.model !== undefined && input.model !== current.model)) {
+      // A queued or running run was started with the old settings
       const [active] = await tx.select({ n: count() }).from(runs)
         .where(and(eq(runs.agentId, agentId), inArray(runs.state, [...ACTIVE_RUN_STATES])))
       if (active!.n > 0) throw new ApiFailure(409, { code: 'conflict', constraint: 'agent_has_active_runs' })
@@ -184,8 +189,8 @@ export async function patchAgent(db: Executor, agentId: string, input: PatchAgen
     await tx.update(agents).set({ ...input, ...(input.paused === false && { pausedUntil: null }), updatedAt: new Date() }).where(eq(agents.id, agentId))
     // The agents page's PM is Juno, whose settings are Reins' (D36)
     if (current.role === 'pm') {
-      const { name, runtime, paused } = input
-      await tx.update(schema.reinsAgent).set({ ...(name !== undefined && { name }), ...(runtime !== undefined && { runtime }), ...(paused !== undefined && { paused, ...(!paused && { pausedUntil: null }) }), updatedAt: new Date() })
+      const { name, runtime, model, paused } = input
+      await tx.update(schema.reinsAgent).set({ ...(name !== undefined && { name }), ...(runtime !== undefined && { runtime }), ...(model !== undefined && { model }), ...(paused !== undefined && { paused, ...(!paused && { pausedUntil: null }) }), updatedAt: new Date() })
     }
     const detail = { agentId, changed: Object.keys(input) }
     const event = input.paused === undefined

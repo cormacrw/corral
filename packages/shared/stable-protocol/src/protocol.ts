@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { telemetry } from './telemetry.ts'
 
 // The Stable network's two protocols (D34), both JSON over WebSocket:
 //
@@ -51,6 +52,7 @@ const slotSourceSchema = z.discriminatedUnion('kind', [
 const runnerAppSchema = z.object({ toolContract: z.string(), activeRuns: z.array(activeRunSchema) })
 
 const helloSchema = z.object({
+  ...telemetry,
   type: z.literal('hello'),
   protocol: z.number(),
   runnerId: z.string().min(1),
@@ -93,7 +95,7 @@ export type AppEnvelope = z.infer<typeof envelopeSchema>
 
 export const runnerToStableSchema = z.discriminatedUnion('type', [
   helloSchema,
-  z.object({ type: z.literal('heartbeat'), sentAt: z.number().optional(), apps: z.record(z.string(), z.array(activeRunSchema)) }),
+  z.object({ ...telemetry, type: z.literal('heartbeat'), sentAt: z.number().optional(), apps: z.record(z.string(), z.array(activeRunSchema)) }),
   z.object({ type: z.literal('runner.capacity'), runtimes: z.array(z.string()) }),
   z.object({ type: z.literal('runner.draining'), updateRequested: z.boolean() }),
   z.object({ type: z.literal('runner.update-status'), draining: z.boolean(), updateRequested: z.boolean(), activeRunCount: z.number(), updateState: z.string().optional(), updateError: z.string().optional() }),

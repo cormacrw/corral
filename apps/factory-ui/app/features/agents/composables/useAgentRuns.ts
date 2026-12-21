@@ -5,7 +5,7 @@ import { useMutation, useQueries, useQuery } from '@tanstack/vue-query'
 import { errorText, isActiveRun } from '@corral/core'
 import type { Project, Run } from '@corral/contracts'
 import { patchAgent } from '#layers/factory/app/queries/agents'
-import { messageRun, runsQuery, runTranscriptQuery, stopRun } from '#layers/factory/app/queries/runs'
+import { messageRun, runQuery, runsQuery, runTranscriptQuery, stopRun } from '#layers/factory/app/queries/runs'
 import { useShell } from '#layers/factory/app/queries/shell'
 import { taskDesignsQuery } from '#layers/factory/app/queries/tasks'
 import { agentFacts, designerStats, usedTokens } from '#layers/factory/app/features/agents/utils/agents'
@@ -43,7 +43,13 @@ export function useAgentRuns() {
 
   const selectedId = computed(() => typeof route.params.runId === 'string' ? route.params.runId : null)
   const current = computed(() => runs.value.find(r => isActiveRun(r.state)) ?? null)
-  const selected = computed(() => runs.value.find(r => r.id === selectedId.value) ?? null)
+  // A machine may link to an older run outside the agent's latest page.
+  const listed = computed(() => runs.value.find(r => r.id === selectedId.value))
+  const linked = useQuery(computed(() => ({
+    ...runQuery(selectedId.value ?? ''),
+    enabled: !!selectedId.value && !!list.data.value && !listed.value
+  })))
+  const selected = computed(() => listed.value ?? (linked.data.value?.agentId === agent.value?.id ? linked.data.value ?? null : null))
   // Live events append to this same query
   const transcript = useQuery(computed(() => ({ ...runTranscriptQuery(selected.value?.id ?? ''), enabled: !!selected.value })))
   const events = computed(() => transcript.data.value ?? [])

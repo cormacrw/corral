@@ -9,10 +9,12 @@ const props = defineProps<{ runner: RunnerInfo }>()
 const request = useMutation(updateMachine)
 const label = computed(() => {
   const r = props.runner
+  if (r.needsUpdate) return 'Update the runner on its host to reconnect'
   if (r.updateState === 'failed') return `Update failed · ${r.updateError || 'Please retry'}`
   if (!r.online && (r.draining || r.updateRequested)) return 'Updating · offline'
   if (r.draining && (r.activeRunCount ?? 0) > 0) return `Draining · ${r.activeRunCount} runs left`
   if (r.updateState === 'building') return 'Building update'
+  if (r.updateState) return r.updateState
   if (r.draining) return 'Waiting for updater'
   if (r.behind) return 'Behind server'
   return `Up to date · ${shortSha(r.commit)}`

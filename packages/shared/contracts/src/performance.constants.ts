@@ -8,10 +8,10 @@ export const PAGE_PATTERNS = [
   '/projects/[slug]/settings', '/projects/[slug]/pull-requests',
   '/tasks/[ref]', '/deliveries/[id]', '/designs/[versionId]',
   '/inbox', '/inbox/[itemId]',
-  '/settings', '/settings/[section]', '/settings/profile', '/settings/agents',
-  '/settings/runner', '/settings/performance', '/settings/mcp', '/settings/appearance',
-  '/stable/agents', '/stable/agents/[name]/[[runId]]',
-  '/stable'
+  '/settings', '/settings/[section]', '/settings/profile',
+  '/settings/performance', '/settings/mcp', '/settings/appearance',
+  '/stable/dashboard', '/stable/agents', '/stable/agents/[name]/[[runId]]',
+  '/stable', '/stable/machines/[id]'
 ] as const
 
 export const PERF_WINDOWS = ['1h', '24h', '7d'] as const

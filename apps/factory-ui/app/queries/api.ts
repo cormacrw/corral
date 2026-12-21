@@ -122,7 +122,8 @@ export const api = {
   },
 
   runs: {
-    list: ({ since, agentId, taskId, active }: RunFilter = {}) => call('GET /runs', { query: { since, agentId, taskId, active: active ? '1' : undefined } }),
+    list: ({ runnerId, since, agentId, taskId, active }: RunFilter = {}) => call('GET /runs', { query: { runnerId, since, agentId, taskId, active: active ? '1' : undefined } }),
+    get: (id: string) => call('GET /runs/:id', { params: { id } }),
     transcript: (id: string) => call('GET /runs/:id/transcript', { params: { id } }),
     stop: (id: string) => call('POST /runs/:id/stop', { params: { id } }),
     // A message to a live developer or reviewer run, kept as a comment on its task

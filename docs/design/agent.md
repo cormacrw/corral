@@ -1,7 +1,7 @@
 # Agent
 
 **Canvas frames:** `App shell · Agent (Atlas)`, `Agent view (component)`
-**Route:** `/agents/:name` (the Activity dashboard; it never opens a run on its own, even a live one) and `/agents/:name/:runId` (the run view)
+**Route:** `/stable/agents/:name` (the Activity dashboard; it never opens a run on its own, even a live one) and `/stable/agents/:name/:runId` (the run view); old `/agents/…` links redirect
 **Scope:** global. An agent works across every project. This replaces the old Runs page.
 
 ## Purpose
@@ -97,14 +97,24 @@ Juno only runs when you message it in Plan (D9). With no live run, the transcrip
 - How long are run transcripts kept? Finished runs open read-only (PRD §12), but storage isn't sized yet.
 - Should the developer group allow more than one Atlas (concurrency above 1), shown as several live runs?
 
-## Agents page
+## Dashboard
 
-**Route:** `/agents`, from the sidebar's **Agents** item and Home's **All agents**. Every agent at once; the sections above are one agent's page.
+**Route:** `/stable/dashboard`, Stable → Dashboard: the first item in Stable's sidebar (Dashboard, Machines, Agents) and Home's **Dashboard** link. `/agents` redirects here. Every agent at once; the sections above are one agent's page. The page is Factory's, shown under Stable (D34).
 
-- **Header:** "Agents" and **Add agent** (outline), which opens Settings › Agents.
+- **Header:** "Dashboard" and an **Agents** outline button, which opens Stable → Agents (`/stable/agents`). **Add agent** is only on the Agents list.
 - **Stat tiles:** Runs today (with how many failed), Tokens today (input, cache writes and output, against the daily average of the rest of the 14 days), Working (working of total, with how many are paused), Usage limits (agents waiting out a usage limit, D3) and Runner (online or offline, with `runnerSummary`). Corral has no plan-usage percentage to show: it never handles provider credentials (D1–D2), so there are no usage gauges.
 - **Runs:** a swimlane timeline of the last 12 hours, one lane per agent in the shell's order, with now at the right. Each run is a bar from start to end, or to now while live; runs that never started aren't shown. Colour says how it ended: Live, Finished, Changes requested, Failed or stuck, and Interrupted or rate limited (muted, since neither is a failure). Hovering a bar names the agent, the task ref (or Task, or Plan), the outcome and the duration.
 - **Tokens by role:** a stacked area chart of tokens per day over 14 days for developers, reviewers, the PM and the designer, with a crosshair tooltip.
 - **Agents:** one row per agent linking to its page: avatar with the working dot, name, role and runtime, a status label for Paused or Waiting on usage limit, a bar for the share of the last 12 hours spent running (out of its concurrency; the PM counts as one slot), and today's run count.
 - **Data:** `GET /api/runs?since=<local midnight 13 days ago>` returns every run queued since then (up to 2000), shared with Home; `run.updated` events keep it current.
 
+## Agents list
+
+**Route:** `/stable/agents`, Stable → Agents. The editable list of agents, which used to be Settings → Agents; `/settings/agents` redirects here with its query and hash. Settings has no agents section ([settings.md](settings.md)).
+
+- **Header:** "Agents" with "Shared by every project. Each runs through your local CLI login; Corral never sees your credentials." (D1–D2), and **Add agent**.
+- **One row per agent:** the name (a link to the agent's page), a role badge (PM, Developer, Designer or Reviewer; D23), "{runtime} · concurrency 1 · `.corral/agents/<role>.md`", the agent's picture with **Upload picture** / **Remove**, and its name, role, runtime, model, concurrency, wake interval and paused controls. Model is free text, blank for the CLI's default. Role, runtime and model are disabled while the agent has active runs. The wake interval, in minutes, is how often the scheduler may start waiting work for that agent; blank means every tick. Events such as plan approval or a pushed PR still start the task they're about right away. The PM's row says "one turn per session" instead and has no role, concurrency or wake interval control: PM turns are limited only to one per Plan session (D9, D13), and the API refuses a PM concurrency or wake interval.
+- **Add agent** opens a dialog: name, role (Developer, Designer or Reviewer; D23), runtime (`AppSelectMenu`, offering only the CLIs the runner detected, labelled "Claude" and "Codex", never "Claude Code"; D18) and concurrency. The new agent appears in the list live.
+- **Kill switch:** a card under the list with **Stop everything** / **Resume everything**.
+- **Mobile:** one card per agent with the concurrency stepper and **More settings** ([mobile.md](mobile.md#agents)).
+- **Edit screen** (to design): instructions file, and the caps that apply per role.

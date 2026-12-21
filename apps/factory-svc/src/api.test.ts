@@ -431,7 +431,7 @@ describe.each(['pglite', 'postgres'] as const)('HTTP API on %s', (driver) => {
       expect(await offline.json()).toEqual({ error: { code: 'runner_offline' } })
     })
 
-    it('changes the runtime only while the agent has no queued or running run', async () => {
+    it('changes role, model and runtime only while the agent has no queued or running run', async () => {
       runnerClis([...both])
       const created = await t.request('POST', '/api/agents', { name: 'Switcher', role: 'developer', runtime: 'claude-code', concurrency: 1 }).then(r => r.json()) as { id: string }
       const project = await t.createProject()
@@ -442,6 +442,8 @@ describe.each(['pglite', 'postgres'] as const)('HTTP API on %s', (driver) => {
         const res = await t.request('PATCH', `/api/agents/${created.id}`, { runtime: 'codex' })
         expect(res.status).toBe(409)
         expect(await res.json()).toEqual({ error: { code: 'conflict', constraint: 'agent_has_active_runs' } })
+        expect((await t.request('PATCH', `/api/agents/${created.id}`, { role: 'designer' })).status).toBe(409)
+        expect((await t.request('PATCH', `/api/agents/${created.id}`, { model: 'custom' })).status).toBe(409)
         // Other settings can still change
         expect((await t.request('PATCH', `/api/agents/${created.id}`, { concurrency: 2 })).status).toBe(200)
         await t.db.update(schema.runs).set({ state: 'completed', endedAt: new Date() }).where(eq(schema.runs.id, run!.id))
@@ -452,6 +454,10 @@ describe.each(['pglite', 'postgres'] as const)('HTTP API on %s', (driver) => {
       expect(res.status).toBe(200)
       expect(await res.json()).toMatchObject({ id: created.id, runtime: 'codex' })
       expect(t.events).toMatchObject([{ type: 'agent.updated', agent: { id: created.id, runtime: 'codex' } }])
+      const path = `/api/agents/${created.id}`
+      expect(await t.request('PATCH', path, { role: 'designer', model: ' custom ' }).then(r => r.json())).toMatchObject({ role: 'designer', model: 'custom' })
+      expect(await t.request('PATCH', path, { model: null }).then(r => r.json())).toMatchObject({ model: null })
+      expect((await t.request('PATCH', path, { role: 'pm' })).status).toBe(400)
       expect((await t.request('PATCH', `/api/agents/${created.id}`, { runtime: 'gemini' })).status).toBe(400)
     })
 
@@ -470,6 +476,7 @@ describe.each(['pglite', 'postgres'] as const)('HTTP API on %s', (driver) => {
 
     it('refuses concurrency for the PM, leaving it unchanged, and still sets it for a developer (D13)', async () => {
       const [pm] = await t.db.select().from(schema.agents).where(eq(schema.agents.role, 'pm'))
+      expect((await t.request('PATCH', `/api/agents/${pm!.id}`, { role: 'developer' })).status).toBe(409)
       const res = await t.request('PATCH', `/api/agents/${pm!.id}`, { concurrency: 3, paused: true })
       expect(res.status).toBe(400)
       expect(await res.json()).toEqual({ error: { code: 'concurrency_not_applicable' } })

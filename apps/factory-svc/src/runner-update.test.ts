@@ -1,3 +1,4 @@
+import { requireDatabase } from '@corral/db/testing'
 import { schema } from '@corral/db'
 import { eq } from 'drizzle-orm'
 import { RUNNER_UPDATE_GRACE_MS } from '@corral/contracts/client'
@@ -28,6 +29,40 @@ describe('runner updates', () => {
   async function status() {
     return (await (await t.request('GET', '/api/status')).json() as { runners: RunnerInfo[] }).runners
   }
+
+  it.for(['pglite', 'postgres'] as const)('persists a pause across runner and Stable restarts on %s', { timeout: 60000 }, async (driver, { skip }) => {
+    requireDatabase(driver, { skip })
+    t = await createTestApp(driver, { listen: true })
+    const a = await connect('A')
+    const task = await readyTask()
+    await t.orchestrator.scheduler.schedule()
+    const { job } = await a.next('run.assign')
+    await t.runStarted(a, job, 'session')
+    const response = await t.request('POST', '/api/stable/machines/A/pause')
+    expect(await response.json()).toMatchObject({ paused: true, online: true })
+    expect(t.runner.available()).toEqual([])
+    expect(t.runner.jobRunner()).toBeNull()
+    expect(t.runner.pick('codex')).toBeNull()
+    expect(t.runner.send({ type: 'run.assign', job }, 'A')).toBe(false)
+    expect(t.runner.send({ type: 'job.request', jobId: 'race', job: { kind: 'delivery_rebase_prepare', repository: 'cormacrw/test-app', deliveryBranch: 'corral/d', expectedHeadSha: 'a', ontoSha: 'b' } }, 'A')).toBe(false)
+    expect(await (await t.request('GET', '/api/runs?runnerId=A&active=1')).json()).toMatchObject([{ id: job.runId, taskId: task.id }])
+    expect(await (await t.request('GET', '/api/runs?runnerId=B')).json()).toEqual([])
+    await delivered('A')
+    expect(a.received.some(m => m.type === 'run.stop')).toBe(false)
+    expect(await a.call(job.runId, job.leaseEpoch, 'report_outcome', { outcome: 'stuck', note: 'Need a decision', summary: 'Which option?' })).toMatchObject({ ok: true })
+    const ended = t.runner.handled(job.runId, 'run.ended')
+    a.send({ type: 'run.ended', runId: job.runId, leaseEpoch: job.leaseEpoch, exit: { kind: 'stopped' }, headSha: null })
+    await ended
+    expect(await (await t.request('GET', '/api/runs?runnerId=A&active=1')).json()).toEqual([])
+    expect(await (await t.request('GET', '/api/runs?runnerId=A')).json()).toMatchObject([{ id: job.runId }])
+    a.close()
+    await t.restart()
+    await connect('A')
+    expect(t.runner.available()).toEqual([])
+    expect(await (await t.request('POST', '/api/stable/machines/A/resume')).json()).toMatchObject({ paused: false })
+    expect(t.runner.jobRunner()).toBe('A')
+    await delivered('A')
+  })
 
   it('reports both commits, drains without stopping a live run, routes work elsewhere, and clears on updated restart', async () => {
     t = await createTestApp('pglite', { listen: true })

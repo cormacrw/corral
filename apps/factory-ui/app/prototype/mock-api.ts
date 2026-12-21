@@ -384,7 +384,7 @@ const routes: MockRoutes = {
 
   'GET /agents': () => f.agents,
   'POST /agents': ({ body }) => {
-    const agent = { ...body, id: `mock-agent-${f.agents.length}`, paused: false, pausedUntil: null, wakeIntervalSeconds: null, activeRuns: 0, avatarUrl: null } as Agent
+    const agent = { ...body, id: `mock-agent-${f.agents.length}`, paused: false, pausedUntil: null, model: null, wakeIntervalSeconds: null, activeRuns: 0, avatarUrl: null } as Agent
     f.agents.push(agent)
     emit({ type: 'agent.updated', agent })
     return agent
@@ -412,10 +412,12 @@ const routes: MockRoutes = {
   },
 
   'GET /runs': ({ query }) => f.runs.filter(r =>
-    (!query.agentId || r.agentId === query.agentId)
+    (!query?.runnerId || r.runnerId === query.runnerId)
+    && (!query.agentId || r.agentId === query.agentId)
     && (!query.taskId || r.taskId === query.taskId)
     && (query.active !== '1' || isActiveRun(r.state))
     && (!query.since || Date.parse(r.queuedAt) >= Date.parse(query.since))),
+  'GET /runs/:id': ({ params }) => f.runs.find(run => run.id === params.id) ?? notFound(),
   'GET /runs/:id/transcript': ({ params }) => f.runEvents[params.id] ?? [],
   // Interrupted, holding its task until the human resumes it
   'POST /runs/:id/stop': ({ params }) => {

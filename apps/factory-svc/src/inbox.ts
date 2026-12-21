@@ -319,7 +319,7 @@ async function prepareTaskItems(db: Executor, open: Open[]): Promise<PreparedIte
   const [arrivalSender, lastRuns, evidence, comments, versions, approvals, humanCriteria] = await Promise.all([
     actorSenders(db, open.flatMap(arrivalRow)),
     // The last run on the task is the sender
-    db.selectDistinctOn([runs.taskId], { taskId: runs.taskId, name: agents.name, role: agents.role }).from(runs).innerJoin(agents, eq(agents.id, runs.agentId))
+    db.selectDistinctOn([runs.taskId], { taskId: runs.taskId, name: agents.name, role: runs.role }).from(runs).innerJoin(agents, eq(agents.id, runs.agentId))
       .where(inArray(runs.taskId, ids)).orderBy(runs.taskId, desc(runs.number)),
     listEvidenceFor(db, ids),
     listCommentsFor(db, open.filter(o => stopOf(o.task) || actions.get(o.task.id) || (o.task.status === 'human_review' && o.task.type === 'spike')).map(o => o.task.id)),

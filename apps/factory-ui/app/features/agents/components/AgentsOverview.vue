@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { settingsPath } from '#layers/factory/app/utils/routes'
+import { SECTIONS } from '#layers/factory/app/utils/routes'
 import { TIMELINE_HOURS } from '#layers/factory/app/features/agents/composables/useAgentsOverview'
 
-// The Agents page (design/agent.md, Agents): headline numbers, a swimlane of
+// Stable’s Dashboard: headline numbers, a swimlane of
 // every run in the last 12 hours, tokens by role and each agent's busy share
+const { isMobile } = useDevice()
 const { failed, error, retry, stats, runner, bars, tokens, agents } = useAgentsOverview()
 </script>
 
@@ -13,14 +14,30 @@ const { failed, error, retry, stats, runner, bars, tokens, agents } = useAgentsO
       class="flex flex-col gap-4 p-4 sm:p-6"
       data-testid="agents-overview"
     >
-      <div class="flex items-center justify-between gap-3">
+      <MobilePageHeader
+        v-if="isMobile"
+        class="-mx-4 -mt-4 sm:-mx-6 sm:-mt-6"
+      >
+        <template #actions>
+          <AppButton
+            label="Agents"
+            :to="SECTIONS.agents.to"
+            icon="i-hugeicons-user-multiple"
+            variant="outline"
+          />
+        </template>
+      </MobilePageHeader>
+      <div
+        v-else
+        class="flex items-center justify-between gap-3"
+      >
         <h1 class="text-xl font-semibold tracking-tight">
-          Agents
+          Dashboard
         </h1>
         <AppButton
-          label="Add agent"
-          icon="i-hugeicons-add-01"
-          :to="settingsPath('agents')"
+          label="Agents"
+          icon="i-hugeicons-user-multiple"
+          :to="SECTIONS.agents.to"
           variant="outline"
           size="sm"
         />

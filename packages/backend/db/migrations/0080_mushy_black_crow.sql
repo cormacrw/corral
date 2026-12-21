@@ -1,0 +1,1 @@
+ALTER TABLE "factory"."agents" ADD COLUMN "model" text;

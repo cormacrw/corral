@@ -10,6 +10,8 @@ const shell = useShell()
 const runner = computed(() => {
   const runners = shell.runner?.runners ?? []
   const online = Boolean(shell.runner?.online)
+  const paused = runners.filter(r => r.online && r.paused).length
+  if (paused) return { online, label: `${runners.filter(r => r.online).length} online · ${paused} paused` }
   return { online, label: runners.length > 1 ? `${runners.filter(r => r.online).length} of ${runners.length} runners online` : `Runner ${online ? 'online' : 'offline'}` }
 })
 // A phone shows skeletons rather than zeros while the lists or runs load,
@@ -166,8 +168,8 @@ const runsHint = computed(() => !props.mobile ? kpis.value.runsHint : runsFailed
         >
           <template #actions>
             <AppButton
-              label="All agents"
-              :to="SECTIONS.agents.to"
+              label="Dashboard"
+              :to="SECTIONS.dashboard.to"
               variant="ghost"
               :size="props.mobile ? 'sm' : 'xs'"
               trailing-icon="i-hugeicons-arrow-right-01"

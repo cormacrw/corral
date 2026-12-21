@@ -38,6 +38,8 @@ export const createAgentInput = z.object({
 export type CreateAgentInput = z.infer<typeof createAgentInput>
 
 export const patchAgentInput = z.object({
+  role: createAgentInput.shape.role.optional(),
+  model: z.string().trim().min(1).max(200).nullable().optional(),
   name: z.string().trim().min(1).max(80).optional(),
   concurrency: z.number().int().positive().optional(),
   paused: z.boolean().optional(),
@@ -53,6 +55,7 @@ export interface Agent {
   name: string
   role: AgentRole
   runtime: string
+  model: string | null
   concurrency: number
   paused: boolean
   // The periodic tick starts work for it at most this often; events such as
@@ -77,6 +80,7 @@ export const runMessageInput = z.object({
 // GET /runs. `since` is an ISO time: every run queued since then, for the
 // Agents page's history. `active=1` keeps only live runs.
 export const runListQuery = z.object({
+  runnerId: z.string().optional(),
   agentId: z.string().optional(),
   taskId: z.string().optional(),
   since: z.string().optional().refine(text => !text || !Number.isNaN(new Date(text).getTime()), 'Expected an ISO time')

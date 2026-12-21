@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { STABLE_SECTIONS } from '#layers/stable/app/utils/stable-routes'
+import { STABLE_PATH, STABLE_SECTIONS } from '#layers/stable/app/utils/stable-routes'
 
 // Stable's sidebar, beside the module rail. Stable's own layout uses it, and
 // so does Factory's for the agent pages it shows under Stable.
 const route = useRoute()
-const isActive = (section: typeof STABLE_SECTIONS[number]) => route.path === section.to || (!section.exact && route.path.startsWith(`${section.to}/`))
+const isActive = (section: typeof STABLE_SECTIONS[number]) => route.path === section.to || (section.to === STABLE_PATH && route.path.startsWith('/stable/machines/')) || (!section.exact && route.path.startsWith(`${section.to}/`))
 </script>
 
 <template>

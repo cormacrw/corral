@@ -5,6 +5,7 @@ import { defineMutation } from './dependencies'
 import type { RunFilter } from './keys'
 import { keys } from './keys'
 
+export const runQuery = (id: string) => queryOptions({ queryKey: keys.runs.detail(id), queryFn: () => api.runs.get(id) })
 export const runsQuery = (filter: RunFilter = {}) => queryOptions({ queryKey: keys.runs.list(filter), queryFn: () => api.runs.list(filter) })
 // Every run since local midnight `days - 1` days ago, for Home and Agents.
 // The key changes once a day, and run events keep it current in between.

@@ -28,6 +28,7 @@ async function call<K extends StableEndpoint>(key: K, ...[request]: Args<K>): Pr
 }
 
 export const stableApi = {
+  setPaused: (id: string, paused: boolean) => call(paused ? 'POST /machines/:id/pause' : 'POST /machines/:id/resume', { params: { id } }),
   status: () => call('GET /status'),
   updateRunner: (runnerId: string) => call('POST /runners/:runnerId/update', { params: { runnerId } }),
   forgetRunner: (runnerId: string) => call('DELETE /runners/:runnerId', { params: { runnerId } }),

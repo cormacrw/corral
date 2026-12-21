@@ -53,6 +53,9 @@ const banner = computed<InstanceType<typeof AppAlert>['$props'] & { 'data-testid
   if (project?.paused) {
     return { color: 'warning', variant: 'solid', icon: 'i-hugeicons-pause', title: `${project.name} is paused. No new runs will start; work already running will finish.`, actions: [{ label: 'Resume', color: 'neutral', variant: 'solid', onClick: () => attempt('Could not resume', () => patching.mutateAsync({ slug: project.slug, input: { paused: false } })) }] }
   }
+  if (runner.value?.online && !runner.value.runners.some(r => r.online && !r.paused)) {
+    return { color: 'warning', title: 'All online machines are paused. Running work will finish. Resume a machine to start new work.', actions: [{ label: 'Machines', to: STABLE_PATH }] }
+  }
   if (runner.value && !runner.value.online) {
     return { 'color': 'warning', 'variant': 'subtle', 'icon': 'i-hugeicons-server-stack-01', 'title': runnerBanner.value, 'data-testid': 'runner-offline-banner', 'actions': [{ label: 'Machines', color: 'neutral', variant: 'outline', to: STABLE_PATH }] }
   }

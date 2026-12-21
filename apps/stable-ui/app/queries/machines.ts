@@ -21,6 +21,11 @@ export const stableStatusQuery = (refetchInterval = POLL_MS) => queryOptions({
   staleTime: 0
 })
 
+export const setMachinePaused = defineMutation<unknown, { id: string, paused: boolean }>({
+  mutationFn: ({ id, paused }) => stableApi.setPaused(id, paused),
+  invalidates: [stableKeys.status()]
+})
+
 // Asks the machine to update once its runs drain (D25)
 export const updateMachine = defineMutation<unknown, string>({
   mutationFn: runnerId => stableApi.updateRunner(runnerId),

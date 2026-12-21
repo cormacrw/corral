@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { shellTitle } from '#layers/factory/app/utils/routes'
+import { mobileTitle, SECTIONS, shellTitle } from '#layers/factory/app/utils/routes'
 
 const projects = [{ slug: 'corral', name: 'Corral' }]
 const agents = [{ name: 'Atlas' }]
 const title = (path: string) => shellTitle(path, projects, agents)
 
 describe('shellTitle', () => {
+  it.each([SECTIONS.dashboard, SECTIONS.agents])('uses the Stable section for $to in both shells', ({ to, label }) => {
+    expect(title(to)).toBe(label)
+    expect(mobileTitle(to, agents)).toBe(label)
+  })
+
   it('names a project, task or agent from the path', () => {
     expect(title('/projects/corral')).toBe('Corral')
     expect(title('/projects/corral/board')).toContain('Corral')

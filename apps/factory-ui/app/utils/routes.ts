@@ -1,4 +1,5 @@
 import type { Agent, Project } from '@corral/contracts'
+import { AGENTS, DASHBOARD } from '#layers/stable/app/utils/stable-routes'
 
 // The app's places and how each shell treats them (design/app-shell.md,
 // design/mobile.md, design/settings.md). The desktop shell, the mobile layout
@@ -8,7 +9,8 @@ import type { Agent, Project } from '@corral/contracts'
 export const SECTIONS = {
   home: { label: 'Home', to: '/home' },
   // Agents show under Stable (D34); the pages are still Factory's
-  agents: { label: 'Agents', to: '/stable/agents' },
+  dashboard: DASHBOARD,
+  agents: AGENTS,
   // Chat (Reins inside, D36), which was Plan
   chat: { label: 'Chat', to: '/chat' },
   inbox: { label: 'Inbox', to: '/inbox' },
@@ -39,8 +41,6 @@ export type ProjectPage = typeof PROJECT_PAGES[number]['page']
 // themselves out edge to edge instead of under a page header.
 export const SETTINGS_SECTIONS = [
   { section: 'profile', label: 'Profile', icon: 'i-hugeicons-user', fullBleed: false },
-  { section: 'agents', label: 'Agents', icon: 'i-hugeicons-robot-01', fullBleed: true },
-  { section: 'runner', label: 'Runners', icon: 'i-hugeicons-server-stack-01', fullBleed: true },
   { section: 'performance', label: 'Performance', icon: 'i-hugeicons-dashboard-speed-02', fullBleed: false },
   { section: 'mcp', label: 'MCP', icon: 'i-hugeicons-plug-socket', fullBleed: true },
   { section: 'appearance', label: 'Appearance', icon: 'i-hugeicons-paint-board', fullBleed: false }
@@ -69,7 +69,7 @@ const agentName = (agents: Pick<Agent, 'name'>[], id: string) => agents.find(a =
 // Agents live under Stable's prefix but are Factory's section.
 export function pathParts(path: string) {
   const parts = path.split('/').filter(Boolean)
-  return parts[0] === 'stable' && parts[1] === 'agents' ? parts.slice(1) : parts
+  return parts[0] === 'stable' && (parts[1] === 'agents' || parts[1] === 'dashboard') ? parts.slice(1) : parts
 }
 function routeParts(path: string) {
   const [section, id, page] = pathParts(path)
