@@ -1,11 +1,11 @@
 import { callTool, type AppToolContext } from '@corral/app-tools'
 import { schema, type DatabaseHandle } from '@corral/db'
-import { createTestDatabase } from '@corral/db/testing'
+import { createTestDatabase, requireDatabase } from '@corral/db/testing'
 import { StableHub, STABLE_PROTOCOL_VERSION, type RunnerToStable, type StableToRunner } from '@corral/stable'
 import type { AgentAppMessage, AgentRunnerMessage } from '@corral/stable-protocol/agent'
 import { AGENT_CONTRACT } from '@corral/stable/agent-contract'
 import { CHAT_MODELS } from '@corral/core'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Library } from './library.ts'
 import { Pages } from './pages.ts'
@@ -280,6 +280,102 @@ describe('the librarian', () => {
     }
   })
 
+  it('uses settings saved while the prompt is prepared: a pause starts nothing, a resume the latest CLI and model', async () => {
+    const { db } = database
+    const hub = new StableHub({ commit: 'abc' })
+    const library = new Library({ db, syncMinutes: 0 })
+    await library.init()
+    const role = eq(schema.agents.role, 'librarian')
+    const model = CHAT_MODELS.codex[0]!.id
+    await db.update(schema.agents).set({ paused: true }).where(role)
+    library.librarian.embed(hub)
+    const { github } = fakeGitHub()
+    const claude = fakeRunner(hub, github)
+    const codex = fakeRunner(hub, github, 'm2', ['codex'])
+    await claude.hello()
+    await codex.hello()
+    await library.sources.add(REPO, github)
+    await library.sync()
+    await db.update(schema.agents).set({ paused: false }).where(role)
+
+    // Holds prompt preparation open, as slow queries would
+    const projects = library.pages.projects.bind(library.pages)
+    const held = () => {
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      const reached = new Promise<void>((resolve) => {
+        vi.spyOn(library.pages, 'projects').mockImplementationOnce(async () => {
+          resolve()
+          await gate
+          return projects()
+        })
+      })
+      return { reached, release }
+    }
+
+    let hold = held()
+    let dispatched = library.dispatch()
+    await hold.reached
+    await db.update(schema.agents).set({ paused: true }).where(role)
+    hold.release()
+    expect(await dispatched).toBeNull()
+    expect([...claude.started, ...codex.started]).toHaveLength(0)
+    expect(await db.select().from(schema.libraryTurns)).toHaveLength(0)
+
+    hold = held()
+    dispatched = library.dispatch()
+    await hold.reached
+    await db.update(schema.agents).set({ paused: false, runtime: 'codex', model }).where(role)
+    hold.release()
+    expect(await dispatched).toBeTruthy()
+    expect(claude.started).toHaveLength(0)
+    expect(codex.started).toMatchObject([{ runtime: 'codex', model }])
+    library.stop()
+  })
+
+  it('waits for an agent edit holding the row lock before it reserves a turn', async ({ skip }) => {
+    requireDatabase('postgres', { skip })
+    const handle = (await createTestDatabase('postgres'))!
+    const { db } = handle
+    const library = new Library({ db, syncMinutes: 0 })
+    try {
+      const hub = new StableHub({ commit: 'abc' })
+      await library.init()
+      const role = eq(schema.agents.role, 'librarian')
+      await db.update(schema.agents).set({ paused: true }).where(role)
+      library.librarian.embed(hub)
+      const { github } = fakeGitHub()
+      const runner = fakeRunner(hub, github)
+      await runner.hello()
+      await library.sources.add(REPO, github)
+      await library.sync()
+      await db.update(schema.agents).set({ paused: false }).where(role)
+
+      // A pause as Factory's patchAgent saves it: under the agent's row lock
+      const dispatched = await db.transaction(async (tx) => {
+        await tx.select().from(schema.agents).where(role).for('update')
+        await tx.update(schema.agents).set({ paused: true }).where(role)
+        const pending = library.dispatch()
+        // Asked outside the transaction, which would see its own first snapshot
+        await expect.poll(async () => {
+          const [waiting] = await db.select({ n: sql<number>`count(*)::int` }).from(sql`pg_stat_activity`)
+            .where(sql`datname = current_database() and wait_event_type = 'Lock'`)
+          return waiting!.n
+        }).toBe(1)
+        // Wrapped, so the transaction commits without awaiting the dispatch
+        return { pending }
+      })
+      expect(await dispatched.pending).toBeNull()
+      expect(runner.started).toHaveLength(0)
+      expect(await db.select().from(schema.libraryTurns)).toHaveLength(0)
+    } finally {
+      library.stop()
+      await handle.close()
+    }
+  })
+
   it('starts the first survey when a runner arrives after an offline sweep', async () => {
     const hub = new StableHub({ commit: 'abc' })
     const { db } = database
@@ -315,11 +411,12 @@ describe('the librarian', () => {
     await runner.hello()
     await hub.pause('m1')
     expect(await library.librarian.read(`repos/${REPO}`)).toMatchObject({ full_name: REPO })
-    const request = { repository: REPO, branch: 'main', runtime: 'claude-code', model: null, tools: [], prompt: '', systemPrompt: '', itemCount: 1 }
-    expect(await library.librarian.start(request)).toBeNull()
+    const request = { repository: REPO, branch: 'main', tools: [], prompt: '', systemPrompt: '', itemCount: 1 }
+    const settings = async () => ({ runtime: 'claude-code', model: null })
+    expect(await library.librarian.start(request, settings)).toBeNull()
     expect(runner.started).toHaveLength(0)
     await hub.resume('m1')
-    expect(await library.librarian.start(request)).toBeTruthy()
+    expect(await library.librarian.start(request, settings)).toBeTruthy()
     expect(runner.started).toHaveLength(1)
     library.stop()
   })

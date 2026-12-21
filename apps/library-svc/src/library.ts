@@ -138,20 +138,24 @@ export class Library {
     try {
       const [oldest] = await this.sources.pending(1)
       if (!oldest) return null
-      const [agent] = await this.#db.select().from(schema.agents).where(eq(schema.agents.role, 'librarian')).limit(1)
-      if (!agent || isAgentPaused(agent, this.#now())) return null
-      const runtime = agent.runtime as AgentRuntime
       const pending = await this.sources.pendingCount(oldest.repository)
       const project = await this.sources.projectOf(oldest.repository)
+      const prompt = librarianPrompt(oldest.repository, oldest.branch, pending, project, (await this.pages.projects()).map(p => p.key))
+      // Settings are read last, with the turn's reservation, so a pause or a
+      // provider or model edit saved while the prompt was built still counts
       const turnId = await this.librarian.start({
         repository: oldest.repository,
         branch: oldest.branch,
         itemCount: pending,
-        prompt: librarianPrompt(oldest.repository, oldest.branch, pending, project, (await this.pages.projects()).map(p => p.key)),
+        prompt,
         systemPrompt: LIBRARIAN_SYSTEM_PROMPT,
-        tools: this.tools.map(tool => toolSpec(LIBRARY_APP, tool)),
-        runtime,
-        model: CHAT_MODELS[runtime]?.some(item => item.id === agent.model) ? agent.model : null
+        tools: this.tools.map(tool => toolSpec(LIBRARY_APP, tool))
+      }, async (tx) => {
+        const [agent] = await tx.select().from(schema.agents).where(eq(schema.agents.role, 'librarian')).limit(1).for('update')
+        if (!agent || isAgentPaused(agent, this.#now())) return null
+        const runtime = agent.runtime as AgentRuntime
+        // An unknown model (one saved for another CLI) means the CLI's default
+        return { runtime, model: CHAT_MODELS[runtime]?.some(item => item.id === agent.model) ? agent.model : null }
       })
       if (turnId) this.#turnProjects.set(turnId, project)
       return turnId

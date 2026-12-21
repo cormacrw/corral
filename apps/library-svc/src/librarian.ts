@@ -1,6 +1,6 @@
 import { LIBRARY_APP } from '@corral/contracts/app-links'
 import type { LibraryTurn } from '@corral/contracts'
-import { schema, type Database } from '@corral/db'
+import { schema, type Database, type Executor } from '@corral/db'
 import { emptyStatus, STABLE_PROTOCOL_VERSION, type ActiveRun, type AppPeer, type AppSession, type RunnerStatus, type StableHub } from '@corral/stable'
 import { agentRunnerMessageSchema, type AgentAppMessage, type AgentExit, type AgentRunnerMessage, type AppToolSpec } from '@corral/stable-protocol/agent'
 import { AGENT_CONTRACT } from '@corral/stable/agent-contract'
@@ -33,9 +33,17 @@ export interface TurnRequest {
   prompt: string
   systemPrompt: string
   tools: AppToolSpec[]
+}
+
+// The CLI and model a turn runs on; null starts nothing (paused, or no agent)
+export interface TurnSettings {
   runtime: string
   model: string | null
 }
+
+// Reads the librarian's settings inside the transaction that records the turn
+// as running, holding the agent's row lock as Factory's patchAgent does
+export type TurnSettingsReader = (tx: Executor) => Promise<TurnSettings | null>
 
 export interface LibrarianHandlers {
   toolCall(turnId: string, tool: string, input: unknown): Promise<unknown>
@@ -73,6 +81,7 @@ export class Librarian implements GitHubReader {
   #status: RunnerStatus = emptyStatus(STABLE_PROTOCOL_VERSION)
   #reconciled = new Set<string>()
   #running: Running | null = null
+  #starting = false
   #jobs = new Map<string, { resolve: (data: unknown) => void, reject: (error: Error) => void, timer: NodeJS.Timeout, runnerId: string }>()
   #queue: Promise<void> = Promise.resolve()
 
@@ -154,22 +163,38 @@ export class Librarian implements GitHubReader {
 
   // ── turns ───────────────────────────────────────────────────────────
 
-  // Starts a turn if none is running and a runner can take it; null when it can't
-  async start(request: TurnRequest): Promise<string | null> {
-    if (this.#running) return null
-    const runner = this.#available(request.runtime)[0]
-    if (!runner) return null
-    const id = randomUUID()
-    const now = this.#now()
-    await this.#db.insert(turns).values({ id, state: 'running', runnerId: runner.id, epoch: 1, repository: request.repository, itemCount: request.itemCount, startedAt: now })
-    this.#running = { id, epoch: 1, runnerId: runner.id, startedAt: now.getTime(), lastSeenAt: now.getTime() }
+  // Starts a turn if none is running and a runner can take it; null when it
+  // can't. The settings are read and the turn recorded as running in one
+  // transaction under the agent's row lock, committed before anything is sent:
+  // an edit either lands first and is used, or finds the turn already running.
+  async start(request: TurnRequest, settings: TurnSettingsReader): Promise<string | null> {
+    if (this.#running || this.#starting) return null
+    this.#starting = true
+    let placed: { settings: TurnSettings, running: Running } | null
+    try {
+      placed = await this.#db.transaction(async (tx) => {
+        const chosen = await settings(tx)
+        if (!chosen) return null
+        const runner = this.#available(chosen.runtime)[0]
+        if (!runner) return null
+        const id = randomUUID()
+        const now = this.#now()
+        await tx.insert(turns).values({ id, state: 'running', runnerId: runner.id, epoch: 1, repository: request.repository, itemCount: request.itemCount, startedAt: now })
+        return { settings: chosen, running: { id, epoch: 1, runnerId: runner.id, startedAt: now.getTime(), lastSeenAt: now.getTime() } }
+      })
+      if (!placed) return null
+      this.#running = placed.running
+    } finally {
+      this.#starting = false
+    }
+    const { id, runnerId } = placed.running
     this.#inUse()
-    const sent = this.#send(runner.id, {
+    const sent = this.#send(runnerId, {
       type: 'agent.start',
       turnId: id,
       epoch: 1,
-      runtime: request.runtime,
-      model: request.model,
+      runtime: placed.settings.runtime,
+      model: placed.settings.model,
       prompt: request.prompt,
       fallbackPrompt: null,
       systemPrompt: request.systemPrompt,
