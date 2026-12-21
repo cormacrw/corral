@@ -1,5 +1,4 @@
 import type { Evidence } from '@corral/contracts'
-import { isImage } from './evidenceFile'
 
 export type EvidenceState = 'new' | 'outdated' | 'before-request'
 export type ReviewEvidence = Evidence & { state?: EvidenceState }
@@ -10,18 +9,8 @@ export interface EvidenceGroupRounds {
   ordered: ReviewEvidence[]
 }
 
-// Pair images in attachment order within a criterion. Evidence has no stable
-// filename or identifier linking an image to the one it replaced.
-function comparisonOrder(current: ReviewEvidence[], earlier: EarlierRound[]) {
-  const older = earlier.flatMap(r => r.items)
-  const images = older.filter(isImage)
-  let index = 0
-  const ordered = current.flatMap((item) => {
-    const before = isImage(item) ? images[index++] : undefined
-    return before ? [item, before] : [item]
-  })
-  const paired = new Set(images.slice(0, index))
-  return [...ordered, ...older.filter(item => !paired.has(item))]
+export function outdatedLast(a: ReviewEvidence, b: ReviewEvidence) {
+  return Number(a.state === 'outdated') - Number(b.state === 'outdated')
 }
 
 // A submission is a run. A resolve can reset the round number, and a human
@@ -52,7 +41,7 @@ export function evidenceRounds(evidence: Evidence[], requestedAt?: string | null
       if (earlier.at(-1)?.round !== round) earlier.push({ round, items: [] })
       for (const item of run) earlier.at(-1)!.items.push({ ...item, state: 'outdated' })
     }
-    groups.set(key, { current, earlier, ordered: comparisonOrder(current, earlier) })
+    groups.set(key, { current, earlier, ordered: [...current, ...earlier.flatMap(r => r.items)] })
   }
   const empty: EvidenceGroupRounds = { current: [], earlier: [], ordered: [] }
   return {
@@ -62,5 +51,6 @@ export function evidenceRounds(evidence: Evidence[], requestedAt?: string | null
       : [...groups.values()]
           .sort((a, b) => Number(b.current[0]?.state === 'new') - Number(a.current[0]?.state === 'new'))
           .flatMap(group => group.ordered)
+          .sort(outdatedLast)
   }
 }

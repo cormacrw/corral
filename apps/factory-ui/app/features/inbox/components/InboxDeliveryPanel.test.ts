@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, defineComponent, h, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import AppLoadError from '#layers/ui/app/components/app/AppLoadError.vue'
 import { ApiError } from '#layers/factory/app/queries/client'
+import EvidenceViewer from '#layers/factory/app/features/evidence/components/EvidenceViewer.vue'
 import EvidenceList from '#layers/factory/app/features/evidence/components/EvidenceList.vue'
 import InboxDeliveryOverview from '#layers/factory/app/features/inbox/components/InboxDeliveryOverview.vue'
 import InboxDeliveryPanel from '#layers/factory/app/features/inbox/components/InboxDeliveryPanel.vue'
@@ -343,6 +344,27 @@ describe('InboxDeliveryPanel', () => {
     await open(wrapper, 'diff')
     expect(wrapper.find('[data-testid="inbox-diff-view"]').exists()).toBe(false)
     expect(wrapper.get('[data-diff]').text()).toBe('whole.ts')
+  })
+
+  it('steps through current screenshots across tasks before older shots from the carousel', async () => {
+    const shot = (taskId: string, id: string, offset: number) => ({
+      id, taskId, note: '', size: 1, runId: id, criterionId: null, kind: 'screenshot' as const, contentType: 'image/png', fileName: id, url: '/' + id,
+      round: 0, createdAt: new Date(Date.parse(base.at) + offset).toISOString()
+    })
+    const rows = later.tasks.map((task, index) => ({
+      ...task, evidence: index ? [shot(task.id, 'old', -2000), shot(task.id, 'new', 1000)] : [shot(task.id, 'carried', -1000)]
+    }))
+    const wrapper = track(mount(InboxDeliveryOverview, {
+      props: { item: waiting, review: null, rows, requestedAt: base.at, rounds: [], feedback: null, sinceUnavailable: false },
+      global: { components: { EvidenceViewer }, stubs: { Icon: true, AppButton: Passthrough, AppModal: { template: '<div><slot name="body" /></div>' } } }
+    }))
+    await wrapper.get('img[src="/new"]').trigger('click')
+    const viewed = () => wrapper.get('[data-testid="evidence-viewer-body"] img').attributes('src')
+    expect(viewed()).toBe('/new')
+    await wrapper.get('[aria-label="Next file"]').trigger('click')
+    expect(viewed()).toBe('/carried')
+    await wrapper.get('[aria-label="Next file"]').trigger('click')
+    expect(viewed()).toBe('/old')
   })
 
   it('marks each subtask by its attachment time in the carousel and Tasks tab', async () => {
