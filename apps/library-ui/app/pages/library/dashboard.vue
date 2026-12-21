@@ -26,6 +26,7 @@ const names = computed<Record<string, string>>(() => Object.fromEntries((project
 const readsDelta = computed(() => data.value ? data.value.reads.window - data.value.reads.previous : undefined)
 const emptyShare = computed(() => data.value?.reads.searches ? Math.round(data.value.reads.emptySearches / data.value.reads.searches * 100) : 0)
 const spark = computed(() => data.value?.reads.byDay.map(d => d.inCorral + d.outside))
+const unansweredSpark = computed(() => data.value?.reads.searchesByDay.map(d => d.unanswered))
 const mostReadItems = computed(() => (data.value?.mostRead ?? []).map(page => ({
   key: `${page.project}:${page.path}`,
   label: page.title ?? page.path,
@@ -104,6 +105,8 @@ const projectWordItems = computed(() => (data.value?.projects ?? []).map(entry =
           icon="i-hugeicons-search-01"
           :value="data.reads.emptySearches.toLocaleString()"
           :hint="data.reads.searches ? `${emptyShare}% of ${data.reads.searches.toLocaleString()} searches` : 'No searches yet'"
+          :spark="unansweredSpark"
+          spark-color="var(--series-4)"
         />
         <StatTile
           label="Waiting for the librarian"
@@ -147,34 +150,19 @@ const projectWordItems = computed(() => (data.value?.projects ?? []).map(entry =
       </div>
 
       <div class="grid gap-4 lg:grid-cols-3">
-        <AppCard>
+        <AppCard
+          class="lg:col-span-2"
+          data-testid="library-searches-by-day"
+        >
           <template #header>
             <h2 class="font-medium">
-              Most read
+              Unanswered searches per day
             </h2>
             <p class="text-xs text-muted-foreground">
-              Pages agents opened, last {{ data.days }} days
+              Searches that found nothing, against all searches
             </p>
           </template>
-          <LibraryBarList
-            :items="mostReadItems"
-            empty="No page has been opened yet."
-          />
-        </AppCard>
-        <AppCard>
-          <template #header>
-            <h2 class="font-medium">
-              Where the words are
-            </h2>
-            <p class="text-xs text-muted-foreground">
-              Words by project, and across projects
-            </p>
-          </template>
-          <LibraryBarList
-            :items="projectWordItems"
-            :format="compact"
-            empty="No pages yet."
-          />
+          <LibrarySearchesChart :days="data.reads.searchesByDay" />
         </AppCard>
         <AppCard data-testid="library-empty-searches">
           <template #header>
@@ -219,6 +207,38 @@ const projectWordItems = computed(() => (data.value?.projects ?? []).map(entry =
               </tr>
             </tbody>
           </table>
+        </AppCard>
+      </div>
+
+      <div class="grid gap-4 lg:grid-cols-2">
+        <AppCard>
+          <template #header>
+            <h2 class="font-medium">
+              Most read
+            </h2>
+            <p class="text-xs text-muted-foreground">
+              Pages agents opened, last {{ data.days }} days
+            </p>
+          </template>
+          <LibraryBarList
+            :items="mostReadItems"
+            empty="No page has been opened yet."
+          />
+        </AppCard>
+        <AppCard>
+          <template #header>
+            <h2 class="font-medium">
+              Where the words are
+            </h2>
+            <p class="text-xs text-muted-foreground">
+              Words by project, and across projects
+            </p>
+          </template>
+          <LibraryBarList
+            :items="projectWordItems"
+            :format="compact"
+            empty="No pages yet."
+          />
         </AppCard>
       </div>
     </template>

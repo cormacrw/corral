@@ -310,7 +310,10 @@ describe('the librarian', () => {
     await read('library_read', { project: 'corral', path: 'architecture/stable' })
     await read('library_read', { project: 'corral', path: 'architecture/stable' }, { ...outside, caller: { kind: 'run', app: 'factory', runId: 'r1', role: 'developer' } })
     // The librarian's own reads aren't readers' reads
-    await read('library_read', { project: null, path: 'overview' }, { ...outside, caller: { kind: 'run', app: 'library', runId: 't1', role: 'librarian' }, toolsets: ['library.read', 'library.curate'] })
+    const librarian = { ...outside, caller: { kind: 'run' as const, app: 'library', runId: 't1', role: 'librarian' }, toolsets: ['library.read', 'library.curate'] }
+    await read('library_read', { project: null, path: 'overview' }, librarian)
+    await read('library_search', { query: 'software factory' }, librarian)
+    await read('library_search', { query: 'helm' }, librarian)
 
     const dashboard = await library.dashboard(7)
     expect(dashboard).toMatchObject({
@@ -324,6 +327,10 @@ describe('the librarian', () => {
     expect(dashboard.words).toBeGreaterThan(15)
     expect(dashboard.reads.byDay).toHaveLength(7)
     expect(dashboard.reads.byDay.at(-1)).toMatchObject({ inCorral: 1, outside: 3 })
+    // Searches per day: one that found something and one that didn't, today
+    expect(dashboard.reads.searchesByDay).toHaveLength(7)
+    expect(dashboard.reads.searchesByDay.map(day => day.date)).toEqual(dashboard.reads.byDay.map(day => day.date))
+    expect(dashboard.reads.searchesByDay.map(({ answered, unanswered }) => [answered, unanswered])).toEqual([...Array.from({ length: 6 }, () => [0, 0]), [1, 1]])
     expect(dashboard.growth.map(day => day.pages)).toEqual([0, 0, 0, 0, 0, 0, 2])
   })
 })

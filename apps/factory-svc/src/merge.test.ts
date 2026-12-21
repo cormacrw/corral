@@ -1,5 +1,6 @@
 import { databaseFixture } from '@corral/db/testing'
 import type { Inbox, Project, Task, TaskInboxItem } from '@corral/contracts'
+import type { ReworkReason } from '@corral/core'
 import { schema } from '@corral/db'
 import { and, desc, eq, ne, sql } from 'drizzle-orm'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
@@ -35,6 +36,19 @@ describe('merge orchestrator and human controls', () => {
   async function taskRow(id: string) {
     const [row] = await t.db.select().from(tasks).where(eq(tasks.id, id))
     return row!
+  }
+
+  // Oldest first. Postgres returns rows in no promised order without this,
+  // and an updated row (a comment that loses its pin) can move to the end.
+  async function notesOf(taskId: string) {
+    return t.db.select().from(comments).where(eq(comments.taskId, taskId)).orderBy(comments.createdAt)
+  }
+
+  // A kicked-back task waits in Ready with no lease, but a scheduler pass
+  // already under way may claim it at once, so that step is read from the
+  // events rather than the row
+  async function kickedBack(taskId: string, reworkReason: ReworkReason) {
+    await vi.waitFor(() => expect(t.events).toContainEqual(expect.objectContaining({ type: 'task.updated', task: expect.objectContaining({ id: taskId, status: 'ready', reworkReason, lease: null }) })))
   }
 
   async function getTask(project: Project, number: number): Promise<Task> {
@@ -190,8 +204,8 @@ describe('merge orchestrator and human controls', () => {
 
     t.github.setChecks(pr.headSha, [{ name: 'lint', conclusion: 'failure', url: 'https://ci/1' }])
     await t.mergePass()
-    expect(await taskRow(task.id)).toMatchObject({ status: 'ready' })
-    const notes = await t.db.select().from(comments).where(eq(comments.taskId, task.id))
+    await kickedBack(task.id, 'ci_failed')
+    const notes = await notesOf(task.id)
     expect(notes.at(-1)?.body).toContain('lint')
     expect(notes.at(-1)?.body).toContain('https://ci/1')
     expect(notes.at(-1)?.body).toContain('pr_updated')
@@ -263,8 +277,9 @@ describe('merge orchestrator and human controls', () => {
     t.github.pulls.get(pr.number)!.mergeable = false
     t.github.pulls.get(pr.number)!.mergeableState = 'dirty'
     await t.mergePass()
-    expect(await taskRow(task.id)).toMatchObject({ status: 'ready', rebaseOnly: true, approvedHeadSha: 'abc123', reviewRounds: task.reviewRounds })
-    const notes = await t.db.select().from(comments).where(eq(comments.taskId, task.id))
+    await kickedBack(task.id, 'base_conflict')
+    expect(await taskRow(task.id)).toMatchObject({ rebaseOnly: true, approvedHeadSha: 'abc123', reviewRounds: task.reviewRounds })
+    const notes = await notesOf(task.id)
     expect(notes.at(-1)?.body).toContain('origin/main')
     expect(notes.at(-1)?.body).toContain('pr_rebased')
     expect(notes.at(-1)?.body).not.toContain('Merge')
@@ -314,8 +329,9 @@ describe('merge orchestrator and human controls', () => {
       t.github.updateBranchResult = true
     }
     expect(t.github.calls.filter(c => c.method === 'updateBranch' && c.args[1] === pr.number)).toHaveLength(1)
-    expect(await taskRow(task.id)).toMatchObject({ status: 'ready', branchUpdateRequested: false })
-    const notes = await t.db.select().from(comments).where(eq(comments.taskId, task.id))
+    await kickedBack(task.id, 'base_conflict')
+    expect(await taskRow(task.id)).toMatchObject({ branchUpdateRequested: false })
+    const notes = await notesOf(task.id)
     expect(notes.at(-1)?.body).toContain('origin/main')
     expect(notes.at(-1)?.body).toContain('pr_rebased')
     expect(notes.at(-1)?.body).not.toContain('Merge')
@@ -362,7 +378,7 @@ describe('merge orchestrator and human controls', () => {
     const { project, task } = await approved({ humanReview: true })
     t.github.setChecks('abc123', [{ name: 'lint', conclusion: 'failure', url: null }])
     expect((await t.request('POST', `/api/projects/${project.slug}/tasks/${task.number}/approve`)).status).toBe(200)
-    await vi.waitFor(() => expect(t.events).toContainEqual(expect.objectContaining({ type: 'task.updated', task: expect.objectContaining({ id: task.id, status: 'ready', reworkReason: 'ci_failed', lease: null }) })))
+    await kickedBack(task.id, 'ci_failed')
   })
 
   it('merges an unflagged task on the reviewer\'s approval when the project has no required checks', async () => {
@@ -378,7 +394,7 @@ describe('merge orchestrator and human controls', () => {
     const res = await t.request('POST', `/api/inbox/${task.id}/actions`, { action: 'request_changes', text: 'Use the shared button' })
     expect(res.status).toBe(200)
     expect(await res.json()).toMatchObject({ task: { status: 'ready', reworkReason: 'human_request_changes', lease: null } })
-    const notes = await t.db.select().from(comments).where(eq(comments.taskId, task.id))
+    const notes = await notesOf(task.id)
     expect(notes.at(-1)).toMatchObject({ body: 'Use the shared button', pinned: true, author: { kind: 'human' } })
   })
 
@@ -589,7 +605,8 @@ describe('merge orchestrator and human controls', () => {
       const { project, task } = await approved()
       await t.db.update(tasks).set({ branchUpdateRequested: true }).where(eq(tasks.id, task.id))
       await t.request('POST', `/api/projects/${project.slug}/tasks/${task.number}/transitions`, { type: 'human_request_changes' })
-      expect(await taskRow(task.id)).toMatchObject({ status: 'ready', branchUpdateRequested: false })
+      await kickedBack(task.id, 'human_request_changes')
+      expect(await taskRow(task.id)).toMatchObject({ branchUpdateRequested: false })
     })
 
     it('reviews a same-head resubmission afresh, whatever approval came before it', async () => {
@@ -619,7 +636,7 @@ describe('merge orchestrator and human controls', () => {
         acceptanceCriteria: [...task.acceptanceCriteria.map(c => ({ id: c.id, text: c.text })), { text: 'Works on mobile' }]
       })
       expect(res.status).toBe(200)
-      expect(await taskRow(task.id)).toMatchObject({ status: 'ready' })
+      await kickedBack(task.id, 'human_request_changes')
       const notes = await t.db.select().from(comments).where(eq(comments.taskId, task.id))
       expect(notes.find(c => c.pinned)).toMatchObject({ body: expect.stringContaining('report pr_updated') })
     })

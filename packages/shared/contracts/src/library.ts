@@ -144,6 +144,9 @@ export interface LibraryDashboard {
     emptySearches: number
     // One entry per day of the window, oldest first
     byDay: { date: string, inCorral: number, outside: number }[]
+    // Searches on each day of the window, oldest first: those that found
+    // something and those that found nothing (which add up to emptySearches)
+    searchesByDay: { date: string, answered: number, unanswered: number }[]
   }
   mostRead: { project: string | null, path: string, title: string | null, reads: number }[]
   searchesThatFoundNothing: { query: string, times: number }[]
