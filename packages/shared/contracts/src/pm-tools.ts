@@ -1,4 +1,4 @@
-import { AGENT_ROLES, INBOX_ACTIONS, RESOLVE_TARGETS, RUN_STATES, TASK_STATUSES } from '@corral/core'
+import { FACTORY_ROLES, INBOX_ACTIONS, RESOLVE_TARGETS, RUN_STATES, TASK_STATUSES } from '@corral/core'
 import { z } from 'zod'
 import { PM_MESSAGE_BODY_MAX, PM_MESSAGE_TITLE_MAX } from './limits.ts'
 import { agentRuntime } from './agent-runtimes.ts'
@@ -218,7 +218,7 @@ export const pmDirectTools = {
     input: {
       project: projectSlug.optional(),
       taskRef: z.string().trim().min(1).optional().describe('e.g. COR-12'),
-      role: z.enum(AGENT_ROLES).optional(),
+      role: z.enum(FACTORY_ROLES).optional(),
       status: z.enum([...RUN_STATES, 'active']).optional(),
       limit: z.number().int().positive().max(PM_RUN_LIST_MAX).default(20)
     }

@@ -1,7 +1,7 @@
 import { runnerRoleFor } from '@corral/contracts'
-import { errorText } from '@corral/core'
+import { errorText, WORKER_ROLES } from '@corral/core'
 import { schema, type Database, type AgentRow } from '@corral/db'
-import { and, asc, desc, eq, inArray, isNotNull, ne } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNotNull } from 'drizzle-orm'
 import { claimable, claimNextTask, type BatchPlace, type Claim } from './claim.ts'
 import type { DeliveryFixes } from './delivery-fix-runs.ts'
 import type { DeliveryPullRequests } from './delivery-prs.ts'
@@ -115,7 +115,7 @@ export class Scheduler {
     if (gate.updating) return
     await this.#d.deliveryPrs.reconcile()
     if (gate.halted) return
-    const workers = await db.select().from(agents).where(ne(agents.role, 'pm')).orderBy(asc(agents.createdAt))
+    const workers = await db.select().from(agents).where(inArray(agents.role, WORKER_ROLES)).orderBy(asc(agents.createdAt))
     // Tasks whose run couldn't start wait for the next pass rather than
     // burning their failed-run cap in a tight loop
     const skip = this.#assignRetry.waiting()

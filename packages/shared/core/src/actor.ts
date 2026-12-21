@@ -9,11 +9,13 @@ export type Actor =
   // Factory, so it never changes a task (D10 names no such actor).
   | { kind: 'external', tokenId: string, tokenName: string }
 
-export const AGENT_ROLES = ['pm', 'developer', 'designer', 'reviewer'] as const
+export const WORKER_ROLES = ['developer', 'designer', 'reviewer'] as const
+export const FACTORY_ROLES = ['pm', ...WORKER_ROLES] as const
+export const AGENT_ROLES = [...FACTORY_ROLES, 'librarian'] as const
 export type AgentRole = typeof AGENT_ROLES[number]
 
 // A role's name, as the app shows it and agents' prompts use it
-export const ROLE_LABELS: Record<AgentRole, string> = { pm: 'PM', developer: 'Developer', designer: 'Designer', reviewer: 'Reviewer' }
+export const ROLE_LABELS: Record<AgentRole, string> = { pm: 'PM', developer: 'Developer', designer: 'Designer', reviewer: 'Reviewer', librarian: 'Librarian' }
 
 // Both live in apps/factory-svc; they're told apart so the audit log shows which loop acted
 type SystemComponent = 'scheduler' | 'server'

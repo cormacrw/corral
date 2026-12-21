@@ -1,4 +1,4 @@
-import type { AgentRole } from '@corral/core'
+import { FACTORY_ROLES } from '@corral/core'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { outcomesFor, ROLE_TOOLS, toolDefinition } from './tool-definitions.ts'
@@ -10,7 +10,7 @@ import { outcomesFor, ROLE_TOOLS, toolDefinition } from './tool-definitions.ts'
 // Exactly what a role's agent sees: names, descriptions and input schemas, plus
 // the outcomes its report_outcome takes. Exported for the test that pins it.
 export function agentToolManifest() {
-  return Object.fromEntries((Object.keys(ROLE_TOOLS) as AgentRole[]).sort().map(role => [role, {
+  return Object.fromEntries([...FACTORY_ROLES].sort().map(role => [role, {
     outcomes: outcomesFor(role),
     tools: Object.fromEntries(ROLE_TOOLS[role].map((tool) => {
       const { description, input } = toolDefinition(role, tool)

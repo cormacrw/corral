@@ -69,6 +69,7 @@ export async function claimNextTask(db: Executor, agentId: string, now = new Dat
   return db.transaction(async (tx) => {
     const [agent] = await tx.select().from(agents).where(eq(agents.id, agentId)).for('update')
     if (!agent) throw new Error(`Unknown agent ${agentId}`)
+    if (agent.role === 'librarian') return null
     if (agent.role === 'pm') throw new Error('PM turns are not claimed; they run when the human sends a message (D9)')
     if (!await hasCapacity(tx, agent, now)) return null
 
