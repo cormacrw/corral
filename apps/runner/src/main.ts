@@ -1,4 +1,5 @@
 import { printReady, shortenHome } from '@corral/contracts/banner'
+import { startDesign } from './design/index.ts'
 import { loadConfig, startFactory } from './factory/index.ts'
 import { ToolServer } from './factory/mcp.ts'
 import { agentCapability } from './stable/agent/index.ts'
@@ -53,6 +54,8 @@ const apps = [
   // turns and GitHub reads, with no runner code of its own either
   await agentCapability('library', { connection, config, runtimes, toolServer })
 ]
+const design = startDesign(connection, config)
+if (design) apps.push(design)
 connection.start()
 
 // Docker sends SIGTERM on stop: agents get the grace period, then each app

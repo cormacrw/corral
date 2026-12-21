@@ -15,6 +15,7 @@ export interface ExecOptions {
   cwd?: string
   env?: NodeJS.ProcessEnv
   input?: string
+  signal?: AbortSignal
   timeoutMs?: number
   // Runs in its own process group, and a timeout stops the whole group, gently
   // first. For commands whose helpers would outlive them (git-remote-https, gh
@@ -67,6 +68,7 @@ export function groupAlive(pid: number | undefined): boolean {
 // rule 1) and without a shell. Never throws: a missing binary is code null.
 export function exec(command: string, args: string[], options: ExecOptions = {}): Promise<ExecResult> {
   return new Promise((resolve) => {
+    if (options.signal?.aborted) return resolve({ code: null, stdout: '', stderr: 'Stopped' })
     let stdout = ''
     let stderr = ''
     let settled = false
@@ -75,6 +77,7 @@ export function exec(command: string, args: string[], options: ExecOptions = {})
     const done = (result: ExecResult) => {
       if (settled) return
       settled = true
+      options.signal?.removeEventListener('abort', stop)
       clearTimeout(timer)
       clearTimeout(hardStop)
       if (child.pid) groups.delete(child.pid)
@@ -98,6 +101,8 @@ export function exec(command: string, args: string[], options: ExecOptions = {})
       }, STOP_GRACE_MS)
     }
 
+    const stop = () => abort('Stopped')
+    options.signal?.addEventListener('abort', stop)
     const child = spawn(command, args, {
       cwd: options.cwd,
       env: options.env ?? process.env,
