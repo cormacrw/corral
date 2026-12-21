@@ -7,6 +7,7 @@
     "dev": "nuxt dev --no-tui",
     "preview": "nuxt preview",
     "prototype": "CORRAL_PROTOTYPE=1 nuxt generate",
+    "catalog": "node scripts/catalog.ts",
     "postinstall": "nuxt prepare",
     "lint": "eslint .",
     "typecheck": "nuxt typecheck",
@@ -33,6 +34,7 @@
     "tailwindcss": "^4.3.3",
     "typescript": "^6.0.3",
     "vitest": "catalog:",
+    "vue-component-meta": "^3.4.3",
     "vue-router": "5.4.0",
     "vue-tsc": "^3.3.13"
   }
