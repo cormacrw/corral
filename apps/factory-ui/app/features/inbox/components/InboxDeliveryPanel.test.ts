@@ -156,12 +156,16 @@ describe('InboxDeliveryPanel', () => {
     expect(wrapper.emitted('resolved')).toHaveLength(1)
   })
 
-  it('lists what approving confirms and approves in one click, with nothing to tick', async () => {
+  it.each([false, true])('lists what approving confirms by the actions and approves in one click, with nothing to tick (mobile=%s)', async (mobile) => {
     getReview.mockResolvedValue({ ...details, tasks: [row('t1', { humanReview: true }), row('t2', { humanChecks: ['c'], criteria: [{ id: 'c', position: 0, text: 'On a real iPhone', checkedByHuman: true, met: null }] })] })
-    const wrapper = render(owing)
+    const wrapper = render(owing, mobile)
     await flushPromises()
-    const confirms = wrapper.get('[data-testid="inbox-human-checks"]').findAll('li')
-    expect(confirms).toHaveLength(2)
+    const confirms = wrapper.get('[data-testid="inbox-human-checks"]')
+    expect(confirms.findAll('li').map(li => li.text())).toEqual(['On a real iPhone', 'T1 is marked for human review'])
+    // By Approve, not a block in the Overview
+    expect(wrapper.find('[data-testid="inbox-delivery-overview"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="inbox-delivery-overview"] [data-testid="inbox-human-checks"]').exists()).toBe(false)
+    expect(confirms.element.parentElement!.querySelector('[data-testid="inbox-primary"]')).not.toBeNull()
     expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false)
     await button(wrapper, 'Approve task').trigger('click')
     await flushPromises()
@@ -270,6 +274,19 @@ describe('InboxDeliveryPanel', () => {
     await wrapper.get('[data-testid="inbox-see-changes"]').trigger('click')
     expect(wrapper.find('[data-testid="inbox-since-unavailable"]').exists()).toBe(true)
     expect(wrapper.find('[data-diff]').exists()).toBe(false)
+  })
+
+  it('quotes the feedback only when no fix task\'s title already says it', async () => {
+    const feedback = (text: string) => ({ ...later, lastFeedback: { ...later.lastFeedback!, text, fixTasks: [{ id: 'f', ref: 'T9', title: 'Fix integration: Rename the button' }] } })
+    getReview.mockResolvedValue(feedback('Rename the button.'))
+    const same = render(waiting)
+    await flushPromises()
+    expect(same.get('[data-testid="inbox-delivery-since"]').text()).toContain('T9')
+    expect(same.find('[data-testid="inbox-delivery-feedback"]').exists()).toBe(false)
+    getReview.mockResolvedValue(feedback('Rename the button. Also move it left.'))
+    const more = render(waiting)
+    await flushPromises()
+    expect(more.get('[data-testid="inbox-delivery-feedback"]').text()).toContain('Also move it left')
   })
 
   it('leaves Since your last review off read-only moments', async () => {
@@ -392,6 +409,7 @@ describe('InboxDeliveryPanel', () => {
     const since = wrapper.get('[data-testid="inbox-delivery-since"]')
     expect(since.text()).toContain('Rename it')
     expect(since.text()).toContain('T9')
+    expect(wrapper.get('[data-testid="inbox-see-changes"]').text()).toContain('1 file')
     await wrapper.get('[data-testid="inbox-see-changes"]').trigger('click')
     expect(wrapper.get('[data-tab="diff"]').attributes('aria-current')).toBe('true')
     expect(wrapper.get('[data-diff]').text()).toBe('since.ts')

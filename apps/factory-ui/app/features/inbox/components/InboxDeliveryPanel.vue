@@ -5,7 +5,6 @@ import { useInboxDeliveryReview } from '#layers/factory/app/features/inbox/compo
 import type { DeliveryInboxItem } from '#layers/factory/app/features/inbox/composables/useInboxView'
 import InboxDeliveryDiff from '#layers/factory/app/features/inbox/components/InboxDeliveryDiff.vue'
 import InboxDeliveryVerdict from '#layers/factory/app/features/inbox/components/InboxDeliveryVerdict.vue'
-import InboxHumanChecks from '#layers/factory/app/features/inbox/components/InboxHumanChecks.vue'
 import InboxItemSummary from '#layers/factory/app/features/inbox/components/InboxItemSummary.vue'
 import InboxPanelLayout from '#layers/factory/app/features/inbox/components/InboxPanelLayout.vue'
 import { FOR_INFORMATION, shownTab } from '#layers/factory/app/features/inbox/composables/useInboxPanel'
@@ -132,10 +131,6 @@ const skeleton = computed(() => loading.value && (['pr', 'diff'].includes(openTa
         :retry="r.refresh"
         data-testid="inbox-delivery-error"
       />
-      <InboxHumanChecks
-        v-if="canAct"
-        :checks="confirms"
-      />
       <InboxDeliveryOverview
         :item="item"
         :review="review"
@@ -180,6 +175,7 @@ const skeleton = computed(() => loading.value && (['pr', 'diff'].includes(openTa
         :mobile="mobile"
         :composer="ctx.composerChosen"
         approve-label="Approve task"
+        :checks="confirms"
       >
         <p
           v-if="item.type === 'delivery_review'"
