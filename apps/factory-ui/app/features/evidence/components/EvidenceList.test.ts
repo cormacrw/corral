@@ -21,10 +21,10 @@ const review: Review = {
   criteria: [{ criterionId: 'c', met: true, note: 'Reviewer first' }]
 }
 // Nuxt UI is auto-imported in the app, so stand-ins are registered here
-const Stub = defineComponent({ props: { open: Boolean, title: String }, setup: (p, { slots }) => () => h('div', { 'data-open': p.open, 'data-title': p.title }, slots.body?.()) })
+const Stub = defineComponent({ props: { open: Boolean, title: String }, setup: (p, { slots }) => () => h('div', { 'data-open': p.open, 'data-title': p.title }, [slots.actions?.(), slots.default?.(), slots.footer?.()]) })
 const render = (items = [...evidence('c'), ...evidence(null)]) => mount(EvidenceList, {
   props: { evidence: items, criteria: [{ id: 'c', text: 'Criterion', position: 0, met: true }], reviews: [review] },
-  global: { components: { MarkdownText, Icon: Stub, AppModal: Stub } }
+  global: { components: { MarkdownText, Icon: Stub, AppLightbox: Stub } }
 })
 
 const fileName = (button: { text: () => string }) => kinds.find(kind => button.text().includes(kind + '.file'))
@@ -82,7 +82,7 @@ describe('EvidenceList across runs', () => {
   const criteria = [{ id: 'a', text: 'First', position: 0, met: true }, { id: 'b', text: 'Second', position: 1, met: true }]
   const renderRuns = (items: Evidence[], requestedAt: string | null = null) => mount(EvidenceList, {
     props: { evidence: items, criteria, reviews: [], requestedAt },
-    global: { components: { MarkdownText, Icon: Stub, AppModal: Stub, AppButton: Button } }
+    global: { components: { MarkdownText, Icon: Stub, AppLightbox: Stub, AppButton: Button } }
   })
   const twoRuns = [shot('a1', 'a', 'r1', 0, 0), shot('b1', 'b', 'r1', 0, 1), shot('a2', 'a', 'r2', 1, 10)]
 
