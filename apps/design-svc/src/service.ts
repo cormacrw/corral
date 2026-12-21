@@ -1,9 +1,7 @@
 import { DESIGN_APP } from '@corral/contracts'
 import { DESIGN_READS_APP } from '@corral/contracts/app-links'
-import { DESIGN_CONTRACT } from '@corral/contracts/design-contract'
 import { openDatabase } from '@corral/db'
 import { LocalBlobStore } from '@corral/db/blob-store'
-import { AGENT_CONTRACT } from '@corral/stable/agent-contract'
 import type { AppPeer } from '@corral/stable'
 import { StableAppClient } from '@corral/stable/client'
 import { listenHttp } from '@corral/stable/service-runtime'
@@ -11,23 +9,14 @@ import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
 import { join } from 'node:path'
 import type { DesignConfig } from './config.ts'
-import { Design, designRoutes } from './index.ts'
+import { Design } from './design.ts'
+import { designRoutes } from './routes.ts'
+import { stableApps } from './stable-apps.ts'
 
 export interface RunningDesign {
   design: Design
   url: string
   stop(): Promise<void>
-}
-
-// The apps standalone Design attaches to Stable as, with the runner code each
-// needs. Stable drains a runner that lacks an attached app's code, so every
-// entry must be in the runner's hello (apps/runner/src/apps.test.ts). Reads
-// always; builds only once they are switched on.
-export function stableApps(config: Pick<DesignConfig, 'builds'>): { app: string, toolContract: string }[] {
-  return [
-    { app: DESIGN_READS_APP, toolContract: AGENT_CONTRACT },
-    ...(config.builds ? [{ app: DESIGN_APP, toolContract: DESIGN_CONTRACT }] : [])
-  ]
 }
 
 // Design on its own (D41): its API and sandboxed bundles for the web app,

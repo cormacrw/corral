@@ -6,4 +6,4 @@ export { embedDesign, type EmbeddedDesign, type DesignEmbedContext } from './emb
 export { parseDeclaration } from './declaration.ts'
 export type { GitHubReader } from './github.ts'
 export { loadConfig, type DesignConfig } from './config.ts'
-export { stableApps } from './service.ts'
+export { stableApps } from './stable-apps.ts'
