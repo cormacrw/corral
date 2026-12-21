@@ -3,6 +3,7 @@ import { eq, sql } from 'drizzle-orm'
 import { randomUUID } from 'node:crypto'
 import { afterAll, describe, expect, it } from 'vitest'
 import type { Database, DatabaseHandle } from './client.ts'
+import { designCatalogBuilds, designProjects, designSessionLeases, designSessions, designTurns } from './schema/design.ts'
 import { acceptanceCriteria, evidence, agents, attachments, deliveryDependencies, planDeliveries, planTasks, plans, messages, conversations, projects, runs, taskDependencies, tasks, users } from './schema.ts'
 import { createTestDatabase, databaseFixture } from './testing.ts'
 
@@ -148,7 +149,7 @@ describe.each([
     // Both drivers return { rows }; the shared Database type can't say so
     const result = await db.execute(sql`
       select table_schema, table_name from information_schema.tables
-      where table_schema in ('public', 'corral', 'factory', 'reins', 'stable', 'library') order by table_schema, table_name`) as unknown as { rows: { table_schema: string, table_name: string }[] }
+      where table_schema in ('public', 'corral', 'factory', 'reins', 'stable', 'library', 'design') order by table_schema, table_name`) as unknown as { rows: { table_schema: string, table_name: string }[] }
     const bySchema = Object.groupBy(result.rows, r => r.table_schema)
     expect(Object.fromEntries(Object.entries(bySchema).map(([schema, rows]) => [schema, rows!.map(r => r.table_name)]))).toEqual({
       corral: ['mcp_tokens', 'users'],
@@ -156,10 +157,29 @@ describe.each([
         'acceptance_criteria', 'agents', 'attachments', 'audit_log', 'comments', 'delivery_dependencies', 'delivery_review_rounds', 'deployments', 'design_versions', 'evidence', 'inbox_messages', 'inbox_reads', 'perf_samples', 'plan_deliveries', 'plan_tasks', 'plans', 'pm_messages',
         'projects', 'pull_request_guides', 'reviews', 'runs', 'settings', 'task_dependencies', 'task_design_pins', 'task_integration_operations', 'task_submissions', 'tasks'
       ],
+      design: ['catalog_builds', 'messages', 'projects', 'session_leases', 'sessions', 'turns', 'versions'],
       library: ['items', 'page_revisions', 'pages', 'projects', 'reads', 'sources', 'turns'],
       reins: ['agent', 'conversations', 'messages', 'turns'],
       stable: ['join_tokens', 'machines']
     })
+  })
+
+  it('keeps one active turn per session and one pending successor per build', async () => {
+    await db.insert(designProjects).values({ key: 'app', name: 'App', repository: 'owner/app', defaultBranch: 'main' })
+    const build = { project: 'app', commit: 'a', commitTitle: 'First' }
+    await db.insert(designCatalogBuilds).values({ ...build, status: 'building' })
+    await db.insert(designCatalogBuilds).values({ ...build, commit: 'b' })
+    await expectViolation(db.insert(designCatalogBuilds).values(build), 'catalog_builds_active')
+
+    const [first, second] = await db.insert(designSessions).values(['a', 'b'].map(branch => ({
+      project: 'app', title: branch, branch, designer: 'designer'
+    }))).returning()
+    const turn = { sessionId: first!.id, number: 1 }
+    const [running] = await db.insert(designTurns).values({ ...turn, status: 'running' }).returning()
+    await expectViolation(db.insert(designTurns).values({ ...turn, number: 2 }), 'design_active_turn')
+    const lease = { turnId: running!.id, runner: 'runner', epoch: 1, expiresAt: new Date() }
+    await db.insert(designSessionLeases).values({ ...lease, sessionId: first!.id })
+    await expectViolation(db.insert(designSessionLeases).values({ ...lease, sessionId: second!.id }), 'session_leases_session_id_turn_id')
   })
 
   it('constrains delivery dependencies and cascades deletion of either delivery', async () => {

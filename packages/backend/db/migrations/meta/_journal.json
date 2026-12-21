@@ -561,6 +561,13 @@
       "when": 1797743326523,
       "tag": "0079_overconfident_jack_murdock",
       "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1797824605943,
+      "tag": "0080_zippy_ravenous",
+      "breakpoints": true
     }
   ]
 }
