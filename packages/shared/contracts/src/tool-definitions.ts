@@ -23,7 +23,7 @@ const FILE_EVIDENCE_KINDS = EVIDENCE_KINDS.filter(kind => kind !== 'note')
 // sends it with the call as \`file\` (D39). Factory's runner knows its own
 // tools; Stable's agent capability finds the mark in the JSON Schema.
 const FILE_INPUT = 'x-corral-file'
-const RICH_MARKDOWN = 'Markdown. It can show images and videos from upload_media, ```chart blocks and ```mermaid diagrams'
+const RICH_MARKDOWN = 'Markdown. It can show images and videos from upload_media, ```chart blocks, ```mermaid diagrams and ```html mockups (self-contained, no external URLs)'
 
 // In the order the PM is offered them
 const generalTools = {

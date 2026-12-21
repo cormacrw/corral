@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { HTML_HEIGHT, HTML_HEIGHT_MESSAGE, HTML_PREVIEW_CSP } from '#layers/factory/app/utils/html-preview'
 import MarkdownText from '#layers/factory/app/components/shared/MarkdownText.vue'
 
 vi.mock('#layers/factory/app/queries/shell', () => ({ useShell: () => ({ projects: [{ prefix: 'COR' }, { prefix: 'TA' }], agents: [] }) }))
@@ -81,5 +82,88 @@ describe('MarkdownText', () => {
     await vi.waitFor(() => expect(wrapper.find('[role="alert"]').exists()).toBe(true))
     expect(wrapper.find('[role="alert"]').text()).toContain('Parse error on line 1')
     expect(wrapper.find('pre').text()).toBe('not a diagram')
+  })
+
+  describe('html blocks', () => {
+    const SOURCE = '<style>p { color: red }</style><p>Header</p><script>document.title = "x"</script>'
+    const html = async (text = `\`\`\`html\n${SOURCE}\n\`\`\``) => {
+      const wrapper = mount(MarkdownText, { props: { text }, attachTo: document.body, global: { plugins: [router()], stubs: { AppModal: { props: ['open'], template: '<div v-if="open"><slot name="body" /></div>' } } } })
+      await vi.waitFor(() => expect(wrapper.find('[data-testid="rich-html"]').exists()).toBe(true))
+      return wrapper
+    }
+    const frameHeight = (wrapper: Awaited<ReturnType<typeof html>>) => (wrapper.find('iframe').element as HTMLIFrameElement).style.height
+    const post = (source: unknown, data: unknown) => window.dispatchEvent(new MessageEvent('message', { data, source: source as MessageEventSource }))
+
+    it('shows an html block in a frame sandboxed to scripts only, behind the content policy', async () => {
+      const wrapper = await html()
+      const frame = wrapper.find('iframe')
+      expect(frame.attributes('sandbox')).toBe('allow-scripts')
+      const srcdoc = frame.attributes('srcdoc')!
+      expect(srcdoc.startsWith(`<!doctype html><meta http-equiv="Content-Security-Policy" content="${HTML_PREVIEW_CSP}">`)).toBe(true)
+      expect(HTML_PREVIEW_CSP).toContain('default-src \'none\'')
+      expect(HTML_PREVIEW_CSP).not.toMatch(/https?:|\*|connect-src|'self'/)
+      // The agent's markup comes whole, after the policy
+      expect(srcdoc.endsWith(SOURCE)).toBe(true)
+      expect(wrapper.find('pre').exists()).toBe(false)
+      wrapper.unmount()
+    })
+
+    it('takes its height from its own frame only, within limits', async () => {
+      const wrapper = await html()
+      const own = (wrapper.find('iframe').element as HTMLIFrameElement).contentWindow
+      expect(own).toBeTruthy()
+      expect(frameHeight(wrapper)).toBe(`${HTML_HEIGHT.fallback}px`)
+
+      post(window, { type: HTML_HEIGHT_MESSAGE, height: 500 })
+      post(null, { type: HTML_HEIGHT_MESSAGE, height: 500 })
+      await flushPromises()
+      expect(frameHeight(wrapper)).toBe(`${HTML_HEIGHT.fallback}px`)
+
+      post(own, { type: HTML_HEIGHT_MESSAGE, height: 500 })
+      await flushPromises()
+      expect(frameHeight(wrapper)).toBe('500px')
+
+      post(own, { type: HTML_HEIGHT_MESSAGE, height: 50_000 })
+      await flushPromises()
+      expect(frameHeight(wrapper)).toBe(`${HTML_HEIGHT.max}px`)
+      post(own, { type: HTML_HEIGHT_MESSAGE, height: 1 })
+      await flushPromises()
+      expect(frameHeight(wrapper)).toBe(`${HTML_HEIGHT.min}px`)
+
+      // Anything that isn't a height changes nothing
+      post(own, { type: 'something-else', height: 400 })
+      post(own, { type: HTML_HEIGHT_MESSAGE, height: '400' })
+      await flushPromises()
+      expect(frameHeight(wrapper)).toBe(`${HTML_HEIGHT.min}px`)
+      wrapper.unmount()
+    })
+
+    it('switches to the source and back', async () => {
+      const wrapper = await html()
+      await wrapper.find('[data-testid="rich-html-source-toggle"]').trigger('click')
+      expect(wrapper.find('iframe').exists()).toBe(false)
+      expect(wrapper.find('pre').text()).toBe(SOURCE)
+      await wrapper.find('[data-testid="rich-html-source-toggle"]').trigger('click')
+      expect(wrapper.find('iframe').exists()).toBe(true)
+      wrapper.unmount()
+    })
+
+    it('opens the same sandboxed document in a larger view', async () => {
+      const wrapper = await html()
+      expect(wrapper.find('[data-testid="rich-html-larger-frame"]').exists()).toBe(false)
+      await wrapper.find('[data-testid="rich-html-larger"]').trigger('click')
+      const larger = wrapper.find('[data-testid="rich-html-larger-frame"]')
+      expect(larger.attributes('sandbox')).toBe('allow-scripts')
+      expect(larger.attributes('srcdoc')).toContain(HTML_PREVIEW_CSP)
+      expect(larger.attributes('srcdoc')!.endsWith(SOURCE)).toBe(true)
+      wrapper.unmount()
+    })
+
+    it('leaves other fences as code', async () => {
+      const wrapper = render('```xml\n<a/>\n```\n\n```\n<b>plain</b>\n```')
+      await flushPromises()
+      expect(wrapper.find('iframe').exists()).toBe(false)
+      expect(wrapper.findAll('pre').map(pre => pre.text())).toEqual(['<a/>', '<b>plain</b>'])
+    })
   })
 })

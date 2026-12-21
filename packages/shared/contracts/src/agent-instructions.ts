@@ -20,7 +20,7 @@ export const EVIDENCE_RULE = `Prove each acceptance criterion with what a human 
 
 // D39: what agents write is shown as rich markdown everywhere (comments,
 // chat, Inbox, summaries), so they're told what it can hold
-export const RICH_BLOCKS_RULE = 'Write markdown. Where a picture says it better than prose, it can hold a chart, as a ```chart block of JSON: {"type":"bar"|"line"|"area"|"pie","title":"…","labels":["…"],"series":[{"name":"…","values":[1,2]}],"unit":"ms","stacked":false} (one value per label, null for a gap, one series for a pie), and a diagram, as a ```mermaid block. Use them for numbers over time or across things, and for flows and structure; not for decoration.'
+export const RICH_BLOCKS_RULE = 'Write markdown. Where a picture says it better than prose, it can hold a chart, as a ```chart block of JSON: {"type":"bar"|"line"|"area"|"pie","title":"…","labels":["…"],"series":[{"name":"…","values":[1,2]}],"unit":"ms","stacked":false} (one value per label, null for a gap, one series for a pie), a diagram, as a ```mermaid block, and a mockup or wireframe of UI, as a ```html block shown live in a sandboxed frame. Use them for numbers over time or across things, for flows and structure, and for sketching a screen or part of one; not for decoration. An html block must be self-contained: inline CSS and JavaScript only, no external URLs (they are blocked), images as data: URIs, under 200 KB; never use it for what a chart, a diagram or markdown already does.'
 
 export function richOutputNote(canUpload: boolean): string {
   const media = canUpload ? ` To show an image or a video, save it, upload it with \`${toolName('upload_media')}\` and paste the markdown it returns.` : ''

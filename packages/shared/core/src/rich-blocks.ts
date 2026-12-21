@@ -1,11 +1,13 @@
 import { attachmentIdFromSrc } from './attachments.ts'
 
 // Rich agent output (D39). Agents write markdown everywhere; on top of it they
-// can use three things, all of which stay data rather than markup:
+// can use four things. The first three stay data rather than markup; the
+// fourth is markup, so the web app shows it only inside a sandboxed frame:
 // - media: ![name](attachment:<id>) for an image, ![name](attachment:<id> "video")
 //   for a video, both uploaded first with upload_media
 // - charts: a ```chart fenced block holding a ChartSpec as JSON
 // - diagrams: a ```mermaid fenced block
+// - mockups: a ```html fenced block of self-contained HTML
 // The web app draws them; everything that wants plain text (previews,
 // notifications, prompts) shows a short stand-in instead.
 
@@ -85,7 +87,7 @@ export function mediaMarkdown(id: string, name: string, mimeType: string): strin
   return mimeType.startsWith('video/') ? `![${alt}](attachment:${id} "${VIDEO_TITLE}")` : `![${alt}](attachment:${id})`
 }
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*(chart|mermaid)\b[^\r\n]*\r?\n([\s\S]*?)(?:\r?\n)? {0,3}\1[ \t]*\r?$/gim
+const FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*(chart|mermaid|html)\b[^\r\n]*\r?\n([\s\S]*?)(?:\r?\n)? {0,3}\1[ \t]*\r?$/gim
 const MEDIA = /!\[([^\]]*)\]\(\s*<?([^\s)>]+)>?(?:\s+(?:"([^"]*)"|'([^']*)'))?\s*\)/g
 
 function chartStandIn(body: string): string {
@@ -94,11 +96,27 @@ function chartStandIn(body: string): string {
   return parsed.chart.title ? `[chart: ${parsed.chart.title}]` : '[chart]'
 }
 
-// Markdown with each chart, diagram and attached image or video replaced by a
+// The most HTML one block may hold, so one message can't carry a huge document
+export const HTML_BLOCK_MAX_BYTES = 200 * 1024
+
+function htmlStandIn(body: string): string {
+  const title = /<title[^>]*>([^<]*)<\/title>/i.exec(body)?.[1]?.replace(/\s+/g, ' ').trim()
+  return title ? `[mockup: ${title.slice(0, MEDIA_LIMITS.title)}]` : '[mockup]'
+}
+
+function blockStandIn(lang: string, body: string): string {
+  switch (lang.toLowerCase()) {
+    case 'chart': return chartStandIn(body)
+    case 'html': return htmlStandIn(body)
+    default: return '[diagram]'
+  }
+}
+
+// Markdown with each chart, diagram, mockup and attached image or video replaced by a
 // short stand-in, for previews and anything else that shows plain text
 export function richBlocksToText(markdown: string): string {
   return markdown
-    .replace(FENCE, (_match, _fence: string, lang: string, body: string) => lang.toLowerCase() === 'chart' ? chartStandIn(body) : '[diagram]')
+    .replace(FENCE, (_match, _fence: string, lang: string, body: string) => blockStandIn(lang, body))
     .replace(MEDIA, (match, alt: string, src: string, dq?: string, sq?: string) => {
       if (!attachmentIdFromSrc(src)) return match
       const kind = (dq ?? sq) === VIDEO_TITLE ? 'video' : 'image'
@@ -106,17 +124,23 @@ export function richBlocksToText(markdown: string): string {
     })
 }
 
-const CHART_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*chart\b[^\r\n]*\r?\n([\s\S]*?)(?:\r?\n)? {0,3}\1[ \t]*\r?$/gim
-
-// What's wrong with the charts in something an agent wrote, so the tool that
+// What's wrong with the charts and mockups in something an agent wrote, so the tool that
 // takes it can refuse it with the fix rather than show a broken block
 export function richBlockIssues(markdown: string): string[] {
   const issues: string[] = []
   let n = 0
-  for (const match of markdown.matchAll(CHART_FENCE)) {
-    n += 1
-    const parsed = parseChart(match[2]!)
-    if (!parsed.ok) issues.push(`Chart ${n}: ${parsed.error}`)
+  let html = 0
+  for (const match of markdown.matchAll(FENCE)) {
+    const lang = match[2]!.toLowerCase()
+    if (lang === 'chart') {
+      n += 1
+      const parsed = parseChart(match[3]!)
+      if (!parsed.ok) issues.push(`Chart ${n}: ${parsed.error}`)
+    } else if (lang === 'html') {
+      html += 1
+      const bytes = new TextEncoder().encode(match[3]!).length
+      if (bytes > HTML_BLOCK_MAX_BYTES) issues.push(`Html block ${html}: it is ${Math.ceil(bytes / 1024)} KB and the most a block can hold is ${HTML_BLOCK_MAX_BYTES / 1024} KB; make the mockup smaller`)
+    }
   }
   return issues
 }
