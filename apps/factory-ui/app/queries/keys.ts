@@ -9,7 +9,7 @@ export interface RunFilter {
 }
 
 // Every query key in one hierarchy, so invalidating a key covers everything
-// under it. Never write a key by hand (wiki: query-layer).
+// under it. Never write a key by hand (Library: frontend/query-layer).
 export const keys = {
   projects: {
     all: () => ['projects'] as const,

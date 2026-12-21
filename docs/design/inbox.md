@@ -57,7 +57,7 @@ Task items (human review, question, blocked, failed, stopped, Activity and Resol
   - **Criteria:** `EvidenceList`, with its notes, evidence and human checks.
   - **Review:** every round's verdict and summary, newest first.
   - **Message:** the full `body`, including spike findings.
-  - **PR description, Code diff:** show on an item with a PR, once its task says it isn't a design or spike, whatever the item's type. N is the PR's changed files, and is left off until the PR arrives. Each file shows its additions and deletions and opens to its diff, the first starting open. Past the [cap](../../.corral/wiki/pull-request-detail.md), the tab says how much is shown and links to the PR on GitHub. If the PR can't be loaded, both tabs show the error with **Retry** and the rest of the panel carries on.
+  - **PR description, Code diff:** show on an item with a PR, once its task says it isn't a design or spike, whatever the item's type. N is the PR's changed files, and is left off until the PR arrives. Each file shows its additions and deletions and opens to its diff, the first starting open. Past the cap (20 files and 1,000 changed lines), the tab says how much is shown and links to the PR on GitHub. If the PR can't be loaded, both tabs show the error with **Retry** and the rest of the panel carries on.
 - **Actions:**
 
   | Item | Actions | One click |

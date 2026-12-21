@@ -98,7 +98,7 @@ async function backToPrompt() {
 }
 
 // Desktop floats the latest plan beside the thread when the column has room
-// for both (.corral/wiki/plan-beside-thread.md): the card's 340px and its
+// for both (Library: architecture/reins/chat-ui): the card's 340px and its
 // margins, next to a thread of at least 480px. Narrower, the plan opens in
 // the flyout as before. Phones keep the pill and sheets.
 const column = ref<HTMLElement | null>(null)
@@ -235,7 +235,7 @@ const { log, content, onLogScroll } = usePlanThreadScroll(() => {
                 :events="liveTurn.events"
                 :setup="liveTurn.posted ? [] : liveTurn.setup"
                 :pm-name="pmName"
-                :working="project ? 'Reading the code, wiki and board…' : 'Checking the board…'"
+                :working="project ? 'Reading the code and board…' : 'Checking the board…'"
               />
             </div>
           </div>

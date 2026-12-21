@@ -229,14 +229,14 @@ Details, runner rules and resource estimates are in [architecture.md](architectu
 
 - **A registry in Stable.** An app attaching to Stable registers its tools URL and its catalogue's hash. Reins, Factory and the gateway read every app's tools from Stable. This replaces `CORRAL_APP_TOOLS`.
 - **Toolsets.** Every tool belongs to a named toolset (`wiki.read`, `factory.read`). A run gets the toolsets its starting app chooses for its role. An outside client gets the ones its token grants. The owning app checks the toolset again on every call.
-- **Every call names its caller.** `AppToolContext.caller` is either a run (`app`, `runId`, `role`), which the starting app fills in after checking the run's lease, or an outside client (`tokenId`, `tokenName`, `client`, `sessionId`), which the gateway fills in from the token and the MCP session. Apps may log calls with their caller (the living wiki audits its queries this way).
+- **Every call names its caller.** `AppToolContext.caller` is either a run (`app`, `runId`, `role`), which the starting app fills in after checking the run's lease, or an outside client (`tokenId`, `tokenName`, `client`, `sessionId`), which the gateway fills in from the token and the MCP session. Apps may log calls with their caller (the Library logs its reads this way).
 - **Inside Corral** nothing changes in transport: the runner's per-run loopback MCP server, calls forwarded over Stable to the app that started the run, which checks the lease (D8) before calling the owning app.
 - **Outside Corral** a new **MCP gateway** (`apps/mcp-svc`, embedded in the Factory server only by the demo and tests, D40) serves MCP over Streamable HTTP on its own tunnel hostname. A request needs both a **Corral token** (created, granted toolsets, listed and revoked in Settings, stored hashed in the `corral` schema) and a **Cloudflare Access service token**. The token check is one interface, so OAuth can replace it when Corral is hosted for more than one user.
 - **Agents outside Corral only read Factory,** as actor `{ kind: 'external', tokenId, tokenName }`, which no transition (D10) admits.
 - **No confirm cards outside Corral.** A tool whose `confirm` is `always`, or a `maybe` call that needs a card, is refused for an outside caller with a message saying to do it from Corral. An outside agent's request isn't the human's approval (D30).
 - The gateway is the second thing reachable from outside, after `web` (D12).
 
-**Why:** The documentation store (the living wiki) is worth most when every agent can read it, including the ones the user runs outside Corral. Keeping one catalogue, one call path and one caller identity means an app describes its tools once, the owning app can enforce who may call what, and every call can be audited. Two independent keys on the gateway mean one leaked token isn't enough to get in.
+**Why:** The documentation store (the Library, D38) is worth most when every agent can read it, including the ones the user runs outside Corral. Keeping one catalogue, one call path and one caller identity means an app describes its tools once, the owning app can enforce who may call what, and every call can be audited. Two independent keys on the gateway mean one leaked token isn't enough to get in.
 
 ### D38 — Library: the living documentation store
 
@@ -250,7 +250,8 @@ Details, runner rules and resource estimates are in [architecture.md](architectu
 - **The librarian organises the pages as it sees fit**, through `library.curate`, and reads the query log. One turn at a time, on runners taking `pm`.
 - **Readers** get `library.read`: Factory's developers, designers and reviewers, Juno, and agents outside Corral given it in Settings → MCP.
 - **The Library comes first.** An agent with `library.read` starts any investigation of a project there, before searching the repository; its prompts say so (`LIBRARY_FIRST_NOTE`). Juno goes to the code only for what the Library doesn't give it, such as details it lacks or the exact files a plan will change. Developers and designers then read the code they will change.
-- `apps/library-svc` is the server, on its own in `pnpm dev` and Compose and embedded only by `apps/demo-svc` and Factory's tests (D40); its tables are in the `library` schema (D35). The repository's own `.corral/wiki/` stays where it is: it's code, so the librarian reads it like the rest.
+- `apps/library-svc` is the server, on its own in `pnpm dev` and Compose and embedded only by `apps/demo-svc` and Factory's tests (D40); its tables are in the `library` schema (D35).
+- **Implementation notes live in the Library**, not in the repository (this overrides PRD §7.10). Corral's repository has no `.corral/wiki/`: the librarian writes the pages from the code and from pull requests. A PR's description is where the reasoning behind a change is recorded (the decisions made, the trade-offs and the options rejected): the developer's prompt asks for it, the reviewer checks it, and the librarian carries it into the pages. Agents don't write wiki pages. A doc deleted from a repository doesn't make its Library content untrue: the librarian checks the code before marking anything superseded. Rules an agent must follow before it reads anything stay in `CLAUDE.md` and `.corral/agents/*.md`. Another project's repository may still keep a `.corral/wiki/`; the runner lists its files in the brief and says nothing where there is none.
 
 **Why:** Agents keep re-learning the same things from the code and from PRs. One store that an agent curates, that tells what's built from what's being built, and that learns from how it's read, gives every agent, in Corral or out, the same current picture.
 
@@ -380,7 +381,7 @@ The scheduler claims eligible Ready and Agent review tasks when capacity permits
 
 All transitions go through `packages/shared/core` and are enforced by the server; anything not in this table is rejected. The PM can propose any human transition on a confirm card, and it runs on the human's click with the human as actor (D30). Merged work can't be edited, by the PM or the human (`409 task_merged`, COR-240).
 
-The Actor column is who is authorized and what the audit log stores. Where the server or scheduler acted on an agent's work (a claim, a submission, a review verdict, a report of blocked or stuck), the app shows the entry under that agent's name; what they did on their own (merging, CI failures, conflicts, failed runs) stays Corral's (`.corral/wiki/audit-log.md`).
+The Actor column is who is authorized and what the audit log stores. Where the server or scheduler acted on an agent's work (a claim, a submission, a review verdict, a report of blocked or stuck), the app shows the entry under that agent's name; what they did on their own (merging, CI failures, conflicts, failed runs) stays Corral's.
 
 #### Blocked vs Failed
 
@@ -578,7 +579,7 @@ The developer only fetches and rebases onto `origin/<base>` (the PR's actual bas
 - **`behaviourChanged: true`** goes to **Agent review**, whatever `review` says, and so does **`needs_review`**.
 - **`trivial`:** the server, not an agent, checks two conditions:
   1. Every file whose change differs between the approved diff (**old base → approved head**) and the new diff (**new base → new head**) is in the conflicted-file list.
-  2. No project doc (`CORRAL.md`, `CLAUDE.md`, `docs/**`, `.corral/wiki/**`) changed on the base between the old and new base commits.
+  2. No project doc (`CORRAL.md`, `CLAUDE.md`, `docs/**`, or `.corral/wiki/**` where a project keeps one) changed on the base between the old and new base commits.
 
   If both pass, approval and verdicts carry over and the task returns to **Ready to merge**. Otherwise it goes to **Agent review**, and the reviewer is told which condition failed.
 
@@ -759,14 +760,14 @@ Catalog and session bundles are **untrusted**, like D20's prototypes, and served
 
 **Decision:** Each PM chat turn is an agent turn of Reins (D36) on a runner taking role `pm`, through the runner's agent capability, running the conversation's runtime (D18) with `--resume <sessionId>`. Its tools are in D30 and [flows.md](flows.md#pm-tools).
 
-- **Checkout:** a session tied to a project gets its own **read-only checkout of the default branch**, at a path that stays put between turns (keyed by the conversation), fetched and reset before each turn. It reads code, `CORRAL.md` and the wiki from there; the runner no longer adds `.corral/agents/pm.md` or the project brief to its instructions, which are Reins' built-in ones. A global session has no checkout (D30).
+- **Checkout:** a session tied to a project gets its own **read-only checkout of the default branch**, at a path that stays put between turns (keyed by the conversation), fetched and reset before each turn. It reads code and `CORRAL.md` from there; the runner no longer adds `.corral/agents/pm.md` or the project brief to its instructions, which are Reins' built-in ones. A global session has no checkout (D30).
 - **Sessions:** Reins stores the conversation and the agent session ID. If the session is lost, the next turn starts fresh, seeded with a summary of the stored messages. PM chat needs a runner online.
 - **When a turn runs:** when the human sends a message, when the human approves a design version (D20) or sends a component version to Factory (D41), or when another PM thread messages it (D30). Merged work isn't handed back to the PM; a child thread's completion is saved for its parent's next turn without starting one.
 - **One turn per session:** a second message while a turn is active is refused (409 `pm_turn_in_progress`). Other sessions aren't blocked: Juno has no concurrency (D13). A turn waits as `queued`, keeping its prompts in the database, only while Juno is paused or rate-limited or no runner taking `pm` has a free slot, and starts oldest first once that clears. Factory's kill switch and update hold don't hold Juno (D16, D36); Reins has its own pause.
 - **Warm sessions:** a turn's process outlives the turn, keyed by the conversation. The runner starts it in stream-json input mode and sends each message over stdin; a turn ends at its `result` line, and the idle process waits for the conversation's next message. That message reuses it if it's alive, idle, on the same session ID and model, with the same system prompt, tools and workspace, after the checkout is reset and the tools are pointed at the new turn. Otherwise the runner kills it and cold-starts with `--resume`. Idle processes die after `CORRAL_PM_WARM_SECONDS` (default 300, read by Reins; `0` disables warm sessions), and on Stop, time limit and runner shutdown. An idle process holds no slot.
 - **Plans:** `propose_plan` results are validated by `core` (dependencies form a DAG, every task has criteria) and saved as versioned drafts. Only the human approves a plan: with the plan flyout's buttons, or by asking Juno in chat, which calls `approve_plan`. That's recorded as the human's approval with the turn that carried it out, and accepted only when the human's is the latest message in the conversation since the plan was proposed. Proposals stay Factory's, keyed by the conversation (D36).
 
-**Why:** The model is only reachable through the user's local CLI (D2), so the server can't run the PM. On the runner it also reads the code and wiki directly.
+**Why:** The model is only reachable through the user's local CLI (D2), so the server can't run the PM. On the runner it also reads the code directly.
 
 ### D30 — The PM is the human's point of contact, through deliberate tools
 

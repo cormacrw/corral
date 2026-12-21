@@ -9,7 +9,7 @@ interface ArrivalFocusOptions {
   overlay?: () => boolean
 }
 
-// Puts the cursor in Chat's composer on arrival (.corral/wiki/chat-arrival-focus.md):
+// Puts the cursor in Chat's composer on arrival (Library: architecture/reins/chat-ui):
 // once per id, on desktop only, since on a phone it would open the keyboard
 // over the thread. It never focuses later (a turn ending, a flyout closing),
 // which would take focus from wherever the human has moved it since.

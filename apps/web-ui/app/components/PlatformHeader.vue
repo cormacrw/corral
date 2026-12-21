@@ -4,7 +4,7 @@
 // <Teleport defer to="#platform-header-center"> (Factory puts its search
 // there), and you on the right, opening your profile. The profile still
 // lives in Factory, so its avatar comes from there for now.
-// .corral/wiki/frontend-structure.md
+// Library: frontend
 </script>
 
 <template>

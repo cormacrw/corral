@@ -16,6 +16,8 @@ export async function readRoleInstructions(worktree: string, role: AgentRole): P
   return text?.trim() || DEFAULT_ROLE_INSTRUCTIONS[role]
 }
 
+// A project may keep notes in .corral/wiki/. Corral's own repository doesn't
+// (D38), so a checkout without the folder gets no mention of one.
 async function readWiki(worktree: string): Promise<{ exists: boolean, pages: string[] }> {
   const wiki = join(worktree, '.corral', 'wiki')
   try {
@@ -32,7 +34,8 @@ async function readWiki(worktree: string): Promise<{ exists: boolean, pages: str
   }
 }
 
-// Always includes worktree status, even when no project docs exist.
+// Always includes worktree status, even when no project docs exist. The wiki
+// is named only when the checkout has one.
 export async function readProjectBrief(worktree: string): Promise<string> {
   let doc: { name: string, text: string } | null = null
   for (const name of PROJECT_DOC_FILES) {
@@ -59,9 +62,9 @@ export async function readProjectBrief(worktree: string): Promise<string> {
   return [
     '## Project brief',
     '',
-    `Worktree status: .corral/wiki/ ${hasWiki ? 'exists' : 'does not exist'}; dependencies (node_modules) are ${hasDependencies ? 'installed' : 'not installed'} in this worktree.`,
+    `Worktree status: ${hasWiki ? '.corral/wiki/ exists; ' : ''}dependencies (node_modules) are ${hasDependencies ? 'installed' : 'not installed'} in this worktree.`,
     '',
-    listed ? `The runner has already read ${listed} from your checkout and included it below, so don't read ${doc ? 'that file' : 'it'} again. Open other files, including individual wiki pages, only when a request needs them.` : 'No project brief file (CORRAL.md, .corral/CORRAL.md or CLAUDE.md) was found.',
+    listed ? `The runner has already read ${listed} from your checkout and included it below, so don't read ${doc ? 'that file' : 'it'} again. Open other files${pages.length > 0 ? ', including individual wiki pages,' : ''} only when a request needs them.` : 'No project brief file (CORRAL.md, .corral/CORRAL.md or CLAUDE.md) was found.',
     '',
     body
   ].join('\n')

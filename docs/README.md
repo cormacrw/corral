@@ -27,7 +27,7 @@ Reference material for agents building Corral. Read this file first.
 
 [Reins](reins.md) is the design of the agent app and its break-out from Factory (D36). [Library](library.md) is the design of the living documentation store (D38). [Design](decisions.md#d41--design-a-standing-catalog-of-each-projects-components) is the decision for the component catalog module that sits beside design tasks (D41). [The Corral MCP](mcp.md) is the design of how every app's tools reach agents inside and outside Corral (D37). [Stable](stable.md) is the guide to the runner network every app shares: adding machines, updating them, and building another app on it (D34). [Runner-only deployment on WSL2](runner-wsl2.md) is the operator guide for a remote gaming-PC runner (D25). [Connecting agents outside Corral](operations/mcp-clients.md) sets up the MCP gateway's hostname, Access policy and clients (D37). [Operating PR-free subtasks](operations/pr-free-subtasks.md) covers activation, runner compatibility, waiting and failed operations, and telling task PRs from integrated tasks (D27).
 
-[`.corral/wiki/`](../.corral/wiki/README.md) holds short implementation notes written while building: why the code is the way it is. Not binding; read the page for the area you're changing.
+Implementation notes (how the code works and why it is the way it is) are in the **Library** (D38), not in this repository: search it with `library_search` and read pages with `library_read` before reading the code. Not binding. The librarian writes them from the code and from pull requests, so explain the reasoning behind a change in its PR description; there is no wiki to update.
 
 ## Precedence
 

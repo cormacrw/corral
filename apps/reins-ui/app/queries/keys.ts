@@ -1,5 +1,5 @@
 // Reins' data, under its own keys so it never meets Factory's. Invalidating a
-// key covers everything under it; never write one by hand (wiki: query-layer).
+// key covers everything under it; never write one by hand (Library: frontend/query-layer).
 export const reinsKeys = {
   all: () => ['reins'] as const,
   sessions: () => [...reinsKeys.all(), 'sessions'] as const,

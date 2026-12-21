@@ -312,7 +312,7 @@ it('accepts a binary without a patch when the developer declared it', async () =
   await t.request('PATCH', `/api/projects/${project.slug}`, { paused: true })
 })
 
-it.each(['docs/decisions.md', '.corral/wiki/claim-order.md', 'CORRAL.md', 'CLAUDE.md'])('sends a trivial rebase to the reviewer when the base changed %s', async (doc) => {
+it.each(['docs/decisions.md', '.corral/wiki/setup.md', 'CORRAL.md', 'CLAUDE.md'])('sends a trivial rebase to the reviewer when the base changed %s', async (doc) => {
   const { task, dev } = await rebaseRound(false, {})
   stubCompare('main', { onBase: [file('lib/queue.ts', '+main'), file('src/CLAUDE.md', '+nested, not a project doc'), file(doc, '+changed')] })
   const { report } = await reportRebase(dev)

@@ -3,7 +3,7 @@ import { darkNeutralInit } from '../../packages/frontend/ui/app/utils/dark-neutr
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
 
-// The shell (.corral/wiki/frontend-structure.md): one app made of module
+// The shell (Library: frontend): one app made of module
 // layers. It owns app.vue, the module rail, the installable app's head and
 // the proxy; each module brings its own pages, queries and sidebar.
 

@@ -121,6 +121,31 @@ describe('spike prompts', () => {
   })
 })
 
+// D38: the Library learns why a change is the way it is from the PR
+// description, so the reviewer is shown the developer's summary to judge it
+describe('the developer\'s summary in the reviewer prompt', () => {
+  it('shows what the developer reported', () => {
+    const prompt = reviewerPrompt({ ...review, developerSummary: 'Kept the cookie because tokens broke SSO.' }, 'Rita')
+    expect(prompt).toContain('Kept the cookie because tokens broke SSO.')
+  })
+
+  it('adds no section when nothing was reported', () => {
+    const withSummary = reviewerPrompt({ ...review, developerSummary: 'Reasons.' }, 'Rita')
+    const without = reviewerPrompt({ ...review, developerSummary: null }, 'Rita')
+    expect(withSummary.split('\n## ').length).toBe(without.split('\n## ').length + 1)
+  })
+})
+
+describe('prompts for a repository with no wiki (D38)', () => {
+  it.each([
+    ['developer', developerPrompt(task, 'Victor')],
+    ['developer revision', developerPrompt({ ...task, reviewRounds: 1 }, 'Victor')],
+    ['reviewer', reviewerPrompt(review, 'Rita')]
+  ])('never sends the %s to a wiki', (_name, prompt) => {
+    expect(prompt).not.toMatch(/wiki/i)
+  })
+})
+
 describe('reviewer evidence list', () => {
   it('shows the text of a note inline, and files by name (D21)', () => {
     const prompt = reviewerPrompt({

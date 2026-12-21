@@ -2,7 +2,7 @@
 
 Phase 1 inventory for the simplification pass (2026-11-08, from `fe0aa815`). Nothing in the code has changed yet. Each item says what it is, which decision keeps it, where it lives, **when it's safe to remove** and **how to check that on the live instance**. Section 4 ranks the items and groups them into PRs.
 
-Line numbers are approximate (±5) and refer to this commit. Identifiers, files and SQL use the names from after migration 0075 (one tasks table, D31), which renamed the code's old word for a task with subtasks to `parent` and `delivery`; code the report's PRs removed keeps that naming too. Unless noted otherwise, "lines" means product code; test lines are listed separately.
+The wiki pages it cites were in `.corral/wiki/`, which COR-564 retired (D38); they are in git history. Line numbers are approximate (±5) and refer to this commit. Identifiers, files and SQL use the names from after migration 0075 (one tasks table, D31), which renamed the code's old word for a task with subtasks to `parent` and `delivery`; code the report's PRs removed keeps that naming too. Unless noted otherwise, "lines" means product code; test lines are listed separately.
 
 ## How to run the checks on the home server
 
@@ -39,7 +39,7 @@ Runner state isn't stored in the database (there's no runners table; `runs.runne
 - **Safe to remove when:** every runner that can connect advertises all of them. That's already true for runners allowed to take agent runs.
 - **Check:** in `GET /api/runner`, every runner must have `taskIntegrationExecutor && deliveryRebaseExecutor && deliveryFixExecutor`, `taskIntegrationProtocols` containing `1`, and `toolContractReason == null`.
 - **After removal:**
-  - Bump `RUNNER_PROTOCOL_VERSION` so an older runner is refused at hello. That reuses the existing close-4000 refusal and the `needsUpdate` / `runner_update` Inbox item described in `.corral/wiki/runner-updates.md`.
+  - Bump `RUNNER_PROTOCOL_VERSION` so an older runner is refused at hello. That reuses the existing close-4000 refusal and the `needsUpdate` / `runner_update` Inbox item described in the wiki's `runner-updates.md`.
   - Executor lookups become "any available runner", and the `if (!runnerId)` waits remain for "no runner online".
 - **Test caveat:** `FakeRunner.connect` (`fake-runner.ts:79`) sends the current contract but **no** capabilities, and only about 6 of its 56 callers add them. Most server tests therefore run a combination production can't reach: subtasks taking the PR path. Removing the flags flips those tests to PR-free. That's correct, but it's churn.
 - **Size:** about 50 product lines and 120 test lines.
@@ -122,7 +122,7 @@ Notes for the queries in this section:
   - `apps/factory-svc/src/deliveries.ts:104` and :116-119 (sync states `resolving`/`deciding` with a `taskId`).
   - `contracts/deliveries.ts:11,13` and `outcome-report.ts:47-48` (`preservesApproval`).
   - Web: `utils/labels.ts:128` and `DeliverySyncAlerts.vue:31`.
-  - flows.md:344, the resolution-task rows in `docs/operations/pr-free-subtasks.md`, `.corral/wiki/delivery-rebases.md:49-65,143-165` and `bounded-checks.md:22`.
+  - flows.md:344, the resolution-task rows in `docs/operations/pr-free-subtasks.md`, the wiki's `delivery-rebases.md:49-65,143-165` and `bounded-checks.md:22`.
   - **Tests:** `test-resolution-task.ts` (35 lines); about 15 cases in `delivery-sync.test.ts` (around :317-1006); the resolution cases in `mixed-workflow.test.ts` and `prompts.test.ts`.
 - **Safe to remove when:** no live task is on a rebase candidate branch and no active operation waits on a resolution task.
 - **Check — Q2:**
@@ -148,7 +148,7 @@ Notes for the queries in this section:
   - `run-jobs.ts:98-99`, :114 and :140; `run-outcomes.ts:364-372`.
   - `prompts.ts:617`, :622 and :813-882 (`deliveryRebaseDeveloperPrompt`, `DELIVERY_SQUASH_KEEPS_*`, `squashRebase`, and the `deliveryRebase` argument of `developerCheckScope`).
   - `delivery-review.ts:207` (`conflictTaskRef`), `contracts/inbox.ts:247` and web `useInboxDeliveryReview.ts:57`.
-  - `.corral/wiki/task-pr-bases.md:81-102` and `delivery-inbox-panel.md:11`.
+  - the wiki's `task-pr-bases.md:81-102` and `delivery-inbox-panel.md:11`.
   - Test: `delivery-review.test.ts:~197`.
 - **Keep:** the audit kinds and their text (`contracts/audit.ts:67,100`, `audit-text.ts:19-20,59`), so history stays readable as D29 asks.
 - **Safe to remove when:** no live, unfinished task is of kind `conflict` or sits on its delivery record's own branch.
@@ -329,7 +329,7 @@ Notes for the queries in this section:
 - **Run states:** D1.
 - **Task review state `conflict`:** L8.
 - **`task_kind` value `conflict`:** L7. Only migration 0062 sets it.
-- **Env vars documented but never read:** `CORRAL_PLAN_MODE_EVIDENCE`, `CORRAL_PM_DELETE_EVIDENCE` and `CORRAL_PM_EVIDENCE_DIR` (`.corral/wiki/pm-task-tools.md:17`), and `CORRAL_THREAD_EVIDENCE` (`.corral/wiki/pm-threads.md`). `git grep -l` finds them only in those `.md` files.
+- **Env vars documented but never read:** `CORRAL_PLAN_MODE_EVIDENCE`, `CORRAL_PM_DELETE_EVIDENCE` and `CORRAL_PM_EVIDENCE_DIR` (the wiki's `pm-task-tools.md:17`), and `CORRAL_THREAD_EVIDENCE` (the wiki's `pm-threads.md`). `git grep -l` finds them only in those `.md` files.
 - **Checked, still written:** all `plan_status`, `design_version_status`, `pm_action` and `TRANSITION_RULES` events have a writer. There are no feature flags; no `CORRAL_*ENABLE/DISABLE/LEGACY` variable exists.
 
 ---
@@ -483,7 +483,7 @@ Each PR ships on its own. G1–G3 have no data preconditions. G4–G6 each need 
 - Clear `COMPATIBLE_TOOL_CONTRACTS`; drop `neutralPmCall` and the old plan input.
 - Filter setup jobs by `toolContractReason`, so an incompatible runner is clearly refused for everything.
 - Update `FakeRunner` and its tests.
-- Update `.corral/wiki/runner-updates.md`, `runner-protocol.md` and `operations/pr-free-subtasks.md`'s runner table, plus D27 "Compatibility" and D31 "Rollout boundary".
+- Update the wiki's `runner-updates.md`, `runner-protocol.md` and `operations/pr-free-subtasks.md`'s runner table, plus D27 "Compatibility" and D31 "Rollout boundary".
 - **Waits on:** every runner shows `behind: false` in `GET /api/runner`, and Q1 returns 0.
 - **Note:** this doesn't remove protocol 0 itself (G7).
 

@@ -1,6 +1,6 @@
 // A collapsed module sidebar shows only the module rail; hovering the rail
 // slides the sidebar out over the page, and it goes again once the pointer
-// has left both (.corral/wiki/frontend-structure.md). Shared between the
+// has left both (Library: frontend). Shared between the
 // shell's rail and each module's sidebar.
 const LEAVE_DELAY_MS = 200
 let timer: ReturnType<typeof setTimeout> | null = null
