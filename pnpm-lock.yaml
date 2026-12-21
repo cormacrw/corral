@@ -915,6 +915,9 @@ importers:
 
   packages/backend/db:
     dependencies:
+      '@corral/contracts':
+        specifier: workspace:*
+        version: link:../../shared/contracts
       '@corral/core':
         specifier: workspace:*
         version: link:../../shared/core

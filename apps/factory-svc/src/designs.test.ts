@@ -1,4 +1,4 @@
-import type { DesignVersion, Inbox } from '@corral/contracts'
+import type { TaskDesignVersion, Inbox } from '@corral/contracts'
 import { schema } from '@corral/db'
 import { eq } from 'drizzle-orm'
 import { request as httpRequest } from 'node:http'
@@ -201,7 +201,7 @@ describe('design versions in the task view', () => {
     const { project, task } = await designTask(2)
     const res = await t.request('GET', `/api/projects/${project.slug}/tasks/${task.number}/designs`)
     expect(res.status).toBe(200)
-    const list = await res.json() as DesignVersion[]
+    const list = await res.json() as TaskDesignVersion[]
     expect(list.map(v => [v.version, v.status, v.spec])).toEqual([[2, 'submitted', '# Design v2'], [1, 'changes_requested', '# Design v1']])
     expect(list[0]!.previewUrl).toBe(`/api/designs/${list[0]!.id}/files/`)
     const shot = await t.request('GET', list[0]!.screenshots[0]!.url)
@@ -221,7 +221,7 @@ describe('design versions in the task view', () => {
     const approved = await t.request('POST', path)
     expect(approved.status).toBe(200)
     expect(await approved.json()).toMatchObject({ status: 'approved' })
-    const list = await t.request('GET', `/api/projects/${project.slug}/tasks/${task.number}/designs`).then(r => r.json()) as DesignVersion[]
+    const list = await t.request('GET', `/api/projects/${project.slug}/tasks/${task.number}/designs`).then(r => r.json()) as TaskDesignVersion[]
     expect(list.map(v => [v.version, v.status])).toEqual([[2, 'approved'], [1, 'superseded']])
 
     const taskPath = `/api/projects/${project.slug}/tasks/${task.number}`
@@ -256,7 +256,7 @@ describe('design versions in the task view', () => {
     const res = await t.request('POST', `/api/inbox/${task.id}/actions`, { action: 'approve' })
     expect(res.status).toBe(200)
     expect(await res.json()).toMatchObject({ task: { status: 'approved' } })
-    const list = await t.request('GET', `/api/projects/${project.slug}/tasks/${task.number}/designs`).then(r => r.json()) as DesignVersion[]
+    const list = await t.request('GET', `/api/projects/${project.slug}/tasks/${task.number}/designs`).then(r => r.json()) as TaskDesignVersion[]
     expect(list.map(v => [v.version, v.status])).toEqual([[5, 'approved'], [4, 'superseded'], [3, 'superseded'], [2, 'superseded'], [1, 'superseded']])
     const [session] = await t.db.select().from(schema.conversations).where(eq(schema.conversations.id, list[0]!.planSessionId!))
     expect(await t.db.select().from(schema.turns).where(eq(schema.turns.conversationId, session!.id))).toHaveLength(1)
