@@ -5,6 +5,8 @@ import { useEventListener } from '@vueuse/core'
 // viewport turns off the browser's own zoom. Two fingers zoom about their
 // midpoint, one finger pans while zoomed, and a double tap zooms in or back
 // out. Unzoomed, a sideways swipe of 50px or more is handed to `onSwipe`.
+// `onDoubleTap` can take the double tap on an unzoomed image instead, by
+// returning true, and `canPinch` turns the pinch off while taps still count.
 export const MAX_SCALE = 5
 const DOUBLE_TAP_MS = 300
 const SWIPE_PX = 50
@@ -35,8 +37,13 @@ export function pinched(start: Zoom, from: [Point, Point], to: [Point, Point]): 
   return { scale, x: b.x - (a.x - start.x) * ratio, y: b.y - (a.y - start.y) * ratio }
 }
 
+export interface PinchZoomOptions {
+  canPinch?: () => boolean
+  onDoubleTap?: (touch: { clientX: number, clientY: number }) => boolean
+}
+
 // `canZoom` is false for files that aren't images: they only swipe
-export function usePinchZoom(frame: Ref<HTMLElement | null>, onSwipe: (direction: -1 | 1) => void, canZoom: () => boolean = () => true) {
+export function usePinchZoom(frame: Ref<HTMLElement | null>, onSwipe: (direction: -1 | 1) => void, canZoom: () => boolean = () => true, options: PinchZoomOptions = {}) {
   const zoom = ref<Zoom>({ scale: 1, x: 0, y: 0 })
   const zoomed = computed(() => zoom.value.scale > 1)
   const style = computed(() => zoomed.value
@@ -68,7 +75,7 @@ export function usePinchZoom(frame: Ref<HTMLElement | null>, onSwipe: (direction
   useEventListener(frame, 'touchstart', (event: TouchEvent) => {
     if ((event.touches?.length ?? 0) >= 2) {
       swipe = down = null
-      if (!canZoom()) return
+      if (!canZoom() || options.canPinch?.() === false) return
       pinch = { start: zoom.value, from: pair(event.touches) }
       pan = swipe = null
     } else if ((event.touches?.length ?? 0) === 1) {
@@ -118,6 +125,7 @@ export function usePinchZoom(frame: Ref<HTMLElement | null>, onSwipe: (direction
     if (now - lastTap < DOUBLE_TAP_MS) {
       lastTap = Number.NEGATIVE_INFINITY
       if (zoomed.value) reset()
+      else if (options.onDoubleTap?.(touch)) return
       else set({ scale: 2, x: -at.x, y: -at.y })
     } else {
       lastTap = now
