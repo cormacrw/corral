@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { shownTab, useInboxPanel, type InboxPanelContext, type InboxPanelTab } from '#layers/factory/app/features/inbox/composables/useInboxPanel'
-import InboxHumanChecks from '#layers/factory/app/features/inbox/components/InboxHumanChecks.vue'
 import InboxItemSummary from '#layers/factory/app/features/inbox/components/InboxItemSummary.vue'
 import InboxPanelLayout from '#layers/factory/app/features/inbox/components/InboxPanelLayout.vue'
 import InboxPanelOverview from '#layers/factory/app/features/inbox/components/InboxPanelOverview.vue'
@@ -59,10 +58,6 @@ const details = computed(() => openTab.value as Exclude<InboxPanelTab, 'overview
         v-else
         :p="p"
       />
-      <InboxHumanChecks
-        v-if="!ctx.taskLoading"
-        :checks="p.humanChecks.value"
-      />
       <InboxPanelArtifacts
         :ctx="ctx"
         :p="p"
@@ -98,6 +93,7 @@ const details = computed(() => openTab.value as Exclude<InboxPanelTab, 'overview
         :ctx="ctx"
         :mobile="mobile"
         :composer="ctx.composerChosen || ctx.item.type === 'failed'"
+        :checks="ctx.taskLoading ? [] : p.humanChecks.value"
       />
     </template>
   </InboxPanelLayout>

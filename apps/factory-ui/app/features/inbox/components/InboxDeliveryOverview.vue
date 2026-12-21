@@ -7,8 +7,8 @@ import { evidenceCriterion } from '#layers/factory/app/features/evidence/utils/e
 import { evidenceRounds } from '#layers/factory/app/features/evidence/utils/evidenceRounds'
 import InboxEvidenceCarousel from '#layers/factory/app/features/inbox/components/InboxEvidenceCarousel.vue'
 
-// The Overview tab of a delivery in the Inbox (design/inbox.md): what changed
-// since the human last looked, the reviewer's notes, screenshots by task, then
+// The Overview tab of a delivery in the Inbox (design/inbox.md): one line on what
+// changed since the human last looked, the reviewer's notes, screenshots by task, then
 // the review mode and size. What stopped a delivery takes the notes' place.
 const props = defineProps<{
   item: DeliveryInboxItem
@@ -32,6 +32,13 @@ const screenshots = computed(() => props.rows
     .map(evidence => ({ evidence, caption: `${row.ref} · ${evidenceCriterion(evidence, row.criteria)}` }))))
 const screenshotFiles = computed(() => screenshots.value.map(s => s.evidence))
 const screenshotCaptions = computed(() => Object.fromEntries(screenshots.value.map(s => [s.evidence.id, s.caption])))
+// The human's feedback, unless a fix task's title already says it: a fix task
+// is titled by its feedback's first sentence (`feedbackFixTitle`)
+const quoted = computed(() => {
+  const text = props.feedback?.text.trim() ?? ''
+  const said = text.replace(/[.!;:,\s]+$/, '').toLowerCase()
+  return text && !props.feedback!.fixTasks.some(fix => fix.title.toLowerCase().includes(said)) ? text : null
+})
 const conflict = computed(() => props.item.type === 'delivery_conflict' ? props.item : null)
 const size = computed(() => [
   plural(props.rows.length, 'task'),
@@ -54,45 +61,43 @@ const next = computed(() => event.value === 'human_approved' && props.review?.st
     class="flex min-w-0 flex-col gap-4"
     data-testid="inbox-delivery-overview"
   >
-    <section
+    <!-- Inline, so a long title wraps as one sentence on a phone -->
+    <p
       v-if="feedback"
-      class="flex min-w-0 flex-col gap-2 rounded-lg border border-border p-3 text-sm"
+      class="min-w-0 text-sm break-words"
       data-testid="inbox-delivery-since"
     >
-      <h2 class="font-medium text-foreground">
-        Since your last review
-      </h2>
-      <blockquote
-        v-if="feedback.text"
-        class="border-s-2 border-border ps-3 break-words whitespace-pre-wrap text-muted-foreground"
-      >
-        {{ feedback.text }}
-      </blockquote>
-      <p
-        v-if="feedback.fixTasks.length"
-        class="break-words"
-      >
-        {{ feedback.fixTasks.length === 1 ? 'Fix task' : 'Fix tasks' }}:
+      <template v-if="feedback.fixTasks.length">
+        <span class="text-muted-foreground">{{ feedback.fixTasks.length === 1 ? 'Fix task' : 'Fix tasks' }}</span>
         <template
           v-for="(fix, i) in feedback.fixTasks"
           :key="fix.id"
         >
-          <template v-if="i">
-            ,
-          </template><TaskLink :task-ref="fix.ref" /> {{ fix.title }}
+          {{ i ? ', ' : ' ' }}<TaskLink :task-ref="fix.ref" /> {{ fix.title }}
         </template>
-      </p>
-      <div>
-        <AppButton
-          :label="sinceUnavailable ? 'See only these changes' : `See only these changes (${plural(feedback.totalFiles, 'file')})`"
-          variant="link"
-          size="sm"
-          class="px-0"
-          data-testid="inbox-see-changes"
-          @click="$emit('seeChanges')"
-        />
-      </div>
-    </section>
+      </template>
+      <span
+        v-else
+        class="text-muted-foreground"
+      >Since your last review</span>
+      <span
+        v-if="quoted"
+        class="text-muted-foreground"
+        data-testid="inbox-delivery-feedback"
+      > · “{{ quoted }}”</span>
+      <span
+        class="text-muted-foreground"
+        aria-hidden="true"
+      > · </span>
+      <AppButton
+        :label="sinceUnavailable ? 'See only these changes' : `See only these changes (${plural(feedback.totalFiles, 'file')})`"
+        variant="link"
+        size="sm"
+        class="inline-flex h-auto p-0 align-baseline text-sm"
+        data-testid="inbox-see-changes"
+        @click="$emit('seeChanges')"
+      />
+    </p>
 
     <template v-if="conflict">
       <p

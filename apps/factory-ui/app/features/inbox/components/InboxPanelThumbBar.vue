@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import type { InboxActionInput } from '@corral/contracts'
 import { actionDisabled, actionOpensComposer, type InboxComposerContext, type ResolveTo } from '#layers/factory/app/features/inbox/composables/useInboxPanel'
+import InboxHumanChecks from '#layers/factory/app/features/inbox/components/InboxHumanChecks.vue'
 import { RETRY_TARGETS } from '#layers/factory/app/features/inbox/utils/inbox-actions'
 
 // The panel's actions on a phone (design/mobile.md): each one a large target at
 // the bottom of the screen, in thumb reach. The composer opens just above them.
 // Keep drafts visible so a one-tap action cannot send an unseen note or image.
-const props = withDefaults(defineProps<{ ctx: InboxComposerContext, approveLabel?: string }>(), { approveLabel: undefined })
+// `checks` is what approving confirms (D28), one line above the buttons.
+const props = withDefaults(defineProps<{ ctx: InboxComposerContext, approveLabel?: string, checks?: string[] }>(), { approveLabel: undefined, checks: () => [] })
 const tray = ref<{ focus: () => void, send: () => Promise<boolean>, hasImages: boolean } | null>(null)
 defineExpose({ send: () => tray.value?.send() ?? Promise.resolve(false) })
 
@@ -55,6 +57,10 @@ function tap(value: string) {
         @update:model-value="ctx.setResolveTo($event as ResolveTo)"
       />
     </div>
+    <InboxHumanChecks
+      :checks="checks"
+      class="px-3 pt-2"
+    />
     <div class="flex gap-2 p-2">
       <button
         v-for="(a, i) in ctx.actions"
