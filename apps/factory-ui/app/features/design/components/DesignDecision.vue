@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { useMutation } from '@tanstack/vue-query'
-import type { DesignVersion, Task } from '@corral/contracts'
+import type { TaskDesignVersion, Task } from '@corral/contracts'
 import { errorText, isDesignDecidable } from '@corral/core'
 import { actOnInboxItem } from '#layers/factory/app/queries/inbox'
 import { approveDesign, moveTask } from '#layers/factory/app/queries/tasks'
 
 // The human's say on a design version: Approve, Request changes, or Reopen
 // once the design is approved
-const props = defineProps<{ task: Task, slug: string, versions: DesignVersion[], selected: DesignVersion }>()
+const props = defineProps<{ task: Task, slug: string, versions: TaskDesignVersion[], selected: TaskDesignVersion }>()
 const toast = useToast()
 const transition = useMutation(moveTask)
 const act = useMutation(actOnInboxItem)

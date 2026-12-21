@@ -8,7 +8,7 @@ import type {
   CliStatus,
   DeliveryHistoryEntry,
   Comment,
-  DesignVersion,
+  TaskDesignVersion,
   Delivery,
   DeliveryActivityItem,
   DeliveryReview,
@@ -1071,7 +1071,7 @@ export function flowMetrics(slug: string, window: FlowMetricsQuery['window']): F
 }
 
 // The Complete column's approved design also exercises the reopening panel.
-export const designVersions: Record<string, DesignVersion[]> = {
+export const designVersions: Record<string, TaskDesignVersion[]> = {
   't-cor-41': [{
     id: 'design-cor-41-v2', version: 2, status: 'submitted', branch: 'design/COR-41', commitSha: 'prototype-navigation-review',
     spec: '# Navigation prototype\n\n## Screens\n- navigation: project links and board states',

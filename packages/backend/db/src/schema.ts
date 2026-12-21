@@ -17,6 +17,7 @@
 export * from './schema/attachments.ts'
 export * from './schema/deployments.ts'
 export * from './schema/designs.ts'
+export * from './schema/design.ts'
 export * from './schema/enums.ts'
 export * from './schema/deliveries.ts'
 export * from './schema/plans.ts'

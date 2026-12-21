@@ -15,6 +15,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@corral/contracts": "workspace:*",
     "@corral/core": "workspace:*",
     "@electric-sql/pglite": "^0.5.12",
     "drizzle-orm": "^0.45.4",

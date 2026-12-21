@@ -1,4 +1,4 @@
-import type { DesignForAgent, DesignVersion } from '@corral/contracts'
+import type { DesignForAgent, TaskDesignVersion } from '@corral/contracts'
 import { BundleError, bundlePath, designPreviewUrl, isUuid, taskRef, unpackBundle, type TaskEvent } from '@corral/core'
 import { schema, type Executor, type TaskRow } from '@corral/db'
 import { and, desc, eq, inArray, max } from 'drizzle-orm'
@@ -205,7 +205,7 @@ export function bundleProblem(archive: Uint8Array): string | null {
 
 // A design task's versions for the design view (D20), newest first. The
 // spec comes inline; the bundle and screenshots by URL.
-export async function listDesignVersions(db: Executor, blobs: BlobStore, taskId: string): Promise<DesignVersion[]> {
+export async function listDesignVersions(db: Executor, blobs: BlobStore, taskId: string): Promise<TaskDesignVersion[]> {
   const rows = await db.select().from(designVersions).where(eq(designVersions.taskId, taskId)).orderBy(desc(designVersions.version))
   return Promise.all(rows.map(async row => ({
     id: row.id,
