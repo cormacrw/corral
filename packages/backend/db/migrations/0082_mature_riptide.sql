@@ -1,0 +1,1 @@
+ALTER TYPE "factory"."agent_role" ADD VALUE 'librarian';

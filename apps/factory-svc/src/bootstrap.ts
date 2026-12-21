@@ -1,4 +1,4 @@
-import { AGENT_ROLES, DEFAULT_AGENT_RUNTIME, type Actor, type AgentRole } from '@corral/core'
+import { FACTORY_ROLES, DEFAULT_AGENT_RUNTIME, type Actor } from '@corral/core'
 import { schema, type Database } from '@corral/db'
 import { asc, sql } from 'drizzle-orm'
 
@@ -17,9 +17,9 @@ export async function ensureOwner(db: Database): Promise<Actor> {
   return { kind: 'human', userId: user.id }
 }
 
-// The global agents, one per role (D13, D23). Onboarding names them; until
-// then these defaults let the scheduler and PM run.
-const DEFAULT_NAMES: Record<AgentRole, string> = { pm: 'Juno', developer: 'Atlas', designer: 'Iris', reviewer: 'Vera' }
+// Library seeds its own agent so the initial runtime comes from the
+// process that owns the setting. Factory seeds the original roster (D13, D23).
+const DEFAULT_NAMES: Record<typeof FACTORY_ROLES[number], string> = { pm: 'Juno', developer: 'Atlas', designer: 'Iris', reviewer: 'Vera' }
 
 export async function ensureAgents(db: Database): Promise<void> {
   await db.transaction(async (tx) => {
@@ -31,7 +31,7 @@ export async function ensureAgents(db: Database): Promise<void> {
     if (!first) return
 
     const existing = await tx.select({ role: schema.agents.role, name: schema.agents.name }).from(schema.agents)
-    const missing = AGENT_ROLES.filter(role => !existing.some(a => a.role === role))
+    const missing = FACTORY_ROLES.filter(role => !existing.some(a => a.role === role))
     const names = new Set(existing.map(a => a.name))
     if (missing.length > 0) {
       await tx.insert(schema.agents).values(missing.map((role) => {

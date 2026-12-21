@@ -1,6 +1,6 @@
 import {
   ACTIVE_RUN_STATES,
-  AGENT_ROLES,
+  WORKER_ROLES,
   DESIGNER_RUN_OUTCOMES,
   DEVELOPER_RUN_OUTCOMES,
   PM_RUN_OUTCOMES,
@@ -28,10 +28,10 @@ export interface ServerStatus extends GlobalStatus {
   runners: RunnerInfo[]
 }
 
-// New agents. There is only one PM (D13), so only developers, designers and reviewers.
+// New agents. Only board workers can be created or reassigned.
 export const createAgentInput = z.object({
   name: z.string().trim().min(1).max(80),
-  role: z.enum(AGENT_ROLES).exclude(['pm'], { message: 'Only one PM agent exists; the role must be developer, designer or reviewer' }),
+  role: z.enum(WORKER_ROLES, { message: 'The PM and librarian are unique. Choose developer, designer or reviewer.' }),
   runtime: agentRuntime,
   concurrency: z.number().int().positive().default(1)
 })

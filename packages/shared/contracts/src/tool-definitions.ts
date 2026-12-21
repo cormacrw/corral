@@ -14,6 +14,7 @@ const outcomes: Record<AgentRole, readonly RunOutcome[]> = {
   designer: DESIGNER_RUN_OUTCOMES.filter(reported),
   developer: DEVELOPER_RUN_OUTCOMES.filter(outcome => reported(outcome) && outcome !== 'design_submitted'),
   reviewer: REVIEWER_RUN_OUTCOMES.filter(reported),
+  librarian: [],
   pm: []
 }
 
@@ -170,6 +171,7 @@ const roleToolDefinitions: Record<AgentRole, Partial<Record<DefinedTool, ToolDef
   designer: {},
   developer: {},
   reviewer: {},
+  librarian: {},
   pm: pmRoleTools
 }
 
@@ -187,6 +189,7 @@ export const ROLE_TOOLS: Record<AgentRole, DefinedTool[]> = {
   designer: ['get_task', 'add_comment', 'upload_media', 'attach_evidence', 'get_attachment', 'get_design', 'submit_design', 'report_outcome'],
   developer: ['get_task', 'add_comment', 'upload_media', 'attach_evidence', 'get_attachment', 'get_design', 'report_outcome'],
   reviewer: ['get_task', 'add_comment', 'upload_media', 'get_evidence', 'get_attachment', 'get_design', 'report_outcome'],
+  librarian: [],
   pm: PM_TOOL_NAMES
 }
 

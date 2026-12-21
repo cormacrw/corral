@@ -2,7 +2,7 @@ import { createServerApp } from '../server.ts'
 import type { CreateTaskInput, PlanSessionDetail, Project, PullRequestFile, RunEvent, RunJob, ServerEvent, Task } from '@corral/contracts'
 import { markdownToRichText, type ReviewMode, type EvidenceKind } from '@corral/core'
 import { databaseLocation, openDatabase, schema, type DatabaseHandle } from '@corral/db'
-import { eq, sql } from 'drizzle-orm'
+import { eq, ne, sql } from 'drizzle-orm'
 import { join } from 'node:path'
 import { boot, type Booted } from '../boot.ts'
 import { EventBus } from '../events.ts'
@@ -73,7 +73,7 @@ export class Seeder {
     })
     // Every role and slot, so nothing waits on capacity while seeding
     const concurrency = await handle.db.select({ id: schema.agents.id, concurrency: schema.agents.concurrency }).from(schema.agents)
-    await handle.db.update(schema.agents).set({ concurrency: 50, wakeIntervalSeconds: null })
+    await handle.db.update(schema.agents).set({ concurrency: 50, wakeIntervalSeconds: null }).where(ne(schema.agents.role, 'librarian'))
     const runner = await FakeRunner.connect(booted.servers[0]!.url, [], 'home-server', { slots: 50 })
     // The listener's routes, so embedded Reins' answer too (D36)
     const app = createServerApp(booted.deps).app

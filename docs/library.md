@@ -30,6 +30,10 @@ A **source** is one kind of information from one repository. A source kind is a 
 
 An agent turn on Stable's runners, through the agent capability registered for app `library` (D36), on a runner taking `pm`. Its workspace is a read-only checkout of the source's repository at its default branch, so it reads the code itself; nothing of the code is copied into tables. One turn runs at a time.
 
+In **Stable → Agents**, choose the librarian's provider and model or pause it. The next turn uses the saved settings: Library reads them last, in the transaction that records the turn as running and under the agent's row lock, so an edit saved while a turn is being prepared still applies to it. An unset or unavailable model uses the CLI default. Pausing lets a running turn finish and leaves source syncing and staging active. After resume the next sweep (within 15 seconds) checks pending work, even when scheduled sync is off.
+
+Library seeds one librarian (Sage) on first startup or upgrade, using its own `CORRAL_LIBRARY_RUNTIME` if set, otherwise the default agent runtime. Later changes to the environment do not override saved settings. Factory never assigns board tasks to this role.
+
 Its tools are `library.read` and `library.curate`:
 
 | Tool | |

@@ -16,7 +16,7 @@ export function projectNeedsYou(inbox: Inbox | null, projectId: string | undefin
   return inbox?.needsYou.filter(i => i.project?.id === projectId) ?? []
 }
 
-const VERB: Record<Agent['role'], string> = { pm: 'planning', developer: 'building', designer: 'designing', reviewer: 'reviewing' }
+const VERB: Record<Agent['role'], string> = { pm: 'planning', developer: 'building', designer: 'designing', reviewer: 'reviewing', librarian: 'documenting' }
 
 export function projectCardSummary(
   project: { paused: boolean },

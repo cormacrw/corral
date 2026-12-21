@@ -1,6 +1,6 @@
 import { defineTool, type AppTool, type AppToolContext, type ToolCallInfo, type ToolConfirm } from '@corral/app-tools'
 import { FACTORY_ACT_TOOLSET, FACTORY_APP, FACTORY_READ_TOOLSET, isGatedTool, toolDefinition, type PmTool } from '@corral/contracts'
-import { AGENT_ROLES, clip, type Actor } from '@corral/core'
+import { FACTORY_ROLES, clip, type Actor } from '@corral/core'
 import { z } from 'zod'
 import { failureReason, ToolError } from './errors.ts'
 import { confirmPolicy, CONVERSATION_TOOLS, FACTORY_TOOL_NAMES, oneLine, type PmCallSite, type PmToolRunner, type PreparedPmAction } from './pm-tools.ts'
@@ -21,7 +21,7 @@ const ERROR_SUMMARY_MAX = 300
 // Who a call is from: the agent, or the human confirming its card
 const actorInput = z.union([
   z.object({ kind: z.literal('human'), userId: z.string(), viaPm: z.object({ sessionId: z.string(), runId: z.string() }).optional() }),
-  z.object({ kind: z.literal('agent'), role: z.enum(AGENT_ROLES), runId: z.string(), sessionId: z.string().optional() }),
+  z.object({ kind: z.literal('agent'), role: z.enum(FACTORY_ROLES), runId: z.string(), sessionId: z.string().optional() }),
   z.object({ kind: z.literal('system'), component: z.enum(['scheduler', 'server']) }),
   z.object({ kind: z.literal('external'), tokenId: z.string(), tokenName: z.string() })
 ])

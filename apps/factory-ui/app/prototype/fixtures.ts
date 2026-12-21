@@ -102,6 +102,7 @@ export const agents: Agent[] = [
   { id: 'a-design', name: 'Iris', role: 'designer', runtime: DEFAULT_AGENT_RUNTIME, concurrency: 1, paused: false, model: null, wakeIntervalSeconds: null, pausedUntil: null, activeRuns: 1, avatarUrl: null },
   { id: 'a-paused', name: 'Pax', role: 'developer', runtime: 'codex', concurrency: 1, paused: true, model: null, wakeIntervalSeconds: null, pausedUntil: null, activeRuns: 0, avatarUrl: null },
   { id: 'a-limited', name: 'Uma', role: 'reviewer', runtime: 'codex', concurrency: 1, paused: false, model: null, wakeIntervalSeconds: null, pausedUntil: ago(-120), activeRuns: 0, avatarUrl: null },
+  { id: 'a-librarian', name: 'Sage', role: 'librarian', runtime: DEFAULT_AGENT_RUNTIME, concurrency: 1, paused: false, model: 'sonnet', wakeIntervalSeconds: null, pausedUntil: null, activeRuns: 0, avatarUrl: null },
   { id: 'a-pm', name: 'Pam', role: 'pm', runtime: DEFAULT_AGENT_RUNTIME, concurrency: 1, paused: false, model: null, wakeIntervalSeconds: null, pausedUntil: ago(60), activeRuns: 0, avatarUrl: null },
   { id: 'a-dev', name: 'Victor', role: 'developer', runtime: DEFAULT_AGENT_RUNTIME, concurrency: 2, paused: false, model: null, wakeIntervalSeconds: null, pausedUntil: null, activeRuns: 1, avatarUrl: null },
   { id: 'a-dev2', name: 'Dana', role: 'developer', runtime: 'codex', concurrency: 1, paused: false, model: null, wakeIntervalSeconds: null, pausedUntil: null, activeRuns: 1, avatarUrl: null },

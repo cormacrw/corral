@@ -1,4 +1,4 @@
-import { AGENT_ROLES, type AgentRole, type CliId } from '@corral/core'
+import { FACTORY_ROLES, type AgentRole, type CliId } from '@corral/core'
 
 // Runners as the server and the web app see them, from Stable (D34), with
 // Factory's own role names. Free of zod: the web app imports it through /client.
@@ -16,10 +16,11 @@ export type RunnerStatus = Omit<Stable.RunnerStatus, 'runners'> & { runners: Run
 // The roles Factory's runners take: which runs Stable may place on them. A
 // runner says them in its hello (CORRAL_RUNNER_ROLES); design runs are
 // designer runs on design tasks (D23), taken only with 'design'.
-export type RunnerRole = AgentRole | 'design'
-export const RUNNER_ROLES: readonly RunnerRole[] = [...AGENT_ROLES.filter(role => role !== 'designer'), 'design']
+export type RunnerRole = Exclude<AgentRole, 'librarian'> | 'design'
+export const RUNNER_ROLES: readonly RunnerRole[] = [...FACTORY_ROLES.filter(role => role !== 'designer'), 'design']
 
 export function runnerRoleFor(role: AgentRole): RunnerRole {
+  if (role === 'librarian') return 'pm'
   return role === 'designer' ? 'design' : role
 }
 

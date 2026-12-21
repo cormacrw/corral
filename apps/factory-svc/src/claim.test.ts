@@ -15,6 +15,16 @@ describe.each(['pglite', 'postgres'] as const)('claimNextTask on %s', (driver) =
     t = app
   })
 
+  it('never gives the librarian a board review', async () => {
+    const project = await projectWithReadyTasks(1)
+    const task = await taskRow(project, 1)
+    await t.db.update(tasks).set({ status: 'agent_review', headSha: 'head' }).where(eq(tasks.id, task.id))
+    const [librarian] = await t.db.select().from(agents).where(eq(agents.role, 'librarian'))
+    expect(await claimNextTask(t.db, librarian!.id)).toBeNull()
+    const reviewer = await developer(1, { role: 'reviewer' })
+    expect(await claimNextTask(t.db, reviewer)).toMatchObject({ taskId: task.id })
+  })
+
   it('separates design authors from implementation authors, including paused designers', async () => {
     const project = await projectWithReadyTasks(2)
     const design = await taskRow(project, 1)

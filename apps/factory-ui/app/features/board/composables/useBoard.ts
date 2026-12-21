@@ -29,7 +29,7 @@ export function useBoard() {
   const deliveryLabel = (id: string) => deliveryTitle(deliveryList.value, id, deliveryIndex.value.get(id) ?? -1)
   const deliveryOptions = computed(() => deliveries.value.map((id, i) => ({ id, label: deliveryTitle(deliveryList.value, id, i) })))
   // Agents that work on tasks, for the Agent filter
-  const taskAgents = computed(() => shell.agents.filter(a => a.role !== 'pm'))
+  const taskAgents = computed(() => shell.agents.filter(a => a.role !== 'pm' && a.role !== 'librarian'))
   const visible = computed(() => all.value.filter(t => onBoard(t) && matchesFilter(t, filters.value, taskAgentIds(t)) && (view.value === 'all' || isTopLevel(t))))
   // Delivery details opens the delivery only when exactly one is selected
   const single = computed(() => filters.value.deliveries.length === 1 ? filters.value.deliveries[0]! : null)

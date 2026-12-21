@@ -1,4 +1,4 @@
-import { AGENT_ROLES, DEVELOPER_RUN_OUTCOMES, isCommitOutcome, isNotStarted, REVIEW_VERDICTS, TASK_STATUSES, taskRef, type TaskStatus } from '@corral/core'
+import { FACTORY_ROLES, DEVELOPER_RUN_OUTCOMES, isCommitOutcome, isNotStarted, REVIEW_VERDICTS, TASK_STATUSES, taskRef, type TaskStatus } from '@corral/core'
 import type { FlowMetrics, FlowMetricsQuery, FlowPercentiles, WorkspaceFlow } from '@corral/contracts'
 import { weightedRunCost } from '@corral/contracts/client'
 import { schema, type Executor } from '@corral/db'
@@ -127,7 +127,7 @@ export async function flowMetrics(db: Executor, project: Pick<typeof schema.proj
   }
 
   const byRole: FlowMetrics['runsByRole'] = []
-  for (const role of AGENT_ROLES) {
+  for (const role of FACTORY_ROLES) {
     const queue: number[] = []
     const duration: number[] = []
     for (const task of tasks) {

@@ -13,7 +13,11 @@ useSeoMeta({ title: () => `${agent.value?.name ?? 'Agent'} · Corral` })
 
 <template>
   <AppPanel>
-    <template v-if="device.isMobile.value">
+    <LibrarianSettings
+      v-if="agent?.role === 'librarian'"
+      :agent="agent"
+    />
+    <template v-else-if="device.isMobile.value">
       <NuxtPage
         v-if="route.params.runId"
         :view="view"

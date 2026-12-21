@@ -575,6 +575,13 @@
       "when": 1797743438386,
       "tag": "0081_glorious_hitman",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1797826158934,
+      "tag": "0082_mature_riptide",
+      "breakpoints": true
     }
   ]
 }

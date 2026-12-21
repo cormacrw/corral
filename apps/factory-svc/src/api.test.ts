@@ -395,6 +395,20 @@ describe.each(['pglite', 'postgres'] as const)('HTTP API on %s', (driver) => {
       expect(audit).toMatchObject({ actor: t.actor, detail: { agentId: agent.id, role: 'developer', runtime: 'codex' } })
     })
 
+    it('keeps the librarian unique with fixed scheduling', async () => {
+      const [agent] = await t.db.select().from(schema.agents).where(eq(schema.agents.role, 'librarian'))
+      const path = `/api/agents/${agent!.id}`
+      expect((await t.request('POST', '/api/agents', { name: 'Extra', role: 'librarian', runtime: 'codex' })).status).toBe(400)
+      expect((await t.request('PATCH', path, { role: 'developer' })).status).toBe(409)
+      expect((await t.request('PATCH', path, { concurrency: 2 })).status).toBe(400)
+      expect((await t.request('PATCH', path, { wakeIntervalSeconds: 60 })).status).toBe(400)
+      expect((await t.request('DELETE', path)).status).toBe(404)
+      runnerClis([...both])
+      await t.request('PATCH', path, { model: 'opus' })
+      const saved = await t.request('PATCH', path, { runtime: 'codex' })
+      expect(await saved.json()).toMatchObject({ role: 'librarian', concurrency: 1, runtime: 'codex', model: null })
+    })
+
     it('creates and lists a designer', async () => {
       runnerClis([...both])
       const res = await t.request('POST', '/api/agents', { name: 'Design API', role: 'designer', runtime: 'claude-code', concurrency: 1 })

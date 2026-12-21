@@ -1,7 +1,9 @@
 import { callTool, toolSpec, type AppTool, type AppToolContext, type ToolHooks } from '@corral/app-tools'
 import { LIBRARY_CURATE_TOOLSET, LIBRARY_READ_TOOLSET, type LibraryDashboard, type LibraryDashboardWindow, type LibraryStatus } from '@corral/contracts'
-import { DEFAULT_AGENT_RUNTIME } from '@corral/core'
-import type { Database } from '@corral/db'
+import { CHAT_MODELS, DEFAULT_AGENT_RUNTIME, isAgentPaused, type AgentRuntime } from '@corral/core'
+import { schema, type Database } from '@corral/db'
+import { eq } from 'drizzle-orm'
+import { ensureLibrarian } from './bootstrap.ts'
 import { libraryDashboard } from './dashboard.ts'
 import { LIBRARY_APP } from '@corral/contracts/app-links'
 import { Librarian } from './librarian.ts'
@@ -16,7 +18,7 @@ export interface LibraryOptions {
   now?: () => Date
   // How often every source syncs; 0 syncs only on request
   syncMinutes?: number
-  // The CLI the librarian runs on (D18)
+  // Initial CLI on install or upgrade only
   runtime?: string
 }
 
@@ -32,7 +34,7 @@ export class Library {
   readonly readTools: AppTool[]
   readonly hooks: ToolHooks
   #syncMinutes: number
-  #runtime: string
+  #seedRuntime: string
   #db: Database
   #now: () => Date
   #syncDue = true
@@ -57,7 +59,7 @@ export class Library {
     // Every read through the tools is logged, whoever calls them
     this.hooks = { onCall: call => this.reads.record(call) }
     this.#syncMinutes = options.syncMinutes ?? 15
-    this.#runtime = options.runtime ?? DEFAULT_AGENT_RUNTIME
+    this.#seedRuntime = options.runtime ?? DEFAULT_AGENT_RUNTIME
     this.librarian.setHandlers({
       toolCall: (turnId, tool, input) => this.#librarianCall(turnId, tool, input),
       ended: (turnId) => {
@@ -69,6 +71,7 @@ export class Library {
   }
 
   async init(): Promise<void> {
+    await ensureLibrarian(this.#db, this.#seedRuntime)
     await this.librarian.init()
     await this.sources.reconcile()
   }
@@ -88,6 +91,8 @@ export class Library {
     await this.librarian.sweep()
     if (await this.sources.reconcile()) this.#syncDue = true
     if (this.#syncMinutes > 0 && this.#syncDue && this.librarian.canRead()) await this.sync()
+    // Pick up resumes even when scheduled GitHub reads are disabled.
+    else await this.dispatch()
   }
 
   stop(): void {
@@ -135,14 +140,22 @@ export class Library {
       if (!oldest) return null
       const pending = await this.sources.pendingCount(oldest.repository)
       const project = await this.sources.projectOf(oldest.repository)
+      const prompt = librarianPrompt(oldest.repository, oldest.branch, pending, project, (await this.pages.projects()).map(p => p.key))
+      // Settings are read last, with the turn's reservation, so a pause or a
+      // provider or model edit saved while the prompt was built still counts
       const turnId = await this.librarian.start({
         repository: oldest.repository,
         branch: oldest.branch,
         itemCount: pending,
-        prompt: librarianPrompt(oldest.repository, oldest.branch, pending, project, (await this.pages.projects()).map(p => p.key)),
+        prompt,
         systemPrompt: LIBRARIAN_SYSTEM_PROMPT,
-        tools: this.tools.map(tool => toolSpec(LIBRARY_APP, tool)),
-        runtime: this.#runtime
+        tools: this.tools.map(tool => toolSpec(LIBRARY_APP, tool))
+      }, async (tx) => {
+        const [agent] = await tx.select().from(schema.agents).where(eq(schema.agents.role, 'librarian')).limit(1).for('update')
+        if (!agent || isAgentPaused(agent, this.#now())) return null
+        const runtime = agent.runtime as AgentRuntime
+        // An unknown model (one saved for another CLI) means the CLI's default
+        return { runtime, model: CHAT_MODELS[runtime]?.some(item => item.id === agent.model) ? agent.model : null }
       })
       if (turnId) this.#turnProjects.set(turnId, project)
       return turnId

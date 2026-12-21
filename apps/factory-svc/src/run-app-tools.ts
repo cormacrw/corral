@@ -9,7 +9,7 @@ import { ToolError } from './errors.ts'
 // human, beside its role's own tools. A run has no conversation to show a
 // confirm card in, so tools that may need one aren't offered.
 
-type WorkerRole = Exclude<AgentRole, 'pm'>
+type WorkerRole = Exclude<AgentRole, 'pm' | 'librarian'>
 
 // What each role is given: reading the Library (D38)
 export const RUN_TOOLSETS: Record<WorkerRole, readonly string[]> = {
@@ -29,7 +29,7 @@ export class RunAppTools {
 
   // What a run in this role is offered, with its job
   async specsFor(role: AgentRole): Promise<AppToolSpec[]> {
-    const toolsets = role === 'pm' ? [] : this.#toolsets[role]
+    const toolsets = role === 'pm' || role === 'librarian' ? [] : this.#toolsets[role]
     return (await this.#toolbox.specs()).filter(spec => spec.app !== FACTORY_APP && spec.confirm === 'never' && toolsets.includes(spec.toolset))
   }
 
@@ -39,7 +39,7 @@ export class RunAppTools {
     if (!(await this.specsFor(role)).some(spec => spec.name === tool)) throw new ToolError(`${tool} isn't one of a ${role}'s tools`)
     const outcome = await this.#toolbox.call(tool, input, {
       caller: { kind: 'run', app: FACTORY_APP, runId: ctx.run.id, role },
-      toolsets: [...(role === 'pm' ? [] : this.#toolsets[role])],
+      toolsets: [...(role === 'pm' || role === 'librarian' ? [] : this.#toolsets[role])],
       projectId: ctx.project?.id ?? null,
       conversationId: null,
       actor: runActor(ctx)

@@ -117,7 +117,7 @@ export async function readRunTranscript(db: Executor, transcripts: Pick<Transcri
 }
 
 export async function listAgents(db: Executor): Promise<Agent[]> {
-  // PM, developer, designer, reviewer, then by age: the default agents share one
+  // PM, developer, designer, reviewer, librarian, then by age: the default agents share one
   // creation time, so that alone would let them shuffle
   const rows = (await db.select().from(agents).orderBy(agents.createdAt, agents.name)).sort((a, b) => AGENT_ROLES.indexOf(a.role) - AGENT_ROLES.indexOf(b.role))
   const active = await db.select({ agentId: runs.agentId, n: count() }).from(runs)
@@ -173,10 +173,15 @@ export async function patchAgent(db: Executor, agentId: string, input: PatchAgen
     // Locked like claimNextTask does, so no run starts while the runtime changes
     const [current] = await tx.select().from(agents).where(eq(agents.id, agentId)).for('update')
     if (!current) throw notFound()
-    // PM turns are limited only to one per Plan session (D9, D13), and start
-    // when the human writes, never on the tick
-    if ((input.concurrency !== undefined || input.wakeIntervalSeconds !== undefined) && current.role === 'pm') throw new ApiFailure(400, { code: 'concurrency_not_applicable' })
-    if (input.role !== undefined && current.role === 'pm') throw new ApiFailure(409, { code: 'conflict', constraint: 'single_pm' })
+    // Reins and Library schedule their own turns (D13, D38).
+    if (current.role === 'pm' || current.role === 'librarian') {
+      if (input.concurrency !== undefined || input.wakeIntervalSeconds !== undefined) throw new ApiFailure(400, { code: 'concurrency_not_applicable' })
+      if (input.role !== undefined) throw new ApiFailure(409, { code: 'conflict', constraint: `single_${current.role}` })
+    }
+    // A model belongs to one CLI. A provider-only edit resets the picker.
+    if (current.role === 'librarian' && input.runtime !== undefined && input.runtime !== current.runtime && input.model === undefined) {
+      input = { ...input, model: null }
+    }
     if ((input.runtime !== undefined && input.runtime !== current.runtime)
       || (input.role !== undefined && input.role !== current.role)
       || (input.model !== undefined && input.model !== current.model)) {
