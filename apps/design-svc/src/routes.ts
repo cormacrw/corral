@@ -24,13 +24,12 @@ export function designRoutes(design: () => Design): Hono {
     const raw = c.req.path.slice(c.req.path.indexOf('/catalog/') + '/catalog/'.length)
     const file = await design().file(c.req.param('project'), decodeURIComponent(raw))
     if (!file) return c.body('Not found', 404, { ...BUNDLE_HEADERS, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' })
-    return c.body(file.data as Uint8Array<ArrayBuffer>, 200, {
-      ...BUNDLE_HEADERS,
-      'content-type': bundleContentType(file.path),
-      // The address stays while the catalog behind it changes
-      'cache-control': 'private, no-cache',
-      'etag': `"${file.build}"`
-    })
+    // The address stays while the catalog behind it changes: the browser
+    // asks each time, and gets the file again only from a newer build
+    const headers = { ...BUNDLE_HEADERS, 'content-type': bundleContentType(file.path), 'cache-control': 'private, no-cache', 'etag': `"${file.build}"` }
+    const known = c.req.header('if-none-match')?.split(',').map(tag => tag.trim().replace(/^W\//, ''))
+    if (known?.includes(headers.etag)) return c.body(null, 304, headers)
+    return c.body(file.data as Uint8Array<ArrayBuffer>, 200, headers)
   })
   return new Hono().route(DESIGN_API_PATH, api)
 }

@@ -1,5 +1,7 @@
-import type { DesignCatalog, DesignProject } from '@corral/contracts'
+import type { DesignCatalog, DesignComponent, DesignProject } from '@corral/contracts'
+import { schema } from '@corral/db'
 import type { GitHubReader } from '@corral/design-svc'
+import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { FakeRunner, type CatalogBuildJob } from './fake-runner.ts'
 import { createTestApp, type TestApp } from './test-app.ts'
@@ -193,26 +195,103 @@ describe('Design catalogs (D41)', () => {
     const project = await declaredProject()
     await refresh()
     const stale = await nextBuild(1)
-    // Its runner goes away, so Design gives the build up; a newer one is placed elsewhere
-    const other = await FakeRunner.connect(app.server!.url, [], 'r2')
-    runner.close()
-    await expect.poll(async () => (await projectOf(project.slug)).build?.status).toBe('failed')
+    // It stays silent past its time limit, so Design gives it up; then the branch moves
+    app.clock.now = new Date(app.clock.now.getTime() + 60 * 60_000)
+    await design().sweep()
+    expect((await projectOf(project.slug)).build).toMatchObject({ status: 'failed', commit: sha(1) })
     gh.repos.get(project.repository!)!.head = sha(2)
     await refresh()
-    await expect.poll(() => other.catalogBuilds.length).toBe(1)
+    const fresh = await nextBuild(2)
 
-    // The old build uploads after all, from its runner's new connection and from the new runner
-    runner = await FakeRunner.connect(app.server!.url)
-    for (const from of [runner, other]) {
-      from.sendDesign({ type: 'job.result', result: { kind: 'catalog_build', buildId: stale.buildId, build: { status: 'succeeded', bundle: { dataBase64: bundle('Stale') }, log: 'late' } } })
-    }
-    await answer(other.catalogBuilds[0]!, { status: 'succeeded', bundle: { dataBase64: bundle('Fresh') }, log: 'built' }, other)
+    // The old build uploads after all
+    runner.sendDesign({ type: 'job.result', result: { kind: 'catalog_build', buildId: stale.buildId, build: { status: 'succeeded', bundle: { dataBase64: bundle('Stale') }, log: 'late' } } })
+    await answer(fresh, { status: 'succeeded', bundle: { dataBase64: bundle('Fresh') }, log: 'built' })
     const catalog = await json<DesignCatalog>('GET', `/api/design/projects/${project.slug}/catalog`)
-    expect(catalog.project.catalog).toMatchObject({ id: other.catalogBuilds[0]!.buildId, commit: sha(2) })
+    expect(catalog.project.catalog).toMatchObject({ id: fresh.buildId, commit: sha(2) })
     expect(catalog.components[0]!.title).toBe('Fresh')
     const [old] = await app.db.query.designCatalogBuilds.findMany({ where: (b, { eq }) => eq(b.id, stale.buildId) })
     expect(old).toMatchObject({ status: 'failed', bundleBlob: null })
+  })
+
+  it('gives a build to another runner when its runner goes away, and takes no upload from the old one', async () => {
+    const project = await declaredProject()
+    await refresh()
+    const job = await nextBuild(1)
+    const other = await FakeRunner.connect(app.server!.url, [], 'r2')
+    runner.close()
+    await expect.poll(() => other.catalogBuilds.map(b => b.buildId)).toEqual([job.buildId])
+    expect((await projectOf(project.slug)).build).toMatchObject({ status: 'building', runner: 'r2', commit: sha(1) })
+
+    // The first runner comes back, no longer building it, and uploads anyway
+    runner = await FakeRunner.connect(app.server!.url)
+    runner.sendDesign({ type: 'job.result', result: { kind: 'catalog_build', buildId: job.buildId, build: { status: 'succeeded', bundle: { dataBase64: bundle('Stale') }, log: 'late' } } })
+    await answer(job, { status: 'succeeded', bundle: { dataBase64: bundle('Fresh') }, log: 'built' }, other)
+    const catalog = await json<DesignCatalog>('GET', `/api/design/projects/${project.slug}/catalog`)
+    expect(catalog.components[0]!.title).toBe('Fresh')
     other.close()
+  })
+
+  it('gives up a build whose runners keep going away', async () => {
+    const project = await declaredProject()
+    await refresh()
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      await nextBuild(1)
+      runner.close()
+      await expect.poll(async () => (await projectOf(project.slug)).build?.status).not.toBe('building')
+      runner = await FakeRunner.connect(app.server!.url)
+      await design().idle()
+    }
+    expect((await projectOf(project.slug)).build).toMatchObject({ status: 'failed', commit: sha(1) })
+    expect(runner.catalogBuilds).toEqual([])
+  })
+
+  it('starts the build of a moved branch when Rebuild is pressed', async () => {
+    const project = await declaredProject()
+    await refresh()
+    await answer(await nextBuild(1), { status: 'succeeded', bundle: { dataBase64: bundle() }, log: '' })
+    // Nothing has read the branch since it moved
+    gh.repos.get(project.repository!)!.head = sha(2)
+    tick()
+    const rebuild = await app.request('POST', `/api/design/projects/${project.slug}/builds`)
+    expect(rebuild.status).toBe(201)
+    expect(await rebuild.json()).toMatchObject({ catalog: { commit: sha(1) }, build: { commit: sha(2) } })
+    expect((await nextBuild(2)).commit).toBe(sha(2))
+    await design().idle()
+    expect(runner.catalogBuilds).toHaveLength(2)
+  })
+
+  it('drops a waiting build when the declaration goes away', async () => {
+    const project = await declaredProject()
+    await refresh()
+    await nextBuild(1)
+    const repo = gh.repos.get(project.repository!)!
+    repo.head = sha(2)
+    await refresh()
+    expect(await app.db.query.designCatalogBuilds.findMany({ where: (b, { eq }) => eq(b.status, 'queued') })).toHaveLength(1)
+    repo.head = sha(3)
+    repo.docs = { 'CLAUDE.md': 'The catalog is gone' }
+    await refresh()
+
+    expect(await app.db.query.designCatalogBuilds.findMany({ where: (b, { eq }) => eq(b.status, 'queued') })).toEqual([])
+    await answer(runner.catalogBuilds[0]!, { status: 'failed', error: 'stopped', log: '' })
+    expect(await projectOf(project.slug)).toMatchObject({ setup: 'not_set_up', build: { status: 'failed', commit: sha(1) } })
+    expect(runner.catalogBuilds).toHaveLength(1)
+  })
+
+  it('traces a component to the Factory task whose merge last changed its source', async () => {
+    const project = await declaredProject(sha(7))
+    const task = await app.createTask(project.slug, { title: 'Round the button' })
+    await app.db.update(schema.tasks).set({ mergeCommitSha: sha(7), mergedAt: new Date('2026-12-01T10:00:00Z') }).where(eq(schema.tasks.id, task.id))
+    await refresh()
+    const job = await nextBuild(1)
+    await answer(job, { status: 'succeeded', bundle: { dataBase64: bundle() }, log: '' })
+
+    const ref = `${project.prefix}-${task.number}`
+    const catalog = await json<DesignCatalog>('GET', `/api/design/projects/${project.slug}/catalog`)
+    expect(catalog.project.catalog!.taskRef).toBe(ref)
+    expect(catalog.components[0]!.origin).toMatchObject({ commit: sha(7), taskRef: ref, taskTitle: 'Round the button' })
+    const component = await json<DesignComponent>('GET', `/api/design/projects/${project.slug}/components/button`)
+    expect(component.origin.taskRef).toBe(ref)
   })
 
   it('serves bundle files sandboxed, with no network', async () => {
@@ -229,6 +308,15 @@ describe('Design catalogs (D41)', () => {
       expect(csp).not.toContain('allow-same-origin')
       expect(res.headers.get('x-content-type-options')).toBe('nosniff')
     }
+    // Asking again with what it has costs no body, until a newer build
+    const first = await app.request('GET', `/api/design/projects/${project.slug}/catalog/`)
+    const again = await fetch(`${app.server!.url}/api/design/projects/${project.slug}/catalog/`, { headers: { 'if-none-match': first.headers.get('etag')! } })
+    expect(again.status).toBe(304)
+    expect(await again.text()).toBe('')
+    expect(again.headers.get('content-security-policy')).toContain('sandbox allow-scripts')
+    const other = await fetch(`${app.server!.url}/api/design/projects/${project.slug}/catalog/`, { headers: { 'if-none-match': '"another-build"' } })
+    expect(other.status).toBe(200)
+
     for (const path of ['missing.js', '..%2F..%2Fetc%2Fpasswd']) {
       const res = await app.request('GET', `/api/design/projects/${project.slug}/catalog/${path}`)
       expect(res.status).toBe(404)

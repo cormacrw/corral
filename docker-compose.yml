@@ -216,6 +216,8 @@ services:
       # Catalog bundles, content-addressed (D8)
       CORRAL_DESIGN_DATA_DIR: /data/design
       CORRAL_DESIGN_REFRESH_MINUTES: ${CORRAL_DESIGN_REFRESH_MINUTES:-5}
+      # Off until every runner has Design's capability: on, Stable drains the ones without it
+      CORRAL_DESIGN_BUILDS: ${CORRAL_DESIGN_BUILDS:-0}
     volumes:
       - design-data:/data/design
     # 4700 (Design's API) is deliberately not published: web proxies /api/design

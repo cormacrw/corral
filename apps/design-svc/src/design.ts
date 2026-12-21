@@ -15,6 +15,8 @@ export const DESIGN_RUNNER_ROLE = 'design'
 const ACTIVE = ['queued', 'building'] as const
 // How long past its time limit a build may stay silent before it counts as lost
 const LOST_GRACE_MS = 60_000
+// A build whose runner keeps going away is given up after this many runners
+const MAX_PLACEMENTS = 3
 const UNPACKED_BUNDLES = 4
 const ORIGIN_READS_AT_ONCE = 4
 
@@ -75,6 +77,8 @@ export class Design {
   #reconciled = new Set<string>()
   // Builds on runners now, by build id: one slot each
   #placed = new Map<string, string>()
+  // How many times each unfinished build has been given to a runner
+  #placements = new Map<string, number>()
   // Everything that changes builds runs one at a time, in order
   #serial: Promise<unknown> = Promise.resolve()
   #refreshing: Promise<void> | null = null
@@ -214,7 +218,12 @@ export class Design {
   discovered(key: string, head: BranchHead & { declaration: DesignDeclaration | null }): Promise<void> {
     return this.#run(async () => {
       await this.#db.update(projects).set({ headCommit: head.commit, declaration: head.declaration }).where(eq(projects.key, key))
-      if (!head.declaration) return
+      if (!head.declaration) {
+        // Not set up any more: nothing waits to be built. A build already on
+        // a runner ends as it will.
+        await this.#db.delete(builds).where(and(eq(builds.project, key), eq(builds.status, 'queued')))
+        return
+      }
       const [newest] = await this.#db.select({ commit: builds.commit }).from(builds).where(eq(builds.project, key)).orderBy(desc(builds.startedAt)).limit(1)
       if (newest?.commit !== head.commit) await this.#queue(key, head)
       await this.#place()
@@ -223,18 +232,21 @@ export class Design {
 
   // Rebuild in the module: a build of the default branch's head, by hand
   async rebuild(key: string): Promise<DesignProject> {
-    let project = await this.#project(key)
+    const project = await this.#project(key)
+    const active = () => this.#db.select({ id: builds.id }).from(builds).where(and(eq(builds.project, key), inArray(builds.status, ACTIVE))).limit(1)
+    const busy = new DesignError(409, 'build_in_progress', 'A catalog build is already queued or running')
+    if ((await active()).length) throw busy
+    // The newest head first: if the branch has moved, reading it starts the
+    // build that was asked for
     let title: string | null = null
-    if (this.#github.canRead()) {
-      title = await this.#refreshProject(project).then(head => head.title, () => null)
-      project = await this.#project(key)
-    }
+    if (this.#github.canRead()) title = await this.#refreshProject(project).then(head => head.title, () => null)
     await this.#run(async () => {
       const current = await this.#project(key)
       if (!current.declaration) throw new DesignError(409, 'not_set_up', 'This project declares no catalog build')
       if (!current.headCommit) throw new DesignError(409, 'not_discovered', 'The default branch has not been read yet')
-      const [active] = await this.#db.select({ id: builds.id }).from(builds).where(and(eq(builds.project, key), inArray(builds.status, ACTIVE)))
-      if (active) throw new DesignError(409, 'build_in_progress', 'A catalog build is already queued or running')
+      const [started] = await this.#db.select({ commit: builds.commit }).from(builds).where(and(eq(builds.project, key), inArray(builds.status, ACTIVE))).limit(1)
+      if (started?.commit === current.headCommit) return
+      if (started) throw busy
       const [last] = await this.#db.select({ title: builds.commitTitle }).from(builds).where(and(eq(builds.project, key), eq(builds.commit, current.headCommit))).limit(1)
       await this.#queue(key, { commit: current.headCommit, title: title ?? last?.title ?? current.headCommit.slice(0, 7) })
       await this.#place()
@@ -288,6 +300,7 @@ export class Design {
       if (!runner) return
       await this.#db.update(builds).set({ status: 'building', runner: runner.id, startedAt: this.#now() }).where(eq(builds.id, build.id))
       this.#placed.set(build.id, runner.id)
+      this.#placements.set(build.id, (this.#placements.get(build.id) ?? 0) + 1)
       this.#inUse()
       const message: DesignAppMessage = {
         type: 'job.request',
@@ -363,6 +376,7 @@ export class Design {
   // error and log to show; then whatever waits for the project is placed.
   async #finish(id: string, end: { bundleBlob: string, manifest: CatalogManifest, log: string } | { error: string, log?: string | null }): Promise<void> {
     this.#placed.delete(id)
+    this.#placements.delete(id)
     this.#inUse()
     await this.#db.update(builds).set({ status: 'error' in end ? 'failed' : 'succeeded', finishedAt: this.#now(), ...end }).where(and(eq(builds.id, id), eq(builds.status, 'building')))
     await this.#place()
@@ -370,6 +384,24 @@ export class Design {
 
   async #lose(where: ReturnType<typeof and>, error: string): Promise<void> {
     for (const row of await this.#db.select({ id: builds.id }).from(builds).where(and(eq(builds.status, 'building'), where))) await this.#finish(row.id, { error })
+  }
+
+  // Its runner went away or dropped it, which says nothing about the commit
+  // (a deploy restarts runners right after the merge that started the build):
+  // the build waits for a runner again, up to MAX_PLACEMENTS times. A newer
+  // commit already waiting takes its place instead.
+  async #retry(where: ReturnType<typeof and>, error: string): Promise<void> {
+    for (const row of await this.#db.select({ id: builds.id, project: builds.project }).from(builds).where(and(eq(builds.status, 'building'), where))) {
+      const [waiting] = await this.#db.select({ id: builds.id }).from(builds).where(and(eq(builds.project, row.project), eq(builds.status, 'queued')))
+      if (waiting || (this.#placements.get(row.id) ?? 0) >= MAX_PLACEMENTS) {
+        await this.#finish(row.id, { error })
+        continue
+      }
+      this.#placed.delete(row.id)
+      this.#inUse()
+      await this.#db.update(builds).set({ status: 'queued', runner: null }).where(eq(builds.id, row.id))
+    }
+    await this.#place()
   }
 
   // A build silent past its time limit is lost; then anything waiting is placed
@@ -387,13 +419,13 @@ export class Design {
       // What it should be building and no longer is
       const lost = [...this.#placed].filter(([id, runner]) => runner === runnerId && !activeRuns.some(run => run.runId === id)).map(([id]) => id)
       await this.#run(async () => {
-        if (lost.length) await this.#lose(inArray(builds.id, lost), 'The runner lost the build')
+        if (lost.length) await this.#retry(inArray(builds.id, lost), 'The runner lost the build')
       })
     },
     runnerHeartbeat: () => {},
     runnerDisconnected: (runnerId) => {
       this.#reconciled.delete(runnerId)
-      void this.#run(() => this.#lose(eq(builds.runner, runnerId), 'The runner disconnected during the build')).catch(error => console.error('Design: ending a lost build failed', error))
+      void this.#run(() => this.#retry(eq(builds.runner, runnerId), 'The runner disconnected during the build')).catch(error => console.error('Design: ending a lost build failed', error))
     },
     message: (runnerId, raw) => {
       const parsed = designRunnerMessageSchema.safeParse(raw)

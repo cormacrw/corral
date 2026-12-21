@@ -31,13 +31,19 @@ function tar(files: Record<string, string>): string {
   return Buffer.concat([...blocks, Buffer.alloc(1024)]).toString('base64')
 }
 
-const page = (title: string, body: string) => `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><link rel="stylesheet" href="/catalog.css"></head><body>${body}</body></html>`
+// `root`: the way from the page to the bundle's root, so every link stays relative (D41)
+const page = (title: string, body: string, root = '') => `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><link rel="stylesheet" href="${root}catalog.css"></head><body>${body}</body></html>`
 const COMPONENTS = [
   { id: 'button', title: 'Button', group: 'Forms', source: 'src/components/Button.vue', notes: 'The primary action of a view.', props: [{ name: 'variant', type: '\'primary\' | \'quiet\'', default: '\'primary\'', description: 'How much it stands out' }], stories: [['primary', 'Primary', '<button class="primary">Add to basket</button>'], ['quiet', 'Quiet', '<button>Cancel</button>']] },
   { id: 'price-tag', title: 'Price tag', group: 'Catalog', source: 'src/components/PriceTag.vue', notes: 'A price, with the old one struck through on sale.', props: [{ name: 'amount', type: 'number', default: null, description: 'In pence' }], stories: [['regular', 'Regular', '<span class="price">£24.00</span>'], ['sale', 'On sale', '<span class="price"><s>£24.00</s> £18.00</span>']] }
 ] as const
 
-function bundle(components: typeof COMPONENTS | readonly []): string {
+const NOTE_COMPONENTS = [
+  { id: 'note-card', title: 'Note card', group: 'Notes', source: 'src/components/NoteCard.vue', notes: 'One note in the list.', props: [{ name: 'pinned', type: 'boolean', default: 'false', description: 'Kept at the top' }], stories: [['plain', 'Plain', '<article><h3>Heron at the weir</h3><p>Two adults, one juvenile.</p></article>'], ['pinned', 'Pinned', '<article><h3>📌 Survey dates</h3><p>12 and 19 March.</p></article>']] }
+] as const
+type Components = typeof COMPONENTS | typeof NOTE_COMPONENTS | readonly []
+
+function bundle(components: Components): string {
   const files: Record<string, string> = {
     'index.html': page('Catalog', `<h1>Components</h1><ul>${components.map(c => c.stories.map(([id, title]) => `<li><a href="stories/${c.id}-${id}.html">${c.title}: ${title}</a></li>`).join('')).join('')}</ul>`),
     'catalog.css': 'body{font:16px system-ui;margin:2rem}button{font:inherit;padding:.5rem 1rem;border-radius:.5rem;border:1px solid #888;background:none}.primary{background:#2a6;color:#fff;border-color:#2a6}.price{font-weight:600}',
@@ -46,7 +52,7 @@ function bundle(components: typeof COMPONENTS | readonly []): string {
       components: components.map(c => ({ id: c.id, title: c.title, group: c.group, source: c.source, notes: c.notes, props: c.props, stories: c.stories.map(([id, title]) => ({ id, title, path: `stories/${c.id}-${id}.html`, props: {} })) }))
     })
   }
-  for (const c of components) for (const [id, title, body] of c.stories) files[`stories/${c.id}-${id}.html`] = page(`${c.title}: ${title}`, body)
+  for (const c of components) for (const [id, title, body] of c.stories) files[`stories/${c.id}-${id}.html`] = page(`${c.title}: ${title}`, body, '../')
   return tar(files)
 }
 
@@ -73,10 +79,12 @@ export async function seedDesign(seeder: Seeder, design: Design): Promise<void> 
       await design.idle()
     }
   }
-  const good = (components: typeof COMPONENTS | readonly []): Answer => ({ status: 'succeeded', bundle: { dataBase64: bundle(components) }, log: `$ pnpm catalog\n${components.length} components\nwrote dist/catalog` })
+  const good = (components: Components): Answer => ({ status: 'succeeded', bundle: { dataBase64: bundle(components) }, log: `$ pnpm catalog\n${components.length} components\nwrote dist/catalog` })
 
-  const [storefront, notes] = await seeder.request<Project[]>('GET', '/api/projects')
-  if (!storefront || !notes) throw new Error('The demo has no projects to give catalogs to')
+  const existing = await seeder.request<Project[]>('GET', '/api/projects')
+  const storefront = existing.find(p => p.slug === 'storefront')
+  const notes = existing.find(p => p.slug === 'field-notes')
+  if (!storefront || !notes) throw new Error('The demo has no Storefront or Field Notes to give catalogs to')
   const kiosk = await project('Kiosk', 'KSK', 'acme/kiosk')
   const docs = await project('Help Centre', 'HELP', 'acme/help-centre')
   const legacy = await project('Legacy Admin', 'LEG', 'acme/legacy-admin')
@@ -85,7 +93,7 @@ export async function seedDesign(seeder: Seeder, design: Design): Promise<void> 
   // Ready: a catalog, and nothing newer
   await build(storefront.slug, sha('a1'), 'Add the price tag component', good(COMPONENTS))
   // Failed with an earlier catalog: the catalog stays, the failure and its log show
-  await build(notes.slug, sha('b1'), 'Set up the component catalog', good(COMPONENTS.slice(0, 1) as unknown as typeof COMPONENTS))
+  await build(notes.slug, sha('b1'), 'Set up the component catalog', good(NOTE_COMPONENTS))
   await build(notes.slug, sha('b2'), 'Rename the note card props', { status: 'failed', error: 'pnpm catalog exited with 1', log: '$ pnpm catalog\nsrc/components/NoteCard.stories.ts: unknown prop "tone"\nELIFECYCLE Command failed with exit code 1.' })
   // Empty: declared and built, with no stories yet
   await build(docs.slug, sha('d1'), 'Declare the catalog build', good([]))

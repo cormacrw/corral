@@ -18,6 +18,10 @@ export interface DesignConfig {
   // How often every project's default branch is read; 0 only on request
   refreshMinutes: number
   buildTimeoutSeconds: number
+  // Whether catalog builds are placed on runners. Off until every runner has
+  // Design's capability (apps/runner/src/design): attaching the `design` app
+  // makes Stable drain each runner with no code for it, for all apps' work.
+  builds: boolean
 }
 
 export const DEFAULT_DESIGN_PORT = 4700
@@ -33,6 +37,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): DesignConfig {
     appToken: requiredEnv(env, 'CORRAL_STABLE_APP_TOKEN', 'Design attaches to Stable with it'),
     dataDir: resolve(env.CORRAL_DESIGN_DATA_DIR || join(homedir(), '.corral', 'design')),
     refreshMinutes: parseNonNegativeIntEnv(env, 'CORRAL_DESIGN_REFRESH_MINUTES', 5),
-    buildTimeoutSeconds
+    buildTimeoutSeconds,
+    builds: env.CORRAL_DESIGN_BUILDS === '1'
   }
 }

@@ -1,9 +1,7 @@
-import { DESIGN_READS_APP } from '@corral/contracts/app-links'
 import { printReady, shortenHome } from '@corral/contracts/banner'
-import { startDesign } from './design/index.ts'
-import { loadConfig, startFactory } from './factory/index.ts'
+import { startApps } from './apps.ts'
+import { loadConfig } from './factory/index.ts'
 import { ToolServer } from './factory/mcp.ts'
-import { agentCapability } from './stable/agent/index.ts'
 import { StableConnection } from './stable/connection.ts'
 import { Credentials } from './stable/credential.ts'
 import { gitAuthorWarning } from './stable/config.ts'
@@ -47,18 +45,7 @@ const connection = new StableConnection(config.stableUrl, { runnerId, name: conf
 const toolServer = new ToolServer()
 await toolServer.start()
 
-const apps = [
-  await startFactory(connection, config, runtimes, toolServer),
-  // Reins, the agent for all of Corral (docs/reins.md): its turns need no runner code of its own
-  await agentCapability('reins', { connection, config, runtimes, toolServer }),
-  // Library, the living documentation store (docs/library.md): its librarian's
-  // turns and GitHub reads, with no runner code of its own either
-  await agentCapability('library', { connection, config, runtimes, toolServer }),
-  // Design's GitHub reads (D41): the default branch's head and the catalog declaration
-  await agentCapability(DESIGN_READS_APP, { connection, config, runtimes, toolServer })
-]
-const design = startDesign(connection, config)
-if (design) apps.push(design)
+const apps = await startApps({ connection, config, runtimes, toolServer })
 connection.start()
 
 // Docker sends SIGTERM on stop: agents get the grace period, then each app
