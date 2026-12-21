@@ -212,6 +212,12 @@ importers:
       '@corral/contracts':
         specifier: workspace:*
         version: link:../../packages/shared/contracts
+      '@corral/core':
+        specifier: workspace:*
+        version: link:../../packages/shared/core
+      '@corral/design-svc':
+        specifier: workspace:*
+        version: link:../design-svc
       '@corral/factory-svc':
         specifier: workspace:*
         version: link:../factory-svc
@@ -224,6 +230,52 @@ importers:
       '@corral/reins-svc':
         specifier: workspace:*
         version: link:../reins-svc
+    devDependencies:
+      '@corral/tsconfig':
+        specifier: workspace:*
+        version: link:../../packages/shared/tsconfig
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.5
+      eslint:
+        specifier: 'catalog:'
+        version: 10.13.0(jiti@2.7.0)(supports-color@10.2.2)
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.5(patch_hash=7b46f90324e5db0094c2556c5eead1bbd3566fa888df53a77183d3214d373f5e)(@types/node@26.6.5)(happy-dom@21.0.4)(vite@8.3.5(@types/node@26.6.5)(esbuild@0.28.2)(jiti@2.7.0)(stylus@0.57.0(supports-color@10.2.2))(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))
+
+  apps/design-svc:
+    dependencies:
+      '@corral/contracts':
+        specifier: workspace:*
+        version: link:../../packages/shared/contracts
+      '@corral/core':
+        specifier: workspace:*
+        version: link:../../packages/shared/core
+      '@corral/db':
+        specifier: workspace:*
+        version: link:../../packages/backend/db
+      '@corral/stable':
+        specifier: workspace:*
+        version: link:../../packages/backend/stable
+      '@corral/stable-protocol':
+        specifier: workspace:*
+        version: link:../../packages/shared/stable-protocol
+      '@hono/node-server':
+        specifier: ^2.1.5
+        version: 2.1.5(hono@4.13.14)
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@electric-sql/pglite@0.5.12)(@types/pg@8.23.1)(pg@8.23.1)
+      hono:
+        specifier: ^4.13.14
+        version: 4.13.14
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@corral/tsconfig':
         specifier: workspace:*
@@ -286,6 +338,9 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@corral/design-svc':
+        specifier: workspace:*
+        version: link:../design-svc
       '@corral/library-svc':
         specifier: workspace:*
         version: link:../library-svc

@@ -1,3 +1,4 @@
+import { DESIGN_READS_APP } from '@corral/contracts/app-links'
 import { printReady, shortenHome } from '@corral/contracts/banner'
 import { startDesign } from './design/index.ts'
 import { loadConfig, startFactory } from './factory/index.ts'
@@ -52,7 +53,9 @@ const apps = [
   await agentCapability('reins', { connection, config, runtimes, toolServer }),
   // Library, the living documentation store (docs/library.md): its librarian's
   // turns and GitHub reads, with no runner code of its own either
-  await agentCapability('library', { connection, config, runtimes, toolServer })
+  await agentCapability('library', { connection, config, runtimes, toolServer }),
+  // Design's GitHub reads (D41): the default branch's head and the catalog declaration
+  await agentCapability(DESIGN_READS_APP, { connection, config, runtimes, toolServer })
 ]
 const design = startDesign(connection, config)
 if (design) apps.push(design)

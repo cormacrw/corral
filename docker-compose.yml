@@ -35,6 +35,7 @@ services:
         CORRAL_STABLE_URL: http://stable:4300
         CORRAL_REINS_URL: http://reins:4400
         CORRAL_LIBRARY_URL: http://library:4600
+        CORRAL_DESIGN_URL: http://design:4700
     container_name: corral-web
     # Not service_healthy: Compose would wait with no limit on a crash-looping
     # server, holding the deploy lock. The deploy's --wait has a timeout.
@@ -43,6 +44,7 @@ services:
       - stable
       - reins
       - library
+      - design
     ports:
       # Point the Cloudflare Tunnel at this port; put Cloudflare Access in front
       - "${CORRAL_WEB_PORT:-3000}:3000"
@@ -192,6 +194,35 @@ services:
     logging: *logging
     restart: unless-stopped
 
+  # Design (D41): each project's component catalog. Its builds and GitHub reads
+  # run on Stable's runners; it serves the bundles sandboxed
+  design:
+    build:
+      context: .
+      dockerfile: apps/design-svc/Dockerfile
+      args:
+        CORRAL_BUILD_SHA: ${CORRAL_BUILD_SHA:-development}
+    container_name: corral-design
+    depends_on:
+      postgres:
+        condition: service_healthy
+      stable:
+        condition: service_started
+    environment:
+      # Projects and builds live in the Corral database's design schema (D35)
+      CORRAL_DATABASE_URL: postgres://corral:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/corral
+      CORRAL_STABLE_URL: http://stable:4300
+      CORRAL_STABLE_APP_TOKEN: ${CORRAL_STABLE_APP_TOKEN:?set CORRAL_STABLE_APP_TOKEN in .env}
+      # Catalog bundles, content-addressed (D8)
+      CORRAL_DESIGN_DATA_DIR: /data/design
+      CORRAL_DESIGN_REFRESH_MINUTES: ${CORRAL_DESIGN_REFRESH_MINUTES:-5}
+    volumes:
+      - design-data:/data/design
+    # 4700 (Design's API) is deliberately not published: web proxies /api/design
+    mem_limit: ${CORRAL_DESIGN_MEMORY:-512m}
+    logging: *logging
+    restart: unless-stopped
+
   # The MCP gateway for agents outside Corral (D37): every app's tools, for a
   # Corral token made in Settings → MCP
   mcp:
@@ -291,6 +322,8 @@ services:
 volumes:
   # Back up server-data (blobs) and postgres-data; the rest is a cache
   server-data:
+  # Catalog bundles; a rebuild from the default branch replaces them
+  design-data:
   postgres-data:
   runner-data:
   claude-config:

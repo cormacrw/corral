@@ -85,6 +85,8 @@ export function createServerApp(deps: AppDeps, options: ListenerOptions = {}) {
     // Reins (D36) and Library (D38), when they're embedded (embeds.ts)
     if (deps.reins) root.route('/', deps.reins.routes)
     if (deps.library) root.route('/', deps.library.routes)
+    // Design (D41) too, before Factory's own /api/designs routes
+    if (deps.design) root.route('/', deps.design.routes)
     root.route('/', createApp(deps))
   }
 
