@@ -99,6 +99,18 @@ describe('Design catalog builds', () => {
     expect(await result()).toMatchObject({ status: 'succeeded', log: expect.stringContaining('install --frozen-lockfile') })
   })
 
+  it('stops before the declared command when installation fails', async () => {
+    await commitFile('package.json', '{}')
+    commit = (await headSha(origin))!
+    await writeFile(join(dataDir, 'pnpm'), '#!/bin/sh\necho install-failure >&2\nexit 7\n', { mode: 0o755 })
+    vi.stubEnv('PATH', `${dataDir}:${process.env.PATH}`)
+    request('echo building; mkdir -p out/site; touch out/site/index.html')
+    const build = await result()
+    expect(build.status).toBe('failed')
+    expect(build.log).toContain('install-failure')
+    expect(build.log).not.toContain('building')
+  })
+
   it('packs only the declared folder at the requested commit behind main', async () => {
     await commitFile('README.md', 'newer')
     request('mkdir -p out/site; git rev-parse HEAD > out/site/index.html; cp README.md out/site/story; echo built')
@@ -116,14 +128,19 @@ describe('Design catalog builds', () => {
 
   it.each([
     ['nonzero exit', 'touch out/site/index.html; exit 7'],
+    ['missing folder', 'rmdir out/site'],
     ['missing root index', 'mkdir out/site/sub; touch out/site/sub/index.html'],
     ['nested symlink', 'touch out/site/index.html; mkdir out/site/sub; ln -s ../index.html out/site/sub/link'],
-    ['oversize file', 'truncate -s 30000000 out/site/index.html']
-  ])('fails without uploading and retains the log tail on %s', async (_, command) => {
+    ['oversize file', 'dd if=/dev/zero of=out/site/index.html bs=1 count=1 seek=30000000']
+  ])('fails without uploading and retains the log tail on %s', async (scenario, command) => {
     request(`mkdir -p out/site; echo start; head -c 50000 /dev/zero | tr '\\000' x; echo marker >&2; ${command}`)
     const build = await result()
     expect(build.status).toBe('failed')
     expect(sent[0]).not.toHaveProperty('result.build.bundle')
+    if (scenario !== 'nonzero exit' && build.status === 'failed') {
+      expect(build.error).toContain('out/site')
+      expect(build.error).not.toContain(dataDir)
+    }
     expect(build.log).toContain('marker')
     expect(build.log).not.toContain('start')
   })

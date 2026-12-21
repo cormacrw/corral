@@ -1,7 +1,7 @@
 import { mkdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, extname, isAbsolute, join, resolve } from 'node:path'
 import { DESIGN_TOO_LARGE, DESIGN_VERSION_MAX_BYTES, megabytes, RUNNER_MAX_MESSAGE_BYTES, type DesignForAgent } from '@corral/contracts'
-import { inspectBundle, packBundle } from '../bundle.ts'
+import { inspectBundle, packBundle, type BundleFailure } from '../bundle.ts'
 import { exec } from '../stable/exec.ts'
 import { inside } from '../stable/media-file.ts'
 
@@ -183,6 +183,17 @@ export const MAX_SPEC_BYTES = RUNNER_MAX_MESSAGE_BYTES / 20
 export const MAX_SCREENSHOT_BYTES = RUNNER_MAX_MESSAGE_BYTES / 10
 const SCREENSHOT_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }
 
+function submissionError(failure: BundleFailure, folder: string): string {
+  switch (failure.reason) {
+    case 'folder': return `Not submitted. No bundle folder at ${folder}. Build the static bundle the way the project documents and pass its folder.`
+    case 'index': return `Not submitted. The bundle has no index.html at its root (${join(folder, 'index.html')}). Pass the folder that holds index.html and its assets, with relative paths.`
+    case 'links': return `Not submitted. The bundle can't contain symlinks: ${failure.paths.join(', ')}. Copy the files in instead.`
+    case 'size': return `Not submitted. The packed bundle is over ${megabytes(DESIGN_VERSION_MAX_BYTES)}; leave out what the prototype doesn't need.`
+    case 'combinedSize': return DESIGN_TOO_LARGE
+    case 'tar': return `Corral could not pack the bundle: ${failure.detail}`
+  }
+}
+
 // Reads what the designer passed to submit_design and packs the bundle.
 // The bundle must have index.html at its root and no symlinks, so it works
 // as static files on their own and can't point outside itself when unpacked.
@@ -197,8 +208,8 @@ export async function packDesign(baseDir: string, input: Record<string, unknown>
   }
   const bundleDir = at(input.bundleDir ?? '')
   const realBundleDir = input.bundleDir ? await contained(bundleDir) : null
-  const inspected = await inspectBundle(bundleDir, realBundleDir)
-  if (!inspected.ok) return inspected
+  const inspected = await inspectBundle(realBundleDir)
+  if (!inspected.ok) return { ok: false, error: submissionError(inspected, bundleDir) }
   const { bundleBytes } = inspected.result
 
   const specPath = at(input.specPath ?? '')
@@ -228,6 +239,6 @@ export async function packDesign(baseDir: string, input: Record<string, unknown>
   }
 
   const packed = await packBundle(inspected.result, screenshotBytes)
-  if (!packed.ok) return packed
+  if (!packed.ok) return { ok: false, error: submissionError(packed, bundleDir) }
   return { ok: true, result: { bundle: packed.result, spec, screenshots } }
 }
