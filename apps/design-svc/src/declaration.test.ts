@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parseDeclaration } from './declaration.ts'
 
@@ -13,5 +15,16 @@ describe('parseDeclaration', () => {
     expect(parseDeclaration('command: pnpm catalog\nfolder: dist\nstories: src', 'CLAUDE.md')).toBeNull()
     expect(parseDeclaration(block(['stories: src/**/*.stories.ts', 'command: pnpm catalog']), 'CLAUDE.md')).toBeNull()
     expect(parseDeclaration(block(['stories: src/**/*.stories.ts', 'command: pnpm catalog', 'folder: ../elsewhere']), 'CLAUDE.md')).toBeNull()
+  })
+
+  it('reads Corral\'s own declaration from its designer.md', () => {
+    const file = '.corral/agents/designer.md'
+    const declared = parseDeclaration(readFileSync(resolve(import.meta.dirname, '../../..', file), 'utf8'), file)
+    expect(declared).toEqual({
+      stories: '{apps/factory-ui,packages/frontend/ui}/app/**/*.stories.ts',
+      command: 'pnpm --filter @corral/web-ui catalog',
+      folder: 'apps/web-ui/catalog-dist',
+      declaredIn: file
+    })
   })
 })

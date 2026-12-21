@@ -692,7 +692,7 @@ Prototype HTML is **untrusted**: agent-written code from a repo Corral doesn't c
 
 ### D41 — Design: a standing catalog of each project's components
 
-**Status:** Decided, not built. Adds a top-level module beside D20's design tasks and leaves D20 unchanged except where this says it is shared.
+**Status:** Decided. The catalog (source, declaration, refresh, builds and the module) is built; sessions, handoff and hot reload are not. Adds a top-level module beside D20's design tasks and leaves D20 unchanged except where this says it is shared.
 
 **Decision:** **Design** is an app on Stable and a module of the web app, shaped like Library (D38): `apps/design-svc` is its server, with its tables in a `design` schema (D35), and `apps/design-ui` is its Nuxt layer, under `/design` in the module rail. `pnpm dev` and Compose run the server on its own, the web app proxies `/api/design`, and only `apps/demo-svc` and Factory's tests embed it (`embedDesign`, D40). It holds each project's **component catalog**, which designer agents maintain. The human iterates on components live with a designer in a **session**, then hands the result to Factory to build.
 
@@ -700,7 +700,17 @@ Prototype HTML is **untrusted**: agent-written code from a repo Corral doesn't c
 
 - **The catalog is built from the project's code, never stored apart from it.** Components and their stories live in the repository; Design only keeps the built bundles (below).
 - **Corral has its own story format and catalog viewer. There's no Storybook dependency.** A story file is a small module next to its component. It names the component, gives it a stable id and title, and lists its **stories**: the states worth seeing, each with a stable id, a title and the props, slots and mock data it renders with. Stories use mock data and no live API, as D20's prototypes do.
-- **A project declares its catalog** in `.corral/agents/designer.md`, `CLAUDE.md` or `CORRAL.md`, the same way it declares a D20 prototype build: the glob of its story files, the **command** that builds the catalog and the **folder** it writes. That folder is a static bundle: a root `index.html` (the viewer), its assets, and a **manifest** (`catalog.json`) listing every component's id, title, **group**, source path, **notes** and **props**, and its stories' ids, titles, **props** and viewer paths, all paths relative. `group` is the catalog section the component is listed under, `notes` is markdown shown beside it (empty when there is none), a component's `props` is its props table (`name`, `type`, `default`, `description`; empty when the build can't read it) and a story's `props` is what that story renders with, as JSON. A story may also carry `slot`, the text of its default slot. The manifest's shape is `catalogManifestSchema` in `@corral/contracts`. The Design module reads the manifest to list components and shows a story by opening its path in the sandboxed bundle.
+- **A project declares its catalog** in `.corral/agents/designer.md`, `CLAUDE.md` or `CORRAL.md`, the same way it declares a D20 prototype build: the glob of its story files, the **command** that builds the catalog and the **folder** it writes, as a fenced block (the first one in the first of those files that has one; the folder is relative to the repository and can't leave it):
+
+  ````
+  ```corral-catalog
+  stories: src/components/**/*.stories.ts
+  command: pnpm catalog
+  folder: dist/catalog
+  ```
+  ````
+
+  Anything short of all three lines is no declaration. That folder is a static bundle: a root `index.html` (the viewer), its assets, and a **manifest** (`catalog.json`) listing every component's id, title, **group**, source path, **notes** and **props**, and its stories' ids, titles, **props** and viewer paths, all paths relative. `group` is the catalog section the component is listed under, `notes` is markdown shown beside it (empty when there is none), a component's `props` is its props table (`name`, `type`, `default`, `description`; empty when the build can't read it) and a story's `props` is what that story renders with, as JSON. A story may also carry `slot`, the text of its default slot. The manifest's shape is `catalogManifestSchema` in `@corral/contracts`. The Design module reads the manifest to list components and shows a story by opening its path in the sandboxed bundle.
 - **Not declared, not guessed.** A project without a declaration shows as **not set up** in the module, saying what to declare, and no catalog is built. A designer in a session on it reports `stuck` and asks (D11's escalation contract). It may propose the declaration; that lands on the default branch through a Factory task like any other code.
 - **Corral's own convention:** a `<Component>.stories.ts` file next to the `.vue` component in `apps/factory-ui` and `packages/frontend/ui`, default-exporting `defineStories({ id, title, group?, notes?, component, stories: { <storyId>: { title, props, slots? } } })`. Ids are written in the file, never derived from a name, so they survive a rename; a component without a `group` is listed under its source folder's name. A `catalog` script of the web app (`pnpm --filter @corral/web-ui catalog`) builds the viewer (a static app on fixtures, like the D20 prototype build) with one page per story, reads the props table from each component's own types, and writes the manifest from those files to `apps/web-ui/catalog-dist`. Corral's `.corral/agents/designer.md` declares it.
 

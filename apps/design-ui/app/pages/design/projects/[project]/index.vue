@@ -26,6 +26,14 @@ const DECLARE = [
   { title: 'The command that builds the catalog', detail: 'For example pnpm catalog' },
   { title: 'The folder it writes', detail: 'A static bundle with index.html and catalog.json at its root' }
 ]
+// The block Design reads (D41): all three lines, or it isn't a declaration
+const DECLARATION_EXAMPLE = [
+  '```corral-catalog',
+  'stories: src/components/**/*.stories.ts',
+  'command: pnpm catalog',
+  'folder: dist/catalog',
+  '```'
+].join('\n')
 </script>
 
 <template>
@@ -93,7 +101,7 @@ const DECLARE = [
             This project hasn't declared a component catalog
           </h2>
           <p class="text-sm text-muted-foreground">
-            Corral builds a catalog only from what the project's docs declare. Add these three things to <span class="font-mono text-xs">.corral/agents/designer.md</span>, <span class="font-mono text-xs">CLAUDE.md</span> or <span class="font-mono text-xs">CORRAL.md</span> on {{ project.defaultBranch }}:
+            Corral builds a catalog only from what the project's docs declare. Declare these three things in <span class="font-mono text-xs">.corral/agents/designer.md</span>, <span class="font-mono text-xs">CLAUDE.md</span> or <span class="font-mono text-xs">CORRAL.md</span> on {{ project.defaultBranch }}:
           </p>
         </div>
         <ol class="flex flex-col gap-2 text-sm">
@@ -106,6 +114,15 @@ const DECLARE = [
             <span class="flex min-w-0 flex-col"><span class="font-medium">{{ item.title }}</span><span class="break-words text-muted-foreground">{{ item.detail }}</span></span>
           </li>
         </ol>
+        <div class="flex flex-col gap-1">
+          <p class="text-sm text-muted-foreground">
+            Write them as a fenced <span class="font-mono text-xs">corral-catalog</span> block, one line each:
+          </p>
+          <pre
+            class="overflow-x-auto rounded-md bg-muted p-3 font-mono text-xs"
+            data-testid="design-declaration-example"
+          >{{ DECLARATION_EXAMPLE }}</pre>
+        </div>
         <p class="text-sm text-muted-foreground">
           A designer can propose the declaration for you. It reaches {{ project.defaultBranch }} through a Factory task, like any other change.
         </p>

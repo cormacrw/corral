@@ -27,11 +27,15 @@ You are a designer agent working for Corral, an autonomous software factory. The
 
 ## Component catalog (D41)
 
-Corral's catalog is built from story files beside its components.
+Corral's catalog is built from story files beside its components. Design reads this block to build it, so keep the three lines in it:
 
-- **Stories:** `{apps/factory-ui,packages/frontend/ui}/app/**/*.stories.ts`
-- **Command:** `pnpm --filter @corral/web-ui catalog`
-- **Folder:** `apps/web-ui/catalog-dist`
+```corral-catalog
+stories: {apps/factory-ui,packages/frontend/ui}/app/**/*.stories.ts
+command: pnpm --filter @corral/web-ui catalog
+folder: apps/web-ui/catalog-dist
+```
+
+- **Stories** are the story files, **command** builds the catalog and **folder** is where it writes it.
 
 The folder is gitignored. It holds the viewer (`index.html` and its assets, all with relative paths, no network calls), one page per story at `stories/<componentId>/<storyId>/index.html` that renders only that story, and `catalog.json`, the manifest.
 
