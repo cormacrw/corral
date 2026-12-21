@@ -13,6 +13,7 @@ import { createServerApp, type RunningServer } from './server.ts'
 import type { Services } from './services.ts'
 import type { AppDeps } from './app.ts'
 import type { Embeds } from './embeds.ts'
+import { embedDesign, type Design, type GitHubReader } from '@corral/design-svc'
 import { embedLibrary, type Library } from '@corral/library-svc'
 import { embedGateway } from '@corral/mcp-svc'
 import { embedReins, type Reins } from '@corral/reins-svc'
@@ -21,7 +22,7 @@ import { LONGEST_POLL_MS } from './retries.ts'
 
 // Every other service in the test's process, as apps/demo-svc composes them.
 // `last` keeps what the latest boot built, for tests that reach into them.
-export function testEmbeds(last: { reins: Reins | null, library: Library | null } = { reins: null, library: null }): Embeds {
+export function testEmbeds(last: { reins: Reins | null, library: Library | null, design?: Design | null, designGitHub?: GitHubReader | undefined } = { reins: null, library: null }): Embeds {
   return {
     reins: (context) => {
       const embedded = embedReins(context)
@@ -33,15 +34,22 @@ export function testEmbeds(last: { reins: Reins | null, library: Library | null 
       last.library = embedded.library
       return embedded
     },
+    // Its default branch reads come from the test (designGitHub), never a timer
+    design: (context) => {
+      const embedded = embedDesign({ ...context, refreshMinutes: 0, github: last.designGitHub })
+      last.design = embedded.design
+      return embedded
+    },
     gateway: embedGateway
   }
 }
 
 // A server app on a throwaway database, for tests. Reins and Library are the
 // embedded services themselves.
-export interface TestApp extends Omit<Services, 'reins' | 'library'> {
+export interface TestApp extends Omit<Services, 'reins' | 'library' | 'design'> {
   reins: Reins | null
   library: Library | null
+  design: Design | null
   // What the server's routes are built from, for tests that build their own
   deps: AppDeps
   db: Database
@@ -92,7 +100,7 @@ function processDatabase(db: Database) {
   return { db: view, kill: () => void (dead = true) }
 }
 
-export async function createTestApp(driver: 'pglite' | 'postgres', options: { listen?: boolean, runnerToken?: string | undefined, runnerOnly?: boolean | undefined, factoryUrl?: string | undefined } = {}): Promise<TestApp> {
+export async function createTestApp(driver: 'pglite' | 'postgres', options: { listen?: boolean, runnerToken?: string | undefined, runnerOnly?: boolean | undefined, factoryUrl?: string | undefined, designGitHub?: GitHubReader | undefined } = {}): Promise<TestApp> {
   const handle: DatabaseHandle | null = driver === 'pglite'
     ? await createTestDatabase('pglite')
     : await createTestDatabase('postgres')
@@ -105,7 +113,7 @@ export async function createTestApp(driver: 'pglite' | 'postgres', options: { li
   const github = new FakeGitHub()
   const blobs = new MemoryBlobStore()
   const clock = { now: new Date() }
-  const embedded: { reins: Reins | null, library: Library | null } = { reins: null, library: null }
+  const embedded: { reins: Reins | null, library: Library | null, design: Design | null, designGitHub: GitHubReader | undefined } = { reins: null, library: null, design: null, designGitHub: options.designGitHub }
   const embeds = testEmbeds(embedded)
   const start = async () => {
     const process = processDatabase(handle.db)

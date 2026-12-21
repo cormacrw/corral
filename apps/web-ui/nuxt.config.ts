@@ -85,6 +85,7 @@ export default defineNuxtConfig({
         '/api/stable/**': { proxy: `${process.env.CORRAL_STABLE_URL || serverUrl}/api/stable/**` },
         '/api/reins/**': { proxy: `${process.env.CORRAL_REINS_URL || serverUrl}/api/reins/**` },
         '/api/library/**': { proxy: `${process.env.CORRAL_LIBRARY_URL || serverUrl}/api/library/**` },
+        '/api/design/**': { proxy: `${process.env.CORRAL_DESIGN_URL || serverUrl}/api/design/**` },
         '/api/**': { proxy: `${serverUrl}/api/**` }
       },
 

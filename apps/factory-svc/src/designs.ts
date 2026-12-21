@@ -1,5 +1,5 @@
 import type { DesignForAgent, TaskDesignVersion } from '@corral/contracts'
-import { BundleError, bundlePath, designPreviewUrl, isUuid, taskRef, unpackBundle, type TaskEvent } from '@corral/core'
+import { BUNDLE_CSP, BUNDLE_HEADERS, BundleError, bundleContentType, bundlePath, designPreviewUrl, isUuid, taskRef, unpackBundle, type TaskEvent } from '@corral/core'
 import { schema, type Executor, type TaskRow } from '@corral/db'
 import { and, desc, eq, inArray, max } from 'drizzle-orm'
 import { IMMUTABLE_CACHE, type BlobStore } from './blob-store.ts'
@@ -8,68 +8,11 @@ import { findTaskByRef } from './task-rows.ts'
 
 const { designVersions, runs, taskDesignPins, tasks } = schema
 
-const CONTENT_TYPES: Record<string, string> = {
-  html: 'text/html; charset=utf-8',
-  htm: 'text/html; charset=utf-8',
-  js: 'text/javascript; charset=utf-8',
-  mjs: 'text/javascript; charset=utf-8',
-  css: 'text/css; charset=utf-8',
-  json: 'application/json; charset=utf-8',
-  map: 'application/json; charset=utf-8',
-  webmanifest: 'application/manifest+json; charset=utf-8',
-  txt: 'text/plain; charset=utf-8',
-  md: 'text/plain; charset=utf-8',
-  svg: 'image/svg+xml',
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
-  avif: 'image/avif',
-  ico: 'image/x-icon',
-  woff: 'font/woff',
-  woff2: 'font/woff2',
-  ttf: 'font/ttf',
-  otf: 'font/otf',
-  wasm: 'application/wasm',
-  mp4: 'video/mp4',
-  webm: 'video/webm'
-}
-
-export function bundleContentType(path: string): string {
-  const ext = /\.([^./]+)$/.exec(path)?.[1]?.toLowerCase()
-  return (ext && CONTENT_TYPES[ext]) || 'application/octet-stream'
-}
-
-// Prototype HTML is untrusted (D20). `sandbox allow-scripts` gives it an
-// opaque origin, so it can't read Corral's cookies or storage or call its
-// API as Corral; the rest lets it load only the bundle's own files (and
-// inline or data: ones) and make no network calls at all.
-export const DESIGN_BUNDLE_CSP = [
-  'sandbox allow-scripts',
-  'default-src \'none\'',
-  'script-src \'self\' \'unsafe-inline\' \'unsafe-eval\' blob:',
-  'style-src \'self\' \'unsafe-inline\'',
-  'img-src \'self\' data: blob:',
-  'font-src \'self\' data:',
-  'media-src \'self\' data: blob:',
-  'connect-src \'none\'',
-  'frame-src \'none\'',
-  'worker-src \'none\'',
-  'object-src \'none\'',
-  'form-action \'none\'',
-  'base-uri \'none\''
-].join('; ')
-
-export const DESIGN_BUNDLE_HEADERS = {
-  'content-security-policy': DESIGN_BUNDLE_CSP,
-  'x-content-type-options': 'nosniff',
-  'referrer-policy': 'no-referrer',
-  // Module scripts and fonts are fetched in CORS mode, and the sandboxed
-  // page's origin is opaque (`null`). No credentials are allowed with `*`.
-  'access-control-allow-origin': '*',
-  'cache-control': IMMUTABLE_CACHE
-}
+// D20's prototypes and D41's catalogs are served by the same rules (core's
+// bundle.ts); a version's files never change, so they cache for good
+export { bundleContentType }
+export const DESIGN_BUNDLE_CSP = BUNDLE_CSP
+export const DESIGN_BUNDLE_HEADERS = { ...BUNDLE_HEADERS, 'cache-control': IMMUTABLE_CACHE }
 
 // Unpacked bundles by blob hash, oldest use first. Bundles are immutable, so
 // entries never go stale. The cache holds the load, so the assets of one page

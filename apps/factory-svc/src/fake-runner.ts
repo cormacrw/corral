@@ -1,8 +1,9 @@
-import { FACTORY_APP, RUNNER_PROTOCOL_VERSION, RUNNER_ROLES, type AgentTool, type RunnerMessage, type ServerMessage, type SetupJobResult } from '@corral/contracts'
+import { DESIGN_APP, FACTORY_APP, RUNNER_PROTOCOL_VERSION, RUNNER_ROLES, type AgentTool, type DesignAppMessage, type DesignJob, type DesignRunnerMessage, type RunnerMessage, type ServerMessage, type SetupJobResult } from '@corral/contracts'
+import { DESIGN_CONTRACT } from '@corral/contracts/design-contract'
 import type { RunnerHello, RunnerToStable, StableToRunner } from '@corral/stable'
 import { AGENT_TOOL_CONTRACT } from '@corral/contracts/agent-tools'
 import { AGENT_RUNTIME_IDS } from '@corral/core'
-import { LIBRARY_APP, REINS_APP } from '@corral/contracts/app-links'
+import { DESIGN_READS_APP, LIBRARY_APP, REINS_APP } from '@corral/contracts/app-links'
 import type { AgentAppMessage, AgentRunnerMessage, AgentStart } from '@corral/stable-protocol/agent'
 import { AGENT_CONTRACT } from '@corral/stable/agent-contract'
 import WebSocket from 'ws'
@@ -65,6 +66,8 @@ export interface TurnJob {
   start: AgentStart
 }
 
+export type CatalogBuildJob = Extract<DesignJob, { kind: 'catalog_build' }>
+
 export function turnJob(start: AgentStart): TurnJob {
   return {
     turn: true, role: 'pm', runId: start.turnId, leaseEpoch: start.epoch, planSessionId: start.warm?.key ?? '', agentSessionId: start.resumeSessionId,
@@ -89,7 +92,7 @@ export function toStable(message: FakeSent): RunnerToStable {
   if (message.type === 'hello') {
     const { activeRuns = [], turns = [], toolContract = AGENT_TOOL_CONTRACT, reinsContract = AGENT_CONTRACT, otherApps = {}, type, ...rest } = message
     const others = Object.fromEntries(Object.entries(otherApps).map(([app, contract]) => [app, { toolContract: contract, activeRuns: [] }]))
-    return { type, ...rest, commit: rest.commit ?? 'development', apps: { [LIBRARY_APP]: { toolContract: reinsContract, activeRuns: [] }, ...others, [FACTORY_APP]: { toolContract, activeRuns }, [REINS_APP]: { toolContract: reinsContract, activeRuns: turns } } }
+    return { type, ...rest, commit: rest.commit ?? 'development', apps: { [LIBRARY_APP]: { toolContract: reinsContract, activeRuns: [] }, [DESIGN_APP]: { toolContract: DESIGN_CONTRACT, activeRuns: [] }, [DESIGN_READS_APP]: { toolContract: reinsContract, activeRuns: [] }, ...others, [FACTORY_APP]: { toolContract, activeRuns }, [REINS_APP]: { toolContract: reinsContract, activeRuns: turns } } }
   }
   if (message.type === 'heartbeat') return { type: 'heartbeat', ...(message.sentAt !== undefined && { sentAt: message.sentAt }), apps: { [FACTORY_APP]: message.activeRuns, [REINS_APP]: message.turns ?? [] } }
   if (message.type === 'runner.capacity' || message.type === 'runner.draining' || message.type === 'runner.update-status') return message
@@ -148,6 +151,17 @@ export class FakeRunner {
         this.#reins(wire.message as AgentAppMessage)
         return
       }
+      if (wire.type === 'app' && wire.app === DESIGN_APP) {
+        const message = wire.message as DesignAppMessage
+        if (message.type === 'job.request' && message.job.kind === 'catalog_build') this.catalogBuilds.push(message.job)
+        return
+      }
+      // Design's GitHub reads (D41): no gh here, as for Library's
+      if (wire.type === 'app' && wire.app === DESIGN_READS_APP) {
+        const message = wire.message as AgentAppMessage
+        if (message.type === 'job.request') this.socket.send(JSON.stringify({ type: 'app', app: DESIGN_READS_APP, message: { type: 'job.result', jobId: message.jobId, ok: false, error: 'No GitHub on a fake runner' } } satisfies RunnerToStable))
+        return
+      }
       const message = wire.type === 'app' ? wire.message as ServerMessage : wire
       for (const listener of this.#listeners) listener(message)
       if (message.type === 'job.request') {
@@ -201,6 +215,14 @@ export class FakeRunner {
         })()
       }
     }
+  }
+
+  // Design's catalog builds this runner was given (D41), oldest first; a
+  // test answers one with sendDesign
+  catalogBuilds: CatalogBuildJob[] = []
+
+  sendDesign(message: DesignRunnerMessage): void {
+    this.socket.send(JSON.stringify({ type: 'app', app: DESIGN_APP, message } satisfies RunnerToStable))
   }
 
   #sendReins(message: AgentRunnerMessage): void {
