@@ -1,4 +1,4 @@
-import type { DesignVersion, Run } from '@corral/contracts'
+import type { TaskDesignVersion, Run } from '@corral/contracts'
 import { describe, expect, it } from 'vitest'
 import { agentFacts, agentLimit, designerStats, todayStats } from '#layers/factory/app/features/agents/utils/agents.ts'
 
@@ -31,7 +31,7 @@ describe('designerStats', () => {
   it('counts versions by author commit and approved tasks once, including superseded approvals', () => {
     const own = { ...run('design', 'iris', 'completed'), role: 'designer', taskId: 'task', headSha: 'own' } as Run
     const review = { ...run('review', 'iris', 'completed'), role: 'reviewer', taskId: 'task', headSha: 'other' } as Run
-    const version = (id: string, commitSha: string, status: DesignVersion['status'], planSessionId: string | null = null): DesignVersion => ({
+    const version = (id: string, commitSha: string, status: TaskDesignVersion['status'], planSessionId: string | null = null): TaskDesignVersion => ({
       id, version: 1, commitSha, status, planSessionId, branch: 'design/COR-1', spec: '', screenshots: [], previewUrl: '', feedback: null, createdAt: '2026-10-29T12:00:00Z'
     })
     expect(designerStats([own, own, review], [{ taskId: 'task', versions: [

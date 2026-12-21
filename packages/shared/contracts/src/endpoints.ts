@@ -1,7 +1,7 @@
 import type { z, ZodType } from 'zod'
 import { createAgentInput, patchAgentInput, runListQuery, runMessageInput, type Agent, type GlobalStatus, type Run, type RunMessageAccepted, type ServerStatus } from './agents.ts'
 import { createDeploymentInput, type Deployment } from './deployments.ts'
-import { approveDesignInput, type DesignVersion } from './designs.ts'
+import { approveDesignInput, type TaskDesignVersion } from './designs.ts'
 import { patchDeliveryInput, setDeliveryDependenciesInput, type Delivery, type DeliveryDetail, type DeliveryHistoryEntry } from './deliveries.ts'
 import { flowMetricsQuery, type FlowMetrics, type WorkspaceFlow } from './flow-metrics.ts'
 import { deliveryReviewActionInput, inboxActionInput, inboxReadInput, type DeliveryReview, type Inbox } from './inbox.ts'
@@ -31,7 +31,7 @@ import type { PmTool } from './tool-definitions.ts'
 declare const typeOnly: unique symbol
 // The JSON an endpoint answers with. Only its type exists.
 export interface Reply<T> { readonly [typeOnly]?: T }
-const reply = <T>(): Reply<T> => ({})
+export const reply = <T>(): Reply<T> => ({})
 // A body sent as it is (an image, a form) instead of as JSON
 interface RawBody<T> { readonly raw: true, readonly [typeOnly]?: T }
 const raw = <T extends Blob | FormData>(): RawBody<T> => ({ raw: true })
@@ -120,7 +120,7 @@ export const endpoints = {
   // Clears a stopped run's pause
   'POST /projects/:slug/tasks/:number/resume': { response: reply<Task>(), web: true, pm: ['update_task'] },
   // A design task's versions (D20), newest first
-  'GET /projects/:slug/tasks/:number/designs': { response: reply<DesignVersion[]>(), web: true, pm: ['get_design'] },
+  'GET /projects/:slug/tasks/:number/designs': { response: reply<TaskDesignVersion[]>(), web: true, pm: ['get_design'] },
   'POST /projects/:slug/tasks/:number/designs/:version/approve': { body: approveDesignInput, optionalBody: true, response: reply<Task>(), web: true, pm: ['approve_design'] },
   'GET /projects/:slug/tasks/:number/comments': { response: reply<Comment[]>(), web: true, pm: ['get_task'] },
   'POST /projects/:slug/tasks/:number/comments': { body: addCommentInput, response: reply<Comment>(), status: 201, web: true, pm: ['add_comment'] },
@@ -220,7 +220,7 @@ export type FactoryEndpoint = Exclude<EndpointKey, ReinsEndpoint>
 export const REINS_ENDPOINTS = (Object.keys(endpoints) as EndpointKey[]).filter((key): key is ReinsEndpoint => (endpoints[key] as EndpointSpec).app === 'reins')
 export const FACTORY_ENDPOINTS = (Object.keys(endpoints) as EndpointKey[]).filter((key): key is FactoryEndpoint => (endpoints[key] as EndpointSpec).app !== 'reins')
 
-type PathParams<Path> =
+export type PathParams<Path> =
   Path extends `${string}:${infer Name}/${infer Rest}` ? Name | PathParams<`/${Rest}`>
     : Path extends `${string}:${infer Name}` ? Name
       : never
