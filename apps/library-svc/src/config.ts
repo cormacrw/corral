@@ -17,7 +17,7 @@ export interface LibraryConfig {
   url: string
   // How often every source syncs; 0 only on request
   syncMinutes: number
-  // The CLI the librarian runs on (D18)
+  // CORRAL_LIBRARY_RUNTIME seeds the agent once. Stable owns later changes.
   runtime: string | undefined
 }
 

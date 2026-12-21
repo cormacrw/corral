@@ -34,6 +34,7 @@ export interface TurnRequest {
   systemPrompt: string
   tools: AppToolSpec[]
   runtime: string
+  model: string | null
 }
 
 export interface LibrarianHandlers {
@@ -168,7 +169,7 @@ export class Librarian implements GitHubReader {
       turnId: id,
       epoch: 1,
       runtime: request.runtime,
-      model: null,
+      model: request.model,
       prompt: request.prompt,
       fallbackPrompt: null,
       systemPrompt: request.systemPrompt,
