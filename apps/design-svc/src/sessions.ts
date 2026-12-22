@@ -5,7 +5,7 @@ import type { BlobStore } from '@corral/db/blob-store'
 import type { RunnerStatus } from '@corral/stable'
 import { and, asc, count, desc, eq, inArray, isNotNull, lt, sql } from 'drizzle-orm'
 
-const { designProjects: projects, designSessions: sessions, designTurns: turns, designMessages: messages, designSessionLeases: leases, designSessionVersions: versions } = schema
+const { designProjects: projects, designSessions: sessions, designTurns: turns, designMessages: messages, designSessionLeases: leases, designSessionVersions: versions, designVersionTasks: versionTasks } = schema
 
 type ProjectRow = typeof projects.$inferSelect
 type SessionRow = typeof sessions.$inferSelect
@@ -101,6 +101,11 @@ export class DesignSessions {
   subscribe(listener: (event: DesignEvent) => void): () => void {
     this.#listeners.add(listener)
     return () => this.#listeners.delete(listener)
+  }
+
+  // Something outside the turns changed it (a version sent, its build tasks)
+  changed(sessionId: string): void {
+    this.#publish({ type: 'design.session', sessionId })
   }
 
   #publish(event: DesignEvent): void {
@@ -445,6 +450,7 @@ export class DesignSessions {
       this.#db.select().from(turns).where(eq(turns.sessionId, id)).orderBy(asc(turns.number)),
       this.#db.select().from(versions).where(eq(versions.sessionId, id)).orderBy(asc(versions.number))
     ])
+    const taskRows = versionRows.length ? await this.#db.select().from(versionTasks).where(inArray(versionTasks.versionId, versionRows.map(v => v.id))).orderBy(asc(versionTasks.ref)) : []
     const preview = [...turnRows].reverse().find(t => t.status === 'built')
     // What the preview's bundle adds or changes against the catalog, in the order turns first touched it
     const catalog = preview ? await this.#host.catalogManifest(row.project) : null
@@ -466,7 +472,8 @@ export class DesignSessions {
       preview: preview ? { turnId: preview.id, turn: preview.number, commit: preview.commit!, builtAt: (preview.endedAt ?? preview.startedAt).toISOString() } : null,
       versions: versionRows.map((v): DesignVersion => ({
         id: v.id, sessionId: v.sessionId, number: v.number, note: v.note, branch: v.branch, commit: v.commit, sentAt: v.sentAt.toISOString(),
-        covers: v.covers, screenshots: v.screenshots.length, planSessionId: v.planSessionId, tasks: []
+        covers: v.covers, screenshots: v.screenshots.length, planSessionId: v.planSessionId,
+        tasks: taskRows.filter(t => t.versionId === v.id).map(t => ({ ref: t.ref, title: t.title, status: t.status }))
       })),
       live: active ? this.#live.get(active.id) ?? [] : []
     }

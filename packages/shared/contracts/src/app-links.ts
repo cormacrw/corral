@@ -183,14 +183,21 @@ export function factoryOverHttp(url: string, token: string): FactoryLink {
   }
 }
 
-// Factory reads a frozen session version for get_design and build pins (D41).
+// Factory reads a frozen session version for get_design and build pins (D41),
+// and tells Design the build tasks pinned to each version as they change,
+// for the session's sent strip and the component's origin.
 export interface DesignLink {
+  // The latest version without a number
   getVersion(sessionId: string, number?: number): Promise<{
     version: DesignVersion
     spec: string
     bundle: { dataBase64: string }
     screenshots: (DesignStoryRef & { fileName: string, contentType: string, dataBase64: string })[]
   }>
+  // Oldest first
+  listVersions(sessionId: string): Promise<DesignVersion[]>
+  // Every build task pinned to the version now, replacing what was there
+  buildTasks(versionId: string, tasks: DesignVersion['tasks']): Promise<void>
 }
 
 // ── Factory, as Design asks it ────────────────────────────────────────────

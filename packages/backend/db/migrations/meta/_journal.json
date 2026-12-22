@@ -589,6 +589,13 @@
       "when": 1797826159934,
       "tag": "0083_zippy_ravenous",
       "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1797960447890,
+      "tag": "0084_powerful_masque",
+      "breakpoints": true
     }
   ]
 }

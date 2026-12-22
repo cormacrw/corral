@@ -1,4 +1,4 @@
-import type { DesignDeclaration, DesignProject, DesignSession, Project, RunEvent } from '@corral/contracts'
+import type { DesignDeclaration, DesignProject, DesignSession, DesignVersion, Project, RunEvent, Task } from '@corral/contracts'
 import type { Design } from '@corral/design-svc'
 import type { Seeder } from '@corral/factory-svc'
 
@@ -73,6 +73,9 @@ function bundle(components: Components): string {
 }
 
 const good = (components: Components): Answer => ({ status: 'succeeded', bundle: { dataBase64: bundle(components) }, log: `$ pnpm catalog\n${components.length} components\nwrote dist/catalog` })
+
+// A 1×1 PNG standing in for a story's screenshot
+const SCREENSHOT = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
 
 type Answer = { status: 'succeeded', bundle: { dataBase64: string }, log: string } | { status: 'failed', error: string, log: string }
 
@@ -182,6 +185,23 @@ async function seedSessions(seeder: Seeder, design: Design, storefront: string, 
   await say(sale.id, 'Use a percentage for the saving instead.')
   await answer(await turn(), 'Switched the saving to a percentage, but the catalog build failed on the new prop.',
     { status: 'failed', error: 'pnpm catalog exited with 1', log: '$ pnpm catalog\nsrc/components/PriceTag.stories.ts: unknown prop "savingPercent"\nELIFECYCLE Command failed with exit code 1.' }, sha('s4'))
+
+  // Sent (ds-alert): an alert added and sent to Factory as v1, its Plan
+  // session opened, and the build tasks Factory pinned to it so far
+  const alert = { id: 'alert', title: 'Alert', group: 'Feedback', source: 'src/components/Alert.vue', notes: 'Dismissable: the close button emits `dismiss`. The info tone is the default.', props: [{ name: 'tone', type: '\'info\' | \'error\'', default: '\'info\'', description: 'Colour and icon' }, { name: 'message', type: 'string', default: null, description: 'What it says' }], stories: [] } as const
+  const sent = await start(storefront, null, 'Add an alert for basket errors, with an info tone too.')
+  await answer(await turn(), 'Added an Alert with info and error tones and a close button.',
+    good([button, price, revised(alert, [
+      ['info', 'Info', '<div role="status" style="background:#eef;padding:.75rem">ℹ️ Free delivery over £40 <button>×</button></div>', { tone: 'info', message: 'Free delivery over £40' }],
+      ['error', 'Error', '<div role="alert" style="background:#fee;padding:.75rem">⚠️ That item is out of stock <button>×</button></div>', { tone: 'error', message: 'That item is out of stock' }]
+    ])]), sha('s5'))
+  const sending = seeder.request<DesignVersion>('POST', `/api/design/sessions/${sent.id}/versions`, { note: 'Errors should replace the basket total line.' })
+  await wait('asked for the screenshots', () => runner.versionFreezes.length > 0)
+  const freeze = runner.versionFreezes.shift()!
+  runner.sendDesign({ type: 'job.result', result: { kind: 'version_freeze', freezeId: freeze.freezeId, capture: { status: 'succeeded', screenshots: freeze.stories.map(s => ({ componentId: s.componentId, storyId: s.storyId, dataBase64: SCREENSHOT })) } } })
+  const v1 = await sending
+  const pinned = (await seeder.request<Task[]>('GET', `/api/projects/${storefront}/tasks`)).slice(0, 2)
+  await design.designLink.buildTasks(v1.id, pinned.map(t => ({ ref: t.ref, title: t.title, status: t.status })))
 
   // In flight from here on: the busiest runner never takes these, the design box does
   runner = await seeder.connectRunner('design-box', { slots: 100, roles: ['design'] })

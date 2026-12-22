@@ -220,6 +220,8 @@ services:
       CORRAL_DESIGN_BUILDS: ${CORRAL_DESIGN_BUILDS:-0}
       # Designer agents' load for session turns (D40)
       CORRAL_FACTORY_URL: http://server:4100
+      # Sending a version opens its Plan session there (D41)
+      CORRAL_REINS_URL: http://reins:4400
     volumes:
       - design-data:/data/design
     # 4700 (Design's API) is deliberately not published: web proxies /api/design

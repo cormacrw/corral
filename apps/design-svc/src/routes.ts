@@ -1,4 +1,4 @@
-import { DESIGN_API_PATH, designMessageInput, startDesignSessionInput } from '@corral/contracts'
+import { DESIGN_API_PATH, designMessageInput, designVersionInput, startDesignSessionInput } from '@corral/contracts'
 import { BUNDLE_HEADERS, bundleContentType } from '@corral/core'
 import { Hono, type Context } from 'hono'
 import { streamSSE } from 'hono/streaming'
@@ -47,6 +47,8 @@ export function designRoutes(design: () => Design): Hono {
   api.post('/sessions', async c => c.json(await design().startSession(startDesignSessionInput.parse(await c.req.json())), 201))
   api.get('/sessions/:id', async c => c.json(await design().sessions.detail(c.req.param('id'))))
   api.post('/sessions/:id/messages', async c => c.json(await design().sendMessage(c.req.param('id'), designMessageInput.parse(await c.req.json()).text), 201))
+  // Send to Factory: the human freezes the preview as the next version (D41)
+  api.post('/sessions/:id/versions', async c => c.json(await design().sendVersion(c.req.param('id'), designVersionInput.parse(await c.req.json().catch(() => ({}))).note ?? ''), 201))
   api.post('/sessions/:id/stop', async c => c.json(await design().stopSession(c.req.param('id'))))
   // The session's preview: whatever its last good bundle is now
   api.get('/sessions/:id/preview/*', async c => serveBundle(c, await design().previewFile(c.req.param('id'), rest(c, '/preview/'))))

@@ -346,3 +346,132 @@ describe('Design sessions (D41)', () => {
     expect(component.sessions.map(s => s.id)).toEqual([started.id])
   })
 })
+
+describe('Send to Factory (D41)', () => {
+  const ROUND = { id: 'primary', title: 'Primary', label: 'Round' }
+  const GHOST = { id: 'ghost', title: 'Ghost', label: 'Ghost' }
+  const png = (n: number) => Buffer.from(`png-${n}`).toString('base64')
+
+  // A session whose one turn built Primary changed and Ghost added
+  async function built() {
+    const key = await project()
+    const started = await start(key)
+    finish(await nextTurn(runner, 1), { status: 'succeeded', bundle: { dataBase64: bundle([ROUND, GHOST], 'v1') }, log: '' })
+    await settled(started.id)
+    return started.id
+  }
+
+  // Sends and answers the screenshot job the send places
+  async function send(id: string, note: string, capture: 'ok' | 'fail' = 'ok') {
+    const count = runner.versionFreezes.length
+    const response = app.request('POST', `/api/design/sessions/${id}/versions`, { note })
+    await expect.poll(() => runner.versionFreezes.length).toBe(count + 1)
+    const job = runner.versionFreezes[count]!
+    runner.sendDesign({
+      type: 'job.result',
+      result: {
+        kind: 'version_freeze', freezeId: job.freezeId,
+        capture: capture === 'ok' ? { status: 'succeeded', screenshots: job.stories.map((s, i) => ({ componentId: s.componentId, storyId: s.storyId, dataBase64: png(i) })) } : { status: 'failed', error: 'agent-browser crashed' }
+      }
+    })
+    return { job, res: await response }
+  }
+
+  const refusal = async (id: string) => {
+    const res = await app.request('POST', `/api/design/sessions/${id}/versions`, { note: '' })
+    expect(res.status).toBe(409)
+    return ((await res.json()) as { error: { code: string } }).error.code
+  }
+
+  it('freezes the preview as v1 with its bundle, design.md, a screenshot per covered story and its commit, and opens one Plan session', async () => {
+    const id = await built()
+    const { job, res } = await send(id, 'Use the new radius everywhere')
+    expect(res.status).toBe(201)
+    expect(job.stories.map(s => `${s.componentId}/${s.storyId}`).sort()).toEqual(['button/ghost', 'button/primary'])
+    const version = await res.json() as DesignSession['versions'][number]
+    expect(version).toMatchObject({ number: 1, branch: `design/session-${id}`, commit: sha(9), screenshots: 2 })
+    expect(version.covers).toEqual([{ componentId: 'button', title: 'Button', stories: [{ id: 'primary', title: 'Primary' }, { id: 'ghost', title: 'Ghost' }] }])
+
+    const frozen = await design().designLink.getVersion(id, 1)
+    expect(frozen.spec).toContain('`button/primary`): changed')
+    expect(frozen.spec).toContain('`button/ghost`): added')
+    expect(frozen.spec).toContain('Rounded the corners')
+    expect(frozen.spec).toContain('"label": "Ghost"')
+    expect(frozen.screenshots.map(s => s.dataBase64).sort()).toEqual([png(0), png(1)])
+    expect(frozen.bundle.dataBase64).toBe(bundle([ROUND, GHOST], 'v1'))
+
+    const conversations = await app.db.select().from(schema.conversations)
+    expect(conversations.map(c => c.id)).toEqual([version.planSessionId])
+    const [first] = await app.db.select().from(schema.messages).where(eq(schema.messages.sessionId, version.planSessionId))
+    expect(first).toMatchObject({ role: 'human' })
+    expect(first!.text).toContain(`/design/sessions/${id}`)
+    expect(first!.text).toContain('v1')
+    expect(first!.text).toContain('Use the new radius everywhere')
+    expect((await session(id)).versions.map(v => v.planSessionId)).toEqual([version.planSessionId])
+  })
+
+  it('keeps v1 as sent through later turns and numbers the next send v2', async () => {
+    const id = await built()
+    const v1 = await (await send(id, '')).res.json() as DesignSession['versions'][number]
+    const before = await design().designLink.getVersion(id, 1)
+
+    expect((await app.request('POST', `/api/design/sessions/${id}/messages`, { text: 'Drop the ghost' })).status).toBe(201)
+    const second = await nextTurn(runner, 2)
+    finish(second, { status: 'succeeded', bundle: { dataBase64: bundle([ROUND], 'v2') }, log: '' })
+    await settled(id)
+
+    expect(await design().designLink.getVersion(id, 1)).toEqual(before)
+    const { job, res } = await send(id, '')
+    expect(res.status).toBe(201)
+    expect(job.stories.map(s => s.storyId)).toEqual(['primary'])
+    const v2 = await res.json() as DesignSession['versions'][number]
+    expect(v2.number).toBe(2)
+    expect(v2.planSessionId).not.toBe(v1.planSessionId)
+    expect((await design().designLink.listVersions(id)).map(v => v.number)).toEqual([1, 2])
+    expect((await design().designLink.getVersion(id)).version.id).toBe(v2.id)
+  })
+
+  it('refuses to send while a turn runs or the preview rebuilds, with no preview, or after a failed build', async () => {
+    const key = await project()
+    const started = await start(key)
+    const first = await nextTurn(runner, 1)
+    expect(await refusal(started.id)).toBe('turn_running')
+    runner.sendDesign({ type: 'turn.rebuilding', sessionId: first.sessionId, turnId: first.turnId, epoch: first.epoch })
+    await settled(started.id, 'rebuilding')
+    expect(await refusal(started.id)).toBe('preview_rebuilding')
+    finish(first, null)
+    await settled(started.id)
+    expect(await refusal(started.id)).toBe('no_preview')
+
+    await app.request('POST', `/api/design/sessions/${started.id}/messages`, { text: 'Try again' })
+    finish(await nextTurn(runner, 2), { status: 'succeeded', bundle: { dataBase64: bundle([ROUND], 'ok') }, log: '' })
+    await settled(started.id)
+    await app.request('POST', `/api/design/sessions/${started.id}/messages`, { text: 'Break it' })
+    finish(await nextTurn(runner, 3), { status: 'failed', error: 'tsc failed', log: '' })
+    await settled(started.id)
+    expect(await refusal(started.id)).toBe('build_failed')
+    expect(runner.versionFreezes).toEqual([])
+    expect(await app.db.select().from(schema.designSessionVersions)).toEqual([])
+  })
+
+  it('leaves no version and opens no Plan session when the screenshots fail', async () => {
+    const id = await built()
+    const { res } = await send(id, '', 'fail')
+    expect(res.status).toBe(409)
+    expect(await app.db.select().from(schema.designSessionVersions)).toEqual([])
+    expect(await app.db.select().from(schema.conversations)).toEqual([])
+    // Nothing is left half-sent: the next send is v1
+    const retry = await send(id, '')
+    expect(((await retry.res.json()) as { number: number }).number).toBe(1)
+  })
+
+  it('returns the build tasks Factory pinned to each version, with their statuses, on the session read', async () => {
+    const id = await built()
+    const v1 = await (await send(id, '')).res.json() as DesignSession['versions'][number]
+    await design().designLink.buildTasks(v1.id, [{ ref: 'TA-7', title: 'Build the button', status: 'in_progress' }])
+    await design().designLink.buildTasks(v1.id, [{ ref: 'TA-7', title: 'Build the button', status: 'done' }, { ref: 'TA-8', title: 'Ghost', status: 'ready' }])
+    const read = await session(id)
+    expect(read.versions[0]).toMatchObject({ planSessionId: v1.planSessionId, tasks: [{ ref: 'TA-7', title: 'Build the button', status: 'done' }, { ref: 'TA-8', title: 'Ghost', status: 'ready' }] })
+    expect(read.latestVersion).toMatchObject({ number: 1, planSessionId: v1.planSessionId })
+  })
+})

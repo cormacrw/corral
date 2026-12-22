@@ -8,7 +8,7 @@ import { attachToStable, type EmbeddedApp, type StableAccess } from '@corral/sta
 import { Design, type DesignOptions } from './design.ts'
 import { designRoutes } from './routes.ts'
 
-export interface DesignEmbedContext extends Pick<DesignOptions, 'refreshMinutes' | 'buildTimeoutSeconds' | 'github' | 'factory' | 'turnTimeoutSeconds'> {
+export interface DesignEmbedContext extends Pick<DesignOptions, 'refreshMinutes' | 'buildTimeoutSeconds' | 'github' | 'factory' | 'turnTimeoutSeconds' | 'reins' | 'owner' | 'freezeTimeoutSeconds'> {
   db: Database
   // The host's blob store: bundles are kept with its other blobs (D8)
   blobs: BlobStore
