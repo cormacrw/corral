@@ -123,6 +123,12 @@ export class WarmSessions<T extends WarmTurn> {
     warm.session.kill('SIGKILL')
   }
 
+  // A key's process, busy or idle: Stop of a conversation
+  async killKey(key: string): Promise<void> {
+    const warm = this.#warm.get(key)
+    if (warm) await this.kill(warm)
+  }
+
   killAll(): Promise<void[]> {
     return Promise.all([...this.#warm.values()].map(warm => this.kill(warm)))
   }
