@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { cloneRepository, discardsChanges, globalSessionPath, reposDir, scratchDir, scratchFolder, sessionFolder, sessionsDir, spoolDir, spoolFile, turboCacheDir, worktreeFolder, worktreesDir, type WorktreeFolder } from './layout.ts'
 import { openRepo, type Repo } from './repos.ts'
 import { removeScratch } from './designs.ts'
+import { staleCatalog } from '../design/worktrees.ts'
 import { removeOrphan, removeWorktree } from './workspace.ts'
 
 // What the sweep may ask about this runner's own runs, so it leaves their files alone
@@ -33,6 +34,14 @@ export async function sweepWorktrees(dataDir: string, keep: KeepLists, runs: Loc
   const kept: string[] = []
   for (const entry of folders) {
     if (!entry.isDirectory()) continue
+    if (staleCatalog(entry.name)) {
+      const path = join(root, entry.name)
+      const repo = registered.get(await realpath(path).catch(() => path))
+      if (repo) await removeWorktree(repo, path, true)
+      else await rm(path, { recursive: true, force: true })
+      removed.push(path)
+      continue
+    }
     const folder = worktreeFolder(entry.name)
     // An older server doesn't send keepParentIds, and then delivery checkouts are left alone
     if (!folder || (folder.kind === 'delivery' && !keep.keepParentIds)) continue

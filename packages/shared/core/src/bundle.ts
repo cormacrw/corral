@@ -162,3 +162,67 @@ export function unpackBundle(archive: Uint8Array): Map<string, Uint8Array> {
     files.set(path, data.slice())
   }
 }
+
+const CONTENT_TYPES: Record<string, string> = {
+  html: 'text/html; charset=utf-8',
+  htm: 'text/html; charset=utf-8',
+  js: 'text/javascript; charset=utf-8',
+  mjs: 'text/javascript; charset=utf-8',
+  css: 'text/css; charset=utf-8',
+  json: 'application/json; charset=utf-8',
+  map: 'application/json; charset=utf-8',
+  webmanifest: 'application/manifest+json; charset=utf-8',
+  txt: 'text/plain; charset=utf-8',
+  md: 'text/plain; charset=utf-8',
+  svg: 'image/svg+xml',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  avif: 'image/avif',
+  ico: 'image/x-icon',
+  woff: 'font/woff',
+  woff2: 'font/woff2',
+  ttf: 'font/ttf',
+  otf: 'font/otf',
+  wasm: 'application/wasm',
+  mp4: 'video/mp4',
+  webm: 'video/webm'
+}
+
+export function bundleContentType(path: string): string {
+  const ext = /\.([^./]+)$/.exec(path)?.[1]?.toLowerCase()
+  return (ext && CONTENT_TYPES[ext]) || 'application/octet-stream'
+}
+
+// Bundle HTML is untrusted (D20 prototypes, D41 catalogs). `sandbox allow-scripts` gives it an
+// opaque origin, so it can't read Corral's cookies or storage or call its
+// API as Corral; the rest lets it load only the bundle's own files (and
+// inline or data: ones) and make no network calls at all.
+export const BUNDLE_CSP = [
+  'sandbox allow-scripts',
+  'default-src \'none\'',
+  'script-src \'self\' \'unsafe-inline\' \'unsafe-eval\' blob:',
+  'style-src \'self\' \'unsafe-inline\'',
+  'img-src \'self\' data: blob:',
+  'font-src \'self\' data:',
+  'media-src \'self\' data: blob:',
+  'connect-src \'none\'',
+  'frame-src \'none\'',
+  'worker-src \'none\'',
+  'object-src \'none\'',
+  'form-action \'none\'',
+  'base-uri \'none\''
+].join('; ')
+
+// Sent with every bundle file, whoever serves it. The server adds its own
+// cache-control: a version's URL is immutable, a project's catalog URL isn't.
+export const BUNDLE_HEADERS = {
+  'content-security-policy': BUNDLE_CSP,
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  // Module scripts and fonts are fetched in CORS mode, and the sandboxed
+  // page's origin is opaque (`null`). No credentials are allowed with `*`.
+  'access-control-allow-origin': '*'
+}

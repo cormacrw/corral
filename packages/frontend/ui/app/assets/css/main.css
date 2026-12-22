@@ -14,6 +14,7 @@
 @source "../../../../../../apps/stable-ui";
 @source "../../../../../../apps/reins-ui";
 @source "../../../../../../apps/library-ui";
+@source "../../../../../../apps/design-ui";
 
 @custom-variant dark (&:is(.dark *));
 

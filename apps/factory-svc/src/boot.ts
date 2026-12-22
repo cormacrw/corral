@@ -35,6 +35,7 @@ export async function boot(options: BootOptions): Promise<Booted> {
     services.orchestrator.stop()
     services.reins?.stop()
     services.library?.stop()
+    services.design?.stop()
     services.stableLink?.close()
     services.runner.disconnect()
     await Promise.allSettled([
@@ -52,6 +53,7 @@ export async function boot(options: BootOptions): Promise<Booted> {
     await services.orchestrator.init()
     await services.reins?.init()
     await services.library?.init()
+    await services.design?.init()
     // Before the listeners, for the same reason; Stable holds runners back
     // until this server has reconciled them
     services.stableLink?.start()
@@ -65,6 +67,7 @@ export async function boot(options: BootOptions): Promise<Booted> {
     services.orchestrator.start()
     services.reins?.start()
     services.library?.start()
+    services.design?.start()
   }
   return { deps, services, actor, servers, stop }
 }

@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { DEFAULT_SERVER_URL } from '@corral/contracts/client'
 import { darkNeutralInit } from '../../packages/frontend/ui/app/utils/dark-neutral'
 
@@ -11,6 +12,10 @@ import { darkNeutralInit } from '../../packages/frontend/ui/app/utils/dark-neutr
 // files with relative paths and hash routes, so it runs from any sub-path in
 // a sandboxed iframe with no server. Off for dev and production builds.
 const prototype = process.env.CORRAL_PROTOTYPE === '1'
+// `pnpm catalog` (D41): the prototype build with the catalog viewer as its
+// root component in place of the shell, and no pages. scripts/catalog.ts
+// sets both and adds a page per story and catalog.json.
+const catalog = prototype && process.env.CORRAL_CATALOG === '1'
 const viewport = { name: 'viewport', content: 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover' }
 const serverUrl = process.env.CORRAL_SERVER_URL || DEFAULT_SERVER_URL
 // Frames show only Corral's own pages (evidence, design previews). An agent's
@@ -21,7 +26,16 @@ const frameSources = { 'http-equiv': 'Content-Security-Policy', 'content': 'fram
 
 export default defineNuxtConfig({
   // Earlier layers win where they overlap. Adding a module is adding its layer here.
-  extends: ['../library-ui', '../reins-ui', '../factory-ui', '../stable-ui', '../../packages/frontend/ui'],
+  extends: ['../design-ui', '../library-ui', '../reins-ui', '../factory-ui', '../stable-ui', '../../packages/frontend/ui'],
+
+  ...(catalog && {
+    pages: false,
+    hooks: {
+      'app:resolve': (app) => {
+        app.mainComponent = fileURLToPath(new URL('./app/catalog/CatalogApp.vue', import.meta.url))
+      }
+    }
+  }),
 
   // UI only; all data is live from the servers (docs/architecture.md)
   ssr: false,
@@ -71,6 +85,7 @@ export default defineNuxtConfig({
         '/api/stable/**': { proxy: `${process.env.CORRAL_STABLE_URL || serverUrl}/api/stable/**` },
         '/api/reins/**': { proxy: `${process.env.CORRAL_REINS_URL || serverUrl}/api/reins/**` },
         '/api/library/**': { proxy: `${process.env.CORRAL_LIBRARY_URL || serverUrl}/api/library/**` },
+        '/api/design/**': { proxy: `${process.env.CORRAL_DESIGN_URL || serverUrl}/api/design/**` },
         '/api/**': { proxy: `${serverUrl}/api/**` }
       },
 
@@ -84,6 +99,6 @@ export default defineNuxtConfig({
   // Hashed assets are served precompressed when the client accepts it, so
   // direct access to the home server gets them small too (D12)
   nitro: prototype
-    ? { output: { publicDir: 'prototype-dist' } }
+    ? { output: { publicDir: catalog ? 'catalog-dist' : 'prototype-dist' } }
     : { compressPublicAssets: { gzip: true, brotli: true } }
 })

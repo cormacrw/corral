@@ -14,6 +14,7 @@
     "test": "vitest run"
   },
   "devDependencies": {
+    "@corral/design-svc": "workspace:*",
     "@corral/tsconfig": "workspace:*",
     "@types/node": "catalog:",
     "@types/ws": "^8.18.2",

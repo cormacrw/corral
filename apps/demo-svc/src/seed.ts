@@ -14,7 +14,8 @@ import { dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { DEV_INSTANCE_FILE, type DevInstance } from '@corral/contracts'
 import { Seeder, seedDemo } from '@corral/factory-svc'
-import { demoEmbeds } from './embeds.ts'
+import { demoDesign, demoEmbeds } from './embeds.ts'
+import { seedDesign } from './design-seed.ts'
 
 const root = resolve(import.meta.dirname, '..', '..', '..')
 const { values } = parseArgs({ options: { 'data-dir': { type: 'string' }, 'force': { type: 'boolean', default: false } } })
@@ -63,6 +64,7 @@ try {
   const seeder = await Seeder.open(building, process.env.CORRAL_PUBLIC_URL || 'http://localhost:3000', demoEmbeds)
   try {
     await seedDemo(seeder)
+    await seedDesign(seeder, demoDesign.current!)
     seeder.github.save(building)
     built = true
   } finally {

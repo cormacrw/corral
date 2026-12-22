@@ -3,7 +3,7 @@ import { z } from 'zod'
 
 // A design task's version as the design view shows it (D20). The bundle is
 // served sandboxed under previewUrl; screenshots by their own URLs.
-export interface DesignVersion {
+export interface TaskDesignVersion {
   id: string
   version: number
   status: DesignVersionStatus

@@ -25,6 +25,27 @@ You are a designer agent working for Corral, an autonomous software factory. The
 - **New pages and components** go in `app/pages` and `app/components` as usual, so the build picks up the same code. Don't fork components for the prototype. Only `pnpm prototype` sets `import.meta.prototype`, so dev and production builds never include the fixtures.
 - **Check it** by serving `prototype-dist` from a sub-path, e.g. `npx serve apps/web-ui` and opening `/prototype-dist/`, with no Corral server running. Keep the trailing slash and open routes as `/prototype-dist/#/inbox`: `serve` redirects `/prototype-dist/index.html` and answers `/prototype-dist` without the slash, so the relative assets miss and the page is blank. Take the screenshots from there, and stop the server afterwards.
 
+## Component catalog (D41)
+
+Corral's catalog is built from story files beside its components. Design reads this block to build it, so keep the three lines in it:
+
+```corral-catalog
+stories: {apps/factory-ui,packages/frontend/ui}/app/**/*.stories.ts
+command: pnpm --filter @corral/web-ui catalog
+folder: apps/web-ui/catalog-dist
+```
+
+- **Stories** are the story files, **command** builds the catalog and **folder** is where it writes it.
+
+The folder is gitignored. It holds the viewer (`index.html` and its assets, all with relative paths, no network calls), one page per story at `stories/<componentId>/<storyId>/index.html` that renders only that story, and `catalog.json`, the manifest.
+
+- **A story file** is `<Component>.stories.ts` next to `<Component>.vue`, default-exporting `defineStories({ id, title, group?, notes?, component, stories: { <storyId>: { title, props, slots? } } })` from `#layers/ui/app/lib/stories`. Copy `packages/frontend/ui/app/components/app/AppButton.stories.ts`.
+- **Ids are stable.** Build tasks and sent versions name components and stories by id, so never change one when a component is renamed or moved. Ids are lower-case words joined by hyphens, and a component id is unique across the catalog.
+- **Plain data only.** `props` must be JSON (no functions, dates or components) and `slots` are text by slot name, because the build reads the file in Node with the component stubbed. Import nothing but the component and `defineStories`; constants in the file are fine. Pass-through attributes such as `class` and `placeholder` go in `props`, and `modelValue` makes the story a working control.
+- **Data** comes from the prototype fixtures above: the catalog is the prototype build with the viewer in place of the app shell, so a component that reads the API gets the mock API.
+- **`group`** is the catalog section; without one the component is listed under its folder's name. **`notes`** is markdown. The props table comes from the component's own `defineProps` types, so there is nothing to write for it.
+- **Check it** as you check a prototype: `npx serve apps/web-ui`, then open `/catalog-dist/` or a story's page, with no Corral server running.
+
 ## Rules for working on Corral
 
 - Don't call the deployed Corral's API or connect to it (`http://server:4100`, the `server` host, or the public URL). Use only the Corral tools you were given for your task.

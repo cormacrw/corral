@@ -40,7 +40,7 @@ Until 2026-11-09, `decisions.md` was written as a log: each decision kept its or
 | D33 | 2026-11-04 | — | — |
 | D38 | 2026-11-21 | — | COR-564 (2026-12-20: the repository wiki retired) |
 | D39 | 2026-11-25 | — | — |
-| D41 | 2026-12-20 | COR-560 | Amends D9 (sending a component version starts a Plan turn), D13 (the catalog is per project), D23 (designers also run Design sessions and catalog builds) |
+| D41 | 2026-12-20 | COR-560 | Amends D9 (sending a component version starts a Plan turn), D13 (the catalog is per project), D23 (designers also run Design sessions and catalog builds). COR-567 (2026-12-21: the manifest's `group`, `notes` and props) |
 | D37 | 2026-11-21 | — | Amends D8 (agents outside Corral through the gateway), D12 (the gateway is exposed), D35 (Stable's registry replaces `CORRAL_APP_TOOLS`) |
 | D36 | 2026-11-21 | — | Plan renamed Reins and broken out of Factory |
 | D35 | 2026-11-21 | — | Amended D14 (dev runs embedded Postgres), D34 (Stable's machines in the database) |
@@ -187,6 +187,10 @@ Original wordings and dated changes, by decision. Each entry says what the text 
 ### D38
 
 - **2026-12-20 (COR-564):** D38 originally ended "The repository's own `.corral/wiki/` stays where it is: it's code, so the librarian reads it like the rest." Corral's repository kept about 80 short implementation-note pages there, the developer's prompt said "Update the wiki in the same branch when behaviour changes", the reviewer's said "Check the wiki was updated where behaviour changed", and the runner's project brief always reported whether `.corral/wiki/` existed. The folder was deleted once the Library covered it: two copies of the same notes drifted, and agents were asked to keep both. The reasoning the wiki pages held now goes in PR descriptions, which the librarian reads. PRD §7.10 (the repository wiki) is overridden for Corral's own repository; the pages are in git history before that change.
+
+### D41
+
+- **2026-12-21 (COR-567):** D41's manifest originally listed "every component's id, title and source path and its stories' ids, titles and viewer paths", and Corral's story file was `{ id, title, component, stories }`. The Design module's approved design (COR-561) groups the catalog, and shows a component's notes, its props table and the props each story renders with, so the manifest gained `group`, `notes`, component `props` and each story's `props` (with an optional `slot`), and the story file gained `group` and `notes`. The props table is read from the component's types by the catalog build, not written in the story file.
 
 ## Removed mechanisms
 

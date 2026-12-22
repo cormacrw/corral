@@ -12,6 +12,8 @@
   },
   "dependencies": {
     "@corral/contracts": "workspace:*",
+    "@corral/core": "workspace:*",
+    "@corral/design-svc": "workspace:*",
     "@corral/factory-svc": "workspace:*",
     "@corral/library-svc": "workspace:*",
     "@corral/mcp-svc": "workspace:*",

@@ -5,6 +5,7 @@ import type { Actor } from '@corral/core'
 import type { Database } from '@corral/db'
 import type { McpTokens } from '@corral/mcp-tokens'
 import type { EmbeddedApp, StableAccess } from '@corral/stable/embed'
+import type { BlobStore } from './blob-store.ts'
 import type { EventBus } from './events.ts'
 
 // Other services in Factory's process (D34, D36, D38): only apps/demo-svc and
@@ -44,6 +45,13 @@ export interface Embeds {
     toolbox: AppToolbox
     stable: StableAccess
     syncMinutes: number
+    now: (() => Date) | undefined
+  }) => EmbeddedApp
+  // Each project's component catalog (D41), with its bundles in Factory's blob store
+  design?: (context: {
+    db: Database
+    blobs: BlobStore
+    stable: StableAccess
     now: (() => Date) | undefined
   }) => EmbeddedApp
   // /mcp on Factory's listener (D37)

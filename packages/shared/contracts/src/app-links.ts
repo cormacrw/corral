@@ -1,3 +1,4 @@
+import type { DesignStoryRef, DesignVersion } from './design.ts'
 import { ApiFailure } from './api-failure.ts'
 import type { ApiErrorBody } from './errors.ts'
 import type { Plan } from './plans.ts'
@@ -20,6 +21,10 @@ export const actorSchema = z.union([
 // Each app's id on Stable (D34)
 export const REINS_APP = 'reins'
 export const LIBRARY_APP = 'library'
+// Design's GitHub reads (D41): the agent capability's `github` jobs, as
+// Library's. Its builds and sessions go through its own capability, as
+// DESIGN_APP, and Stable takes one contract per app.
+export const DESIGN_READS_APP = 'design-reads'
 
 // Where other apps reach Reins with the shared app token (D36)
 export const REINS_APP_PATH = '/api/reins/app'
@@ -176,4 +181,14 @@ export function factoryOverHttp(url: string, token: string): FactoryLink {
       await call('POST', `${conversation(id)}/answer`, { questionId, text, actor })
     }
   }
+}
+
+// Factory reads a frozen session version for get_design and build pins (D41).
+export interface DesignLink {
+  getVersion(sessionId: string, number?: number): Promise<{
+    version: DesignVersion
+    spec: string
+    bundle: { dataBase64: string }
+    screenshots: (DesignStoryRef & { fileName: string, contentType: string, dataBase64: string })[]
+  }>
 }
