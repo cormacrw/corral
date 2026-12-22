@@ -1,6 +1,6 @@
 import type { CatalogManifest, DesignCatalogBuild, DesignDeclaration, DesignJobResult, DesignMessage, DesignTurn, DesignVersion } from '@corral/contracts'
 import { sql } from 'drizzle-orm'
-import { check, foreignKey, index, integer, jsonb, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
+import { check, foreignKey, index, integer, jsonb, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import { createdAt, updatedAt } from './columns.ts'
 import { design } from './schemas.ts'
 
@@ -127,4 +127,17 @@ export const designSessionVersions = design.table('versions', {
 }, t => [
   unique().on(t.sessionId, t.number),
   check('design_version_number', sql`${t.number} > 0`)
+])
+
+// The build tasks Factory pinned to a version, as it last said (D41): for
+// the session's sent strip and the origin of a component they merged.
+export const designVersionTasks = design.table('version_tasks', {
+  versionId: uuid().notNull().references(() => designSessionVersions.id),
+  ref: text().notNull(),
+  title: text().notNull(),
+  status: text().notNull(),
+  updatedAt: updatedAt()
+}, t => [
+  primaryKey({ columns: [t.versionId, t.ref] }),
+  index().on(t.ref)
 ])

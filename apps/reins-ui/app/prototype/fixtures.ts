@@ -41,6 +41,12 @@ export const planSessions: PlanSession[] = [
     id: 's-6', projectId: 'p-corral', title: 'Review screen design', runtime: DEFAULT_AGENT_RUNTIME, model: null,
     preview: 'Approve v2 of COR-4: Design review screen. Note: Start with the mobile layout', unread: false, closed: false, status: 'none', activeRunId: null,
     createdAt: ago(60 * 3), updatedAt: ago(60 * 2)
+  },
+  // Opened by Design when "Compact alerts" was sent to Factory as v1 (D41)
+  {
+    id: 's-design-alert', projectId: 'p-corral', title: 'Build: Compact alerts v1', runtime: DEFAULT_AGENT_RUNTIME, model: null,
+    preview: 'Two tasks: the compact layout, then the banners that use it.', unread: false, closed: false, status: 'none', activeRunId: null,
+    createdAt: ago(60 * 24 * 4), updatedAt: ago(60 * 24 * 4 - 10)
   }
 ]
 
@@ -67,6 +73,10 @@ export const planMessages: Record<string, PlanMessage[]> = {
   's-5': [
     { id: 'm-9', sessionId: 's-5', role: 'human', kind: 'message', text: 'Why does CI keep failing on main?', recommendation: null, options: null, planId: null, runId: null, createdAt: ago(60 * 7) },
     { id: 'm-10', sessionId: 's-5', role: 'pm', kind: 'message', text: 'The flaky test is the SSE reconnect one. It waits a fixed 50 ms for the server to restart; polling for the reconnect would fix it.', recommendation: null, options: null, planId: null, runId: null, createdAt: ago(60 * 6) }
+  ],
+  's-design-alert': [
+    { id: 'm-da-1', sessionId: 's-design-alert', role: 'human', kind: 'message', text: 'Build [**design v1 of “Compact alerts”**](/design/sessions/ds-alert) (Alert)', recommendation: null, options: null, planId: null, runId: null, createdAt: ago(60 * 24 * 4) },
+    { id: 'm-da-2', sessionId: 's-design-alert', role: 'pm', kind: 'message', text: 'Two tasks: the compact layout, then the banners that use it. Each pins v1 and the stories it covers.', recommendation: null, options: null, planId: null, runId: null, createdAt: ago(60 * 24 * 4 - 10) }
   ],
   's-6': [
     { id: 'm-11', sessionId: 's-6', role: 'human', kind: 'message', text: 'v2 of the review screen looks right. Approve it and start with the mobile layout.', recommendation: null, options: null, planId: null, runId: null, createdAt: ago(60 * 3) },

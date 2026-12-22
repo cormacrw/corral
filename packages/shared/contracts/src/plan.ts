@@ -15,11 +15,22 @@ const proposedTask = z.object({
   acceptanceCriteria: z.array(z.union([z.string().trim(), z.object({ text: z.string().trim(), checkedByHuman: z.boolean().optional() })])).default([]),
   dependsOn: z.array(z.string().trim()).default([]).describe('Keys of tasks in this plan, or refs of existing tasks'),
   // The approved design version a build task builds (D20)
-  design: z.object({
-    taskRef: z.string().trim().toUpperCase().describe('The design task, e.g. COR-70'),
-    version: z.number().int().positive().describe('Its approved version'),
-    screens: z.array(z.string().trim()).default([]).describe('Ids of the screens in design.md this task builds')
-  }).optional().describe('For a task that builds part of an approved design: the version and the screens it covers')
+  // or a Design session's sent component version (D41)
+  design: z.union([
+    z.object({
+      taskRef: z.string().trim().toUpperCase().describe('The design task, e.g. COR-70'),
+      version: z.number().int().positive().describe('Its approved version'),
+      screens: z.array(z.string().trim()).default([]).describe('Ids of the screens in design.md this task builds')
+    }),
+    z.object({
+      sessionId: z.string().trim().describe('The Design session the version was sent from'),
+      version: z.number().int().positive().describe('The version number, as get_design gives it'),
+      components: z.array(z.object({
+        componentId: z.string().trim(),
+        storyIds: z.array(z.string().trim()).describe('Ids of the component\'s stories this task builds')
+      })).default([]).describe('The components (by id, from design.md) and stories this task builds; only ones the version covers')
+    })
+  ]).optional().describe('For a task that builds part of an approved design or a sent component version: the version and the screens, or components and stories, it covers')
 })
 
 const REVIEW_MODE_HELP = 'How its subtasks reach the target branch: parent = human reviews the task\'s PR; direct = subtasks merge straight into the target branch. Leave it out for the project\'s default.'

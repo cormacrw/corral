@@ -1,3 +1,4 @@
+import type { DesignLink } from '@corral/contracts/app-links'
 import { approvedPlanSummary, markdownToRichText, richBlockIssues, richTextToMarkdown, taskRef, type Actor } from '@corral/core'
 import { schema, type Database } from '@corral/db'
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm'
@@ -25,6 +26,8 @@ interface PmBoardToolsDeps {
   owner: Actor
   proposals: Pick<PlanProposals, 'propose' | 'approve'>
   commands: Pick<Commands, 'addComment' | 'createTask'>
+  // Design (D41), for session versions
+  design?: (() => DesignLink | null) | undefined
 }
 
 type BoardTool = 'list_tasks' | 'get_task' | 'add_comment' | 'get_run_outcomes' | 'get_agent_activity' | 'propose_plan' | 'approve_plan' | 'flag_stale_docs'
@@ -195,8 +198,8 @@ export function pmBoardTools(deps: PmBoardToolsDeps): Pick<PmToolHandlers, Board
     },
 
     get_design: {
-      async run({ input: { taskRef: ref, version }, project }) {
-        return { result: await getDesign(db, blobs, project, ref, version) }
+      async run({ input, project }) {
+        return { result: await getDesign(db, blobs, project, input, deps.design?.() ?? null) }
       }
     }
   }

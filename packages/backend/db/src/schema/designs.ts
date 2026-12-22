@@ -37,8 +37,37 @@ export const designVersions = factory.table('design_versions', {
 // screens (ids from design.md) it covers (D20). One per task.
 export const taskDesignPins = factory.table('task_design_pins', {
   taskId: uuid().primaryKey().references(() => tasks.id, { onDelete: 'cascade' }),
-  designVersionId: uuid().notNull().references(() => designVersions.id, { onDelete: 'cascade' }),
+  // A design task's version (D20); null when the pin is a session's version
+  designVersionId: uuid().references(() => designVersions.id, { onDelete: 'cascade' }),
   screens: jsonb().$type<string[]>().notNull().default([]),
+  // A Design session's sent component version (D41), read through
+  // DesignLink: Factory keeps the ids, never Design's rows
+  sessionId: uuid(),
+  sessionVersionId: uuid(),
+  sessionVersion: integer(),
+  components: jsonb().$type<{ componentId: string, storyIds: string[] }[]>().notNull().default([]),
+  // The version's branch and commit as Design gave them when the task was
+  // pinned: a version is frozen, so they never change
+  sessionBranch: text(),
+  sessionCommit: text(),
   createdAt: createdAt(),
   updatedAt: updatedAt()
-}, t => [index().on(t.designVersionId)])
+}, t => [
+  index().on(t.designVersionId),
+  index().on(t.sessionId),
+  // Exactly one kind: a design task's version or a session's
+  check('task_design_pin_kind', sql`(${t.designVersionId} is null) <> (${t.sessionId} is null) and (${t.sessionId} is null or (${t.sessionVersionId} is not null and ${t.sessionVersion} is not null))`)
+])
+
+// What Factory knows of each Design session its tasks pin (D41): its title,
+// its newest sent version and the titles of the components it has sent.
+// Design tells Factory when it sends a version (FactoryDesignersLink
+// versionSent), and pinning records what it read, so task views stay on
+// Factory's own rows and never wait on Design.
+export const designSessionHeads = factory.table('design_session_heads', {
+  sessionId: uuid().primaryKey(),
+  title: text().notNull(),
+  latestVersion: integer().notNull(),
+  components: jsonb().$type<{ componentId: string, title: string }[]>().notNull().default([]),
+  updatedAt: updatedAt()
+})

@@ -83,6 +83,9 @@ services:
       # Reins, the agent app, and Library are services of their own (D36, D38)
       CORRAL_REINS_URL: http://reins:4400
       CORRAL_LIBRARY_URL: http://library:4600
+      # Design (D41): a session version's Plan session reads it, build tasks
+      # pin it, and Factory reports those pins back. Needs the app token
+      CORRAL_DESIGN_URL: http://design:4700
       # Where other apps reach Factory's agent tools, registered with Stable (D37)
       CORRAL_FACTORY_URL: http://server:4100
       # The MCP gateway runs as its own service; Settings → MCP shows the
@@ -220,6 +223,8 @@ services:
       CORRAL_DESIGN_BUILDS: ${CORRAL_DESIGN_BUILDS:-0}
       # Designer agents' load for session turns (D40)
       CORRAL_FACTORY_URL: http://server:4100
+      # Sending a version opens its Plan session there (D41)
+      CORRAL_REINS_URL: http://reins:4400
     volumes:
       - design-data:/data/design
     # 4700 (Design's API) is deliberately not published: web proxies /api/design

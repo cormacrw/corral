@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DESIGN_TOO_LARGE, DESIGN_VERSION_MAX_BYTES, RUNNER_MAX_MESSAGE_BYTES } from '@corral/contracts'
-import { MAX_SCREENSHOT_BYTES, MAX_SPEC_BYTES, packDesign, saveDesign } from './designs.ts'
+import { MAX_SCREENSHOT_BYTES, MAX_SPEC_BYTES, packDesign, saveDesign, type SavedDesign } from './designs.ts'
+import { pinnedDesignNote } from './run-prompt.ts'
 import { exec } from '../stable/exec.ts'
 
 describe('saveDesign', () => {
@@ -18,7 +19,7 @@ describe('saveDesign', () => {
     await rm(root, { recursive: true, force: true })
   })
 
-  const versionFields = { title: 'Login', status: 'approved', branch: 'corral/COR-7', commitSha: 'abc', pinnedScreens: null } as const
+  const versionFields = { title: 'Login', status: 'approved', branch: 'corral/COR-7', commitSha: 'abc', pinnedScreens: null, session: null, pinnedStories: null } as const
 
   async function bundle(files: Record<string, string>): Promise<string> {
     const src = join(root, 'src')
@@ -77,6 +78,32 @@ describe('saveDesign', () => {
     expect(await saveDesign(scratch, { ...design('first'), bundle: { dataBase64: archive } })).toMatchObject({ ok: true })
     expect(await saveDesign(scratch, { ...design('second'), bundle: { dataBase64: archive } })).toMatchObject({ ok: true })
     expect(await readFile(join(scratch, 'designs', 'COR-7-v1', 'design.md'), 'utf8')).toBe('second')
+  })
+
+  // D41: a Design session's component version, pinned by component and story
+  it('saves a session version under the session and names each pinned story\'s screenshot', async () => {
+    const scratch = join(root, 'scratch')
+    const sessionId = '0f3c9a12-5b6d-4e7f-8a9b-0c1d2e3f4a5b'
+    const saved = await saveDesign(scratch, {
+      ...versionFields,
+      taskRef: null,
+      session: { id: sessionId, title: 'Buttons' },
+      pinnedStories: [{ componentId: 'button', storyIds: ['primary', 'disabled'] }],
+      version: 3,
+      spec: '# Design v3',
+      screenshots: [{ fileName: 'button--primary.png', contentType: 'image/png', dataBase64: Buffer.from('png').toString('base64') }],
+      bundle: { dataBase64: await bundle({ 'index.html': '<h1>Catalog</h1>' }) }
+    })
+    expect(saved.ok).toBe(true)
+    const design = (saved as { result: SavedDesign }).result
+    expect(design.dir).toBe(join(scratch, 'designs', 'session-0f3c9a12-v3'))
+    expect(await readFile(join(design.dir, 'bundle', 'index.html'), 'utf8')).toBe('<h1>Catalog</h1>')
+
+    const note = pinnedDesignNote({ taskRef: 'APP-4' } as Parameters<typeof pinnedDesignNote>[0], { ok: true, design })
+    expect(note).toContain(sessionId)
+    expect(note).toContain('button/primary')
+    expect(note).toContain('button/disabled')
+    expect(note).toContain(join(design.dir, 'screenshots'))
   })
 
   it('reports a bundle that isn\'t a tar', async () => {

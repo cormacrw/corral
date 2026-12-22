@@ -68,6 +68,7 @@ export interface TurnJob {
 
 export type CatalogBuildJob = Extract<DesignJob, { kind: 'catalog_build' }>
 export type SessionTurnJob = Extract<DesignJob, { kind: 'session_turn' }>
+export type VersionFreezeJob = Extract<DesignJob, { kind: 'version_freeze' }>
 
 export function turnJob(start: AgentStart): TurnJob {
   return {
@@ -156,6 +157,7 @@ export class FakeRunner {
         const message = wire.message as DesignAppMessage
         if (message.type !== 'job.request') this.designReceived.push(message)
         else if (message.job.kind === 'catalog_build') this.catalogBuilds.push(message.job)
+        else if (message.job.kind === 'version_freeze') this.versionFreezes.push(message.job)
         else this.sessionTurns.push(message.job)
         return
       }
@@ -226,6 +228,8 @@ export class FakeRunner {
   // Design's session turns, and its stops and push answers (D41)
   sessionTurns: SessionTurnJob[] = []
   designReceived: Exclude<DesignAppMessage, { type: 'job.request' }>[] = []
+  // Screenshot jobs for versions being frozen (D41)
+  versionFreezes: VersionFreezeJob[] = []
 
   sendDesign(message: DesignRunnerMessage): void {
     this.socket.send(JSON.stringify({ type: 'app', app: DESIGN_APP, message } satisfies RunnerToStable))

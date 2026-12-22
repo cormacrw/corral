@@ -193,7 +193,7 @@ export type Task = TaskFields & (
   | { status: Exclude<TaskStatus, 'draft' | ReasonStatus>, statusReason: null, draftSession: null }
 )
 
-export interface TaskDesignPin {
+export type TaskDesignPin = {
   // The design task, e.g. COR-70
   taskRef: string
   version: number
@@ -201,6 +201,16 @@ export interface TaskDesignPin {
   // A newer approved version of the design, when the task hasn't started:
   // the pin is stale and shows "design changed: v1 → v2" until it's
   // repinned or revised (D20). Null otherwise.
+  newerVersion: number | null
+} | {
+  // A Design session's sent component version (D41), linked at
+  // /design/sessions/<sessionId>
+  taskRef: null
+  sessionId: string
+  sessionTitle: string
+  version: number
+  components: { componentId: string, title: string, storyIds: string[] }[]
+  // A newer version sent from the same session, when the task hasn't started
   newerVersion: number | null
 }
 interface EvidenceBase {

@@ -1,5 +1,7 @@
-import { DESIGN_API_PATH, designMessageInput, startDesignSessionInput } from '@corral/contracts'
+import { DESIGN_API_PATH, designMessageInput, designVersionInput, startDesignSessionInput } from '@corral/contracts'
 import { BUNDLE_HEADERS, bundleContentType } from '@corral/core'
+import { createHash, timingSafeEqual } from 'node:crypto'
+import type { DesignLink } from '@corral/contracts/app-links'
 import { Hono, type Context } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
@@ -25,6 +27,40 @@ function serveBundle(c: Context, file: BundleFile) {
 
 const rest = (c: Context, marker: string) => decodeURIComponent(c.req.path.slice(c.req.path.indexOf(marker) + marker.length))
 
+function bearerTokenMatches(header: string | undefined, token: string): boolean {
+  const bearer = header?.match(/^Bearer (.+)$/)?.[1]
+  if (!bearer) return false
+  const digest = (value: string) => createHash('sha256').update(value).digest()
+  return timingSafeEqual(digest(bearer), digest(token))
+}
+
+// What Factory asks Design (D41) over HTTP, behind the shared app token:
+// DesignLink, for standalone Design
+export function designLinkRoutes(link: () => DesignLink, token: string | undefined): Hono {
+  const routes = new Hono()
+  routes.onError((error, c) => {
+    if (error instanceof SessionError) return c.json({ error: { code: error.code, message: error.message } }, error.status)
+    if (error instanceof z.ZodError || error instanceof SyntaxError) return c.json({ error: { code: 'invalid_input', issues: [] } }, 400)
+    throw error
+  })
+  routes.use('*', async (c, next) => {
+    if (!token || !bearerTokenMatches(c.req.header('authorization'), token)) return c.json({ error: { code: 'unauthorized' } }, 401)
+    await next()
+  })
+  const tasksInput = z.object({ tasks: z.array(z.object({ ref: z.string(), title: z.string(), status: z.string() })) })
+  routes.get('/sessions/:id/versions', async c => c.json(await link().listVersions(c.req.param('id'))))
+  routes.get('/sessions/:id/versions/:number', async (c) => {
+    const number = c.req.param('number')
+    return c.json(await link().getVersion(c.req.param('id'), number === 'latest' ? undefined : Number(number)))
+  })
+  routes.post('/sessions/:id/versions', async c => c.json(await link().sendVersion(c.req.param('id'), designVersionInput.parse(await c.req.json()).note ?? ''), 201))
+  routes.put('/versions/:id/tasks', async (c) => {
+    await link().buildTasks(c.req.param('id'), tasksInput.parse(await c.req.json()).tasks)
+    return c.body(null, 204)
+  })
+  return routes
+}
+
 // The Design module's API (D41), mounted on the Factory server when Design
 // is embedded, or on apps/design-svc. Design is read through a getter, so
 // routes can be registered before it exists.
@@ -47,6 +83,8 @@ export function designRoutes(design: () => Design): Hono {
   api.post('/sessions', async c => c.json(await design().startSession(startDesignSessionInput.parse(await c.req.json())), 201))
   api.get('/sessions/:id', async c => c.json(await design().sessions.detail(c.req.param('id'))))
   api.post('/sessions/:id/messages', async c => c.json(await design().sendMessage(c.req.param('id'), designMessageInput.parse(await c.req.json()).text), 201))
+  // Send to Factory: the human freezes the preview as the next version (D41)
+  api.post('/sessions/:id/versions', async c => c.json(await design().sendVersion(c.req.param('id'), designVersionInput.parse(await c.req.json().catch(() => ({}))).note ?? ''), 201))
   api.post('/sessions/:id/stop', async c => c.json(await design().stopSession(c.req.param('id'))))
   // The session's preview: whatever its last good bundle is now
   api.get('/sessions/:id/preview/*', async c => serveBundle(c, await design().previewFile(c.req.param('id'), rest(c, '/preview/'))))

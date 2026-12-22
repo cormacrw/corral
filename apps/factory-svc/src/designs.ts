@@ -1,12 +1,13 @@
-import type { DesignForAgent, TaskDesignVersion } from '@corral/contracts'
+import type { DesignForAgent, DesignVersion, TaskDesignVersion } from '@corral/contracts'
 import { BUNDLE_CSP, BUNDLE_HEADERS, BundleError, bundleContentType, bundlePath, designPreviewUrl, isUuid, taskRef, unpackBundle, type TaskEvent } from '@corral/core'
 import { schema, type Executor, type TaskRow } from '@corral/db'
-import { and, desc, eq, inArray, max } from 'drizzle-orm'
+import type { DesignLink } from '@corral/contracts/app-links'
+import { and, desc, eq, inArray, isNotNull, max, sql } from 'drizzle-orm'
 import { IMMUTABLE_CACHE, type BlobStore } from './blob-store.ts'
 import { ApiFailure } from './errors.ts'
 import { findTaskByRef } from './task-rows.ts'
 
-const { designVersions, runs, taskDesignPins, tasks } = schema
+const { designSessionHeads, designVersions, runs, taskDesignPins, tasks } = schema
 
 // D20's prototypes and D41's catalogs are served by the same rules (core's
 // bundle.ts); a version's files never change, so they cache for good
@@ -88,13 +89,16 @@ export class DesignNotFound extends Error {}
 // Reads a design version by the ref of its design task, or of a build task
 // pinned to one. With no version, a design task gives its latest version and
 // a build task its pinned one. Only this project's tasks are read.
-export async function readDesign(db: Executor, blobs: BlobStore, project: { id: string, prefix: string }, ref: string, version?: number): Promise<DesignForAgent> {
+export async function readDesign(db: Executor, blobs: BlobStore, project: { id: string, prefix: string }, ref: string, version?: number, link?: DesignLink | null): Promise<DesignForAgent> {
   const task = await findTaskByRef(db, project, ref)
 
   let designTaskId = task.id
   let pinnedScreens: string[] | null = null
   let wanted = version
   if (task.type !== 'design') {
+    const [session] = await db.select({ sessionId: taskDesignPins.sessionId, version: taskDesignPins.sessionVersion, components: taskDesignPins.components }).from(taskDesignPins)
+      .where(and(eq(taskDesignPins.taskId, task.id), isNotNull(taskDesignPins.sessionId)))
+    if (session) return readSessionVersion(link, session.sessionId!, version ?? session.version!, session.components)
     const [pin] = await db.select({ screens: taskDesignPins.screens, taskId: designVersions.taskId, version: designVersions.version }).from(taskDesignPins)
       .innerJoin(designVersions, eq(designVersions.id, taskDesignPins.designVersionId)).where(eq(taskDesignPins.taskId, task.id))
     if (!pin) throw new DesignNotFound(`${ref} is neither a design task nor pinned to a design`)
@@ -121,6 +125,8 @@ export async function readDesign(db: Executor, blobs: BlobStore, project: { id: 
   ])
   return {
     taskRef: taskRef(project.prefix, designTask!.number),
+    session: null,
+    pinnedStories: null,
     title: designTask!.title,
     version: row.version,
     status: row.status,
@@ -130,6 +136,33 @@ export async function readDesign(db: Executor, blobs: BlobStore, project: { id: 
     pinnedScreens,
     screenshots,
     bundle: { dataBase64: bundleBuf.toString('base64') }
+  }
+}
+
+// A Design session's component version (D41), read through DesignLink in
+// the shape of a design task's version: the components and stories in
+// place of screens, all it covers or the ones a build task is pinned to.
+// Sent versions are the human's to send, so they read as approved.
+export async function readSessionVersion(link: DesignLink | null | undefined, sessionId: string, version?: number, pinned?: { componentId: string, storyIds: string[] }[]): Promise<DesignForAgent> {
+  if (!link) throw new DesignNotFound('Design is not available, so its session versions can\'t be read')
+  const read = await link.getVersion(sessionId, version).catch((error: unknown) => {
+    if (error instanceof Error && 'status' in error && error.status === 404) throw new DesignNotFound(version === undefined ? `Session ${sessionId} has no sent versions` : `Session ${sessionId} has no version v${version}`)
+    throw error
+  })
+  const title = read.version.sessionTitle ?? `Design session ${sessionId}`
+  return {
+    taskRef: null,
+    session: { id: sessionId, title },
+    title,
+    version: read.version.number,
+    status: 'approved',
+    branch: read.version.branch,
+    commitSha: read.version.commit,
+    spec: read.spec,
+    pinnedScreens: null,
+    pinnedStories: pinned ?? read.version.covers.map(c => ({ componentId: c.componentId, storyIds: c.stories.map(s => s.id) })),
+    screenshots: read.screenshots.map(s => ({ fileName: s.fileName, contentType: s.contentType, dataBase64: s.dataBase64 })),
+    bundle: read.bundle
   }
 }
 
@@ -205,6 +238,32 @@ export async function pinStaleness(db: Executor, designTaskIds: string[], taskId
   return { latestApproved, started }
 }
 
+// What Factory knows of a Design session (D41), recorded from the versions
+// Design gives it: when a task pins one, and when Design sends a new one.
+// The newest version only moves forward, so a late report can't unflag a pin.
+export async function recordSessionHead(db: Executor, sessionId: string, versions: Pick<DesignVersion, 'number' | 'sessionTitle' | 'covers'>[]): Promise<void> {
+  const latest = versions.reduce((n, v) => Math.max(n, v.number), 0)
+  if (latest === 0) return
+  const components = [...new Map(versions.flatMap(v => v.covers.map(c => [c.componentId, { componentId: c.componentId, title: c.title }] as const))).values()]
+  const title = versions.findLast(v => v.sessionTitle)?.sessionTitle ?? 'Design session'
+  const [known] = await db.select().from(designSessionHeads).where(eq(designSessionHeads.sessionId, sessionId))
+  const merged = [...new Map([...known?.components ?? [], ...components].map(c => [c.componentId, c])).values()]
+  await db.insert(designSessionHeads).values({ sessionId, title, latestVersion: latest, components: merged })
+    .onConflictDoUpdate({ target: designSessionHeads.sessionId, set: { title, latestVersion: sql`greatest(${designSessionHeads.latestVersion}, ${latest})`, components: merged, updatedAt: new Date() } })
+}
+
+// The tasks' pins to Design session versions (D41), with their sessions as
+// Factory last heard of them: task views never wait on Design
+export async function sessionPins(db: Executor, taskIds: string[]) {
+  const pins = taskIds.length ? await db.select().from(taskDesignPins).where(and(inArray(taskDesignPins.taskId, taskIds), isNotNull(taskDesignPins.sessionId))) : []
+  if (!pins.length) return { pins, sessions: new Map<string, typeof designSessionHeads.$inferSelect>(), started: new Set<string>() }
+  const [heads, ran] = await Promise.all([
+    db.select().from(designSessionHeads).where(inArray(designSessionHeads.sessionId, [...new Set(pins.map(p => p.sessionId!))])),
+    db.selectDistinct({ taskId: runs.taskId }).from(runs).where(inArray(runs.taskId, pins.map(p => p.taskId)))
+  ])
+  return { pins, sessions: new Map(heads.map(h => [h.sessionId, h])), started: new Set(ran.flatMap(r => r.taskId ? [r.taskId] : [])) }
+}
+
 // The tasks' design pins, with what decides whether each is stale (D20)
 export async function designPins(db: Executor, taskIds: string[]) {
   const pins = await db
@@ -217,12 +276,27 @@ export async function designPins(db: Executor, taskIds: string[]) {
   return { pins, latestApproved, started }
 }
 
-// Pins a build task to a design version and its screens (D20), or unpins it
-export async function setDesignPin(db: Executor, taskId: string, pin: { designVersionId: string, screens: string[] } | null): Promise<void> {
+// What a pin row holds: a design task's version and screens (D20), or a
+// Design session's version and its components and stories (D41)
+export interface PinRow {
+  designVersionId: string | null
+  screens: string[]
+  sessionId?: string | null
+  sessionVersionId?: string | null
+  sessionVersion?: number | null
+  components?: { componentId: string, storyIds: string[] }[]
+  sessionBranch?: string | null
+  sessionCommit?: string | null
+}
+
+// Pins a build task to a design version and its screens (D20), or a
+// session's version and its stories (D41), or unpins it
+export async function setDesignPin(db: Executor, taskId: string, pin: PinRow | null): Promise<void> {
   if (!pin) {
     await db.delete(taskDesignPins).where(eq(taskDesignPins.taskId, taskId))
     return
   }
-  await db.insert(taskDesignPins).values({ taskId, ...pin })
-    .onConflictDoUpdate({ target: taskDesignPins.taskId, set: { ...pin, updatedAt: new Date() } })
+  const row = { designVersionId: pin.designVersionId, screens: pin.screens, sessionId: pin.sessionId ?? null, sessionVersionId: pin.sessionVersionId ?? null, sessionVersion: pin.sessionVersion ?? null, components: pin.components ?? [], sessionBranch: pin.sessionBranch ?? null, sessionCommit: pin.sessionCommit ?? null }
+  await db.insert(taskDesignPins).values({ taskId, ...row })
+    .onConflictDoUpdate({ target: taskDesignPins.taskId, set: { ...row, updatedAt: new Date() } })
 }

@@ -1,5 +1,5 @@
 import { DESIGN_APP } from '@corral/contracts'
-import { DESIGN_READS_APP, factoryDesignersOverHttp } from '@corral/contracts/app-links'
+import { DESIGN_LINK_PATH, DESIGN_READS_APP, factoryDesignersOverHttp, reinsOverHttp } from '@corral/contracts/app-links'
 import { openDatabase } from '@corral/db'
 import { LocalBlobStore } from '@corral/db/blob-store'
 import type { AppPeer } from '@corral/stable'
@@ -10,7 +10,7 @@ import { Hono } from 'hono'
 import { join } from 'node:path'
 import type { DesignConfig } from './config.ts'
 import { Design } from './design.ts'
-import { designRoutes } from './routes.ts'
+import { designLinkRoutes, designRoutes } from './routes.ts'
 import { stableApps } from './stable-apps.ts'
 
 export interface RunningDesign {
@@ -26,7 +26,7 @@ export async function startDesign(config: DesignConfig): Promise<RunningDesign> 
   const links: StableAppClient[] = []
   let design: Design | null = null
   try {
-    design = new Design({ db: database.db, blobs: new LocalBlobStore(join(config.dataDir, 'blobs')), refreshMinutes: config.refreshMinutes, buildTimeoutSeconds: config.buildTimeoutSeconds, factory: config.factoryUrl ? factoryDesignersOverHttp(config.factoryUrl, config.appToken) : undefined })
+    design = new Design({ db: database.db, blobs: new LocalBlobStore(join(config.dataDir, 'blobs')), refreshMinutes: config.refreshMinutes, buildTimeoutSeconds: config.buildTimeoutSeconds, factory: config.factoryUrl ? factoryDesignersOverHttp(config.factoryUrl, config.appToken) : undefined, reins: config.reinsUrl ? reinsOverHttp(config.reinsUrl, config.appToken) : undefined })
     await design.init()
     const peers: Record<string, { peer: AppPeer, link(session: StableAppClient): unknown }> = { [DESIGN_APP]: design, [DESIGN_READS_APP]: design.reads }
     for (const { app, toolContract } of stableApps(config)) {
@@ -44,6 +44,7 @@ export async function startDesign(config: DesignConfig): Promise<RunningDesign> 
       return context.json({ error: { code: 'internal' } }, 500)
     })
     root.get('/api/health', c => c.json({ ok: true, stable: links.every(link => link.connected), builds: config.builds }))
+    root.route(DESIGN_LINK_PATH, designLinkRoutes(() => active.designLink, config.appToken))
     root.route('/', designRoutes(() => active))
     const listener = await listenHttp(serve, root, config.host, config.port)
     return {

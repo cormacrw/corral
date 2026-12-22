@@ -110,12 +110,17 @@ export interface SavedDesign extends Omit<DesignForAgent, 'screenshots' | 'bundl
   bundle: { archive: string, dir: string, index: string }
 }
 
+// A design task's version by its ref; a Design session's (D41) by the session
+export function designName(design: Pick<DesignForAgent, 'taskRef' | 'session'>): string {
+  return design.taskRef ? basename(design.taskRef) : `session-${basename(design.session?.id ?? 'unknown').slice(0, 8)}`
+}
+
 // Writes a design version into the agent's scratch folder, outside the
 // repository: design.md, the screenshots and the static bundle, extracted,
 // all read-only, since they're a reference and not the agent's to change.
 // The bundle is untrusted (D20): it's only unpacked here, never run by Corral.
 export async function saveDesign(scratchDir: string, design: DesignForAgent): Promise<{ ok: true, result: SavedDesign } | { ok: false, error: string }> {
-  const dir = join(scratchDir, 'designs', `${basename(design.taskRef)}-v${design.version}`)
+  const dir = join(scratchDir, 'designs', `${designName(design)}-v${design.version}`)
   // An earlier copy is read-only
   await removeScratch(dir)
   const shots = join(dir, 'screenshots')

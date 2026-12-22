@@ -4,12 +4,15 @@ import type { AgentRuntime } from '../stable/agent-runtime.ts'
 import type { GitAuthor } from '../stable/config.ts'
 import type { StableConnection } from '../stable/connection.ts'
 import { buildCatalog } from './catalog.ts'
+import { captureVersion, type Screenshotter } from './freeze.ts'
 import { DesignSessions } from './sessions.ts'
 
 export interface DesignConfig {
   roles: string[]
   dataDir: string
   gitAuthor?: GitAuthor | null
+  // How a version's screenshots are taken (tests); agent-browser otherwise
+  browser?: ((freezeId: string) => Screenshotter) | undefined
 }
 
 export function startDesign(connection: Pick<StableConnection, 'add'>, config: DesignConfig, runtimes: { get(id: string): AgentRuntime | undefined } = { get: () => undefined }) {
@@ -54,6 +57,17 @@ export function startDesign(connection: Pick<StableConnection, 'add'>, config: D
       if (message.type === 'push.permission') return sessions.permission(message, message.commit, message.allowed)
       const job = message.job
       if (job.kind === 'session_turn') return sessions.start(job)
+      if (job.kind === 'version_freeze') {
+        const { freezeId } = job
+        if (running.has(freezeId) || pending.has(freezeId)) return
+        const done = captureVersion(job, stop.signal, config.browser?.(freezeId)).then((capture) => {
+          const message: DesignRunnerMessage = { type: 'job.result', result: { kind: 'version_freeze', freezeId, capture } }
+          running.delete(freezeId)
+          if (compatible && !channel.send(message)) pending.set(freezeId, message)
+        })
+        running.set(freezeId, done)
+        return
+      }
       const { kind, buildId } = job
       if (running.has(buildId) || pending.has(buildId)) return
       const done = buildCatalog(config.dataDir, job, stop.signal).then((build) => {

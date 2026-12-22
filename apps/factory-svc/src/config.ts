@@ -26,6 +26,8 @@ export interface ServerConfig {
   // The Reins service (D36), which needs the app token. Factory needs it
   // unless Reins is embedded (apps/demo-svc, tests).
   reinsUrl: string | undefined
+  // Standalone Design (D41), for session versions' pins and Send to Factory
+  designUrl: string | undefined
   // How long a conversation's CLI process outlives its turn, for embedded Reins
   warmSeconds: number
   // Holds pgdata/ and blobs/ (docs/architecture.md, Layout on disk)
@@ -62,9 +64,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   if (reinsUrl && !env.CORRAL_STABLE_APP_TOKEN) {
     throw new Error('CORRAL_STABLE_APP_TOKEN is required for CORRAL_REINS_URL: Factory and Reins call each other with it')
   }
+  const designUrl = env.CORRAL_DESIGN_URL && env.CORRAL_STABLE_APP_TOKEN ? parseUrl('CORRAL_DESIGN_URL', env.CORRAL_DESIGN_URL) : undefined
+  if (env.CORRAL_DESIGN_URL && !env.CORRAL_STABLE_APP_TOKEN) {
+    console.warn('Factory: CORRAL_DESIGN_URL is ignored without CORRAL_STABLE_APP_TOKEN, so session versions can\'t be pinned or sent to Factory')
+  }
   return {
     runnerToken,
     reinsUrl,
+    designUrl,
     warmSeconds: parseWarmSeconds(env.CORRAL_PM_WARM_SECONDS),
     stable: stableUrl ? { url: stableUrl, appToken: env.CORRAL_STABLE_APP_TOKEN! } : undefined,
     appToken: env.CORRAL_STABLE_APP_TOKEN || undefined,

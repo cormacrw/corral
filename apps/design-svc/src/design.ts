@@ -7,8 +7,10 @@ import { emptyStatus, STABLE_PROTOCOL_VERSION, type AppPeer, type AppSession, ty
 import { protocolMessageType } from '@corral/stable-protocol/protocol'
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
-import type { FactoryDesignersLink } from '@corral/contracts/app-links'
+import type { DesignLink, FactoryDesignersLink, ReinsLink } from '@corral/contracts/app-links'
+import type { Actor } from '@corral/core'
 import { DesignSessions } from './sessions.ts'
+import { DesignVersions } from './versions.ts'
 import { readDeclaration, readHead, readLastChange, RunnerGitHub, type BranchHead, type GitHubReader } from './github.ts'
 
 const { designCatalogBuilds: builds, designProjects: projects } = schema
@@ -45,6 +47,11 @@ export interface DesignOptions {
   // Designer agents and their Factory runs (D40): no Factory table is read here
   factory?: FactoryDesignersLink | undefined
   turnTimeoutSeconds?: number | undefined
+  // Reins, where sending a version opens its Plan session (D41), and the
+  // human it opens as
+  reins?: Pick<ReinsLink, 'startFor'> | undefined
+  owner?: Actor | undefined
+  freezeTimeoutSeconds?: number | undefined
 }
 
 // Without Factory there is no designer to hold a session
@@ -96,6 +103,7 @@ export class Design {
   #unpacked = new Map<string, Map<string, Uint8Array>>()
   #origins = new Map<string, DesignOrigin>()
   readonly sessions: DesignSessions
+  readonly versions: DesignVersions
 
   constructor(options: DesignOptions) {
     this.#db = options.db
@@ -114,6 +122,17 @@ export class Design {
       inUse: () => this.#inUse(),
       check: archive => this.#check(archive),
       catalogManifest: async key => (await this.#currentCatalog(key))?.manifest ?? null
+    })
+    this.versions = new DesignVersions({
+      db: this.#db, blobs: this.#blobs, now: this.#now,
+      runners: () => this.#runners(),
+      send: (runnerId, message) => this.#send(runnerId, message),
+      inUse: () => this.#inUse(),
+      catalogManifest: async key => (await this.#currentCatalog(key))?.manifest ?? null,
+      reins: options.reins ?? null,
+      owner: options.owner ?? { kind: 'human', userId: 'owner' },
+      freezeTimeoutSeconds: options.freezeTimeoutSeconds ?? 5 * 60,
+      versionSent: version => factory.versionSent?.(version) ?? Promise.resolve()
     })
     this.reads.onAvailable = () => {
       if (this.#refreshDue && this.#refreshMinutes > 0) void this.refresh()
@@ -301,7 +320,7 @@ export class Design {
   }
 
   #free(runner: RunnerStatus['runners'][number]): number {
-    const mine = [...this.#placed.values(), ...this.sessions.placed.values()].filter(id => id === runner.id).length
+    const mine = [...this.#placed.values(), ...this.sessions.placed.values(), ...this.versions.placed.values()].filter(id => id === runner.id).length
     return runner.slots - (runner.slotsInUseElsewhere ?? 0) - mine
   }
 
@@ -356,7 +375,7 @@ export class Design {
 
   #inUse(): void {
     const counts = new Map<string, number>()
-    for (const runnerId of [...this.#placed.values(), ...this.sessions.placed.values()]) counts.set(runnerId, (counts.get(runnerId) ?? 0) + 1)
+    for (const runnerId of [...this.#placed.values(), ...this.sessions.placed.values(), ...this.versions.placed.values()]) counts.set(runnerId, (counts.get(runnerId) ?? 0) + 1)
     this.#session?.setInUse(counts)
   }
 
@@ -449,6 +468,7 @@ export class Design {
   readonly peer: AppPeer = {
     runnerConnected: async (runnerId, activeRuns) => {
       this.#reconciled.add(runnerId)
+      this.versions.lost(runnerId, activeRuns.map(run => run.runId), 'The runner lost the screenshot job')
       // What it should be building and no longer is
       const lost = [...this.#placed].filter(([id, runner]) => runner === runnerId && !activeRuns.some(run => run.runId === id)).map(([id]) => id)
       await this.#run(async () => {
@@ -462,6 +482,7 @@ export class Design {
     runnerDisconnected: (runnerId) => {
       this.#reconciled.delete(runnerId)
       this.sessions.forgetRunner(runnerId)
+      this.versions.lost(runnerId, null, 'The runner disconnected while taking the screenshots')
       void this.#run(async () => {
         await this.sessions.lost(await this.sessions.onRunner(runnerId), 'The runner disconnected during the turn')
         await this.#retry(eq(builds.runner, runnerId), 'The runner disconnected during the build')
@@ -479,6 +500,10 @@ export class Design {
       if (message.type === 'job.result' && message.result.kind === 'catalog_build') {
         const result = message.result
         void this.#run(() => this.#result(runnerId, result)).catch(error => console.error('Design: a build result failed', error))
+        return
+      }
+      if (message.type === 'job.result' && message.result.kind === 'version_freeze') {
+        this.versions.result(runnerId, message.result)
         return
       }
       if (message.type === 'session.worktrees') {
@@ -549,7 +574,9 @@ export class Design {
   async #originsOf(project: ProjectRow, catalog: (BuildSummary) | null, sources: string[]): Promise<DesignOrigin[]> {
     if (!catalog) return []
     const fallbackTask = await this.#taskFor(project.key, catalog.commit)
-    const fallback: DesignOrigin = { commit: catalog.commit, mergedAt: (catalog.finishedAt ?? catalog.startedAt).toISOString(), taskRef: fallbackTask?.ref ?? catalog.taskRef, taskTitle: fallbackTask?.title ?? null, version: null }
+    const fallbackRef = fallbackTask?.ref ?? catalog.taskRef
+    const fallbackVersion = fallbackRef ? (await this.versions.pinnedTo([fallbackRef])).get(fallbackRef) ?? null : null
+    const fallback: DesignOrigin = { commit: catalog.commit, mergedAt: (catalog.finishedAt ?? catalog.startedAt).toISOString(), taskRef: fallbackRef, taskTitle: fallbackTask?.title ?? null, version: fallbackVersion }
     const origins = new Array<DesignOrigin>(sources.length)
     let next = 0
     await Promise.all(Array.from({ length: Math.min(ORIGIN_READS_AT_ONCE, sources.length) }, async () => {
@@ -561,7 +588,8 @@ export class Design {
           const change = await readLastChange(this.#github, project.repository, catalog.commit, sources[index]!).catch(() => null)
           if (change) {
             const task = await this.#taskFor(project.key, change.commit)
-            origin = { commit: change.commit, mergedAt: new Date(change.at).toISOString(), taskRef: task?.ref ?? null, taskTitle: task?.title ?? null, version: null }
+            const pinned = task ? (await this.versions.pinnedTo([task.ref])).get(task.ref) ?? null : null
+            origin = { commit: change.commit, mergedAt: new Date(change.at).toISOString(), taskRef: task?.ref ?? null, taskTitle: task?.title ?? null, version: pinned }
             this.#origins.set(cacheKey, origin)
           }
         }
@@ -615,6 +643,26 @@ export class Design {
   async stopSession(id: string) {
     await this.#run(() => this.sessions.stop(id, () => this.#placeAll()))
     return this.sessions.detail(id)
+  }
+
+  // Send to Factory (D41): freeze the preview as the session's next version.
+  // Not in the serial queue: it waits for a runner's screenshots.
+  async sendVersion(id: string, note: string) {
+    const version = await this.versions.send(id, note)
+    this.sessions.changed(id)
+    return version
+  }
+
+  // What Factory reads and tells of session versions (D41)
+  readonly designLink: DesignLink = {
+    getVersion: (sessionId, number) => this.versions.getVersion(sessionId, number),
+    listVersions: sessionId => this.versions.listVersions(sessionId),
+    buildTasks: async (versionId, tasks) => {
+      await this.versions.buildTasks(versionId, tasks)
+      const [row] = await this.#db.select({ sessionId: schema.designSessionVersions.sessionId }).from(schema.designSessionVersions).where(eq(schema.designSessionVersions.id, versionId))
+      if (row) this.sessions.changed(row.sessionId)
+    },
+    sendVersion: (sessionId, note) => this.sendVersion(sessionId, note)
   }
 
   // A file of the session's preview: its newest successfully built turn's bundle

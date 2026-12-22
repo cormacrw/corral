@@ -185,7 +185,18 @@ export class RunJobs {
     const [pin] = await this.#d.db.select({ screens: taskDesignPins.screens, version: designVersions.version, branch: designVersions.branch, commitSha: designVersions.commitSha, number: tasks.number })
       .from(taskDesignPins).innerJoin(designVersions, eq(designVersions.id, taskDesignPins.designVersionId)).innerJoin(tasks, eq(tasks.id, designVersions.taskId))
       .where(eq(taskDesignPins.taskId, taskId))
-    return pin ? { designRef: taskRef(prefix, pin.number), version: pin.version, screens: pin.screens, branch: pin.branch, commitSha: pin.commitSha } : null
+    if (pin) return { designRef: taskRef(prefix, pin.number), version: pin.version, screens: pin.screens, branch: pin.branch, commitSha: pin.commitSha }
+    // A Design session's version (D41): its stories stand in for screens
+    const [session] = await this.#d.db.select().from(taskDesignPins).where(and(eq(taskDesignPins.taskId, taskId), isNotNull(taskDesignPins.sessionId)))
+    if (!session) return null
+    return {
+      designRef: `Design session ${session.sessionId}`,
+      version: session.sessionVersion!,
+      screens: session.components.flatMap(c => c.storyIds.map(s => `${c.componentId}/${s}`)),
+      // Recorded when it was pinned: a sent version never changes
+      branch: session.sessionBranch ?? '',
+      commitSha: session.sessionCommit ?? ''
+    }
   }
 
   // This agent's last run in the same authoring role on the task that started a session: its
