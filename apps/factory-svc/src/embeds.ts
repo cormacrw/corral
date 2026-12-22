@@ -1,6 +1,6 @@
 import type { AppToolbox } from '@corral/app-tools'
 import type { RunEvent } from '@corral/contracts'
-import type { FactoryDesignersLink, FactoryLink, ReinsLink } from '@corral/contracts/app-links'
+import type { DesignLink, FactoryDesignersLink, FactoryLink, ReinsLink } from '@corral/contracts/app-links'
 import type { Actor } from '@corral/core'
 import type { Database } from '@corral/db'
 import type { McpTokens } from '@corral/mcp-tokens'
@@ -58,7 +58,7 @@ export interface Embeds {
     reins: Pick<ReinsLink, 'startFor'>
     owner: Actor
     now: (() => Date) | undefined
-  }) => EmbeddedApp
+  }) => EmbeddedApp & { link?: DesignLink }
   // /mcp on Factory's listener (D37)
   gateway?: (context: { toolbox: AppToolbox, auth: McpTokens }) => EmbeddedGateway
 }

@@ -55,11 +55,27 @@ export interface ProposedTask extends PlanTaskContent {
   design?: DesignPin | undefined
 }
 
-export interface DesignPin {
+// A build task builds either a design task's approved version and some of
+// its screens (D20), or a Design session's frozen component version and
+// some of the components and stories it covers (D41)
+export type DesignPin = DesignTaskPin | SessionDesignPin
+
+export interface DesignTaskPin {
   // The design task, e.g. COR-70
   taskRef: string
   version: number
   screens: string[]
+}
+
+export interface SessionDesignPin {
+  // The Design session it was sent from
+  sessionId: string
+  version: number
+  components: { componentId: string, storyIds: string[] }[]
+}
+
+export function isSessionPin(pin: DesignPin): pin is SessionDesignPin {
+  return 'sessionId' in pin
 }
 
 export interface ProposedPlan {
@@ -88,6 +104,7 @@ type PlanProblem =
   | { code: 'design_not_found', key: string, design: string, message: string }
   | { code: 'design_not_approved', key: string, design: string, status: DesignVersionStatus, message: string }
   | { code: 'design_without_screens', key: string, design: string, message: string }
+  | { code: 'design_not_covered', key: string, design: string, message: string }
 
 // What an existing task's ref points at, looked up by the server before
 // checkPlan runs. `pickedUp` means it holds a lease or has had a run.
@@ -102,10 +119,12 @@ export type PlanRef =
 export type DesignPinTarget =
   | { kind: 'version', status: DesignVersionStatus }
   | { kind: 'not_design', status: TaskStatus }
+  // A session's version and the components and stories it covers (D41)
+  | { kind: 'session_version', covers: { componentId: string, storyIds: string[] }[] }
   | { kind: 'unknown' }
 
-export function designPinKey(pin: Pick<DesignPin, 'taskRef' | 'version'>): string {
-  return `${pin.taskRef.toUpperCase()}@v${pin.version}`
+export function designPinKey(pin: Pick<DesignTaskPin, 'taskRef' | 'version'> | Pick<SessionDesignPin, 'sessionId' | 'version'>): string {
+  return 'sessionId' in pin ? `session ${pin.sessionId}@v${pin.version}` : `${pin.taskRef.toUpperCase()}@v${pin.version}`
 }
 
 // Identity maps match proposed keys to rows reused by a revision.
@@ -235,7 +254,9 @@ function refProblem(key: string, ref: string, found: PlanRef, revising: boolean)
 
 function designProblem(key: string, pin: DesignPin, found: DesignPinTarget): PlanProblem | null {
   const design = designPinKey(pin).replace('@', ' ')
+  if (isSessionPin(pin)) return sessionPinProblem(key, design, pin, found)
   switch (found.kind) {
+    case 'session_version':
     case 'unknown':
       return { code: 'design_not_found', key, design, message: `There is no design ${design} in this project. Check the version with get_design.` }
     case 'not_design':
@@ -245,6 +266,26 @@ function designProblem(key: string, pin: DesignPin, found: DesignPinTarget): Pla
       if (pin.screens.length === 0 || pin.screens.some(s => !s.trim())) return { code: 'design_without_screens', key, design, message: 'List the screen ids (from design.md) the task covers.' }
       return null
   }
+}
+
+// A session pin names only components and stories its version covers (D41)
+function sessionPinProblem(key: string, design: string, pin: SessionDesignPin, found: DesignPinTarget): PlanProblem | null {
+  if (found.kind !== 'session_version') return { code: 'design_not_found', key, design, message: `There is no ${design} in this project. Check the session and version with get_design.` }
+  if (pin.components.length === 0 || pin.components.some(c => c.storyIds.length === 0)) {
+    return { code: 'design_without_screens', key, design, message: 'List the components and, for each, the story ids (from design.md) the task covers.' }
+  }
+  const missing: string[] = []
+  for (const c of pin.components) {
+    const covered = found.covers.find(x => x.componentId === c.componentId)
+    if (!covered) {
+      missing.push(c.componentId)
+      continue
+    }
+    for (const story of c.storyIds) if (!covered.storyIds.includes(story)) missing.push(`${c.componentId}/${story}`)
+  }
+  if (!missing.length) return null
+  const covers = found.covers.map(c => c.storyIds.map(s => `${c.componentId}/${s}`).join(', ')).join(', ')
+  return { code: 'design_not_covered', key, design, message: `${design} doesn't cover ${missing.join(', ')}. It covers: ${covers}.` }
 }
 
 // Approving a plan puts its Drafts on the board (Ready) or in the Backlog
@@ -316,5 +357,9 @@ function sameMembers(a: readonly string[], b: readonly string[]): boolean {
 
 function samePin(a: DesignPin | undefined, b: DesignPin | undefined): boolean {
   if (!a || !b) return !a && !b
-  return designPinKey(a) === designPinKey(b) && sameMembers(a.screens, b.screens)
+  if (designPinKey(a) !== designPinKey(b)) return false
+  if (isSessionPin(a) || isSessionPin(b)) return isSessionPin(a) && isSessionPin(b) && sameMembers(storiesOf(a), storiesOf(b))
+  return sameMembers(a.screens, b.screens)
 }
+
+const storiesOf = (pin: SessionDesignPin) => pin.components.flatMap(c => c.storyIds.map(s => `${c.componentId}/${s}`))

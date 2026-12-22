@@ -41,6 +41,8 @@ export interface VersionHost {
   // Who opens it: the human (D11)
   owner: Actor
   freezeTimeoutSeconds: number
+  // Tells Factory a version was sent, so its pins can go stale (D41)
+  versionSent?: ((version: DesignVersion) => Promise<void>) | undefined
 }
 
 // A UUID (v8, name-based) from a key, as Factory derives its conversations'
@@ -128,7 +130,10 @@ export class DesignVersions {
         id, sessionId, number, branch: session.branch, commit: preview!.commit!, note: note.trim(),
         bundleBlob: preview!.bundleBlob!, specBlob, covers, screenshots, planSessionId: plan.id, sentAt: this.#host.now()
       })
-      return (await this.listVersions(sessionId)).find(v => v.id === id)!
+      const sent = (await this.listVersions(sessionId)).find(v => v.id === id)!
+      // The version stands either way; Factory's pins catch up when it next hears
+      await this.#host.versionSent?.(sent).catch((error: unknown) => console.warn(`Design: could not tell Factory of ${sessionId} v${number}`, error))
+      return sent
     } finally {
       this.#sending.delete(sessionId)
     }
@@ -188,9 +193,10 @@ export class DesignVersions {
 
   async listVersions(sessionId: string): Promise<DesignVersion[]> {
     const rows = await this.#db.select().from(versions).where(eq(versions.sessionId, sessionId)).orderBy(asc(versions.number))
+    const [session] = rows.length ? await this.#db.select({ title: sessions.title }).from(sessions).where(eq(sessions.id, sessionId)) : []
     const tasks = rows.length ? await this.#db.select().from(versionTasks).where(inArray(versionTasks.versionId, rows.map(r => r.id))).orderBy(asc(versionTasks.ref)) : []
     return rows.map(v => ({
-      id: v.id, sessionId: v.sessionId, number: v.number, note: v.note, branch: v.branch, commit: v.commit, sentAt: v.sentAt.toISOString(),
+      id: v.id, sessionId: v.sessionId, sessionTitle: session?.title, number: v.number, note: v.note, branch: v.branch, commit: v.commit, sentAt: v.sentAt.toISOString(),
       covers: v.covers, screenshots: v.screenshots.length, planSessionId: v.planSessionId,
       tasks: tasks.filter(t => t.versionId === v.id).map(t => ({ ref: t.ref, title: t.title, status: t.status }))
     }))

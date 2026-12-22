@@ -1,5 +1,7 @@
 import { DESIGN_API_PATH, designMessageInput, designVersionInput, startDesignSessionInput } from '@corral/contracts'
 import { BUNDLE_HEADERS, bundleContentType } from '@corral/core'
+import { createHash, timingSafeEqual } from 'node:crypto'
+import type { DesignLink } from '@corral/contracts/app-links'
 import { Hono, type Context } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
@@ -24,6 +26,40 @@ function serveBundle(c: Context, file: BundleFile) {
 }
 
 const rest = (c: Context, marker: string) => decodeURIComponent(c.req.path.slice(c.req.path.indexOf(marker) + marker.length))
+
+function bearerTokenMatches(header: string | undefined, token: string): boolean {
+  const bearer = header?.match(/^Bearer (.+)$/)?.[1]
+  if (!bearer) return false
+  const digest = (value: string) => createHash('sha256').update(value).digest()
+  return timingSafeEqual(digest(bearer), digest(token))
+}
+
+// What Factory asks Design (D41) over HTTP, behind the shared app token:
+// DesignLink, for standalone Design
+export function designLinkRoutes(link: () => DesignLink, token: string | undefined): Hono {
+  const routes = new Hono()
+  routes.onError((error, c) => {
+    if (error instanceof SessionError) return c.json({ error: { code: error.code, message: error.message } }, error.status)
+    if (error instanceof z.ZodError || error instanceof SyntaxError) return c.json({ error: { code: 'invalid_input', issues: [] } }, 400)
+    throw error
+  })
+  routes.use('*', async (c, next) => {
+    if (!token || !bearerTokenMatches(c.req.header('authorization'), token)) return c.json({ error: { code: 'unauthorized' } }, 401)
+    await next()
+  })
+  const tasksInput = z.object({ tasks: z.array(z.object({ ref: z.string(), title: z.string(), status: z.string() })) })
+  routes.get('/sessions/:id/versions', async c => c.json(await link().listVersions(c.req.param('id'))))
+  routes.get('/sessions/:id/versions/:number', async (c) => {
+    const number = c.req.param('number')
+    return c.json(await link().getVersion(c.req.param('id'), number === 'latest' ? undefined : Number(number)))
+  })
+  routes.post('/sessions/:id/versions', async c => c.json(await link().sendVersion(c.req.param('id'), designVersionInput.parse(await c.req.json()).note ?? ''), 201))
+  routes.put('/versions/:id/tasks', async (c) => {
+    await link().buildTasks(c.req.param('id'), tasksInput.parse(await c.req.json()).tasks)
+    return c.body(null, 204)
+  })
+  return routes
+}
 
 // The Design module's API (D41), mounted on the Factory server when Design
 // is embedded, or on apps/design-svc. Design is read through a getter, so

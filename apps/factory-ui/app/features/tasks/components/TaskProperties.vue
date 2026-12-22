@@ -100,11 +100,36 @@ const rows = computed(() => ([
         v-else-if="row.key === 'design' && task.design"
         class="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1"
       >
-        <TaskLink :task-ref="task.design.taskRef">
+        <!-- A Design session's sent component version (D41) -->
+        <template v-if="task.design.taskRef === null">
+          <NuxtLink
+            :to="`/design/sessions/${task.design.sessionId}`"
+            class="text-brand hover:underline"
+            data-testid="design-session-pin"
+          >Design session {{ task.design.sessionTitle }} v{{ task.design.version }}</NuxtLink>
+          <template
+            v-for="component in task.design.components"
+            :key="component.componentId"
+          >
+            <AppBadge
+              v-for="story in component.storyIds"
+              :key="`${component.componentId}/${story}`"
+              :label="`${component.title || component.componentId}/${story}`"
+              color="neutral"
+              variant="subtle"
+              size="sm"
+              class="font-mono"
+            />
+          </template>
+        </template>
+        <TaskLink
+          v-else
+          :task-ref="task.design.taskRef"
+        >
           {{ task.design.taskRef }} v{{ task.design.version }}
         </TaskLink>
         <AppBadge
-          v-for="screen in task.design.screens"
+          v-for="screen in (task.design.taskRef === null ? [] : task.design.screens)"
           :key="screen"
           :label="screen"
           color="neutral"

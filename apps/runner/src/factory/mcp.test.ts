@@ -239,7 +239,8 @@ describe('ToolServer', () => {
   it('lets propose_plan pin a task to a design version and its screens (D20)', async () => {
     const { client, calls } = await connect('pm')
     const propose = (await client.listTools()).tools.find(t => t.name === 'propose_plan')!
-    expect(propose.inputSchema).toMatchObject({ properties: { tasks: { items: { properties: { design: { type: 'object', required: ['taskRef', 'version'] } } } } } })
+    // A design task's version (D20) or a Design session's (D41)
+    expect(propose.inputSchema).toMatchObject({ properties: { tasks: { items: { properties: { design: { anyOf: [{ type: 'object', required: ['taskRef', 'version'] }, { type: 'object', required: ['sessionId', 'version'] }] } } } } } })
 
     const task = { key: 't1', title: 'Login', description: 'Build it', type: 'task', acceptanceCriteria: ['It works'] }
     const pin = { taskRef: 'COR-7', version: 2, screens: ['login'] }
@@ -250,6 +251,11 @@ describe('ToolServer', () => {
     const empty = await client.callTool({ name: 'propose_plan', arguments: { title: 'Login', tasks: [{ ...task, design: { ...pin, screens: [] } }] } })
     expect(empty.isError).not.toBe(true)
     expect(calls).toHaveLength(2)
+
+    // A session version pin passes through with its components and stories
+    const session = { sessionId: 's-1', version: 1, components: [{ componentId: 'alert', storyIds: ['info'] }] }
+    await client.callTool({ name: 'propose_plan', arguments: { title: 'Alert', tasks: [{ ...task, design: session }] } })
+    expect(calls[2]).toEqual({ tool: 'propose_plan', input: expect.objectContaining({ tasks: [expect.objectContaining({ design: session })] }) })
     await client.close()
   })
 
@@ -269,12 +275,13 @@ describe('ToolServer', () => {
     await client.close()
   })
 
-  it('gives the PM get_design with an optional version', async () => {
+  it('gives the PM get_design by task or Design session, with an optional version', async () => {
     const { client, calls } = await connect('pm')
     const getDesign = (await client.listTools()).tools.find(t => t.name === 'get_design')!
-    expect(getDesign.inputSchema).toMatchObject({ properties: { taskRef: { type: 'string' }, version: { type: 'integer' } }, required: ['taskRef'] })
+    expect(getDesign.inputSchema).toMatchObject({ properties: { taskRef: { type: 'string' }, sessionId: { type: 'string' }, version: { type: 'integer' } } })
     await client.callTool({ name: 'get_design', arguments: { taskRef: 'COR-7' } })
-    expect(calls).toEqual([{ tool: 'get_design', input: { taskRef: 'COR-7' } }])
+    await client.callTool({ name: 'get_design', arguments: { sessionId: 's-1', version: 2 } })
+    expect(calls).toEqual([{ tool: 'get_design', input: { taskRef: 'COR-7' } }, { tool: 'get_design', input: { sessionId: 's-1', version: 2 } }])
     await client.close()
   })
 

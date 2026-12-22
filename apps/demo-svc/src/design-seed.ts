@@ -1,4 +1,4 @@
-import type { DesignDeclaration, DesignProject, DesignSession, DesignVersion, Project, RunEvent, Task } from '@corral/contracts'
+import type { DesignDeclaration, DesignProject, DesignSession, DesignVersion, Project, RunEvent } from '@corral/contracts'
 import type { Design } from '@corral/design-svc'
 import type { Seeder } from '@corral/factory-svc'
 
@@ -200,8 +200,24 @@ async function seedSessions(seeder: Seeder, design: Design, storefront: string, 
   const freeze = runner.versionFreezes.shift()!
   runner.sendDesign({ type: 'job.result', result: { kind: 'version_freeze', freezeId: freeze.freezeId, capture: { status: 'succeeded', screenshots: freeze.stories.map(s => ({ componentId: s.componentId, storyId: s.storyId, dataBase64: SCREENSHOT })) } } })
   const v1 = await sending
-  const pinned = (await seeder.request<Task[]>('GET', `/api/projects/${storefront}/tasks`)).slice(0, 2)
-  await design.designLink.buildTasks(v1.id, pinned.map(t => ({ ref: t.ref, title: t.title, status: t.status })))
+  // The Plan session it opened: the PM reads the version and proposes a
+  // build task pinned to it, which Factory reports back to the session
+  const plan = await seeder.runner.nextTurn(m => m.planSessionId === v1.planSessionId)
+  await seeder.started(plan)
+  await seeder.call(plan, 'get_design', { sessionId: sent.id, version: v1.number })
+  await seeder.call(plan, 'propose_plan', {
+    title: 'Basket alert',
+    summary: 'Build the Alert from the design session and use it for basket errors.',
+    tasks: [{
+      key: 'alert', title: 'Alert component for basket errors', type: 'task',
+      description: 'An Alert with info and error tones replaces the basket total line when something goes wrong.',
+      acceptanceCriteria: ['The error tone shows in place of the basket total when an item is out of stock', 'The close button dismisses it'],
+      dependsOn: [],
+      design: { sessionId: sent.id, version: v1.number, components: [{ componentId: 'alert', storyIds: ['info', 'error'] }] }
+    }]
+  })
+  await seeder.pmReply(plan, 'One task builds the Alert, pinned to v1 of the design session and both of its stories.')
+  await wait('reported the pinned task', async () => (await detail(sent.id)).versions[0]!.tasks.length > 0)
 
   // In flight from here on: the busiest runner never takes these, the design box does
   runner = await seeder.connectRunner('design-box', { slots: 100, roles: ['design'] })

@@ -74,7 +74,7 @@ export class RunTools {
       return pinnedDesignNote(run.job, saved)
     }
     const design = saved.result
-    run.outbox.note(`Saved design v${design.version} of ${design.taskRef} in ${design.dir}`)
+    run.outbox.note(`Saved design v${design.version} of ${design.taskRef ?? `session ${design.session?.title ?? ''}`} in ${design.dir}`)
     return pinnedDesignNote(run.job, { ok: true, design })
   }
 

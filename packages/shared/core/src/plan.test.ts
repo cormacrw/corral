@@ -316,3 +316,26 @@ describe('approvedPlanSummary', () => {
     expect(approvedPlanSummary([item('ready'), item('ready', 'removed'), item(null)])).toBe('1 task on the board')
   })
 })
+
+describe('session version pins (D41)', () => {
+  const pinned = (components: { componentId: string, storyIds: string[] }[]) => ({
+    title: 'Build', summary: '', deliveries: [],
+    tasks: [{ key: 't1', title: 'Build button', description: 'd', type: 'task' as const, priority: 'medium' as const, humanReview: false, acceptanceCriteria: ['works'], dependsOn: [], design: { sessionId: 's-1', version: 2, components } }]
+  })
+  const designs = new Map([[designPinKey({ sessionId: 's-1', version: 2 }), { kind: 'session_version' as const, covers: [{ componentId: 'button', storyIds: ['primary', 'disabled'] }] }]])
+
+  it('accepts components and stories the version covers', () => {
+    expect(checkPlan(pinned([{ componentId: 'button', storyIds: ['primary'] }]), new Map(), designs).filter(p => p.code.startsWith('design'))).toEqual([])
+  })
+
+  it('rejects a story or component the version does not cover', () => {
+    const problems = checkPlan(pinned([{ componentId: 'button', storyIds: ['ghost'] }, { componentId: 'card', storyIds: ['basic'] }]), new Map(), designs)
+    const problem = problems.find(p => p.code === 'design_not_covered')
+    expect(problem && 'message' in problem && problem.message).toContain('button/ghost')
+    expect(problem && 'message' in problem && problem.message).toContain('card')
+  })
+
+  it('rejects a version Design does not have', () => {
+    expect(checkPlan(pinned([{ componentId: 'button', storyIds: ['primary'] }]), new Map(), new Map()).map(p => p.code)).toContain('design_not_found')
+  })
+})

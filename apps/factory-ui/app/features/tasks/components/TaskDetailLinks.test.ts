@@ -3,7 +3,7 @@ import { VueQueryPlugin } from '@tanstack/vue-query'
 import { enableAutoUnmount, flushPromises, mount, shallowMount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import * as vue from 'vue'
-import { createMemoryHistory, createRouter } from 'vue-router'
+import { createMemoryHistory, createRouter, RouterLink } from 'vue-router'
 import { api } from '#layers/factory/app/queries/api'
 import type { Task } from '@corral/contracts'
 import { useTaskFlyout } from '#layers/factory/app/composables/useTaskFlyout'
@@ -71,4 +71,22 @@ it.each([false, true])('links the design version with a real href in stacked=%s 
   await design.trigger('click', { button: 0 })
   await flushPromises()
   expect(router.currentRoute.value.fullPath).toBe('/tasks/TA-3')
+})
+
+// D41: a pin to a Design session's sent component version links to the session in Design
+it('links a session-version pin to its Design session', async () => {
+  const router = await setup()
+  const wrapper = shallowMount(TaskProperties, {
+    props: {
+      task: { ...baseTask, design: { taskRef: null, sessionId: 's-1', sessionTitle: 'Buttons', version: 2, components: [{ componentId: 'button', title: 'Button', storyIds: ['primary'] }], newerVersion: null } },
+      project: null,
+      stacked: false
+    },
+    global: { plugins: [router, [VueQueryPlugin, { queryClient: testQueryClient() }]], components: { TaskLink, NuxtLink: RouterLink }, stubs: { TaskLink: false, NuxtLink: false, RouterLink: false } }
+  })
+  const pin = wrapper.get('[data-testid="design-session-pin"]')
+  expect(pin.text()).toContain('Buttons')
+  await pin.trigger('click', { button: 0 })
+  await flushPromises()
+  expect(router.currentRoute.value.fullPath).toBe('/design/sessions/s-1')
 })

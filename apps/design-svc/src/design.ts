@@ -131,7 +131,8 @@ export class Design {
       catalogManifest: async key => (await this.#currentCatalog(key))?.manifest ?? null,
       reins: options.reins ?? null,
       owner: options.owner ?? { kind: 'human', userId: 'owner' },
-      freezeTimeoutSeconds: options.freezeTimeoutSeconds ?? 5 * 60
+      freezeTimeoutSeconds: options.freezeTimeoutSeconds ?? 5 * 60,
+      versionSent: version => factory.versionSent?.(version) ?? Promise.resolve()
     })
     this.reads.onAvailable = () => {
       if (this.#refreshDue && this.#refreshMinutes > 0) void this.refresh()
@@ -660,7 +661,8 @@ export class Design {
       await this.versions.buildTasks(versionId, tasks)
       const [row] = await this.#db.select({ sessionId: schema.designSessionVersions.sessionId }).from(schema.designSessionVersions).where(eq(schema.designSessionVersions.id, versionId))
       if (row) this.sessions.changed(row.sessionId)
-    }
+    },
+    sendVersion: (sessionId, note) => this.sendVersion(sessionId, note)
   }
 
   // A file of the session's preview: its newest successfully built turn's bundle

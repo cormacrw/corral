@@ -1,4 +1,4 @@
-import { DESIGN_READS_APP } from '@corral/contracts/app-links'
+import { DESIGN_READS_APP, type DesignLink } from '@corral/contracts/app-links'
 import { DESIGN_APP } from '@corral/contracts'
 import { DESIGN_CONTRACT } from '@corral/contracts/design-contract'
 import type { Database } from '@corral/db'
@@ -18,6 +18,8 @@ export interface DesignEmbedContext extends Pick<DesignOptions, 'refreshMinutes'
 
 export interface EmbeddedDesign extends EmbeddedApp {
   design: Design
+  // What Factory reads and tells of session versions (D41)
+  link: DesignLink
 }
 
 // Design inside another app's process (apps/demo-svc, Factory's tests)
@@ -28,6 +30,7 @@ export function embedDesign(context: DesignEmbedContext): EmbeddedDesign {
   const reads = attachToStable(stable, DESIGN_READS_APP, AGENT_CONTRACT, design.reads)
   return {
     design,
+    link: design.designLink,
     routes: designRoutes(() => design),
     async init() {
       await design.init()

@@ -26,8 +26,10 @@ import { PmToolRunner } from './pm-tools.ts'
 import { factoryTools } from './factory-tools.ts'
 import type { AppTool, AppToolbox } from '@corral/app-tools'
 import type { Actor } from '@corral/core'
-import type { ReinsLink } from '@corral/contracts/app-links'
+import type { DesignLink, ReinsLink } from '@corral/contracts/app-links'
+import { SessionPinReports } from './design-pin-reports.ts'
 import { FactoryForReins } from './reins-link-service.ts'
+import { pmDesignTools } from './pm-design-tools.ts'
 import { RecoveryPass } from './recovery-pass.ts'
 import { RunContexts } from './run-context.ts'
 import { RunEnding } from './run-ending.ts'
@@ -58,6 +60,8 @@ interface OrchestratorDeps {
   owner: Actor
   // Other apps' tools, which runs are given by role (D37)
   otherApps: Pick<AppToolbox, 'specs' | 'call'>
+  // Design (D41), for session versions; null when there's none
+  design?: (() => DesignLink | null) | undefined
 }
 
 type ActiveRuns = { runId: string, leaseEpoch: number }[]
@@ -71,6 +75,10 @@ export class Orchestrator implements RunnerHandlers {
   readonly gate = new RunGate()
   // Reins, where Juno's conversations are (D36): the Inbox asks it about triage
   readonly reins: ReinsLink
+  // Design (D41), once it's there; null when there's none
+  readonly design: () => DesignLink | null
+  // Tells Design the tasks pinned to its session versions
+  readonly pinReports: SessionPinReports
   readonly runs: RunContexts
   readonly ending: RunEnding
   readonly placement: Placement
@@ -110,6 +118,8 @@ export class Orchestrator implements RunnerHandlers {
     const wake = (taskIds: readonly string[] = []) => this.scheduler.poke(taskIds)
     this.#runner = runner
     this.reins = deps.reins
+    this.design = deps.design ?? (() => null)
+    this.pinReports = new SessionPinReports({ db, events, design: this.design })
     this.#releaseNotes = deps.releaseNotes
     this.#now = now
 
@@ -131,7 +141,7 @@ export class Orchestrator implements RunnerHandlers {
     }
     this.sweep = new WorktreeSweep({ db, runner, now })
     const commands = this.commands = new Commands({ db, events, blobs, runner, merges, now, wake, noticeTaskEdit: (taskId, edit, actor) => this.human.noticeTaskEdit(taskId, edit, actor) })
-    const proposals = this.proposals = new PlanProposals({ db, events, reins: deps.reins, wake })
+    const proposals = this.proposals = new PlanProposals({ db, events, reins: deps.reins, wake, design: this.design })
     this.forReins = new FactoryForReins({ db, events, proposals, recoveryReady: taskIds => void this.scheduler.schedule(taskIds) })
     const ending = this.ending = new RunEnding({ db, events, runner, transcripts, github, now, runs, deliveryPrs, deliveryReviews, wake })
     const appTools = new RunAppTools(deps.otherApps)
@@ -146,15 +156,16 @@ export class Orchestrator implements RunnerHandlers {
     // Every PM tool, and the cards of those that ask the human first (D30),
     // as Factory's app tools for Juno in Reins (D36)
     const pmRunner = new PmToolRunner(db, {
-      ...pmBoardTools({ db, blobs, owner: deps.owner, proposals, commands }),
+      ...pmBoardTools({ db, blobs, owner: deps.owner, proposals, commands, design: this.design }),
       ...pmDirectTools({ db, events, runner, reins: deps.reins, transcripts, controls, human, commands }),
       ...pmCalls({ db, runs, human, controls, commands }),
-      ...pmDecisions({ db, human })
+      ...pmDecisions({ db, human }),
+      ...pmDesignTools({ design: () => this.design() })
     })
     this.appTools = factoryTools(pmRunner)
     const leases = this.leases = new LeaseReconcile({ db, runner, transcripts, now, runs, ending })
     this.exits = new RunExits({ db, events, transcripts, now, runs, ending, leases, deliveryPrs, deliveryReviews, wake })
-    this.tools = new AgentTools({ db, events, blobs, publicUrl, runs, ending, jobs, outcomes, fixes, deliveryReviews, appTools })
+    this.tools = new AgentTools({ db, events, blobs, publicUrl, runs, ending, jobs, outcomes, fixes, deliveryReviews, appTools, design: this.design })
   }
 
   // Called once at startup
@@ -174,6 +185,7 @@ export class Orchestrator implements RunnerHandlers {
     if (this.#timer) clearInterval(this.#timer)
     this.#timer = null
     this.sweep.stop()
+    this.pinReports.stop()
   }
 
   // One at a time: a slow GitHub call can outlast the interval, and a second

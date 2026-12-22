@@ -47,6 +47,7 @@ export async function serveFactory(config: ServerConfig, embeds?: Embeds): Promi
     mcpUrl: config.mcpUrl,
     // Reins over HTTP (D36), or embedded keeping conversations warm this long
     reins: config.reinsUrl ? { url: config.reinsUrl, appToken: config.appToken! } : undefined,
+    design: config.designUrl ? { url: config.designUrl, appToken: config.appToken! } : undefined,
     warmSeconds: config.warmSeconds,
     // Reins, Library and the gateway in this process: the demo (embeds.ts)
     embeds,
