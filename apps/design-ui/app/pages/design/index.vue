@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { useQuery } from '@tanstack/vue-query'
 import { timeAgo } from '#layers/ui/app/lib/time'
-import { designProjectsQuery } from '#layers/design/app/queries/design'
+import { designProjectsQuery, designSessionsQuery } from '#layers/design/app/queries/design'
+import { isOpenSession } from '#layers/design/app/features/design-module/utils/session'
 import { designProjectPath } from '#layers/design/app/utils/design-routes'
 import { plural, projectStatus } from '#layers/design/app/features/design-module/utils/design'
 
@@ -10,6 +11,8 @@ definePageMeta({ layout: 'design' })
 useSeoMeta({ title: 'Design' })
 
 const projects = useQuery(designProjectsQuery())
+const sessions = useQuery(designSessionsQuery())
+const open = computed(() => (sessions.data.value ?? []).filter(isOpenSession))
 </script>
 
 <template>
@@ -78,6 +81,23 @@ const projects = useQuery(designProjectsQuery())
             >{{ plural(project.components, 'component') }} · built {{ timeAgo(project.catalog.finishedAt) }} from <span class="font-mono text-xs">{{ project.catalog.commit.slice(0, 7) }}</span></span>
             <span class="truncate font-mono text-xs text-muted-foreground">{{ project.repository }}</span>
           </NuxtLink>
+        </li>
+      </ul>
+    </section>
+    <section
+      v-if="open.length"
+      class="flex flex-col gap-2"
+      data-testid="design-open-sessions"
+    >
+      <h2 class="text-sm font-semibold text-muted-foreground">
+        Open sessions
+      </h2>
+      <ul class="flex flex-col gap-2">
+        <li
+          v-for="session in open"
+          :key="session.id"
+        >
+          <DesignSessionRow :session="session" />
         </li>
       </ul>
     </section>

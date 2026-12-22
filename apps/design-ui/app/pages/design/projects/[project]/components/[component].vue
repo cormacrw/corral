@@ -23,6 +23,7 @@ const story = computed(() => data.value?.stories.find(s => s.id === route.query.
 const select = (storyId: string) => router.replace({ query: { ...route.query, story: storyId } })
 const build = computed(() => catalog.data.value?.project.catalog ?? null)
 const short = (commit: string) => commit.slice(0, 7)
+const starting = ref(false)
 </script>
 
 <template>
@@ -39,17 +40,32 @@ const short = (commit: string) => commit.slice(0, 7)
       class="h-64 w-full"
     />
     <template v-else>
-      <div class="flex min-w-0 flex-col gap-1">
-        <h1 class="text-xl font-semibold break-words">
-          {{ data.title }}
-        </h1>
-        <p
-          class="truncate font-mono text-xs text-muted-foreground"
-          :title="data.source"
-        >
-          {{ data.source }}
-        </p>
+      <div class="flex min-w-0 items-start gap-3">
+        <div class="flex min-w-0 flex-1 flex-col gap-1">
+          <h1 class="text-xl font-semibold break-words">
+            {{ data.title }}
+          </h1>
+          <p
+            class="truncate font-mono text-xs text-muted-foreground"
+            :title="data.source"
+          >
+            {{ data.source }}
+          </p>
+        </div>
+        <AppButton
+          label="Start a session"
+          icon="i-hugeicons-message-add-01"
+          class="shrink-0"
+          data-testid="design-start-session"
+          @click="starting = true"
+        />
       </div>
+      <DesignNewSession
+        v-model:open="starting"
+        :project="key"
+        :component-id="data.id"
+        :title="`Start a session on ${data.title}`"
+      />
 
       <!-- Which merged version this is -->
       <div
@@ -210,6 +226,32 @@ const short = (commit: string) => commit.slice(0, 7)
             </tbody>
           </table>
         </div>
+      </section>
+
+      <section
+        class="flex min-w-0 flex-col gap-2"
+        data-testid="design-component-sessions"
+      >
+        <h2 class="text-sm font-semibold text-muted-foreground">
+          Sessions
+        </h2>
+        <ul
+          v-if="data.sessions.length"
+          class="flex flex-col gap-2"
+        >
+          <li
+            v-for="session in data.sessions"
+            :key="session.id"
+          >
+            <DesignSessionRow :session="session" />
+          </li>
+        </ul>
+        <p
+          v-else
+          class="text-sm text-muted-foreground"
+        >
+          No sessions on this component yet. Start one to try a change with a designer.
+        </p>
       </section>
     </template>
   </div>

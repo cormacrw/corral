@@ -1,8 +1,8 @@
-import type { DesignProject } from '@corral/contracts'
+import type { DesignProject, DesignSession, DesignSessionSummary } from '@corral/contracts'
 import { cloneMock } from '#layers/ui/app/lib/mock'
 import type { DesignEndpoint, DesignRequest, DesignResponse } from '#layers/design/app/queries/endpoints'
 import { DesignError } from '#layers/design/app/queries/client'
-import { components, projects } from './fixtures'
+import { components, projects, sessions } from './fixtures'
 
 // The Design API for the static prototype (`pnpm prototype`, D20), answered
 // from ./fixtures in memory. Rebuild queues a build that finishes after a few
@@ -19,6 +19,26 @@ function project(key: string): DesignProject {
     found.build = null
   }
   return found
+}
+
+function session(id: string): DesignSession {
+  const found = sessions.find(s => s.id === id)
+  if (!found) throw new DesignError(404, 'not_found', 'Not found')
+  return found
+}
+function summary({ messages: _m, turns: _t, stories: _s, preview: _p, versions: _v, live: _l, ...rest }: DesignSession): DesignSessionSummary {
+  return rest
+}
+function reply(s: DesignSession, text: string): DesignSession {
+  const now = new Date().toISOString()
+  const turnId = `t-${Date.now()}`
+  const number = s.turns.length + 1
+  s.turns.push({ id: turnId, number, status: 'built', commit: '0c0ffee', steps: 1, startedAt: now, endedAt: now, build: { status: 'succeeded', seconds: 12, error: null, log: null }, touched: [] })
+  s.messages.push({ id: `${turnId}-h`, sessionId: s.id, role: 'human', kind: 'message', text, turnId, createdAt: now })
+  s.messages.push({ id: `${turnId}-d`, sessionId: s.id, role: 'designer', kind: 'message', text: 'Done. The preview has the change.', turnId, createdAt: now })
+  s.preview = { turnId, turn: number, commit: '0c0ffee', builtAt: now }
+  s.updatedAt = now
+  return s
 }
 
 type Routes = { [K in DesignEndpoint]: (request: DesignRequest<K>) => DesignResponse<K> }
@@ -43,24 +63,28 @@ const routes: Routes = {
   'GET /projects/:project/components/:component': ({ params }) => {
     const found = components.find(c => c.project === params.project && c.component.id === params.component)
     if (!found) throw new DesignError(404, 'not_found', 'Not found')
-    return { ...found.component, project: params.project, origin: found.origin, sessions: [] }
+    return { ...found.component, project: params.project, origin: found.origin, sessions: sessions.filter(s => s.project === params.project && s.components.includes(params.component)).map(summary) }
   },
-  // Sessions belong to the Design sessions screens, not built yet
-  'GET /sessions': () => [],
-  'POST /sessions': () => {
-    throw new DesignError(501, 'not_built', 'Not in the prototype')
+  // Sessions answer at once: a reply is a built turn that touched nothing new
+  'GET /sessions': () => sessions.map(summary),
+  'POST /sessions': ({ body }) => {
+    const id = `ds-${Date.now()}`
+    const now = new Date().toISOString()
+    const created: DesignSession = {
+      id, project: body.project, title: body.message.slice(0, 60), branch: `design/session-${id}`, designer: 'Iris', status: 'idle',
+      components: body.componentId ? [body.componentId] : [], createdAt: now, updatedAt: now, latestVersion: null, changedSinceVersion: false,
+      messages: [], turns: [], stories: [], preview: null, versions: [], live: []
+    }
+    sessions.unshift(created)
+    return reply(created, body.message)
   },
-  'GET /sessions/:id': () => {
-    throw new DesignError(404, 'not_found', 'Not found')
-  },
-  'POST /sessions/:id/messages': () => {
-    throw new DesignError(404, 'not_found', 'Not found')
-  },
-  'POST /sessions/:id/stop': () => {
-    throw new DesignError(404, 'not_found', 'Not found')
-  },
+  'GET /sessions/:id': ({ params }) => session(params.id),
+  'POST /sessions/:id/messages': ({ params, body }) => reply(session(params.id), body.text),
+  'POST /sessions/:id/stop': ({ params }) => session(params.id),
+  // No event stream in the prototype: it polls
+  'GET /events': () => new Blob(),
   'POST /sessions/:id/versions': () => {
-    throw new DesignError(404, 'not_found', 'Not found')
+    throw new DesignError(501, 'not_built', 'Not in the prototype')
   }
 }
 

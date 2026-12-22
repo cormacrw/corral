@@ -20,6 +20,7 @@ const rebuild = useMutation(rebuildCatalog)
 const { pm } = usePlanRunner()
 
 const search = ref('')
+const starting = ref(false)
 const groups = computed(() => catalogGroups(catalog.data.value?.components ?? [], search.value))
 const DECLARE = [
   { title: 'Where the story files are', detail: 'A glob, for example src/components/**/*.stories.ts' },
@@ -167,6 +168,18 @@ const DECLARATION_EXAMPLE = [
           <p class="min-w-0 text-sm text-muted-foreground">
             The build found no story files matching <span class="font-mono text-xs break-all">{{ project.declaration?.stories }}</span>. Components show here once their stories merge into {{ project.defaultBranch }}.
           </p>
+          <AppButton
+            label="Start a session"
+            icon="i-hugeicons-message-add-01"
+            data-testid="design-start-session"
+            @click="starting = true"
+          />
+          <DesignNewSession
+            v-model:open="starting"
+            :project="project.key"
+            :component-id="null"
+            :title="`Start a session on ${project.name}`"
+          />
         </div>
         <template v-else-if="state === 'ready'">
           <AppInput
@@ -210,6 +223,15 @@ const DECLARATION_EXAMPLE = [
                     :to="designComponentPath(project.key, component.id)"
                     class="min-w-0 flex-1 truncate font-medium after:absolute after:inset-0"
                   >{{ component.title }}</NuxtLink>
+                  <AppBadge
+                    v-if="component.openSessions"
+                    color="info"
+                    variant="subtle"
+                    class="shrink-0"
+                    data-testid="design-component-open-sessions"
+                  >
+                    {{ plural(component.openSessions, 'open session') }}
+                  </AppBadge>
                 </span>
                 <span class="truncate text-sm text-muted-foreground">
                   <span data-testid="design-component-stories">{{ plural(component.stories, 'story', 'stories') }}</span> · changed {{ timeAgo(component.origin.mergedAt) }}<template v-if="component.origin.taskRef">

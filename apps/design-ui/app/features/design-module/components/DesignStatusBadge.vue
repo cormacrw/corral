@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { ProjectStatus } from '#layers/design/app/features/design-module/utils/design'
 
-// A catalog's state: a subtle badge whose icon spins while a build runs
-defineProps<{ status: ProjectStatus }>()
+// A catalog's or a session's state: a subtle badge whose icon spins while a build runs
+defineProps<{ status: Omit<ProjectStatus, 'key'> & { key: string } }>()
 </script>
 
 <template>

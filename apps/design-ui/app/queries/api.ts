@@ -32,5 +32,10 @@ export const designApi = {
   projects: () => call('GET /projects'),
   catalog: (project: string) => call('GET /projects/:project/catalog', { params: { project } }),
   rebuild: (project: string) => call('POST /projects/:project/builds', { params: { project } }),
-  component: (project: string, component: string) => call('GET /projects/:project/components/:component', { params: { project, component } })
+  component: (project: string, component: string) => call('GET /projects/:project/components/:component', { params: { project, component } }),
+  sessions: () => call('GET /sessions'),
+  session: (id: string) => call('GET /sessions/:id', { params: { id } }),
+  startSession: (body: { project: string, componentId: string | null, message: string }) => call('POST /sessions', { body }),
+  sendMessage: (id: string, text: string) => call('POST /sessions/:id/messages', { params: { id }, body: { text } }),
+  stopSession: (id: string) => call('POST /sessions/:id/stop', { params: { id } })
 }
