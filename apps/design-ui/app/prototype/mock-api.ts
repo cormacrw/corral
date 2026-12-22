@@ -1,7 +1,10 @@
-import type { DesignProject, DesignSession, DesignSessionSummary } from '@corral/contracts'
+import type { DesignProject, DesignSession, DesignSessionSummary, DesignVersion, PlanMessage } from '@corral/contracts'
+import { DEFAULT_AGENT_RUNTIME } from '@corral/core'
 import { cloneMock } from '#layers/ui/app/lib/mock'
 import type { DesignEndpoint, DesignRequest, DesignResponse } from '#layers/design/app/queries/endpoints'
 import { DesignError } from '#layers/design/app/queries/client'
+import * as reins from '#layers/reins/app/prototype/fixtures'
+import { coverage, sendBlocked } from '#layers/design/app/features/design-module/utils/send'
 import { components, projects, sessions } from './fixtures'
 
 // The Design API for the static prototype (`pnpm prototype`, D20), answered
@@ -38,7 +41,34 @@ function reply(s: DesignSession, text: string): DesignSession {
   s.messages.push({ id: `${turnId}-d`, sessionId: s.id, role: 'designer', kind: 'message', text: 'Done. The preview has the change.', turnId, createdAt: now })
   s.preview = { turnId, turn: number, commit: '0c0ffee', builtAt: now }
   s.updatedAt = now
+  // A reply after sending leaves the version as sent: the session is open again
+  if (s.latestVersion) s.changedSinceVersion = true
   return s
+}
+
+// Freezes the preview as the next version and opens its Plan session in
+// Reins' fixtures, with the human's message linking back to the session
+function sendVersion(s: DesignSession, note: string): DesignVersion {
+  const reason = sendBlocked(s)
+  if (reason) throw new DesignError(409, reason, 'The session can\'t be sent now')
+  const now = new Date().toISOString()
+  const number = (s.latestVersion?.number ?? 0) + 1
+  const covers = coverage(s).map(c => ({ componentId: c.componentId, title: c.title, stories: c.stories.map(({ id, title }) => ({ id, title })) }))
+  const planSessionId = `s-design-${s.id}-v${number}`
+  const text = [`Build [**design v${number} of “${s.title}”**](/design/sessions/${s.id}) (${covers.map(c => c.title).join(', ')})`, note.trim()].filter(Boolean).join('\n\n')
+  reins.planSessions.unshift({
+    id: planSessionId, projectId: 'p-corral', title: `Build: ${s.title} v${number}`, runtime: DEFAULT_AGENT_RUNTIME, model: null,
+    preview: text, unread: false, closed: false, status: 'none', activeRunId: null, createdAt: now, updatedAt: now
+  })
+  reins.planMessages[planSessionId] = [{ id: `${planSessionId}-1`, sessionId: planSessionId, role: 'human', kind: 'message', text, recommendation: null, options: null, planId: null, runId: null, createdAt: now } as PlanMessage]
+  const version: DesignVersion = {
+    id: `v-${s.id}-${number}`, sessionId: s.id, number, note: note.trim(), branch: s.branch, commit: s.preview!.commit, sentAt: now,
+    covers, screenshots: s.stories.length, planSessionId, tasks: []
+  }
+  s.versions.push(version)
+  s.latestVersion = { id: version.id, number, sentAt: now, planSessionId }
+  s.changedSinceVersion = false
+  return version
 }
 
 type Routes = { [K in DesignEndpoint]: (request: DesignRequest<K>) => DesignResponse<K> }
@@ -83,9 +113,7 @@ const routes: Routes = {
   'POST /sessions/:id/stop': ({ params }) => session(params.id),
   // No event stream in the prototype: it polls
   'GET /events': () => new Blob(),
-  'POST /sessions/:id/versions': () => {
-    throw new DesignError(501, 'not_built', 'Not in the prototype')
-  }
+  'POST /sessions/:id/versions': ({ params, body }) => sendVersion(session(params.id), body.note ?? '')
 }
 
 export function mockDesign<K extends DesignEndpoint>(key: K, request: DesignRequest<K>): DesignResponse<K> {

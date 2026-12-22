@@ -37,5 +37,6 @@ export const designApi = {
   session: (id: string) => call('GET /sessions/:id', { params: { id } }),
   startSession: (body: { project: string, componentId: string | null, message: string }) => call('POST /sessions', { body }),
   sendMessage: (id: string, text: string) => call('POST /sessions/:id/messages', { params: { id }, body: { text } }),
-  stopSession: (id: string) => call('POST /sessions/:id/stop', { params: { id } })
+  stopSession: (id: string) => call('POST /sessions/:id/stop', { params: { id } }),
+  sendVersion: (id: string, note: string) => call('POST /sessions/:id/versions', { params: { id }, body: { note } })
 }
