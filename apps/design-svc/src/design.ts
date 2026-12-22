@@ -131,7 +131,8 @@ export class Design {
       catalogManifest: async key => (await this.#currentCatalog(key))?.manifest ?? null,
       reins: options.reins ?? null,
       owner: options.owner ?? { kind: 'human', userId: 'owner' },
-      freezeTimeoutSeconds: options.freezeTimeoutSeconds ?? 5 * 60
+      freezeTimeoutSeconds: options.freezeTimeoutSeconds ?? 5 * 60,
+      versionSent: version => factory.versionSent?.(version) ?? Promise.resolve()
     })
     this.reads.onAvailable = () => {
       if (this.#refreshDue && this.#refreshMinutes > 0) void this.refresh()

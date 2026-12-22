@@ -1,9 +1,9 @@
-import { normalizeProposedPlan, toolName, type DraftSession, type Plan, type ProposedPlanInput, type TaskDesignPin } from '@corral/contracts'
+import { normalizeProposedPlan, toolName, type DraftSession, type Plan, type ProposedPlanInput, type DesignVersion, type TaskDesignPin } from '@corral/contracts'
 import { checkPlan, checkPlanDeliveryDependencies, requiresHumanReview, designPinKey, diffPlans, markdownToRichText, optionalMarkdownToRichText, parseTaskRef, revisionProblem, richTextToMarkdown, TASK_REF_PATTERN, taskRef, type Actor, isSessionPin, type DesignPin, type DesignPinTarget, type DesignTaskPin, type SessionDesignPin, type PlanDependencyContext, type PlanRef, type ProposedPlan, type ProposedTask } from '@corral/core'
 import { schema, type Database, type Executor, type PlanRevision, type ProjectRow, type TaskRow } from '@corral/db'
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm'
 import { appendAudit, auditEvent } from './audit.ts'
-import { setDesignPin, type PinRow } from './designs.ts'
+import { recordSessionHead, setDesignPin, type PinRow } from './designs.ts'
 import { listDeliveries, replaceDeliveryDependencies, reviewModeLocked, withInvalidatedDeliveries } from './deliveries.ts'
 import type { InvalidatedDeliveries } from './delivery-review-state.ts'
 import { ApiFailure, notFound, requireHuman, ToolError } from './errors.ts'
@@ -144,7 +144,7 @@ export class PlanProposals {
         task.humanReview = requiresHumanReview(task.type, reviewById.get(target.id) ?? false)
       }
     }
-    const { found: designs, versionIds } = await this.#lookupDesigns(project, proposed)
+    const { found: designs, versionIds, sent } = await this.#lookupDesigns(project, proposed)
 
     const [latest] = await db.select().from(plans).where(eq(plans.sessionId, session.id)).orderBy(desc(plans.version)).limit(1)
     if (latest?.status === 'proposed' && latest.projectId !== project.id) throw new ToolError('Approve or discard the current plan before proposing a plan for another project.')
@@ -216,7 +216,10 @@ export class PlanProposals {
       const pinOf = (task: ProposedTask): PinRow | null => {
         if (!task.design) return null
         const id = versionIds.get(designPinKey(task.design))!
-        if (isSessionPin(task.design)) return { designVersionId: null, screens: [], sessionId: task.design.sessionId, sessionVersionId: id, sessionVersion: task.design.version, components: task.design.components }
+        if (isSessionPin(task.design)) {
+          const version = sent.get(id)!
+          return { designVersionId: null, screens: [], sessionId: task.design.sessionId, sessionVersionId: id, sessionVersion: task.design.version, components: task.design.components, sessionBranch: version.branch, sessionCommit: version.commit }
+        }
         return { designVersionId: id, screens: task.design.screens }
       }
 
@@ -662,7 +665,8 @@ export class PlanProposals {
 
   // Looks up every design version the plan pins, for checkPlan, and the IDs
   // of the ones that exist. Only this project's design tasks count.
-  async #lookupDesigns(project: ProjectRow, plan: ProposedPlan): Promise<{ found: Map<string, DesignPinTarget>, versionIds: Map<string, string> }> {
+  async #lookupDesigns(project: ProjectRow, plan: ProposedPlan): Promise<{ found: Map<string, DesignPinTarget>, versionIds: Map<string, string>, sent: Map<string, DesignVersion> }> {
+    const sent = new Map<string, DesignVersion>()
     const { db } = this.#d
     const found = new Map<string, DesignPinTarget>()
     const versionIds = new Map<string, string>()
@@ -687,10 +691,15 @@ export class PlanProposals {
         if (pin.sessionId !== sessionId) continue
         const version = versions.find(v => v.number === pin.version)
         found.set(key, version ? { kind: 'session_version', covers: version.covers.map(c => ({ componentId: c.componentId, storyIds: c.stories.map(s => s.id) })) } : { kind: 'unknown' })
-        if (version) versionIds.set(key, version.id)
+        if (version) {
+          versionIds.set(key, version.id)
+          sent.set(version.id, version)
+        }
       }
+      // What the session's pins show until Design sends its next version
+      await recordSessionHead(db, sessionId, versions)
     }
-    if (pins.size === 0) return { found, versionIds }
+    if (pins.size === 0) return { found, versionIds, sent }
     const numbers = [...new Set([...pins.values()].flatMap((pin) => {
       const ref = parseTaskRef(pin.taskRef)
       return ref && ref.prefix === project.prefix ? [ref.number] : []
@@ -721,7 +730,7 @@ export class PlanProposals {
       found.set(key, version ? { kind: 'version', status: version.status } : { kind: 'unknown' })
       if (version) versionIds.set(key, version.id)
     }
-    return { found, versionIds }
+    return { found, versionIds, sent }
   }
 
   // Resolves refs on a plan's parents (D31): existing parents by their

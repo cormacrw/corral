@@ -154,7 +154,7 @@ describe.each([
     expect(Object.fromEntries(Object.entries(bySchema).map(([schema, rows]) => [schema, rows!.map(r => r.table_name)]))).toEqual({
       corral: ['mcp_tokens', 'users'],
       factory: [
-        'acceptance_criteria', 'agents', 'attachments', 'audit_log', 'comments', 'delivery_dependencies', 'delivery_review_rounds', 'deployments', 'design_versions', 'evidence', 'inbox_messages', 'inbox_reads', 'perf_samples', 'plan_deliveries', 'plan_tasks', 'plans', 'pm_messages',
+        'acceptance_criteria', 'agents', 'attachments', 'audit_log', 'comments', 'delivery_dependencies', 'delivery_review_rounds', 'deployments', 'design_session_heads', 'design_versions', 'evidence', 'inbox_messages', 'inbox_reads', 'perf_samples', 'plan_deliveries', 'plan_tasks', 'plans', 'pm_messages',
         'projects', 'pull_request_guides', 'reviews', 'runs', 'settings', 'task_dependencies', 'task_design_pins', 'task_integration_operations', 'task_submissions', 'tasks'
       ],
       design: ['catalog_builds', 'messages', 'projects', 'session_leases', 'sessions', 'turns', 'version_tasks', 'versions'],

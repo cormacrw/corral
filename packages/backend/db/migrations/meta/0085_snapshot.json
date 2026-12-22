@@ -1,5 +1,5 @@
 {
-  "id": "3ed872c1-b1bd-437d-abf6-9a61548da105",
+  "id": "4dac1d4d-dcf8-4935-885f-7a96b0194e2e",
   "prevId": "19f84b57-6571-465d-bf13-0e008c942914",
   "version": "7",
   "dialect": "postgresql",
@@ -200,6 +200,51 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "factory.design_session_heads": {
+      "name": "design_session_heads",
+      "schema": "factory",
+      "columns": {
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "latest_version": {
+          "name": "latest_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "components": {
+          "name": "components",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "factory.design_versions": {
       "name": "design_versions",
       "schema": "factory",
@@ -388,6 +433,18 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
+        "session_branch": {
+          "name": "session_branch",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "session_commit": {
+          "name": "session_commit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -468,7 +525,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "task_design_pin_kind": {
+          "name": "task_design_pin_kind",
+          "value": "(\"factory\".\"task_design_pins\".\"design_version_id\" is null) <> (\"factory\".\"task_design_pins\".\"session_id\" is null) and (\"factory\".\"task_design_pins\".\"session_id\" is null or (\"factory\".\"task_design_pins\".\"session_version_id\" is not null and \"factory\".\"task_design_pins\".\"session_version\" is not null))"
+        }
+      },
       "isRLSEnabled": false
     },
     "design.catalog_builds": {

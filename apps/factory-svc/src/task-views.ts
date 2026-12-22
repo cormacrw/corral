@@ -252,14 +252,14 @@ export async function listTasks(db: Executor, project: ProjectRow, view: TaskVie
 // newer version was sent from the session before the task started
 function sessionDesignPin(pin: Awaited<ReturnType<typeof sessionPins>>['pins'][number], loaded: Awaited<ReturnType<typeof sessionPins>>, row: TaskRow): TaskDesignPin {
   const session = loaded.sessions.get(pin.sessionId!)
-  const latest = session?.latest ?? null
+  const latest = session?.latestVersion ?? null
   const stale = isDesignPinStale({ version: pin.sessionVersion!, latestApproved: latest }, { status: row.status, started: loaded.started.has(row.id) })
   return {
     taskRef: null,
     sessionId: pin.sessionId!,
     sessionTitle: session?.title ?? 'Design session',
     version: pin.sessionVersion!,
-    components: pin.components.map(c => ({ ...c, title: session?.covers.get(c.componentId) ?? c.componentId })),
+    components: pin.components.map(c => ({ ...c, title: session?.components.find(x => x.componentId === c.componentId)?.title ?? c.componentId })),
     newerVersion: stale ? latest : null
   }
 }

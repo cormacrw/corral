@@ -1,13 +1,13 @@
-import type { DesignForAgent, TaskDesignVersion } from '@corral/contracts'
+import type { DesignForAgent, DesignVersion, TaskDesignVersion } from '@corral/contracts'
 import { BUNDLE_CSP, BUNDLE_HEADERS, BundleError, bundleContentType, bundlePath, designPreviewUrl, isUuid, taskRef, unpackBundle, type TaskEvent } from '@corral/core'
 import { schema, type Executor, type TaskRow } from '@corral/db'
 import type { DesignLink } from '@corral/contracts/app-links'
-import { and, desc, eq, inArray, isNotNull, max } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNotNull, max, sql } from 'drizzle-orm'
 import { IMMUTABLE_CACHE, type BlobStore } from './blob-store.ts'
 import { ApiFailure } from './errors.ts'
 import { findTaskByRef } from './task-rows.ts'
 
-const { designVersions, runs, taskDesignPins, tasks } = schema
+const { designSessionHeads, designVersions, runs, taskDesignPins, tasks } = schema
 
 // D20's prototypes and D41's catalogs are served by the same rules (core's
 // bundle.ts); a version's files never change, so they cache for good
@@ -149,7 +149,7 @@ export async function readSessionVersion(link: DesignLink | null | undefined, se
     if (error instanceof Error && 'status' in error && error.status === 404) throw new DesignNotFound(version === undefined ? `Session ${sessionId} has no sent versions` : `Session ${sessionId} has no version v${version}`)
     throw error
   })
-  const title = read.spec.match(/^# Design v\d+: (.+)$/m)?.[1] ?? `Design session ${sessionId}`
+  const title = read.version.sessionTitle ?? `Design session ${sessionId}`
   return {
     taskRef: null,
     session: { id: sessionId, title },
@@ -238,30 +238,30 @@ export async function pinStaleness(db: Executor, designTaskIds: string[], taskId
   return { latestApproved, started }
 }
 
-// Where pins read Design's session versions (D41), set once Factory has a
-// DesignLink: task views are loaded from many places with only a database
-let sessionVersions: (() => DesignLink | null) | null = null
-export function readSessionVersionsWith(link: () => DesignLink | null): void {
-  sessionVersions = link
+// What Factory knows of a Design session (D41), recorded from the versions
+// Design gives it: when a task pins one, and when Design sends a new one.
+// The newest version only moves forward, so a late report can't unflag a pin.
+export async function recordSessionHead(db: Executor, sessionId: string, versions: Pick<DesignVersion, 'number' | 'sessionTitle' | 'covers'>[]): Promise<void> {
+  const latest = versions.reduce((n, v) => Math.max(n, v.number), 0)
+  if (latest === 0) return
+  const components = [...new Map(versions.flatMap(v => v.covers.map(c => [c.componentId, { componentId: c.componentId, title: c.title }] as const))).values()]
+  const title = versions.findLast(v => v.sessionTitle)?.sessionTitle ?? 'Design session'
+  const [known] = await db.select().from(designSessionHeads).where(eq(designSessionHeads.sessionId, sessionId))
+  const merged = [...new Map([...known?.components ?? [], ...components].map(c => [c.componentId, c])).values()]
+  await db.insert(designSessionHeads).values({ sessionId, title, latestVersion: latest, components: merged })
+    .onConflictDoUpdate({ target: designSessionHeads.sessionId, set: { title, latestVersion: sql`greatest(${designSessionHeads.latestVersion}, ${latest})`, components: merged, updatedAt: new Date() } })
 }
 
-// The tasks' pins to Design session versions (D41): each with its session's
-// title and newest sent version, when Design can say
+// The tasks' pins to Design session versions (D41), with their sessions as
+// Factory last heard of them: task views never wait on Design
 export async function sessionPins(db: Executor, taskIds: string[]) {
   const pins = taskIds.length ? await db.select().from(taskDesignPins).where(and(inArray(taskDesignPins.taskId, taskIds), isNotNull(taskDesignPins.sessionId))) : []
-  const link = sessionVersions?.() ?? null
-  const sessions = new Map<string, { title: string, latest: number | null, covers: Map<string, string> }>()
-  await Promise.all([...new Set(pins.map(p => p.sessionId!))].map(async (id) => {
-    const versions = link ? await link.listVersions(id).catch(() => null) : null
-    sessions.set(id, {
-      title: versions?.[0]?.sessionTitle ?? 'Design session',
-      latest: versions?.at(-1)?.number ?? null,
-      covers: new Map(versions?.flatMap(v => v.covers.map(c => [c.componentId, c.title] as const)) ?? [])
-    })
-  }))
-  const started = new Set<string>()
-  if (pins.length) for (const r of await db.selectDistinct({ taskId: runs.taskId }).from(runs).where(inArray(runs.taskId, pins.map(p => p.taskId)))) if (r.taskId) started.add(r.taskId)
-  return { pins, sessions, started }
+  if (!pins.length) return { pins, sessions: new Map<string, typeof designSessionHeads.$inferSelect>(), started: new Set<string>() }
+  const [heads, ran] = await Promise.all([
+    db.select().from(designSessionHeads).where(inArray(designSessionHeads.sessionId, [...new Set(pins.map(p => p.sessionId!))])),
+    db.selectDistinct({ taskId: runs.taskId }).from(runs).where(inArray(runs.taskId, pins.map(p => p.taskId)))
+  ])
+  return { pins, sessions: new Map(heads.map(h => [h.sessionId, h])), started: new Set(ran.flatMap(r => r.taskId ? [r.taskId] : [])) }
 }
 
 // The tasks' design pins, with what decides whether each is stale (D20)
@@ -285,6 +285,8 @@ export interface PinRow {
   sessionVersionId?: string | null
   sessionVersion?: number | null
   components?: { componentId: string, storyIds: string[] }[]
+  sessionBranch?: string | null
+  sessionCommit?: string | null
 }
 
 // Pins a build task to a design version and its screens (D20), or a
@@ -294,7 +296,7 @@ export async function setDesignPin(db: Executor, taskId: string, pin: PinRow | n
     await db.delete(taskDesignPins).where(eq(taskDesignPins.taskId, taskId))
     return
   }
-  const row = { designVersionId: pin.designVersionId, screens: pin.screens, sessionId: pin.sessionId ?? null, sessionVersionId: pin.sessionVersionId ?? null, sessionVersion: pin.sessionVersion ?? null, components: pin.components ?? [] }
+  const row = { designVersionId: pin.designVersionId, screens: pin.screens, sessionId: pin.sessionId ?? null, sessionVersionId: pin.sessionVersionId ?? null, sessionVersion: pin.sessionVersion ?? null, components: pin.components ?? [], sessionBranch: pin.sessionBranch ?? null, sessionCommit: pin.sessionCommit ?? null }
   await db.insert(taskDesignPins).values({ taskId, ...row })
     .onConflictDoUpdate({ target: taskDesignPins.taskId, set: { ...row, updatedAt: new Date() } })
 }

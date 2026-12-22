@@ -4,6 +4,19 @@ import { ACTIVE_RUN_STATES, isAgentPaused } from '@corral/core'
 import { schema, type Database } from '@corral/db'
 import { and, asc, count, eq, inArray } from 'drizzle-orm'
 import { Hono } from 'hono'
+import { z } from 'zod'
+import type { DesignVersion } from '@corral/contracts'
+import { recordSessionHead } from './designs.ts'
+import type { EventBus } from './events.ts'
+import { loadTasks } from './task-views.ts'
+
+// What Design says it sent: enough for a session's head (D41)
+const sentVersion = z.object({
+  sessionId: z.string().uuid(),
+  sessionTitle: z.string().optional(),
+  number: z.number().int().positive(),
+  covers: z.array(z.object({ componentId: z.string(), title: z.string(), stories: z.array(z.object({ id: z.string(), title: z.string() })) }))
+}).loose()
 
 const { agents, runs } = schema
 
@@ -11,8 +24,14 @@ const { agents, runs } = schema
 // controls and its active Factory design runs, so a session turn counts
 // against the same concurrency as design tasks. Design reads no Factory
 // table itself.
-export function factoryDesigners(db: Database, now: () => Date = () => new Date()): FactoryDesignersLink {
+export function factoryDesigners(db: Database, now: () => Date = () => new Date(), events?: EventBus): FactoryDesignersLink {
   return {
+    async versionSent(version) {
+      await recordSessionHead(db, version.sessionId, [version])
+      // Live refresh: the pinned tasks' pins may be stale now
+      const pinned = await db.select({ taskId: schema.taskDesignPins.taskId }).from(schema.taskDesignPins).where(eq(schema.taskDesignPins.sessionId, version.sessionId))
+      if (events) for (const task of await loadTasks(db, pinned.map(p => p.taskId))) events.publish({ type: 'task.updated', task })
+    },
     async designers(): Promise<DesignerLoad[]> {
       const rows = await db.select().from(agents).where(eq(agents.role, 'designer')).orderBy(asc(agents.createdAt), asc(agents.id))
       if (!rows.length) return []
@@ -35,5 +54,10 @@ export function designLinkRoutes(link: FactoryDesignersLink, token: string | und
     await next()
   })
   routes.get('/designers', async c => c.json(await link.designers()))
+  routes.post('/versions', async (c) => {
+    const version = sentVersion.parse(await c.req.json())
+    await link.versionSent?.(version as unknown as DesignVersion)
+    return c.body(null, 204)
+  })
   return routes
 }

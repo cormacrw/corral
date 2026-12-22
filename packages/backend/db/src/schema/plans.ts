@@ -79,6 +79,8 @@ export interface PlanRevision extends PlanTaskContent {
     sessionVersionId?: string | null
     sessionVersion?: number | null
     components?: { componentId: string, storyIds: string[] }[]
+    sessionBranch?: string | null
+    sessionCommit?: string | null
   } | null
 }
 

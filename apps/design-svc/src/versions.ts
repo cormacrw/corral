@@ -41,6 +41,8 @@ export interface VersionHost {
   // Who opens it: the human (D11)
   owner: Actor
   freezeTimeoutSeconds: number
+  // Tells Factory a version was sent, so its pins can go stale (D41)
+  versionSent?: ((version: DesignVersion) => Promise<void>) | undefined
 }
 
 // A UUID (v8, name-based) from a key, as Factory derives its conversations'
@@ -128,7 +130,10 @@ export class DesignVersions {
         id, sessionId, number, branch: session.branch, commit: preview!.commit!, note: note.trim(),
         bundleBlob: preview!.bundleBlob!, specBlob, covers, screenshots, planSessionId: plan.id, sentAt: this.#host.now()
       })
-      return (await this.listVersions(sessionId)).find(v => v.id === id)!
+      const sent = (await this.listVersions(sessionId)).find(v => v.id === id)!
+      // The version stands either way; Factory's pins catch up when it next hears
+      await this.#host.versionSent?.(sent).catch((error: unknown) => console.warn(`Design: could not tell Factory of ${sessionId} v${number}`, error))
+      return sent
     } finally {
       this.#sending.delete(sessionId)
     }

@@ -137,7 +137,7 @@ export function createServices(options: ServiceOptions, owner: Actor): Services 
   reins = options.reins ? null : embeds.reins?.({ db, events, actor: owner, toolbox, stable, factory: orchestrator.forReins, appToken: options.appToken, warmSeconds: options.warmSeconds, now: options.now }) ?? null
   // Library's tools join the toolbox, so runs and Juno read it (D38)
   const library = embeds.library?.({ db, toolbox, stable, syncMinutes: options.librarySyncMinutes ?? 15, now: options.now }) ?? null
-  const design = embeds.design?.({ db, blobs, stable, factory: factoryDesigners(db, options.now), reins: orchestrator.reins, owner, now: options.now }) ?? null
+  const design = embeds.design?.({ db, blobs, stable, factory: factoryDesigners(db, options.now, events), reins: orchestrator.reins, owner, now: options.now }) ?? null
   designLink ??= design?.link ?? null
   const repos = new RepoCatalog(db, runner)
   const guides = new PullRequestGuides({ db, github, runner })

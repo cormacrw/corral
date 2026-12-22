@@ -262,6 +262,9 @@ export interface DesignerLoad {
 
 export interface FactoryDesignersLink {
   designers(): Promise<DesignerLoad[]>
+  // Design sent a session's next version (D41): pinned tasks that haven't
+  // started show the pin as stale. Optional so an older link still works.
+  versionSent?(version: DesignVersion): Promise<void>
 }
 
 export const FACTORY_DESIGN_LINK_PATH = '/api/design-link'
@@ -277,6 +280,17 @@ export function factoryDesignersOverHttp(url: string, token: string): FactoryDes
       })
       if (!response.ok) throw new ApiFailure(503, { code: 'app_unavailable', app: 'factory' })
       return await response.json() as DesignerLoad[]
+    },
+    versionSent: async (version) => {
+      const response = await fetch(new URL(`${FACTORY_DESIGN_LINK_PATH}/versions`, url), {
+        method: 'POST',
+        headers: { 'authorization': `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify(version),
+        signal: AbortSignal.timeout(REINS_TIMEOUT_MS)
+      }).catch(() => {
+        throw new ApiFailure(503, { code: 'app_unavailable', app: 'factory' })
+      })
+      if (!response.ok) throw new ApiFailure(503, { code: 'app_unavailable', app: 'factory' })
     }
   }
 }

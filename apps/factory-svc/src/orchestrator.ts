@@ -27,7 +27,7 @@ import { factoryTools } from './factory-tools.ts'
 import type { AppTool, AppToolbox } from '@corral/app-tools'
 import type { Actor } from '@corral/core'
 import type { DesignLink, ReinsLink } from '@corral/contracts/app-links'
-import { readSessionVersionsWith } from './designs.ts'
+import { SessionPinReports } from './design-pin-reports.ts'
 import { FactoryForReins } from './reins-link-service.ts'
 import { pmDesignTools } from './pm-design-tools.ts'
 import { RecoveryPass } from './recovery-pass.ts'
@@ -77,6 +77,8 @@ export class Orchestrator implements RunnerHandlers {
   readonly reins: ReinsLink
   // Design (D41), once it's there; null when there's none
   readonly design: () => DesignLink | null
+  // Tells Design the tasks pinned to its session versions
+  readonly pinReports: SessionPinReports
   readonly runs: RunContexts
   readonly ending: RunEnding
   readonly placement: Placement
@@ -117,7 +119,7 @@ export class Orchestrator implements RunnerHandlers {
     this.#runner = runner
     this.reins = deps.reins
     this.design = deps.design ?? (() => null)
-    readSessionVersionsWith(this.design)
+    this.pinReports = new SessionPinReports({ db, events, design: this.design })
     this.#releaseNotes = deps.releaseNotes
     this.#now = now
 
@@ -144,7 +146,7 @@ export class Orchestrator implements RunnerHandlers {
     const ending = this.ending = new RunEnding({ db, events, runner, transcripts, github, now, runs, deliveryPrs, deliveryReviews, wake })
     const appTools = new RunAppTools(deps.otherApps)
     const placement = this.placement = new Placement({ runner, gate, runs, ending, appTools })
-    const jobs = this.jobs = new RunJobs({ db, github, runner, now, ending, design: this.design })
+    const jobs = this.jobs = new RunJobs({ db, github, runner, now, ending })
     const outcomes = this.outcomes = new RunOutcomes({ db, events, github, blobs, publicUrl, runs, ending })
     const fixes = this.fixes = new DeliveryFixes({ db, github, now, ending, publishDelivery: id => deliveryPrs.publish(id) })
     const human = this.human = new HumanActions({ db, events, runner, github, now, runs, ending, reins: deps.reins, merges, commands, wake })
@@ -183,6 +185,7 @@ export class Orchestrator implements RunnerHandlers {
     if (this.#timer) clearInterval(this.#timer)
     this.#timer = null
     this.sweep.stop()
+    this.pinReports.stop()
   }
 
   // One at a time: a slow GitHub call can outlast the interval, and a second

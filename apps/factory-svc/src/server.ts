@@ -84,7 +84,7 @@ export function createServerApp(deps: AppDeps, options: ListenerOptions = {}) {
     // What standalone Reins asks of Factory about its conversations (D36)
     root.route(FACTORY_LINK_PATH, reinsLinkRoutes(() => deps.orchestrator.forReins, options.appToken))
     // What standalone Design asks of Factory: designer load (D41)
-    root.route(FACTORY_DESIGN_LINK_PATH, designLinkRoutes(factoryDesigners(deps.db), options.appToken))
+    root.route(FACTORY_DESIGN_LINK_PATH, designLinkRoutes(factoryDesigners(deps.db, undefined, deps.events), options.appToken))
     // Reins (D36) and Library (D38), when they're embedded (embeds.ts)
     if (deps.reins) root.route('/', deps.reins.routes)
     if (deps.library) root.route('/', deps.library.routes)

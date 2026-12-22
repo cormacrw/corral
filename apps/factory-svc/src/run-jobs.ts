@@ -1,4 +1,3 @@
-import type { DesignLink } from '@corral/contracts/app-links'
 import type { RunJob } from '@corral/contracts'
 import { actorLabel, AUTHORING_ROLES, isPrFree, taskRef } from '@corral/core'
 import { schema, type Database, type Executor, type AgentRow, type TaskRow } from '@corral/db'
@@ -22,8 +21,6 @@ import { taskCriteria } from './criteria.ts'
 const { comments, designVersions, reviews, runs, taskDesignPins, tasks } = schema
 
 interface RunJobsDeps {
-  // Design (D41), for a pin to a session's version
-  design?: (() => DesignLink | null) | undefined
   db: Database
   github: GitHubClient
   runner: RunnerHub
@@ -192,13 +189,13 @@ export class RunJobs {
     // A Design session's version (D41): its stories stand in for screens
     const [session] = await this.#d.db.select().from(taskDesignPins).where(and(eq(taskDesignPins.taskId, taskId), isNotNull(taskDesignPins.sessionId)))
     if (!session) return null
-    const sent = (await this.#d.design?.()?.listVersions(session.sessionId!).catch(() => null))?.find(v => v.number === session.sessionVersion)
     return {
       designRef: `Design session ${session.sessionId}`,
       version: session.sessionVersion!,
       screens: session.components.flatMap(c => c.storyIds.map(s => `${c.componentId}/${s}`)),
-      branch: sent?.branch ?? '(unknown)',
-      commitSha: sent?.commit ?? '(unknown)'
+      // Recorded when it was pinned: a sent version never changes
+      branch: session.sessionBranch ?? '',
+      commitSha: session.sessionCommit ?? ''
     }
   }
 
