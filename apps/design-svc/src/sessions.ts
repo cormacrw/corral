@@ -111,13 +111,13 @@ export class DesignSessions {
     }
   }
 
-  // A turn on a runner when Design last stopped can't be known to be alive:
-  // it waits for a runner again, under a new lease
+  // A turn on a runner when Design last stopped keeps its lease and slot: its
+  // runner, reconnecting, says whether it still has it (runnerConnected),
+  // and one that never answers is lost when the lease runs out (sweep)
   async init(): Promise<void> {
-    await this.#db.transaction(async (tx) => {
-      await tx.update(leases).set({ turnId: null, runner: null, expiresAt: null }).where(isNotNull(leases.turnId))
-      await tx.update(turns).set({ status: 'queued', runner: null }).where(inArray(turns.status, [...ON_RUNNER]))
-    })
+    for (const turn of await this.#db.select({ id: turns.id, runner: turns.runner }).from(turns).where(inArray(turns.status, [...ON_RUNNER]))) {
+      if (turn.runner) this.placed.set(turn.id, turn.runner)
+    }
   }
 
   // ── writes ──────────────────────────────────────────────────────────
@@ -204,9 +204,12 @@ export class DesignSessions {
   // has a unit of concurrency free across Factory's runs and these turns
   async place(): Promise<void> {
     if (!this.#host.connected()) return
+    // Oldest first by the message that asked for the turn, so a turn put
+    // back after its runner went away keeps its place
     const waiting = await this.#db.select({ turn: turns, session: sessions, project: projects }).from(turns)
       .innerJoin(sessions, eq(sessions.id, turns.sessionId)).innerJoin(projects, eq(projects.key, sessions.project))
-      .where(eq(turns.status, 'queued')).orderBy(asc(turns.startedAt), asc(turns.number))
+      .innerJoin(messages, and(eq(messages.turnId, turns.id), eq(messages.role, 'human')))
+      .where(eq(turns.status, 'queued')).orderBy(asc(messages.createdAt), asc(turns.number))
     if (!waiting.length) return
     let designers: DesignerLoad[]
     try {

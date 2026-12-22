@@ -464,6 +464,8 @@ export class Design {
       void this.#run(async () => {
         await this.sessions.lost(await this.sessions.onRunner(runnerId), 'The runner disconnected during the turn')
         await this.#retry(eq(builds.runner, runnerId), 'The runner disconnected during the build')
+        // Turns put back wait for another runner now, not the next status push
+        await this.#placeAll()
       }).catch(error => console.error('Design: ending a lost build failed', error))
     },
     message: (runnerId, raw) => {

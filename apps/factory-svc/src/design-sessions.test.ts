@@ -175,6 +175,71 @@ describe('Design sessions (D41)', () => {
     expect((await session(third.id)).status).toBe('queued')
   })
 
+  it('counts Factory\'s active design runs against the designer\'s concurrency', async () => {
+    const key = await project()
+    const [designer] = await app.db.select().from(schema.agents).where(eq(schema.agents.role, 'designer'))
+    await app.db.update(schema.agents).set({ concurrency: 1 }).where(eq(schema.agents.id, designer!.id))
+    // A design task's run holds the designer's one unit in Factory
+    const [factoryProject] = await app.db.select().from(schema.projects).where(eq(schema.projects.slug, key))
+    const task = await app.createTask(key, { title: 'Design the basket', type: 'design' })
+    const [run] = await app.db.insert(schema.runs).values({ agentId: designer!.id, role: 'designer', state: 'running', projectId: factoryProject!.id, taskId: task.id }).returning()
+    const started = await start(key)
+    await design().idle()
+    expect(runner.sessionTurns).toEqual([])
+    const waiting = await (await app.request('GET', `/api/design/sessions/${started.id}`)).json() as DesignSession
+    expect(waiting.status).toBe('queued')
+    process.stderr.write(`EVID ${JSON.stringify({ factoryRunActive: { runState: run!.state, concurrency: 1 }, session: { status: waiting.status, turns: waiting.turns.map(t => t.status) }, jobsSent: runner.sessionTurns.length })}\n`)
+
+    // The Factory run ends: the next pass places the turn
+    await app.db.update(schema.runs).set({ state: 'completed', endedAt: app.clock.now }).where(eq(schema.runs.id, run!.id))
+    await design().sweep()
+    const job = await nextTurn(runner, 1)
+    expect(job.sessionId).toBe(started.id)
+    expect((await session(started.id)).status).toBe('running')
+    process.stderr.write(`EVID ${JSON.stringify({ factoryRunEnded: true, session: { status: (await session(started.id)).status }, jobSent: { kind: job.kind, epoch: job.epoch } })}\n`)
+  })
+
+  it('queues a turn while no runner taking design has a free slot', async () => {
+    runner.close()
+    runner = await FakeRunner.connect(app.server!.url, [], 'r1', { slots: 1 })
+    const key = await project()
+    const [designer] = await app.db.select().from(schema.agents).where(eq(schema.agents.role, 'designer'))
+    await app.db.update(schema.agents).set({ concurrency: 5 }).where(eq(schema.agents.id, designer!.id))
+    const first = await start(key, 'First')
+    const second = await start(key, 'Second')
+    const job = await nextTurn(runner, 1)
+    await design().idle()
+    expect(runner.sessionTurns).toHaveLength(1)
+    expect((await session(second.id)).status).toBe('queued')
+    process.stderr.write(`EVID ${JSON.stringify({ oneSlotRunner: { first: (await session(first.id)).status, second: (await session(second.id)).status } })}\n`)
+    finish(job, null)
+    await settled(first.id)
+    expect((await nextTurn(runner, 2)).sessionId).toBe(second.id)
+  })
+
+  it('keeps a turn put back after its runner went away ahead of turns asked for later', async () => {
+    const key = await project()
+    const [designer] = await app.db.select().from(schema.agents).where(eq(schema.agents.role, 'designer'))
+    await app.db.update(schema.agents).set({ concurrency: 1 }).where(eq(schema.agents.id, designer!.id))
+    runner.close()
+    await design().idle()
+    const older = await start(key, 'Older')
+    const newer = await start(key, 'Newer')
+    // A runner arrives after both were asked for and takes the older; then it goes away
+    let r2 = await FakeRunner.connect(app.server!.url, [], 'r2')
+    expect((await nextTurn(r2, 1)).sessionId).toBe(older.id)
+    r2.close()
+    await expect.poll(async () => (await session(older.id)).status).toBe('queued')
+    tick()
+    r2 = await FakeRunner.connect(app.server!.url, [], 'r3')
+    const again = await nextTurn(r2, 1)
+    expect(again.sessionId).toBe(older.id)
+    expect(again.epoch).toBeGreaterThan(1)
+    await design().idle()
+    expect((await session(newer.id)).status).toBe('queued')
+    r2.close()
+  })
+
   it('refuses a transcript, bundle or outcome sent with a stale epoch, and cold-starts a lost turn on another runner', async () => {
     const key = await project()
     const started = await start(key)
