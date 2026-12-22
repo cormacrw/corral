@@ -203,6 +203,18 @@ export interface DesignLink {
   sendVersion(sessionId: string, note: string): Promise<DesignVersion>
 }
 
+// Why Design refused (no such session or version, or it can't send now),
+// with a message a person can read: the shape of Design's own SessionError
+export class DesignLinkError extends Error {
+  readonly status: 404 | 409
+  readonly code: string
+  constructor(status: 404 | 409, code: string, message: string) {
+    super(message)
+    this.status = status
+    this.code = code
+  }
+}
+
 // Where Factory reaches standalone Design with the shared app token (D36)
 export const DESIGN_LINK_PATH = '/api/design/app'
 
@@ -218,8 +230,8 @@ export function designOverHttp(url: string, token: string): DesignLink {
       throw new ApiFailure(503, { code: 'app_unavailable', app: 'design' })
     })
     if (!response.ok) {
-      const error = await response.json().catch(() => null) as { error?: ApiErrorBody } | null
-      if (error?.error) throw new ApiFailure(response.status as 404 | 409, error.error)
+      const error = await response.json().catch(() => null) as { error?: { code: string, message?: string } } | null
+      if (error?.error && (response.status === 404 || response.status === 409)) throw new DesignLinkError(response.status, error.error.code, error.error.message ?? error.error.code)
       throw new ApiFailure(503, { code: 'app_unavailable', app: 'design' })
     }
     return response.status === 204 ? undefined as T : await response.json() as T
