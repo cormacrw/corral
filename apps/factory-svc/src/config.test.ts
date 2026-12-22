@@ -1,9 +1,13 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { loadConfig } from './config.ts'
 
 describe('loadConfig', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   it('uses local development defaults when nothing is set', () => {
     expect(loadConfig({})).toEqual({
       dataDir: join(homedir(), '.corral', 'server'),
@@ -71,6 +75,14 @@ describe('loadConfig', () => {
 
   it('falls back to the default slow thresholds for a bad value', () => {
     expect(loadConfig({ CORRAL_SLOW_REQUEST_MS: 'soon', CORRAL_SLOW_QUERY_MS: '-1' })).toMatchObject({ slowRequestMs: 500, slowQueryMs: 200 })
+  })
+
+  it('links standalone Design only with the app token, and warns when it drops it', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(loadConfig({ CORRAL_DESIGN_URL: 'http://design:4700', CORRAL_STABLE_APP_TOKEN: 'app' }).designUrl).toBe('http://design:4700')
+    expect(warn).not.toHaveBeenCalled()
+    expect(loadConfig({ CORRAL_DESIGN_URL: 'http://design:4700' }).designUrl).toBeUndefined()
+    expect(warn).toHaveBeenCalledOnce()
   })
 
   it('rejects a port that is not a number', () => {

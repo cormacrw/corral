@@ -65,6 +65,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     throw new Error('CORRAL_STABLE_APP_TOKEN is required for CORRAL_REINS_URL: Factory and Reins call each other with it')
   }
   const designUrl = env.CORRAL_DESIGN_URL && env.CORRAL_STABLE_APP_TOKEN ? parseUrl('CORRAL_DESIGN_URL', env.CORRAL_DESIGN_URL) : undefined
+  if (env.CORRAL_DESIGN_URL && !env.CORRAL_STABLE_APP_TOKEN) {
+    console.warn('Factory: CORRAL_DESIGN_URL is ignored without CORRAL_STABLE_APP_TOKEN, so session versions can\'t be pinned or sent to Factory')
+  }
   return {
     runnerToken,
     reinsUrl,
