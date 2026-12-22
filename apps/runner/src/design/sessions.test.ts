@@ -13,10 +13,10 @@ import { startDesign } from './index.ts'
 import { sessionWorktree } from './sessions.ts'
 
 // Stands in for `claude`. Each prompt writes <prompt>.txt and commits it,
-// except "hang", which never answers, and "dirty", which leaves its file
+// except "hang", which says it's working and never finishes, "wait", which finishes once a release file appears, and "dirty", which leaves its file
 // uncommitted. A --resume of any session but "cli-session" fails at startup.
 const FAKE_CLAUDE = `#!/usr/bin/env node
-const { appendFileSync, writeFileSync } = require('node:fs')
+const { appendFileSync, existsSync, rmSync, writeFileSync } = require('node:fs')
 const { execFileSync } = require('node:child_process')
 const { createInterface } = require('node:readline')
 const args = process.argv.slice(2)
@@ -26,9 +26,22 @@ if (resume && resume !== 'cli-session') {
   console.error('No conversation found with session ID: ' + resume)
   process.exit(1)
 }
-function answer(content) {
+function answer(content, released = false) {
   console.log(JSON.stringify({ type: 'system', subtype: 'init', session_id: 'cli-session' }))
-  if (content === 'hang') return
+  if (content === 'hang') {
+    console.log(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'Working' }] } }))
+    return
+  }
+  if (content === 'wait' && !released) {
+    console.log(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'Waiting' }] } }))
+    const timer = setInterval(() => {
+      if (!existsSync('release')) return
+      clearInterval(timer)
+      rmSync('release')
+      answer(content, true)
+    }, 20)
+    return
+  }
   writeFileSync(content + '.txt', content)
   if (content !== 'dirty') {
     execFileSync('git', ['add', '-A'])
@@ -71,7 +84,8 @@ describe('Design session turns', () => {
     dataDir: string
     capability: Capability
     sent: DesignRunnerMessage[]
-    allowPush: boolean
+    // null holds the answer back
+    allowPush: boolean | null
     design: ReturnType<typeof startDesign>
   }
 
@@ -86,7 +100,7 @@ describe('Design session turns', () => {
           send(raw) {
             const message = designRunnerMessageSchema.parse(raw)
             self.sent.push(message)
-            if (message.type === 'push.request') {
+            if (message.type === 'push.request' && self.allowPush !== null) {
               const { sessionId, turnId, epoch, commit } = message
               queueMicrotask(() => self.capability.onMessage({ type: 'push.permission', sessionId, turnId, epoch, commit, allowed: self.allowPush }))
             }
@@ -259,6 +273,20 @@ describe('Design session turns', () => {
     expect(await originBranch()).toBeNull()
   })
 
+  it('reports a turn stopped while it waits for push permission, pushing nothing', async () => {
+    const r = runner(dataDir)
+    r.allowPush = null
+    turn(r, { turnId: 't1', prompt: 'button' })
+    await expect.poll(() => r.sent.some(m => m.type === 'push.request'), { timeout: 20_000 }).toBe(true)
+    r.capability.onMessage({ type: 'turn.stop', sessionId: 's1', turnId: 't1', epoch: 1, reason: 'Stopped by the human' })
+    const first = await result(r, 't1')
+
+    expect(first.outcome.kind).toBe('stopped')
+    expect(first.build).toBeNull()
+    expect(r.sent.filter(m => m.type === 'job.result')).toHaveLength(1)
+    expect(await originBranch()).toBeNull()
+  })
+
   describe('warm process', () => {
     async function warmTurn(r: Runner, idleSeconds: number) {
       turn(r, { turnId: 't1', prompt: 'button', idleSeconds })
@@ -277,6 +305,21 @@ describe('Design session turns', () => {
       const second = await result(r, 't2')
       expect(await calls()).toHaveLength(1)
       expect(await filesAt(second.commit!)).toEqual(['README.md', 'button.txt', 'card.txt'])
+    })
+
+    it('survives a stale Stop for an earlier turn while it answers a later one', async () => {
+      const r = runner(dataDir)
+      const pid = await warmTurn(r, 60)
+      turn(r, { turnId: 't2', epoch: 2, prompt: 'wait', resumeSessionId: 'cli-session', idleSeconds: 60 })
+      await expect.poll(() => r.sent.some(m => m.type === 'turn.events' && m.turnId === 't2')).toBe(true)
+      r.capability.onMessage({ type: 'turn.stop', sessionId: 's1', turnId: 't1', epoch: 1, reason: 'Late stop' })
+      await writeFile(join(sessionWorktree(dataDir, 's1'), 'release'), '')
+      const second = await result(r, 't2')
+
+      expect(second.outcome.kind).toBe('completed')
+      expect(await filesAt(second.commit!)).toContain('wait.txt')
+      expect(second.commit).toBe(await originBranch())
+      expect(running(pid)).toBe(true)
     })
 
     it('dies on Stop', async () => {

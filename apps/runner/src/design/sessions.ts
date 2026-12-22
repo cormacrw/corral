@@ -133,10 +133,13 @@ export class DesignSessions {
   }
 
   // Stop of the session: the turn under way ends, and its warm process dies
-  // whether or not a turn is running in it
+  // whether or not a turn is running in it. A stale Stop, for an epoch
+  // older than the running turn's, leaves that turn and its process alone:
+  // the process is reused across turns.
   stop(lease: { sessionId: string, turnId: string, epoch: number }, detail: string): void {
     const turn = this.#turns.get(lease.sessionId)
-    if (turn && turn.job.epoch <= lease.epoch) this.#stopTurn(turn, 'stopped', detail)
+    if (turn && turn.job.epoch > lease.epoch) return
+    if (turn) this.#stopTurn(turn, 'stopped', detail)
     void this.#warm.killKey(lease.sessionId)
   }
 
@@ -183,8 +186,11 @@ export class DesignSessions {
     const exit = agentExit(turn)
 
     // What the agent left uncommitted is the turn's too, under the runner's author
-    const commit = await this.#commitLeftovers(turn)
-    if (!commit) return this.#result(turn, { kind: 'error', message: 'Could not read the session branch after the turn' }, null, null)
+    const committed = await this.#commitLeftovers(turn)
+    if (typeof committed !== 'string') {
+      return this.#result(turn, { kind: 'error', message: committed?.error ?? 'Could not read the session branch after the turn' }, null, null)
+    }
+    const commit = committed
 
     let build: CatalogBuild | null = null
     if (job.declaration) {
@@ -198,6 +204,9 @@ export class DesignSessions {
     // D41: push and upload only under the lease. Design answers for the
     // current epoch only, so a stale runner hears no, or nothing.
     if (!await this.#askToPush(turn, commit)) {
+      // Stopped while waiting: the turn still holds the lease, so Design
+      // hears it stopped, with nothing pushed or uploaded
+      if (turn.stop) return this.#result(turn, stopExit(turn), null, null)
       console.warn(`Design session ${job.sessionId}: turn ${job.turnId} lost its lease (epoch ${job.epoch}); not pushing or uploading`)
       return
     }
@@ -318,12 +327,17 @@ export class DesignSessions {
     if (signal) turn.agent.killedBy = signal
   }
 
-  async #commitLeftovers(turn: Turn): Promise<string | null> {
+  // The branch's head after the turn, or why the agent's leftovers could not
+  // be committed: pushing without them would drop the turn's work silently
+  async #commitLeftovers(turn: Turn): Promise<string | null | { error: string }> {
     const env = agentEnv(process.env, this.#options.gitAuthor)
     const status = await git(['status', '--porcelain'], { cwd: turn.cwd })
-    if (status.code === 0 && status.stdout.trim()) {
-      await git(['add', '-A'], { cwd: turn.cwd, env })
-      await git(['commit', '--quiet', '--no-verify', '-m', `Design session turn ${turn.job.turnId}`], { cwd: turn.cwd, env })
+    if (status.code !== 0) return { error: `git status failed: ${status.stderr.trim()}` }
+    if (status.stdout.trim()) {
+      for (const args of [['add', '-A'], ['commit', '--quiet', '--no-verify', '-m', `Design session turn ${turn.job.turnId}`]]) {
+        const result = await git(args, { cwd: turn.cwd, env })
+        if (result.code !== 0) return { error: `Could not commit the turn's uncommitted changes: ${result.stderr.trim() || `git ${args[0]} failed`}` }
+      }
     }
     return headSha(turn.cwd)
   }
