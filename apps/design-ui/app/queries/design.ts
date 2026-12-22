@@ -1,5 +1,5 @@
 import { queryOptions, type QueryClient } from '@tanstack/vue-query'
-import type { DesignCatalog, DesignProject, DesignSession, DesignSessionSummary } from '@corral/contracts'
+import type { DesignCatalog, DesignProject, DesignSession, DesignSessionSummary, DesignVersion } from '@corral/contracts'
 import { defineMutation } from '#layers/ui/app/lib/query'
 import { POLL_STALE_MS } from '#layers/ui/app/lib/query-client'
 import { designApi } from './api'
@@ -82,6 +82,14 @@ export const sendDesignMessage = defineMutation<DesignSession, { id: string, tex
 export const stopDesignSession = defineMutation<DesignSession, string>({
   mutationFn: id => designApi.stopSession(id),
   write: writeSession,
+  invalidates: [designKeys.all]
+})
+
+// Freezes the session's preview as its next version and opens a Plan
+// session in Chat (D41). The session, its component and the lists all
+// change, so everything under Design refetches.
+export const sendDesignVersion = defineMutation<DesignVersion, { id: string, note: string }>({
+  mutationFn: ({ id, note }) => designApi.sendVersion(id, note),
   invalidates: [designKeys.all]
 })
 

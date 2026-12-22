@@ -4,6 +4,9 @@ import { errorText } from '@corral/core'
 import { timeAgo } from '#layers/ui/app/lib/time'
 import { designProjectsQuery, designSessionQuery, sendDesignMessage, stopDesignSession } from '#layers/design/app/queries/design'
 import { DESIGN_PATH, designComponentPath, designProjectPath, sessionPreviewUrl } from '#layers/design/app/utils/design-routes'
+import { planThreadPath } from '#layers/factory/app/utils/routes'
+import { STATUS } from '#layers/factory/app/utils/labels'
+import { sendLabel } from '#layers/design/app/features/design-module/utils/send'
 import { activeTurn, canStop, composerDisabled, failedLatest, sessionStatus, storyKey, turnBuild, turnGroups } from '#layers/design/app/features/design-module/utils/session'
 
 // A live session with a designer (D41): the conversation in a column beside
@@ -87,6 +90,16 @@ watch(() => [session.value?.messages.length, session.value?.live.length, session
   void nextTick(() => scroller.value?.scrollTo({ top: scroller.value.scrollHeight }))
 }, { immediate: true })
 const short = (commit: string) => commit.slice(0, 7)
+
+// Send to Factory, and the version it last sent: the strip under the header
+// names it, when it was sent, its build tasks and its Plan session
+const sending = ref(false)
+const sentVersion = computed(() => {
+  const s = session.value
+  if (!s?.latestVersion) return null
+  return s.versions.find(v => v.id === s.latestVersion!.id) ?? s.versions.at(-1) ?? null
+})
+const taskStatus = (status: string) => (STATUS as Record<string, { label: string } | undefined>)[status]?.label.toLowerCase() ?? status.replaceAll('_', ' ')
 </script>
 
 <template>
@@ -114,13 +127,81 @@ const short = (commit: string) => commit.slice(0, 7)
               With {{ session.designer }} · <span class="font-mono">{{ session.branch }}</span>
             </p>
           </div>
-          <DesignStatusBadge
-            v-if="status"
-            :status="status"
-            data-testid="design-session-status"
-          />
+          <div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
+            <DesignStatusBadge
+              v-if="status && (status.key !== 'idle' || !session.latestVersion)"
+              :status="status"
+              data-testid="design-session-status"
+            />
+            <AppBadge
+              v-if="session.latestVersion && session.changedSinceVersion"
+              :label="`Changed since v${session.latestVersion.number}`"
+              color="warning"
+              variant="subtle"
+              icon="i-hugeicons-edit-02"
+              data-testid="design-session-changed"
+            />
+            <AppBadge
+              v-else-if="session.latestVersion"
+              :label="`v${session.latestVersion.number} sent to Factory`"
+              color="success"
+              variant="subtle"
+              icon="i-hugeicons-sent"
+              data-testid="design-session-sent"
+            />
+            <AppButton
+              :label="sendLabel(session)"
+              icon="i-hugeicons-sent"
+              :variant="session.latestVersion ? 'outline' : 'solid'"
+              :color="session.latestVersion ? 'neutral' : 'primary'"
+              size="sm"
+              data-testid="design-session-send"
+              @click="sending = true"
+            />
+          </div>
         </div>
       </header>
+      <DesignSendDialog
+        v-model:open="sending"
+        :session="session"
+      />
+
+      <div
+        v-if="session.latestVersion"
+        class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border bg-muted/40 px-4 py-2 text-sm"
+        data-testid="design-session-sent-strip"
+      >
+        <Icon
+          name="i-hugeicons-sent"
+          class="size-4 shrink-0 text-success"
+        />
+        <p class="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5">
+          <span class="font-medium">v{{ session.latestVersion.number }} sent to Factory</span>
+          <span class="text-muted-foreground">{{ timeAgo(session.latestVersion.sentAt) }}</span>
+          <template v-if="sentVersion?.tasks.length">
+            <span
+              v-for="task in sentVersion.tasks"
+              :key="task.ref"
+              :data-task-ref="task.ref"
+              :data-status="task.status"
+              data-testid="design-session-sent-task"
+            >· <TaskLink :task-ref="task.ref" /> <span class="text-muted-foreground">{{ taskStatus(task.status) }}</span></span>
+          </template>
+          <span
+            v-else
+            class="text-muted-foreground"
+          >· The Plan session is open</span>
+        </p>
+        <AppButton
+          label="Open the Plan session"
+          icon="i-hugeicons-message-01"
+          color="neutral"
+          variant="outline"
+          size="xs"
+          :to="planThreadPath(session.latestVersion.planSessionId)"
+          data-testid="design-session-plan-link"
+        />
+      </div>
 
       <AppTabs
         v-if="device.isMobile.value"
