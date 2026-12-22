@@ -107,7 +107,10 @@ const rows = computed(() => ([
             class="text-brand hover:underline"
             data-testid="design-session-pin"
           >Design session {{ task.design.sessionTitle }} v{{ task.design.version }}</NuxtLink>
-          <template v-for="component in task.design.components" :key="component.componentId">
+          <template
+            v-for="component in task.design.components"
+            :key="component.componentId"
+          >
             <AppBadge
               v-for="story in component.storyIds"
               :key="`${component.componentId}/${story}`"
@@ -119,7 +122,10 @@ const rows = computed(() => ([
             />
           </template>
         </template>
-        <TaskLink v-else :task-ref="task.design.taskRef">
+        <TaskLink
+          v-else
+          :task-ref="task.design.taskRef"
+        >
           {{ task.design.taskRef }} v{{ task.design.version }}
         </TaskLink>
         <AppBadge
