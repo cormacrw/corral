@@ -24,7 +24,10 @@ export interface TaskDesignVersion {
 // bundle and screenshots travel as base64; the runner writes them to the
 // agent's scratch folder and extracts the bundle there.
 export interface DesignForAgent {
-  taskRef: string
+  // The design task; null for a Design session's version (D41)
+  taskRef: string | null
+  // The Design session a component version was sent from, else null
+  session: { id: string, title: string } | null
   title: string
   version: number
   status: DesignVersionStatus
@@ -34,6 +37,10 @@ export interface DesignForAgent {
   spec: string
   // The screens a build task is pinned to; null when read from the design task
   pinnedScreens: string[] | null
+  // A session version: the components and stories it covers, or the ones a
+  // build task is pinned to; null for a design task's version. Each story's
+  // screenshot is screenshots/<componentId>--<storyId>.png.
+  pinnedStories: { componentId: string, storyIds: string[] }[] | null
   screenshots: { fileName: string, contentType: string, dataBase64: string }[]
   // The static bundle, a tar of index.html and its assets
   bundle: { dataBase64: string }

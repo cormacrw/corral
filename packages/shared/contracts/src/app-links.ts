@@ -198,6 +198,39 @@ export interface DesignLink {
   listVersions(sessionId: string): Promise<DesignVersion[]>
   // Every build task pinned to the version now, replacing what was there
   buildTasks(versionId: string, tasks: DesignVersion['tasks']): Promise<void>
+  // Send to Factory (D41) once the human confirms the PM's card (D30):
+  // freezes the session's preview as its next version
+  sendVersion(sessionId: string, note: string): Promise<DesignVersion>
+}
+
+// Where Factory reaches standalone Design with the shared app token (D36)
+export const DESIGN_LINK_PATH = '/api/design/app'
+
+export function designOverHttp(url: string, token: string): DesignLink {
+  const call = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
+    const response = await fetch(new URL(`${DESIGN_LINK_PATH}${path}`, url), {
+      method,
+      headers: { authorization: `Bearer ${token}`, ...(body !== undefined && { 'content-type': 'application/json' }) },
+      ...(body !== undefined && { body: JSON.stringify(body) }),
+      // Sending waits for a runner's screenshots
+      signal: AbortSignal.timeout(path.endsWith('/versions') && method === 'POST' ? 10 * 60_000 : 60_000)
+    }).catch(() => {
+      throw new ApiFailure(503, { code: 'app_unavailable', app: 'design' })
+    })
+    if (!response.ok) {
+      const error = await response.json().catch(() => null) as { error?: ApiErrorBody } | null
+      if (error?.error) throw new ApiFailure(response.status, error.error)
+      throw new ApiFailure(503, { code: 'app_unavailable', app: 'design' })
+    }
+    return response.status === 204 ? undefined as T : await response.json() as T
+  }
+  const session = (id: string) => `/sessions/${encodeURIComponent(id)}`
+  return {
+    getVersion: (sessionId, number) => call('GET', `${session(sessionId)}/versions/${number ?? 'latest'}`),
+    listVersions: sessionId => call('GET', `${session(sessionId)}/versions`),
+    buildTasks: async (versionId, tasks) => call('PUT', `/versions/${encodeURIComponent(versionId)}/tasks`, { tasks }),
+    sendVersion: (sessionId, note) => call('POST', `${session(sessionId)}/versions`, { note })
+  }
 }
 
 // ── Factory, as Design asks it ────────────────────────────────────────────

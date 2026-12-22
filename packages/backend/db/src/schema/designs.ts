@@ -37,8 +37,15 @@ export const designVersions = factory.table('design_versions', {
 // screens (ids from design.md) it covers (D20). One per task.
 export const taskDesignPins = factory.table('task_design_pins', {
   taskId: uuid().primaryKey().references(() => tasks.id, { onDelete: 'cascade' }),
-  designVersionId: uuid().notNull().references(() => designVersions.id, { onDelete: 'cascade' }),
+  // A design task's version (D20); null when the pin is a session's version
+  designVersionId: uuid().references(() => designVersions.id, { onDelete: 'cascade' }),
   screens: jsonb().$type<string[]>().notNull().default([]),
+  // A Design session's sent component version (D41), read through
+  // DesignLink: Factory keeps the ids, never Design's rows
+  sessionId: uuid(),
+  sessionVersionId: uuid(),
+  sessionVersion: integer(),
+  components: jsonb().$type<{ componentId: string, storyIds: string[] }[]>().notNull().default([]),
   createdAt: createdAt(),
   updatedAt: updatedAt()
-}, t => [index().on(t.designVersionId)])
+}, t => [index().on(t.designVersionId), index().on(t.sessionId)])
