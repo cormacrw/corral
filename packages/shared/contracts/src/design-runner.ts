@@ -61,6 +61,9 @@ export const designRunnerMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('turn.events'), ...lease, events: z.array(runEventSchema) }),
   z.object({ type: z.literal('turn.rebuilding'), ...lease }),
   z.object({ type: z.literal('push.request'), ...lease, commit: checkout.commit }),
+  // Every session whose writable worktree is on this runner, on welcome and
+  // whenever one is added, so placement can prefer it (D41)
+  z.object({ type: z.literal('session.worktrees'), sessionIds: z.array(id) }),
   z.object({ type: z.literal('job.result'), result: designJobResultSchema })
 ])
 export type DesignRunnerMessage = z.infer<typeof designRunnerMessageSchema>

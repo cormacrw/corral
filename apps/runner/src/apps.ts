@@ -20,7 +20,7 @@ export async function startApps({ connection, config, runtimes, toolServer }: { 
     // Design's GitHub reads (D41): the default branch's head and the catalog declaration
     await agentCapability(DESIGN_READS_APP, { connection, config, runtimes, toolServer })
   ]
-  const design = startDesign(connection, config)
+  const design = startDesign(connection, config, runtimes)
   if (design) apps.push(design)
   return apps
 }
