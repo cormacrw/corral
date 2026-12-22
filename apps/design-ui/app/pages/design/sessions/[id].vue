@@ -2,7 +2,7 @@
 import { useMutation, useQuery } from '@tanstack/vue-query'
 import { errorText } from '@corral/core'
 import { timeAgo } from '#layers/ui/app/lib/time'
-import { designSessionQuery, sendDesignMessage, stopDesignSession } from '#layers/design/app/queries/design'
+import { designProjectsQuery, designSessionQuery, sendDesignMessage, stopDesignSession } from '#layers/design/app/queries/design'
 import { DESIGN_PATH, designComponentPath, designProjectPath, sessionPreviewUrl } from '#layers/design/app/utils/design-routes'
 import { activeTurn, canStop, composerDisabled, failedLatest, sessionStatus, storyKey, turnBuild, turnGroups } from '#layers/design/app/features/design-module/utils/session'
 
@@ -20,6 +20,8 @@ const toast = useToast()
 const id = computed(() => String(route.params.id))
 const query = useQuery(computed(() => designSessionQuery(id.value)))
 const session = computed(() => query.data.value ?? null)
+const projects = useQuery(designProjectsQuery())
+const projectName = computed(() => projects.data.value?.find(p => p.key === session.value?.project)?.name ?? session.value?.project ?? '')
 useSeoMeta({ title: () => session.value ? `${session.value.title} · Design` : 'Design' })
 
 const status = computed(() => session.value ? sessionStatus(session.value) : null)
@@ -35,10 +37,9 @@ const placeholder = computed(() => {
   if (s.status === 'queued') return 'Waiting for a free designer…'
   return `Reply to ${s.designer}…`
 })
-// The live transcript shows under the turn's message while the designer
-// works, and stays until its reply arrives
-const showsLive = (group: { turn: { id: string } | null, messages: { role: string }[] }) =>
-  group.turn !== null && group.turn.id === active.value?.id && active.value.status !== 'queued' && !group.messages.some(m => m.role === 'pm')
+// The live transcript shows under the turn's message only while the
+// designer works; once it rebuilds, its reply and the rebuild show instead
+const showsLive = (group: { turn: { id: string, status: string } | null }) => group.turn?.status === 'running'
 
 // Phones: Chat and Preview tabs, in the URL
 const tab = computed(() => route.query.tab === 'preview' ? 'preview' : 'chat')
@@ -103,7 +104,7 @@ const short = (commit: string) => commit.slice(0, 7)
     />
     <template v-else>
       <header class="flex shrink-0 flex-col gap-2 border-b border-border px-4 pt-3 pb-3 sm:px-4">
-        <AppBreadcrumb :items="[{ label: 'Design', to: DESIGN_PATH }, { label: session.project, to: designProjectPath(session.project) }, { label: 'Session' }]" />
+        <AppBreadcrumb :items="[{ label: 'Design', to: DESIGN_PATH }, { label: projectName, to: designProjectPath(session.project) }, { label: 'Session' }]" />
         <div class="flex min-w-0 items-start gap-3">
           <div class="flex min-w-0 flex-1 flex-col">
             <h1 class="font-semibold break-words">

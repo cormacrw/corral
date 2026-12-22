@@ -37,7 +37,7 @@ export const activeTurn = (session: Pick<DesignSession, 'turns'>) => session.tur
 // human's message, the designer's reply, then that turn's rebuild. A designer
 // message has no Reins run, so it carries no runId (no Reins steps to load).
 export interface TurnGroup { key: string, turn: DesignTurn | null, messages: PlanMessage[] }
-export function turnGroups(session: Pick<DesignSession, 'messages' | 'turns'>): TurnGroup[] {
+export function turnGroups(session: Pick<DesignSession, 'messages' | 'turns' | 'live'>): TurnGroup[] {
   const turns = new Map(session.turns.map(t => [t.id, t]))
   const groups: TurnGroup[] = []
   for (const message of session.messages) {
@@ -45,6 +45,16 @@ export function turnGroups(session: Pick<DesignSession, 'messages' | 'turns'>): 
     const plan = asPlanMessage(message)
     if (last && message.turnId !== null && last.turn?.id === message.turnId) last.messages.push(plan)
     else groups.push({ key: message.turnId ?? message.id, turn: message.turnId ? turns.get(message.turnId) ?? null : null, messages: [plan] })
+  }
+  // The designer has finished while its preview rebuilds, but its reply is
+  // only stored once the build ends: show what it last said meanwhile
+  const rebuilding = groups.find(g => g.turn?.status === 'rebuilding')
+  const said = [...session.live].reverse().find(e => e.type === 'message')
+  if (rebuilding && said?.type === 'message' && !rebuilding.messages.some(m => m.role === 'pm')) {
+    rebuilding.messages.push({
+      id: `${rebuilding.turn!.id}:reply`, sessionId: rebuilding.messages[0]!.sessionId, role: 'pm', kind: 'message', text: said.text,
+      recommendation: null, options: null, planId: null, runId: null, createdAt: rebuilding.turn!.startedAt
+    } as PlanMessage)
   }
   return groups
 }

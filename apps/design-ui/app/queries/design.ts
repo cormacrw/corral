@@ -45,10 +45,12 @@ export const designComponentQuery = (project: string, component: string) => quer
 })
 
 // A session's turn is queued, running or rebuilding its preview: poll every
-// 2 s until it settles, then only slowly (the live transcript comes with it)
+// 2 s until it settles (the live transcript comes with it), and not at all
+// while idle. An idle session changes only when this tab sends to it, and
+// those mutations write or invalidate the cache themselves.
 export const isSessionActive = (session: Pick<DesignSessionSummary, 'status'>) => session.status !== 'idle'
-export const sessionInterval = (session: DesignSession | undefined) => session && isSessionActive(session) ? BUILD_POLL_MS : IDLE_POLL_MS
-export const sessionsInterval = (sessions: DesignSessionSummary[] | undefined) => sessions?.some(isSessionActive) ? BUILD_POLL_MS : IDLE_POLL_MS
+export const sessionInterval = (session: DesignSession | undefined) => session && isSessionActive(session) ? BUILD_POLL_MS : false
+export const sessionsInterval = (sessions: DesignSessionSummary[] | undefined) => sessions?.some(isSessionActive) ? BUILD_POLL_MS : false
 
 export const designSessionsQuery = () => queryOptions({
   queryKey: designKeys.sessions(),

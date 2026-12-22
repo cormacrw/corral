@@ -326,6 +326,8 @@ export class DesignSessions {
     const lease = message.type === 'job.result' ? message.result as TurnResult : message
     const turn = await this.#current(runnerId, { sessionId: lease.sessionId, turnId: lease.turnId, epoch: lease.epoch })
     if (message.type === 'push.request') {
+      // The commit the turn pushes is the one its preview rebuilds from, so the session can say so while it builds
+      if (turn) await this.#db.update(turns).set({ commit: message.commit }).where(eq(turns.id, turn.id))
       this.#host.send(runnerId, { type: 'push.permission', sessionId: lease.sessionId, turnId: lease.turnId, epoch: lease.epoch, commit: message.commit, allowed: turn !== null })
       return
     }

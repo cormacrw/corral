@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DesignSession, DesignTurn } from '@corral/contracts'
+import { BUILD_POLL_MS, sessionInterval, sessionsInterval } from '#layers/design/app/queries/design'
 import { canStop, composerDisabled, failedLatest, previewTurnId, turnBuild, turnGroups } from './session'
 
 const turn = (id: string, number: number, status: DesignTurn['status'], build: DesignTurn['build']): DesignTurn => ({
@@ -57,12 +58,34 @@ describe('the conversation', () => {
 
   it('groups messages by turn, the designer as the agent without a Reins run', () => {
     const message = (id: string, role: 'human' | 'designer', turnId: string) => ({ id, sessionId: 's', role, kind: 'message' as const, text: id, turnId, createdAt: '2026-01-01T00:00:00Z' })
-    const session: Pick<DesignSession, 'messages' | 'turns'> = {
+    const session: Pick<DesignSession, 'messages' | 'turns' | 'live'> = {
       turns: [turn('t1', 1, 'built', built), turn('t2', 2, 'running', null)],
-      messages: [message('a', 'human', 't1'), message('b', 'designer', 't1'), message('c', 'human', 't2')]
+      messages: [message('a', 'human', 't1'), message('b', 'designer', 't1'), message('c', 'human', 't2')],
+      live: [{ type: 'message', text: 'still going' }]
     }
     const groups = turnGroups(session)
     expect(groups.map(g => [g.turn?.id, g.messages.map(m => m.id)])).toEqual([['t1', ['a', 'b']], ['t2', ['c']]])
     expect(groups[0]!.messages[1]).toMatchObject({ role: 'pm', runId: null })
+  })
+
+  it('shows what the designer last said while its preview rebuilds, before the reply is stored', () => {
+    const message = (id: string, turnId: string) => ({ id, sessionId: 's', role: 'human' as const, kind: 'message' as const, text: id, turnId, createdAt: '2026-01-01T00:00:00Z' })
+    const live = [{ type: 'message' as const, text: 'first' }, { type: 'message' as const, text: 'Thinned the edge' }]
+    const rebuilding = turnGroups({ turns: [turn('t1', 1, 'rebuilding', null)], messages: [message('a', 't1')], live })
+    expect(rebuilding[0]!.messages.map(m => [m.role, m.text])).toEqual([['human', 'a'], ['pm', 'Thinned the edge']])
+    const running = turnGroups({ turns: [turn('t1', 1, 'running', null)], messages: [message('a', 't1')], live })
+    expect(running[0]!.messages).toHaveLength(1)
+  })
+})
+
+describe('polling a session', () => {
+  it('polls only while a turn is queued, running or rebuilding', () => {
+    expect(sessionInterval(undefined)).toBe(false)
+    for (const status of ['queued', 'running', 'rebuilding'] as const) {
+      expect(sessionInterval({ status } as DesignSession)).toBe(BUILD_POLL_MS)
+      expect(sessionsInterval([{ status: 'idle' }, { status }] as DesignSession[])).toBe(BUILD_POLL_MS)
+    }
+    expect(sessionInterval({ status: 'idle' } as DesignSession)).toBe(false)
+    expect(sessionsInterval([{ status: 'idle' }] as DesignSession[])).toBe(false)
   })
 })
