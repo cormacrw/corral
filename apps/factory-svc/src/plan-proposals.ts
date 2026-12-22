@@ -1,16 +1,16 @@
-import { normalizeProposedPlan, toolName, type DraftSession, type Plan, type ProposedPlanInput } from '@corral/contracts'
-import { checkPlan, checkPlanDeliveryDependencies, requiresHumanReview, designPinKey, diffPlans, markdownToRichText, optionalMarkdownToRichText, parseTaskRef, revisionProblem, richTextToMarkdown, TASK_REF_PATTERN, taskRef, type Actor, type DesignPin, type DesignPinTarget, type PlanDependencyContext, type PlanRef, type ProposedPlan, type ProposedTask } from '@corral/core'
+import { normalizeProposedPlan, toolName, type DraftSession, type Plan, type ProposedPlanInput, type TaskDesignPin } from '@corral/contracts'
+import { checkPlan, checkPlanDeliveryDependencies, requiresHumanReview, designPinKey, diffPlans, markdownToRichText, optionalMarkdownToRichText, parseTaskRef, revisionProblem, richTextToMarkdown, TASK_REF_PATTERN, taskRef, type Actor, isSessionPin, type DesignPin, type DesignPinTarget, type DesignTaskPin, type SessionDesignPin, type PlanDependencyContext, type PlanRef, type ProposedPlan, type ProposedTask } from '@corral/core'
 import { schema, type Database, type Executor, type PlanRevision, type ProjectRow, type TaskRow } from '@corral/db'
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm'
 import { appendAudit, auditEvent } from './audit.ts'
-import { setDesignPin } from './designs.ts'
+import { setDesignPin, type PinRow } from './designs.ts'
 import { listDeliveries, replaceDeliveryDependencies, reviewModeLocked, withInvalidatedDeliveries } from './deliveries.ts'
 import type { InvalidatedDeliveries } from './delivery-review-state.ts'
 import { ApiFailure, notFound, requireHuman, ToolError } from './errors.ts'
 import type { EventBus } from './events.ts'
 import { checkParentCycles, collapseUnstartedParent, createDelivery, deleteDeliveryWithParent, isParent, listedTaskId, promoteToParent, promotionRefusal, syncParentContent } from './parents.ts'
 import { HUMAN_PLAN_KEY, draftSessions } from './plan-items.ts'
-import type { ReinsLink } from '@corral/contracts/app-links'
+import type { DesignLink, ReinsLink } from '@corral/contracts/app-links'
 import { lowersMode, matchCriteria, newTaskLowersReview, reviewModeName, taskGatesLowered } from './review-gates.ts'
 import { createTask, deleteTaskRows, patchTask, transitionTask } from './tasks.ts'
 import { taskByRef } from './task-rows.ts'
@@ -63,6 +63,8 @@ interface PlanProposalsDeps {
   // Reins, whose conversation approving a plan closes (D36)
   reins: Pick<ReinsLink, 'planApproved' | 'planChanged'>
   wake(taskIds?: readonly string[]): void
+  // Design (D41), whose session versions a task can pin
+  design?: (() => DesignLink | null) | undefined
 }
 
 export class PlanProposals {
@@ -211,7 +213,12 @@ export class PlanProposals {
       const humanDeliveries = [...allPreviousDeliveries].filter(([key]) => key.startsWith(HUMAN_PLAN_KEY))
       if (humanDeliveries.length > 0) await tx.insert(planDeliveries).values(humanDeliveries.map(([key, parentId], i) => ({ planId, key, parentId, position: proposed.deliveries.length + i })))
       const deliveryOf = (task: ProposedTask) => task.delivery ? parentIds.get(task.delivery)! : null
-      const pinOf = (task: ProposedTask) => task.design ? { designVersionId: versionIds.get(designPinKey(task.design))!, screens: task.design.screens } : null
+      const pinOf = (task: ProposedTask): PinRow | null => {
+        if (!task.design) return null
+        const id = versionIds.get(designPinKey(task.design))!
+        if (isSessionPin(task.design)) return { designVersionId: null, screens: [], sessionId: task.design.sessionId, sessionVersionId: id, sessionVersion: task.design.version, components: task.design.components }
+        return { designVersionId: id, screens: task.design.screens }
+      }
 
       // The previous version's tasks by key, and of those, the Drafts it
       // created (not the tasks it only revised)
@@ -551,7 +558,7 @@ export class PlanProposals {
     const keyOf = new Map([...deliveryKeyMap].map(([key, id]) => [id, key]))
     const keys = new Map(full.tasks.filter(t => t.ref).map(t => [t.ref!, t.key]))
     const revisions = new Map(planTaskRows.map(r => [r.key, r.revision]))
-    const pinIds = [...revisions.values()].flatMap(r => r?.design ? [r.design.designVersionId] : [])
+    const pinIds = [...revisions.values()].flatMap(r => r?.design?.designVersionId ? [r.design.designVersionId] : [])
     const draftTaskIds = full.tasks.flatMap(item => item.change !== 'removed' && item.taskId && !revisions.get(item.key) ? [item.taskId] : [])
     const [pinned, loadedTasks] = await Promise.all([
       pinIds.length > 0
@@ -562,9 +569,10 @@ export class PlanProposals {
     ])
     const pinnedById = new Map(pinned.map(p => [p.id, p]))
     const taskById = new Map(loadedTasks.map(t => [t.id, t]))
-    const pinOf = (pin: { designVersionId: string, screens: string[] } | null | undefined): DesignPin | undefined => {
-      const row = pin && pinnedById.get(pin.designVersionId)
-      return row ? { taskRef: taskRef(project.prefix, row.number), version: row.version, screens: pin.screens } : undefined
+    const pinOf = (pin: PinRow | null | undefined): DesignPin | undefined => {
+      if (pin?.sessionId) return { sessionId: pin.sessionId, version: pin.sessionVersion!, components: pin.components ?? [] }
+      const row = pin?.designVersionId ? pinnedById.get(pin.designVersionId) : undefined
+      return row && pin ? { taskRef: taskRef(project.prefix, row.number), version: row.version, screens: pin.screens } : undefined
     }
     const result: ProposedTask[] = []
     for (const item of full.tasks) {
@@ -594,7 +602,7 @@ export class PlanProposals {
         humanReview: task.humanReview,
         acceptanceCriteria: task.acceptanceCriteria.map(c => c.checkedByHuman ? { text: c.text, checkedByHuman: true } : c.text),
         dependsOn: task.dependsOn.map(ref => keys.get(ref) ?? ref),
-        design: task.design ?? undefined
+        design: task.design ? proposedPin(task.design) : undefined
       })
     }
     return result
@@ -658,11 +666,27 @@ export class PlanProposals {
     const { db } = this.#d
     const found = new Map<string, DesignPinTarget>()
     const versionIds = new Map<string, string>()
-    const pins = new Map<string, NonNullable<ProposedTask['design']>>()
+    const pins = new Map<string, DesignTaskPin>()
+    const sessionPins = new Map<string, SessionDesignPin>()
     for (const task of plan.tasks) {
       if (!task.design) continue
       const key = designPinKey(task.design)
-      if (!pins.has(key)) pins.set(key, task.design)
+      if (isSessionPin(task.design)) sessionPins.set(key, task.design)
+      else if (!pins.has(key)) pins.set(key, task.design)
+    }
+    // A session's versions, read through Design (D41): unknown when it has none
+    const link = this.#d.design?.() ?? null
+    for (const sessionId of new Set([...sessionPins.values()].map(p => p.sessionId))) {
+      const versions = link ? await link.listVersions(sessionId).catch((error: unknown) => {
+        if (error instanceof Error && 'status' in error && error.status === 404) return []
+        throw error
+      }) : []
+      for (const [key, pin] of sessionPins) {
+        if (pin.sessionId !== sessionId) continue
+        const version = versions.find(v => v.number === pin.version)
+        found.set(key, version ? { kind: 'session_version', covers: version.covers.map(c => ({ componentId: c.componentId, storyIds: c.stories.map(s => s.id) })) } : { kind: 'unknown' })
+        if (version) versionIds.set(key, version.id)
+      }
     }
     if (pins.size === 0) return { found, versionIds }
     const numbers = [...new Set([...pins.values()].flatMap((pin) => {
@@ -887,4 +911,10 @@ async function revisionLowers(tx: Executor, taskId: string, revision: PlanRevisi
     ...(revision.parentId !== row.task.parentId && { movesTo: { mode: delivery?.mode ?? null } })
   })
   return lowered.length ? `the plan would ${lowered.join('; ')}. Use ${toolName('update_task')}, which asks the human.` : null
+}
+
+// A task's pin as a plan proposes it again
+function proposedPin(pin: TaskDesignPin): DesignPin {
+  if (pin.taskRef === null) return { sessionId: pin.sessionId, version: pin.version, components: pin.components.map(c => ({ componentId: c.componentId, storyIds: c.storyIds })) }
+  return { taskRef: pin.taskRef, version: pin.version, screens: pin.screens }
 }

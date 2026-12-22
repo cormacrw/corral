@@ -188,9 +188,10 @@ export class DesignVersions {
 
   async listVersions(sessionId: string): Promise<DesignVersion[]> {
     const rows = await this.#db.select().from(versions).where(eq(versions.sessionId, sessionId)).orderBy(asc(versions.number))
+    const [session] = rows.length ? await this.#db.select({ title: sessions.title }).from(sessions).where(eq(sessions.id, sessionId)) : []
     const tasks = rows.length ? await this.#db.select().from(versionTasks).where(inArray(versionTasks.versionId, rows.map(r => r.id))).orderBy(asc(versionTasks.ref)) : []
     return rows.map(v => ({
-      id: v.id, sessionId: v.sessionId, number: v.number, note: v.note, branch: v.branch, commit: v.commit, sentAt: v.sentAt.toISOString(),
+      id: v.id, sessionId: v.sessionId, sessionTitle: session?.title, number: v.number, note: v.note, branch: v.branch, commit: v.commit, sentAt: v.sentAt.toISOString(),
       covers: v.covers, screenshots: v.screenshots.length, planSessionId: v.planSessionId,
       tasks: tasks.filter(t => t.versionId === v.id).map(t => ({ ref: t.ref, title: t.title, status: t.status }))
     }))

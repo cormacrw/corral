@@ -71,7 +71,15 @@ export interface PlanRevision extends PlanTaskContent {
   dependsOn: number[]
   // The design version the task is pinned to, and its screens (D20). Absent
   // on revisions saved before pins existed.
-  design?: { designVersionId: string, screens: string[] } | null
+  // Or a Design session's version and its components and stories (D41).
+  design?: {
+    designVersionId: string | null
+    screens: string[]
+    sessionId?: string | null
+    sessionVersionId?: string | null
+    sessionVersion?: number | null
+    components?: { componentId: string, storyIds: string[] }[]
+  } | null
 }
 
 // The deliveries of a plan version, by the PM's key, so a revision keeps each

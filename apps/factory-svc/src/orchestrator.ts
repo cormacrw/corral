@@ -27,6 +27,7 @@ import { factoryTools } from './factory-tools.ts'
 import type { AppTool, AppToolbox } from '@corral/app-tools'
 import type { Actor } from '@corral/core'
 import type { DesignLink, ReinsLink } from '@corral/contracts/app-links'
+import { readSessionVersionsWith } from './designs.ts'
 import { FactoryForReins } from './reins-link-service.ts'
 import { pmDesignTools } from './pm-design-tools.ts'
 import { RecoveryPass } from './recovery-pass.ts'
@@ -116,6 +117,7 @@ export class Orchestrator implements RunnerHandlers {
     this.#runner = runner
     this.reins = deps.reins
     this.design = deps.design ?? (() => null)
+    readSessionVersionsWith(this.design)
     this.#releaseNotes = deps.releaseNotes
     this.#now = now
 
@@ -137,12 +139,12 @@ export class Orchestrator implements RunnerHandlers {
     }
     this.sweep = new WorktreeSweep({ db, runner, now })
     const commands = this.commands = new Commands({ db, events, blobs, runner, merges, now, wake, noticeTaskEdit: (taskId, edit, actor) => this.human.noticeTaskEdit(taskId, edit, actor) })
-    const proposals = this.proposals = new PlanProposals({ db, events, reins: deps.reins, wake })
+    const proposals = this.proposals = new PlanProposals({ db, events, reins: deps.reins, wake, design: this.design })
     this.forReins = new FactoryForReins({ db, events, proposals, recoveryReady: taskIds => void this.scheduler.schedule(taskIds) })
     const ending = this.ending = new RunEnding({ db, events, runner, transcripts, github, now, runs, deliveryPrs, deliveryReviews, wake })
     const appTools = new RunAppTools(deps.otherApps)
     const placement = this.placement = new Placement({ runner, gate, runs, ending, appTools })
-    const jobs = this.jobs = new RunJobs({ db, github, runner, now, ending })
+    const jobs = this.jobs = new RunJobs({ db, github, runner, now, ending, design: this.design })
     const outcomes = this.outcomes = new RunOutcomes({ db, events, github, blobs, publicUrl, runs, ending })
     const fixes = this.fixes = new DeliveryFixes({ db, github, now, ending, publishDelivery: id => deliveryPrs.publish(id) })
     const human = this.human = new HumanActions({ db, events, runner, github, now, runs, ending, reins: deps.reins, merges, commands, wake })
@@ -152,7 +154,7 @@ export class Orchestrator implements RunnerHandlers {
     // Every PM tool, and the cards of those that ask the human first (D30),
     // as Factory's app tools for Juno in Reins (D36)
     const pmRunner = new PmToolRunner(db, {
-      ...pmBoardTools({ db, blobs, owner: deps.owner, proposals, commands }),
+      ...pmBoardTools({ db, blobs, owner: deps.owner, proposals, commands, design: this.design }),
       ...pmDirectTools({ db, events, runner, reins: deps.reins, transcripts, controls, human, commands }),
       ...pmCalls({ db, runs, human, controls, commands }),
       ...pmDecisions({ db, human }),
@@ -161,7 +163,7 @@ export class Orchestrator implements RunnerHandlers {
     this.appTools = factoryTools(pmRunner)
     const leases = this.leases = new LeaseReconcile({ db, runner, transcripts, now, runs, ending })
     this.exits = new RunExits({ db, events, transcripts, now, runs, ending, leases, deliveryPrs, deliveryReviews, wake })
-    this.tools = new AgentTools({ db, events, blobs, publicUrl, runs, ending, jobs, outcomes, fixes, deliveryReviews, appTools })
+    this.tools = new AgentTools({ db, events, blobs, publicUrl, runs, ending, jobs, outcomes, fixes, deliveryReviews, appTools, design: this.design })
   }
 
   // Called once at startup

@@ -4,7 +4,7 @@ import { schema, type Executor, type ProjectRow, type TaskRow } from '@corral/db
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { holdsAcrossDeliveriesSql, holdsDeliveryOpenSql, parentHolds } from './delivery-sql.ts'
-import { designPins } from './designs.ts'
+import { designPins, sessionPins } from './designs.ts'
 import { notFound } from './errors.ts'
 import { commitUrl } from './github.ts'
 import { parentFacts } from './parents.ts'
@@ -33,7 +33,7 @@ export async function toTasks(db: Executor, project: ProjectRow, allRows: TaskRo
   // A Merged dependency still holds its dependents until its delivery is done (the
   // claim's rule). One that isn't Merged is its own, more exact, reason to wait.
   const dependency = alias(tasks, 'dependency')
-  const [parents, leasedRuns, criteriaRows, dependencies, waitingDeliveries, dependencyDeliveries, waitingParents, latestReviews, latestSubmissions, pinned, owners, runAgents] = await Promise.all([
+  const [parents, leasedRuns, criteriaRows, dependencies, waitingDeliveries, dependencyDeliveries, waitingParents, latestReviews, latestSubmissions, pinned, sessionPinned, owners, runAgents] = await Promise.all([
     parentFacts(db, project, rows),
     leaseRunIds.length > 0
       ? db.select({ id: runs.id, agentId: runs.agentId }).from(runs).where(inArray(runs.id, leaseRunIds))
@@ -71,6 +71,7 @@ export async function toTasks(db: Executor, project: ProjectRow, allRows: TaskRo
     db.selectDistinctOn([reviews.taskId]).from(reviews).where(inArray(reviews.taskId, ids)).orderBy(reviews.taskId, desc(reviews.createdAt), desc(reviews.id)),
     db.selectDistinctOn([taskSubmissions.taskId]).from(taskSubmissions).where(inArray(taskSubmissions.taskId, ids)).orderBy(taskSubmissions.taskId, desc(taskSubmissions.sequence)),
     designPins(db, ids),
+    sessionPins(db, ids),
     draftSessions(db, drafts),
     // The latest run per task and role names its agent. Designs use their
     // designer in the API's Developer field (D23).
@@ -93,6 +94,7 @@ export async function toTasks(db: Executor, project: ProjectRow, allRows: TaskRo
   const reviewOf = new Map(latestReviews.map(r => [r.taskId, r]))
   const submissionOf = new Map(latestSubmissions.map(s => [s.taskId, s]))
   const pins = new Map(pinned.pins.map(p => [p.taskId, p]))
+  const sessionPinOf = new Map(sessionPinned.pins.map(p => [p.taskId, p]))
   const agentByRun = new Map(runAgents.map(r => [`${r.taskId}:${r.role}`, r]))
   const agentOf = (taskId: string, role: typeof ROLES_TAKING_MESSAGES[number]): TaskAgent | null => {
     const found = agentByRun.get(`${taskId}:${role}`)
@@ -106,7 +108,10 @@ export async function toTasks(db: Executor, project: ProjectRow, allRows: TaskRo
     const pin = pins.get(row.id)
     const newest = pin ? pinned.latestApproved.get(pin.designTaskId) ?? null : null
     const stale = pin && isDesignPinStale({ version: pin.version, latestApproved: newest }, { status: row.status, started: pinned.started.has(row.id) })
-    const design = pin ? { taskRef: taskRef(project.prefix, pin.number), version: pin.version, screens: pin.screens, newerVersion: stale ? newest : null } : null
+    const session = sessionPinOf.get(row.id)
+    const design: TaskDesignPin | null = pin
+      ? { taskRef: taskRef(project.prefix, pin.number), version: pin.version, screens: pin.screens, newerVersion: stale ? newest : null }
+      : session ? sessionDesignPin(session, sessionPinned, row) : null
     return {
       ...toTask(project, row, criteria.get(row.id) ?? [], confirmed, dependenciesOf.get(row.id) ?? [], latest, current, design, owners.get(row.id) ?? null, row.leaseRunId ? leaseAgents.get(row.leaseRunId) ?? null : null, submissionSummary(project, submissionOf.get(row.id))),
       ...parents.delivery.get(row.id),
@@ -241,4 +246,20 @@ export async function listTasks(db: Executor, project: ProjectRow, view: TaskVie
     if (view === 'backlog') return !task.rollup.planned
     return true
   })
+}
+
+// A pin to a Design session's version (D41): stale, as a D20 pin, when a
+// newer version was sent from the session before the task started
+function sessionDesignPin(pin: Awaited<ReturnType<typeof sessionPins>>['pins'][number], loaded: Awaited<ReturnType<typeof sessionPins>>, row: TaskRow): TaskDesignPin {
+  const session = loaded.sessions.get(pin.sessionId!)
+  const latest = session?.latest ?? null
+  const stale = isDesignPinStale({ version: pin.sessionVersion!, latestApproved: latest }, { status: row.status, started: loaded.started.has(row.id) })
+  return {
+    taskRef: null,
+    sessionId: pin.sessionId!,
+    sessionTitle: session?.title ?? 'Design session',
+    version: pin.sessionVersion!,
+    components: pin.components.map(c => ({ ...c, title: session?.covers.get(c.componentId) ?? c.componentId })),
+    newerVersion: stale ? latest : null
+  }
 }

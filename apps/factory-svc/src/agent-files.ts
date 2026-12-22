@@ -4,7 +4,8 @@ import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { readProjectAttachment, type MediaUpload } from './attachments.ts'
 import type { BlobStore } from './blob-store.ts'
-import { DesignNotFound, readDesign } from './designs.ts'
+import type { DesignLink } from '@corral/contracts/app-links'
+import { DesignNotFound, readDesign, readSessionVersion } from './designs.ts'
 import { ToolError } from './errors.ts'
 
 // The files agents attach and read through their tools, for every role
@@ -71,8 +72,11 @@ export async function getAttachment(db: Database, blobs: BlobStore, projectId: s
   return { ...meta, images: [{ mimeType: meta.mimeType, dataBase64: Buffer.from(data).toString('base64') }] }
 }
 
-export async function getDesign(db: Database, blobs: BlobStore, project: { id: string, prefix: string }, ref: string, version?: number) {
-  return readDesign(db, blobs, project, ref, version).catch((error: unknown) => {
+export async function getDesign(db: Database, blobs: BlobStore, project: { id: string, prefix: string }, input: { taskRef?: string | undefined, sessionId?: string | undefined, version?: number | undefined }, link: DesignLink | null) {
+  const read = input.sessionId
+    ? readSessionVersion(link, input.sessionId, input.version)
+    : input.taskRef ? readDesign(db, blobs, project, input.taskRef, input.version, link) : Promise.reject(new ToolError('Pass taskRef or sessionId'))
+  return read.catch((error: unknown) => {
     throw error instanceof DesignNotFound ? new ToolError(error.message) : error
   })
 }

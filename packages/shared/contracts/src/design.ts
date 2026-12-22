@@ -110,6 +110,8 @@ export interface DesignComponent extends CatalogComponent {
 export interface DesignVersion {
   id: string
   sessionId: string
+  // The session's title, for Factory's pins (D41)
+  sessionTitle?: string | undefined
   number: number
   note: string
   branch: string

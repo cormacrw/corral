@@ -86,9 +86,10 @@ const generalTools = {
   get_design: {
     pm: true,
     projectScoped: true,
-    description: 'Read a design version (D20): its design.md spec, screenshots, branch and commit. Pass the design task\'s ref, or a build task pinned to a design. With no version you get the design task\'s latest version, or the build task\'s pinned one. Corral saves the spec and screenshots in your scratch folder and extracts the prototype\'s static bundle there; the result lists the paths.',
+    description: 'Read a design version (D20) or a Design session\'s component version (D41): its design.md spec, screenshots, bundle, branch and commit. Pass the design task\'s ref, a Design session\'s id, or a build task pinned to either. With no version you get the latest version, or the build task\'s pinned one with the screens, or components and stories, it is pinned to. Corral saves the spec and screenshots in your scratch folder and extracts the static bundle there; the result lists the paths.',
     input: {
-      taskRef: z.string().describe('A design task, or a task pinned to one, e.g. COR-70'),
+      taskRef: z.string().optional().describe('A design task, or a task pinned to a design or session version, e.g. COR-70'),
+      sessionId: z.string().optional().describe('A Design session, instead of taskRef: read the component version sent from it'),
       version: z.number().int().positive().optional().describe('The version number; leave out for the latest (or pinned) one')
     }
   },

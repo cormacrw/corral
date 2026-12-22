@@ -1,3 +1,4 @@
+import type { DesignLink } from '@corral/contracts/app-links'
 import { deliveryReviewReportSchema, IMAGE_CONTENT_TYPES, isDefinedTool, outcomeReportSchema, rebaseReviewReportSchema, toolDefinitions, toolName, toolRefusal, toolsForJob, type RunnerMessage } from '@corral/contracts'
 import { richBlockIssues, taskRef, richTextToMarkdown } from '@corral/core'
 import { schema, type Database } from '@corral/db'
@@ -37,6 +38,8 @@ const MAX_INLINE_TEXT = 64 * 1024
 
 interface AgentToolsDeps {
   db: Database
+  // Design (D41), for session versions
+  design?: (() => DesignLink | null) | undefined
   events?: EventBus
   blobs: BlobStore
   // Where people open Corral, for links to evidence
@@ -79,8 +82,7 @@ export class AgentTools {
     const { db, blobs } = this.#d
     if (tool === 'get_attachment') return getAttachment(db, blobs, ctx.project!.id, z.object(toolDefinitions.get_attachment.input).parse(input).attachmentId)
     if (tool === 'get_design') {
-      const { taskRef: ref, version } = z.object(toolDefinitions.get_design.input).parse(input)
-      return getDesign(db, blobs, ctx.project!, ref, version)
+      return getDesign(db, blobs, ctx.project!, z.object(toolDefinitions.get_design.input).parse(input), this.#d.design?.() ?? null)
     }
     if (tool === 'attach_evidence') return attachEvidence(db, blobs, { runId: ctx.run.id, task: ctx.task }, parseEvidence(input))
     if (tool === 'upload_media') {

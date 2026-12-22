@@ -1,3 +1,4 @@
+import type { DesignLink } from '@corral/contracts/app-links'
 import type { RunJob } from '@corral/contracts'
 import { actorLabel, AUTHORING_ROLES, isPrFree, taskRef } from '@corral/core'
 import { schema, type Database, type Executor, type AgentRow, type TaskRow } from '@corral/db'
@@ -21,6 +22,8 @@ import { taskCriteria } from './criteria.ts'
 const { comments, designVersions, reviews, runs, taskDesignPins, tasks } = schema
 
 interface RunJobsDeps {
+  // Design (D41), for a pin to a session's version
+  design?: (() => DesignLink | null) | undefined
   db: Database
   github: GitHubClient
   runner: RunnerHub
@@ -185,7 +188,18 @@ export class RunJobs {
     const [pin] = await this.#d.db.select({ screens: taskDesignPins.screens, version: designVersions.version, branch: designVersions.branch, commitSha: designVersions.commitSha, number: tasks.number })
       .from(taskDesignPins).innerJoin(designVersions, eq(designVersions.id, taskDesignPins.designVersionId)).innerJoin(tasks, eq(tasks.id, designVersions.taskId))
       .where(eq(taskDesignPins.taskId, taskId))
-    return pin ? { designRef: taskRef(prefix, pin.number), version: pin.version, screens: pin.screens, branch: pin.branch, commitSha: pin.commitSha } : null
+    if (pin) return { designRef: taskRef(prefix, pin.number), version: pin.version, screens: pin.screens, branch: pin.branch, commitSha: pin.commitSha }
+    // A Design session's version (D41): its stories stand in for screens
+    const [session] = await this.#d.db.select().from(taskDesignPins).where(and(eq(taskDesignPins.taskId, taskId), isNotNull(taskDesignPins.sessionId)))
+    if (!session) return null
+    const sent = (await this.#d.design?.()?.listVersions(session.sessionId!).catch(() => null))?.find(v => v.number === session.sessionVersion)
+    return {
+      designRef: `Design session ${session.sessionId}`,
+      version: session.sessionVersion!,
+      screens: session.components.flatMap(c => c.storyIds.map(s => `${c.componentId}/${s}`)),
+      branch: sent?.branch ?? '(unknown)',
+      commitSha: sent?.commit ?? '(unknown)'
+    }
   }
 
   // This agent's last run in the same authoring role on the task that started a session: its
