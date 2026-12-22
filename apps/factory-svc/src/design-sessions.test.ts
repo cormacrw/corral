@@ -237,6 +237,27 @@ describe('Design sessions (D41)', () => {
     r2.close()
   })
 
+  it('places a session\'s next turn on the runner reporting its worktree, without taking the report for a lease message', async () => {
+    const key = await project()
+    const started = await start(key)
+    const first = await nextTurn(runner, 1)
+    finish(first, { status: 'succeeded', bundle: { dataBase64: bundle([PRIMARY], 'v1') }, log: '' })
+    await settled(started.id)
+
+    const holder = await FakeRunner.connect(app.server!.url, [], 'r2')
+    holder.sendDesign({ type: 'session.worktrees', sessionIds: [started.id] })
+    // A later message on the same connection is answered only after the report was handled
+    holder.sendDesign({ type: 'push.request', sessionId: started.id, turnId: first.turnId, epoch: first.epoch, commit: sha(9) })
+    await expect.poll(() => holder.designReceived.find(m => m.type === 'push.permission')).toMatchObject({ allowed: false })
+    const [lease] = await app.db.select().from(schema.designSessionLeases).where(eq(schema.designSessionLeases.sessionId, started.id))
+    expect(lease).toMatchObject({ epoch: 1, turnId: null, runner: null })
+
+    expect((await app.request('POST', `/api/design/sessions/${started.id}/messages`, { text: 'And blue' })).status).toBe(201)
+    expect(await nextTurn(holder, 1)).toMatchObject({ sessionId: started.id, epoch: 2 })
+    expect(runner.sessionTurns).toHaveLength(1)
+    holder.close()
+  })
+
   it('refuses a transcript, bundle or outcome sent with a stale epoch, and cold-starts a lost turn on another runner', async () => {
     const key = await project()
     const started = await start(key)

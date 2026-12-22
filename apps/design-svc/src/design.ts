@@ -461,6 +461,7 @@ export class Design {
     runnerHeartbeat: () => {},
     runnerDisconnected: (runnerId) => {
       this.#reconciled.delete(runnerId)
+      this.sessions.forgetRunner(runnerId)
       void this.#run(async () => {
         await this.sessions.lost(await this.sessions.onRunner(runnerId), 'The runner disconnected during the turn')
         await this.#retry(eq(builds.runner, runnerId), 'The runner disconnected during the build')
@@ -478,6 +479,10 @@ export class Design {
       if (message.type === 'job.result' && message.result.kind === 'catalog_build') {
         const result = message.result
         void this.#run(() => this.#result(runnerId, result)).catch(error => console.error('Design: a build result failed', error))
+        return
+      }
+      if (message.type === 'session.worktrees') {
+        this.sessions.worktrees(runnerId, message.sessionIds)
         return
       }
       const turn = message as Parameters<DesignSessions['handle']>[1]

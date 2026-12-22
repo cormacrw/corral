@@ -86,6 +86,8 @@ export class DesignSessions {
   readonly placed = new Map<string, string>()
   #placements = new Map<string, number>()
   #live = new Map<string, RunEvent[]>()
+  // Sessions whose writable worktree each runner reports holding (D41)
+  #worktrees = new Map<string, Set<string>>()
   #listeners = new Set<(event: DesignEvent) => void>()
 
   constructor(host: SessionHost) {
@@ -227,7 +229,7 @@ export class DesignSessions {
       if (designer.factoryRuns + mine!.n >= designer.concurrency) continue
       const free = this.#host.runners()
       if (!free.length) return
-      const runner = free.find(r => r.id === session.runner) ?? free[0]!
+      const runner = free.find(r => this.#worktrees.get(r.id)?.has(session.id)) ?? free.find(r => r.id === session.runner) ?? free[0]!
       await this.#placeOn(turn, session, project, designer, runner.id)
     }
   }
@@ -322,7 +324,16 @@ export class DesignSessions {
     return turn ?? null
   }
 
-  async handle(runnerId: string, message: Exclude<DesignRunnerMessage, { type: 'job.result', result: { kind: 'catalog_build' } }>): Promise<void> {
+  // A runner's report of the session worktrees it holds replaces its last
+  worktrees(runnerId: string, sessionIds: string[]): void {
+    this.#worktrees.set(runnerId, new Set(sessionIds))
+  }
+
+  forgetRunner(runnerId: string): void {
+    this.#worktrees.delete(runnerId)
+  }
+
+  async handle(runnerId: string, message: Exclude<DesignRunnerMessage, { type: 'job.result', result: { kind: 'catalog_build' } } | { type: 'session.worktrees' }>): Promise<void> {
     const lease = message.type === 'job.result' ? message.result as TurnResult : message
     const turn = await this.#current(runnerId, { sessionId: lease.sessionId, turnId: lease.turnId, epoch: lease.epoch })
     if (message.type === 'push.request') {
