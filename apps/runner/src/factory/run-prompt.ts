@@ -30,6 +30,12 @@ export const RESUME_TO_REPORT_PROMPT = `Your session ended without calling ${too
 export function pinnedDesignNote(job: RunJob, saved: { ok: true, design: SavedDesign } | { ok: false, error: string }): string {
   if (!saved.ok) return `- The pinned design could not be saved (${saved.error}). Fetch it with ${toolName('get_design')} and taskRef "${job.taskRef}".`
   const { design } = saved
+  const screenshots = join(design.dir, 'screenshots')
+  if (!design.taskRef) {
+    // A Design session's component version (D41): evidence per pinned story, beside its screenshot
+    const stories = (design.pinnedStories ?? []).flatMap(c => c.storyIds.map(s => `${c.componentId}/${s}`))
+    return `- The pinned component version, v${design.version} of the Design session "${design.session?.title ?? design.title}" (${design.session?.id ?? ''}), is saved read-only in ${design.dir}, outside the repository: the spec at ${design.specPath}, the screenshots in ${screenshots} and the catalog's bundle at ${design.bundle.index}. It was built on branch ${design.branch} at ${design.commitSha}, for reference only. This task builds these components and stories: ${stories.join(', ') || '(none listed)'}. For each story, attach evidence of your build beside its screenshot, ${join(screenshots, '<componentId>--<storyId>.png')}, so the two can be compared side by side.`
+  }
   return `- The pinned design, v${design.version} of ${design.taskRef}, is saved read-only in ${design.dir}, outside the repository: the spec at ${design.specPath}, the screenshots in ${join(design.dir, 'screenshots')} and the prototype's bundle at ${design.bundle.index}. It was built on branch ${design.branch}, for reference only.`
 }
 
