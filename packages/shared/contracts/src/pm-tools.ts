@@ -160,6 +160,14 @@ export const pmActionTools = {
     confirmRequired: true,
     description: 'Propose sending the latest version of a design in Human review back to its developer with feedback. Nothing changes until the human clicks Confirm.',
     input: { taskRef: z.string().trim().min(1), version, feedback: z.string().trim().min(1) }
+  },
+  send_to_factory: {
+    confirmRequired: true,
+    description: 'Propose Send to Factory for a Design session (D41): freezing its current preview as the session\'s next component version and opening a Plan session to build it. Nothing is frozen or sent until the human clicks Confirm.',
+    input: {
+      sessionId: z.string().trim().min(1).describe('The Design session, from its /design/sessions/<id> link'),
+      note: z.string().trim().max(10_000).optional().describe('The human\'s message for the build\'s Plan session')
+    }
   }
 } satisfies Record<string, PmToolDefinition>
 

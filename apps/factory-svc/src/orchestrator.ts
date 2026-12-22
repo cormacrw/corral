@@ -28,6 +28,7 @@ import type { AppTool, AppToolbox } from '@corral/app-tools'
 import type { Actor } from '@corral/core'
 import type { DesignLink, ReinsLink } from '@corral/contracts/app-links'
 import { FactoryForReins } from './reins-link-service.ts'
+import { pmDesignTools } from './pm-design-tools.ts'
 import { RecoveryPass } from './recovery-pass.ts'
 import { RunContexts } from './run-context.ts'
 import { RunEnding } from './run-ending.ts'
@@ -154,7 +155,8 @@ export class Orchestrator implements RunnerHandlers {
       ...pmBoardTools({ db, blobs, owner: deps.owner, proposals, commands }),
       ...pmDirectTools({ db, events, runner, reins: deps.reins, transcripts, controls, human, commands }),
       ...pmCalls({ db, runs, human, controls, commands }),
-      ...pmDecisions({ db, human })
+      ...pmDecisions({ db, human }),
+      ...pmDesignTools({ design: () => this.design() })
     })
     this.appTools = factoryTools(pmRunner)
     const leases = this.leases = new LeaseReconcile({ db, runner, transcripts, now, runs, ending })
