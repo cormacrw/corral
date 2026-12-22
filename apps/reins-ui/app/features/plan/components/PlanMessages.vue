@@ -19,6 +19,8 @@ const props = defineProps<{
   failed?: boolean
   // The plan floats beside the thread, so its link points there, not the flyout
   planBeside?: boolean
+  // What the agent is beside its name: PM in Chat, Designer in a Design session
+  roleLabel?: string
 }>()
 const emit = defineEmits<{ retry: [], answer: [text: string], other: [], stop: [], showPlan: [] }>()
 const flyout = useTaskFlyout()
@@ -141,7 +143,7 @@ const rows = computed(() => {
           <span
             v-else
             class="text-xs text-muted-foreground"
-          >{{ message.role === 'thread' ? `${message.senderTitle ?? 'Removed thread'} · Thread` : `${props.pmName} · PM` }}</span>
+          >{{ message.role === 'thread' ? `${message.senderTitle ?? 'Removed thread'} · Thread` : `${props.pmName} · ${props.roleLabel ?? 'PM'}` }}</span>
           <PlanTurnSteps
             v-if="firstOfTurn"
             :run-id="message.runId!"

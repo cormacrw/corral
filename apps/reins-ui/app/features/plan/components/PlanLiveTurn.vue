@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { RunEvent } from '@corral/contracts'
 
-// The PM's turn in progress, at the end of the log
-defineProps<{ setup: string[], events: RunEvent[], pmName: string, working: string }>()
+// The PM's turn in progress, at the end of the log. A Design session shows
+// its designer's turn with it, under another role label.
+withDefaults(defineProps<{ setup: string[], events: RunEvent[], pmName: string, working: string, roleLabel?: string }>(), { roleLabel: 'PM' })
 </script>
 
 <template>
@@ -17,7 +18,7 @@ defineProps<{ setup: string[], events: RunEvent[], pmName: string, working: stri
       size="sm"
     />
     <div class="flex min-w-0 flex-1 flex-col gap-2">
-      <span class="text-xs text-muted-foreground">{{ pmName }} · PM</span>
+      <span class="text-xs text-muted-foreground">{{ pmName }} · {{ roleLabel }}</span>
       <RunTranscript
         :events="events"
         live

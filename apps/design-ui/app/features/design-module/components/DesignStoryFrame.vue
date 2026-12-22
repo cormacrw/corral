@@ -16,6 +16,8 @@ const prototype = import.meta.prototype
     class="flex min-h-56 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-background"
     data-testid="design-story-frame"
   >
+    <!-- A note on the frame, such as which turn a session's preview still shows -->
+    <slot name="strip" />
     <div
       v-if="prototype"
       class="flex min-h-56 flex-1 items-center justify-center bg-[radial-gradient(var(--border)_1px,transparent_1px)] bg-size-[16px_16px] p-6 text-sm text-muted-foreground"

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { useQuery } from '@tanstack/vue-query'
 import type { DesignProject } from '@corral/contracts'
-import { designProjectsQuery } from '#layers/design/app/queries/design'
-import { DESIGN_PATH, designProjectPath } from '#layers/design/app/utils/design-routes'
+import { designProjectsQuery, designSessionsQuery } from '#layers/design/app/queries/design'
+import { DESIGN_PATH, designProjectPath, designSessionPath } from '#layers/design/app/utils/design-routes'
+import { isOpenSession, sessionStatus } from '#layers/design/app/features/design-module/utils/session'
 import { projectStatus } from '#layers/design/app/features/design-module/utils/design'
 
 // Design's sidebar beside the module rail: each project's catalog with its
@@ -11,6 +12,8 @@ import { projectStatus } from '#layers/design/app/features/design-module/utils/d
 // project declares no catalog build.
 const route = useRoute()
 const projects = useQuery(designProjectsQuery())
+const sessions = useQuery(designSessionsQuery())
+const open = computed(() => (sessions.data.value ?? []).filter(isOpenSession))
 const inProject = (key: string) => route.path === designProjectPath(key) || route.path.startsWith(`${designProjectPath(key)}/`)
 function icon(project: DesignProject) {
   const status = projectStatus(project)
@@ -75,6 +78,38 @@ function icon(project: DesignProject) {
                     v-if="project.setup === 'declared'"
                     class="ms-auto text-xs text-muted-foreground tabular-nums"
                   >{{ project.components }}</span>
+                </NuxtLink>
+              </UiSidebarMenuButton>
+            </UiSidebarMenuItem>
+          </UiSidebarMenu>
+        </nav>
+      </UiSidebarGroup>
+      <UiSidebarGroup v-if="open.length">
+        <UiSidebarGroupLabel>Open sessions</UiSidebarGroupLabel>
+        <nav aria-label="Open sessions">
+          <UiSidebarMenu
+            class="gap-0.5"
+            data-testid="design-sidebar-sessions"
+          >
+            <UiSidebarMenuItem
+              v-for="session in open"
+              :key="session.id"
+            >
+              <UiSidebarMenuButton
+                as-child
+                :tooltip="session.title"
+                :is-active="route.path === designSessionPath(session.id)"
+              >
+                <NuxtLink
+                  :to="designSessionPath(session.id)"
+                  :aria-current="route.path === designSessionPath(session.id) ? 'page' : undefined"
+                  data-testid="design-sidebar-session"
+                >
+                  <Icon
+                    :name="sessionStatus(session).icon"
+                    :class="sessionStatus(session).spin && 'animate-spin motion-reduce:animate-none'"
+                  />
+                  <span class="truncate">{{ session.title }}</span>
                 </NuxtLink>
               </UiSidebarMenuButton>
             </UiSidebarMenuItem>

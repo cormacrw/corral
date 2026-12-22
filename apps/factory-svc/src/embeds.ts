@@ -1,6 +1,6 @@
 import type { AppToolbox } from '@corral/app-tools'
 import type { RunEvent } from '@corral/contracts'
-import type { FactoryLink, ReinsLink } from '@corral/contracts/app-links'
+import type { FactoryDesignersLink, FactoryLink, ReinsLink } from '@corral/contracts/app-links'
 import type { Actor } from '@corral/core'
 import type { Database } from '@corral/db'
 import type { McpTokens } from '@corral/mcp-tokens'
@@ -52,6 +52,8 @@ export interface Embeds {
     db: Database
     blobs: BlobStore
     stable: StableAccess
+    // Designer agents and their Factory runs, for session turns' concurrency
+    factory: FactoryDesignersLink
     now: (() => Date) | undefined
   }) => EmbeddedApp
   // /mcp on Factory's listener (D37)

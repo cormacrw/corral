@@ -1,5 +1,5 @@
-import { queryOptions } from '@tanstack/vue-query'
-import type { DesignCatalog, DesignProject } from '@corral/contracts'
+import { queryOptions, type QueryClient } from '@tanstack/vue-query'
+import type { DesignCatalog, DesignProject, DesignSession, DesignSessionSummary } from '@corral/contracts'
 import { defineMutation } from '#layers/ui/app/lib/query'
 import { POLL_STALE_MS } from '#layers/ui/app/lib/query-client'
 import { designApi } from './api'
@@ -11,7 +11,9 @@ export const designKeys = {
   all: ['design'] as const,
   projects: () => ['design', 'projects'] as const,
   catalog: (project: string) => ['design', 'catalog', project] as const,
-  component: (project: string, component: string) => ['design', 'component', project, component] as const
+  component: (project: string, component: string) => ['design', 'component', project, component] as const,
+  sessions: () => ['design', 'sessions'] as const,
+  session: (id: string) => ['design', 'session', id] as const
 }
 
 export const BUILD_POLL_MS = 2_000
@@ -40,6 +42,47 @@ export const designComponentQuery = (project: string, component: string) => quer
   queryFn: () => designApi.component(project, component),
   staleTime: POLL_STALE_MS,
   refetchInterval: IDLE_POLL_MS
+})
+
+// A session's turn is queued, running or rebuilding its preview: poll every
+// 2 s until it settles (the live transcript comes with it), and not at all
+// while idle. An idle session changes only when this tab sends to it, and
+// those mutations write or invalidate the cache themselves.
+export const isSessionActive = (session: Pick<DesignSessionSummary, 'status'>) => session.status !== 'idle'
+export const sessionInterval = (session: DesignSession | undefined) => session && isSessionActive(session) ? BUILD_POLL_MS : false
+export const sessionsInterval = (sessions: DesignSessionSummary[] | undefined) => sessions?.some(isSessionActive) ? BUILD_POLL_MS : false
+
+export const designSessionsQuery = () => queryOptions({
+  queryKey: designKeys.sessions(),
+  queryFn: () => designApi.sessions(),
+  staleTime: POLL_STALE_MS,
+  refetchInterval: query => sessionsInterval(query.state.data)
+})
+export const designSessionQuery = (id: string) => queryOptions({
+  queryKey: designKeys.session(id),
+  queryFn: () => designApi.session(id),
+  staleTime: POLL_STALE_MS,
+  refetchInterval: query => sessionInterval(query.state.data)
+})
+
+const writeSession = (client: QueryClient, session: DesignSession) => {
+  client.setQueryData(designKeys.session(session.id), session)
+}
+
+export const startDesignSession = defineMutation<DesignSession, { project: string, componentId: string | null, message: string }>({
+  mutationFn: body => designApi.startSession(body),
+  write: writeSession,
+  invalidates: [designKeys.all]
+})
+export const sendDesignMessage = defineMutation<DesignSession, { id: string, text: string }>({
+  mutationFn: ({ id, text }) => designApi.sendMessage(id, text),
+  write: writeSession,
+  invalidates: [designKeys.all]
+})
+export const stopDesignSession = defineMutation<DesignSession, string>({
+  mutationFn: id => designApi.stopSession(id),
+  write: writeSession,
+  invalidates: [designKeys.all]
 })
 
 export const rebuildCatalog = defineMutation<DesignProject, string>({

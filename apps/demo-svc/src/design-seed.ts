@@ -1,4 +1,4 @@
-import type { DesignDeclaration, DesignProject, Project } from '@corral/contracts'
+import type { DesignDeclaration, DesignProject, DesignSession, Project, RunEvent } from '@corral/contracts'
 import type { Design } from '@corral/design-svc'
 import type { Seeder } from '@corral/factory-svc'
 
@@ -41,7 +41,23 @@ const COMPONENTS = [
 const NOTE_COMPONENTS = [
   { id: 'note-card', title: 'Note card', group: 'Notes', source: 'src/components/NoteCard.vue', notes: 'One note in the list.', props: [{ name: 'pinned', type: 'boolean', default: 'false', description: 'Kept at the top' }], stories: [['plain', 'Plain', '<article><h3>Heron at the weir</h3><p>Two adults, one juvenile.</p></article>'], ['pinned', 'Pinned', '<article><h3>📌 Survey dates</h3><p>12 and 19 March.</p></article>']] }
 ] as const
-type Components = typeof COMPONENTS | typeof NOTE_COMPONENTS | readonly []
+type Component = {
+  readonly id: string
+  readonly title: string
+  readonly group: string
+  readonly source: string
+  readonly notes: string
+  readonly props: readonly { readonly name: string, readonly type: string, readonly default: string | null, readonly description: string }[]
+  readonly stories: readonly Story[]
+}
+// id, title, the story's HTML and, when a session changed it, the props the manifest says it renders with
+type Story = readonly [string, string, string, Record<string, unknown>?]
+type Components = readonly Component[]
+
+// A component as a session turn's bundle shows it: its stories with some changed or added
+function revised(component: Component, stories: readonly Story[]): Component {
+  return { ...component, stories }
+}
 
 function bundle(components: Components): string {
   const files: Record<string, string> = {
@@ -49,12 +65,14 @@ function bundle(components: Components): string {
     'catalog.css': 'body{font:16px system-ui;margin:2rem}button{font:inherit;padding:.5rem 1rem;border-radius:.5rem;border:1px solid #888;background:none}.primary{background:#2a6;color:#fff;border-color:#2a6}.price{font-weight:600}',
     'catalog.json': JSON.stringify({
       version: 1,
-      components: components.map(c => ({ id: c.id, title: c.title, group: c.group, source: c.source, notes: c.notes, props: c.props, stories: c.stories.map(([id, title]) => ({ id, title, path: `stories/${c.id}-${id}.html`, props: {} })) }))
+      components: components.map(c => ({ id: c.id, title: c.title, group: c.group, source: c.source, notes: c.notes, props: c.props, stories: c.stories.map(([id, title, , props]) => ({ id, title, path: `stories/${c.id}-${id}.html`, props: props ?? {} })) }))
     })
   }
   for (const c of components) for (const [id, title, body] of c.stories) files[`stories/${c.id}-${id}.html`] = page(`${c.title}: ${title}`, body, '../')
   return tar(files)
 }
+
+const good = (components: Components): Answer => ({ status: 'succeeded', bundle: { dataBase64: bundle(components) }, log: `$ pnpm catalog\n${components.length} components\nwrote dist/catalog` })
 
 type Answer = { status: 'succeeded', bundle: { dataBase64: string }, log: string } | { status: 'failed', error: string, log: string }
 
@@ -79,7 +97,6 @@ export async function seedDesign(seeder: Seeder, design: Design): Promise<void> 
       await design.idle()
     }
   }
-  const good = (components: Components): Answer => ({ status: 'succeeded', bundle: { dataBase64: bundle(components) }, log: `$ pnpm catalog\n${components.length} components\nwrote dist/catalog` })
 
   const existing = await seeder.request<Project[]>('GET', '/api/projects')
   const storefront = existing.find(p => p.slug === 'storefront')
@@ -102,4 +119,93 @@ export async function seedDesign(seeder: Seeder, design: Design): Promise<void> 
   // First build: placed and never answered, so it waits for a runner in the demo
   await build(kiosk.slug, sha('c1'), 'Add the first stories', null)
   await design.idle()
+
+  await seedSessions(seeder, design, storefront.slug, notes.slug)
+}
+
+// Sessions (D41), each started and answered through Design's own flow: a
+// runner is given each turn and answers as a runner would. The running and
+// rebuilding ones are on a runner of their own that the demo never brings
+// back, so nothing reconciles them away, and Design is detached before it
+// leaves; their leases outlast the demo (demoEmbeds).
+async function seedSessions(seeder: Seeder, design: Design, storefront: string, notes: string): Promise<void> {
+  let runner = seeder.runner
+  const wait = async (what: string, done: () => boolean | Promise<boolean>) => {
+    for (let waited = 0; !(await done()); waited++) {
+      if (waited > 1000) throw new Error(`Design never ${what}`)
+      await new Promise(resolve => setTimeout(resolve, 5))
+      await design.idle()
+    }
+  }
+  const turn = async () => {
+    await wait('placed a session turn', () => runner.sessionTurns.length > 0)
+    return runner.sessionTurns.shift()!
+  }
+  type Job = Awaited<ReturnType<typeof turn>>
+  const events = (job: Job, list: RunEvent[]) => runner.sendDesign({ type: 'turn.events', sessionId: job.sessionId, turnId: job.turnId, epoch: job.epoch, events: list })
+  const detail = (id: string) => seeder.request<DesignSession>('GET', `/api/design/sessions/${id}`)
+  const answer = async (job: Job, summary: string, build: Answer, commit: string) => {
+    events(job, [{ type: 'message', text: summary }])
+    runner.sendDesign({ type: 'turn.rebuilding', sessionId: job.sessionId, turnId: job.turnId, epoch: job.epoch })
+    runner.sendDesign({
+      type: 'job.result',
+      result: {
+        kind: 'session_turn', sessionId: job.sessionId, turnId: job.turnId, epoch: job.epoch, agentSessionId: `demo-${job.sessionId}`,
+        exit: { kind: 'exited', code: 0 }, transcript: [], outcome: { kind: 'completed', summary }, commit, build, touched: []
+      }
+    })
+    await wait('ended a session turn', async () => (await detail(job.sessionId)).status === 'idle')
+  }
+  const start = (project: string, componentId: string | null, message: string) => seeder.request<DesignSession>('POST', '/api/design/sessions', { project, componentId, message })
+  const say = (id: string, text: string) => seeder.request<DesignSession>('POST', `/api/design/sessions/${id}/messages`, { text })
+  const [button, price] = COMPONENTS
+
+  // Idle: two built turns; the preview has two changed stories and three added
+  const pillStory = ['primary', 'Primary', '<button class="primary" style="border-radius:999px">Add to basket</button>', { shape: 'pill' }] as const
+  const pill = await start(storefront, 'button', 'Make the primary button a pill, and add a loading state.')
+  await answer(await turn(), 'The primary button is now fully rounded, and a Loading story shows the spinner state.',
+    good([revised(button, [pillStory, ['quiet', 'Quiet', '<button>Cancel</button>'], ['loading', 'Loading', '<button class="primary" style="border-radius:999px" disabled>Adding…</button>', { loading: true }]]), price]), sha('s1'))
+  await say(pill.id, 'Make the quiet one a pill too, and show it large and with an icon.')
+  await answer(await turn(), 'The quiet button is a pill as well, with Large and With icon stories beside Loading.',
+    good([revised(button, [
+      pillStory,
+      ['quiet', 'Quiet', '<button style="border-radius:999px">Cancel</button>', { shape: 'pill' }],
+      ['loading', 'Loading', '<button class="primary" style="border-radius:999px;padding:.4rem .8rem" disabled>Adding…</button>', { loading: true }],
+      ['large', 'Large', '<button class="primary" style="border-radius:999px;font-size:1.25rem;padding:.75rem 1.5rem">Add to basket</button>', { size: 'lg' }],
+      ['with-icon', 'With icon', '<button class="primary" style="border-radius:999px">🛒 Add to basket</button>', { icon: 'basket' }]
+    ]), price]), sha('s2'))
+
+  // Build failed: the second turn's rebuild failed, so the preview keeps the first
+  const sale = await start(storefront, 'price-tag', 'Show the sale price in red with the saving beside it.')
+  await answer(await turn(), 'The sale price is red, with "Save £6" beside it.',
+    good([button, revised(price, [['regular', 'Regular', '<span class="price">£24.00</span>'], ['sale', 'On sale', '<span class="price"><s>£24.00</s> <b style="color:#c22">£18.00</b> Save £6</span>', { saving: 600 }]])]), sha('s3'))
+  await say(sale.id, 'Use a percentage for the saving instead.')
+  await answer(await turn(), 'Switched the saving to a percentage, but the catalog build failed on the new prop.',
+    { status: 'failed', error: 'pnpm catalog exited with 1', log: '$ pnpm catalog\nsrc/components/PriceTag.stories.ts: unknown prop "savingPercent"\nELIFECYCLE Command failed with exit code 1.' }, sha('s4'))
+
+  // In flight from here on: the busiest runner never takes these, the design box does
+  runner = await seeder.connectRunner('design-box', { slots: 100, roles: ['design'] })
+
+  // Rebuilding, first turn: built on the design box, which holds the session's worktree from here on
+  const [noteCard] = NOTE_COMPONENTS
+  const edge = await start(notes, 'note-card', 'Give pinned notes a green left edge instead of the pin emoji.')
+  await answer(await turn(), 'Pinned notes have a 4px green left edge, and the emoji is gone.',
+    good([revised(noteCard, [noteCard.stories[0], ['pinned', 'Pinned', '<article style="border-left:4px solid #2a6;padding-left:.75rem"><h3>Survey dates</h3><p>12 and 19 March.</p></article>', { edge: 'green' }]])]), sha('n1'))
+
+  // Rebuilding: the designer is done, has pushed its commit, and the preview is being built
+  await say(edge.id, 'Make the edge a little thinner.')
+  const rebuilding = await turn()
+  events(rebuilding, [{ type: 'message', text: 'Thinned the edge to 3px on pinned cards.' }])
+  runner.sendDesign({ type: 'push.request', sessionId: rebuilding.sessionId, turnId: rebuilding.turnId, epoch: rebuilding.epoch, commit: sha('n2') })
+  runner.sendDesign({ type: 'turn.rebuilding', sessionId: rebuilding.sessionId, turnId: rebuilding.turnId, epoch: rebuilding.epoch })
+  await wait('started a rebuild', async () => (await detail(rebuilding.sessionId)).status === 'rebuilding')
+
+  // Running: the designer is still working, with its transcript so far
+  await start(storefront, null, 'Try a compact variant of the price tag for list rows.')
+  const running = await turn()
+  events(running, [{ type: 'message', text: 'Reading PriceTag.vue and its stories to see what a compact size needs.' }])
+  await wait('heard the running turn', async () => (await detail(running.sessionId)).turns[0]?.steps === 1)
+
+  design.stop()
+  runner.close()
 }

@@ -35,6 +35,9 @@ export const pmRouteExclusions: Record<string, string> = {
   'POST /api/reins-link/conversations/:id/answer': 'Reins passes on a human\'s answer; only the human\'s message may release a stop.',
   'POST /api/reins-link/plans/:id/approve': 'Reins forwards the human\'s approval from its own route; Juno approves with approve_plan.',
   'POST /api/reins-link/plans/:id/discard': 'Reins forwards the human\'s discard; close_thread deliberately refuses threads with proposals.',
+  // Design asks Factory for designer load (D36), with the app token
+  'ALL /api/design-link/*': 'App-token check in front of what Design asks Factory (D36); not an endpoint.',
+  'GET /api/design-link/designers': 'Design reads designer concurrency and load to place session turns; an app-to-app link, not a PM operation.',
   'ALL /api/reins/app/*': 'App-token check in front of what Factory asks Reins (D36); not an endpoint.',
   'POST /api/reins/app/ready': 'Factory asks whether a turn could start before approving a design; not an agent operation.',
   'POST /api/reins/app/conversations': 'Factory starts recovery triage and design-build conversations; the agent starts threads with start_thread.',

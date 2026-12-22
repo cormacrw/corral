@@ -1,4 +1,4 @@
-import type { CatalogComponent, DesignCatalogBuild, DesignOrigin, DesignProject } from '@corral/contracts'
+import type { CatalogComponent, DesignCatalogBuild, DesignOrigin, DesignProject, DesignSession, DesignTurn } from '@corral/contracts'
 
 // The Design module's data for the static prototype (`pnpm prototype`, D20):
 // one project per catalog state. Times are relative to when the bundle loads.
@@ -71,3 +71,30 @@ export const components: { project: string, component: CatalogComponent, origin:
   { project: 'field', origin: origin('a07d3e2', 2, 'FLD-12', 'Larger tap targets'), component: component('tap-button', 'TapButton', 'Controls', 'src/ui/controls/TapButton.tsx', [['default', 'Default', { label: 'Check in' }]]) },
   { project: 'field', origin: origin('a07d3e2', 2, 'FLD-9', 'Job status at a glance'), component: component('job-status', 'JobStatus', 'Status', 'src/ui/status/JobStatus.tsx', [['on-site', 'On site', { label: 'On site' }], ['late', 'Late', { label: 'Late', tone: 'danger' }]]) }
 ]
+
+// One idle session on the Web app's Button: two built turns, the second in the preview
+const turn = (id: string, number: number, commit: string, minutes: number, touched: DesignTurn['touched']): DesignTurn => ({
+  id, number, status: 'built', commit, steps: 3, startedAt: ago(minutes + 2), endedAt: ago(minutes),
+  build: { status: 'succeeded', seconds: 38, error: null, log: null }, touched
+})
+const buttonStories = components[0]!.component.stories
+export const sessions: DesignSession[] = [{
+  id: 'ds-button', project: 'web', title: 'Button with a loading state', branch: 'design/session-ds-button', designer: 'Iris',
+  status: 'idle', components: ['button'], createdAt: ago(40), updatedAt: ago(12), latestVersion: null, changedSinceVersion: false,
+  messages: [
+    { id: 'm1', sessionId: 'ds-button', role: 'human', kind: 'message', text: 'Give Button a loading state, with a story for it.', turnId: 't1', createdAt: ago(40) },
+    { id: 'm2', sessionId: 'ds-button', role: 'designer', kind: 'message', text: 'Added a `loading` prop and a **Loading** story.', turnId: 't1', createdAt: ago(36) },
+    { id: 'm3', sessionId: 'ds-button', role: 'human', kind: 'message', text: 'Keep the width while it loads.', turnId: 't2', createdAt: ago(20) },
+    { id: 'm4', sessionId: 'ds-button', role: 'designer', kind: 'message', text: 'Done: the button keeps its width.', turnId: 't2', createdAt: ago(14) }
+  ],
+  turns: [
+    turn('t1', 1, '7be1a04', 36, [{ componentId: 'button', storyId: 'loading', change: 'added' }]),
+    turn('t2', 2, 'e2c9d31', 14, [{ componentId: 'button', storyId: 'loading', change: 'added' }, { componentId: 'button', storyId: 'primary', change: 'changed' }])
+  ],
+  stories: [
+    { componentId: 'button', storyId: 'loading', componentTitle: 'Button', change: 'added', story: { id: 'loading', title: 'Loading', path: 'stories/button/loading.html', props: { label: 'Save', loading: true } } },
+    { componentId: 'button', storyId: 'primary', componentTitle: 'Button', change: 'changed', story: buttonStories[0]! }
+  ],
+  preview: { turnId: 't2', turn: 2, commit: 'e2c9d31', builtAt: ago(12) },
+  versions: [], live: []
+}]
