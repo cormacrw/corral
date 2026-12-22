@@ -25,7 +25,9 @@ export const designEndpoints = {
   'POST /sessions/:id/messages': { body: designMessageInput, response: reply<DesignSession>() },
   'POST /sessions/:id/stop': { response: reply<DesignSession>() },
   'POST /sessions/:id/versions': { body: designVersionInput, response: reply<DesignVersion>() },
-  'GET /sessions/:id/preview/*': {}
+  'GET /sessions/:id/preview/*': {},
+  // Server-sent events: design.session and design.turn.events
+  'GET /events': {}
 } as const
 
 export type DesignEndpoints = typeof designEndpoints

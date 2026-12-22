@@ -192,3 +192,39 @@ export interface DesignLink {
     screenshots: (DesignStoryRef & { fileName: string, contentType: string, dataBase64: string })[]
   }>
 }
+
+// ── Factory, as Design asks it ────────────────────────────────────────────
+
+// A designer agent as Design places a session turn (D41): its controls and
+// how many of Factory's design runs it has active now. Design adds its own
+// running turns, so concurrency counts both apps' work.
+export interface DesignerLoad {
+  id: string
+  name: string
+  runtime: string
+  model: string | null
+  concurrency: number
+  paused: boolean
+  factoryRuns: number
+}
+
+export interface FactoryDesignersLink {
+  designers(): Promise<DesignerLoad[]>
+}
+
+export const FACTORY_DESIGN_LINK_PATH = '/api/design-link'
+
+export function factoryDesignersOverHttp(url: string, token: string): FactoryDesignersLink {
+  return {
+    designers: async () => {
+      const response = await fetch(new URL(`${FACTORY_DESIGN_LINK_PATH}/designers`, url), {
+        headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(REINS_TIMEOUT_MS)
+      }).catch(() => {
+        throw new ApiFailure(503, { code: 'app_unavailable', app: 'factory' })
+      })
+      if (!response.ok) throw new ApiFailure(503, { code: 'app_unavailable', app: 'factory' })
+      return await response.json() as DesignerLoad[]
+    }
+  }
+}

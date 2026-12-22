@@ -218,6 +218,8 @@ services:
       CORRAL_DESIGN_REFRESH_MINUTES: ${CORRAL_DESIGN_REFRESH_MINUTES:-5}
       # Off until every runner has Design's capability: on, Stable drains the ones without it
       CORRAL_DESIGN_BUILDS: ${CORRAL_DESIGN_BUILDS:-0}
+      # Designer agents' load for session turns (D40)
+      CORRAL_FACTORY_URL: http://server:4100
     volumes:
       - design-data:/data/design
     # 4700 (Design's API) is deliberately not published: web proxies /api/design
