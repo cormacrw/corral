@@ -270,7 +270,8 @@ export function designSpec(
     if (component.notes.trim()) lines.push('### Interactions and notes', '', component.notes.trim(), '')
     if (component.props.length) {
       lines.push('### Props', '', '| Name | Type | Default | Description |', '| --- | --- | --- | --- |')
-      for (const p of component.props) lines.push(`| \`${p.name}\` | \`${p.type}\` | ${p.default === null ? '' : `\`${p.default}\``} | ${p.description.replace(/\n/g, ' ')} |`)
+      const cell = (text: string) => text.replace(/\|/g, '\\|').replace(/\n/g, ' ')
+      for (const p of component.props) lines.push(`| \`${cell(p.name)}\` | \`${cell(p.type)}\` | ${p.default === null ? '' : `\`${cell(p.default)}\``} | ${cell(p.description)} |`)
       lines.push('')
     }
     for (const ref of stories) {
