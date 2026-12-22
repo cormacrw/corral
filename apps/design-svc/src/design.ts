@@ -660,7 +660,8 @@ export class Design {
       await this.versions.buildTasks(versionId, tasks)
       const [row] = await this.#db.select({ sessionId: schema.designSessionVersions.sessionId }).from(schema.designSessionVersions).where(eq(schema.designSessionVersions.id, versionId))
       if (row) this.sessions.changed(row.sessionId)
-    }
+    },
+    sendVersion: (sessionId, note) => this.sendVersion(sessionId, note)
   }
 
   // A file of the session's preview: its newest successfully built turn's bundle

@@ -26,7 +26,7 @@ import { PmToolRunner } from './pm-tools.ts'
 import { factoryTools } from './factory-tools.ts'
 import type { AppTool, AppToolbox } from '@corral/app-tools'
 import type { Actor } from '@corral/core'
-import type { ReinsLink } from '@corral/contracts/app-links'
+import type { DesignLink, ReinsLink } from '@corral/contracts/app-links'
 import { FactoryForReins } from './reins-link-service.ts'
 import { RecoveryPass } from './recovery-pass.ts'
 import { RunContexts } from './run-context.ts'
@@ -58,6 +58,8 @@ interface OrchestratorDeps {
   owner: Actor
   // Other apps' tools, which runs are given by role (D37)
   otherApps: Pick<AppToolbox, 'specs' | 'call'>
+  // Design (D41), for session versions; null when there's none
+  design?: (() => DesignLink | null) | undefined
 }
 
 type ActiveRuns = { runId: string, leaseEpoch: number }[]
@@ -71,6 +73,8 @@ export class Orchestrator implements RunnerHandlers {
   readonly gate = new RunGate()
   // Reins, where Juno's conversations are (D36): the Inbox asks it about triage
   readonly reins: ReinsLink
+  // Design (D41), once it's there; null when there's none
+  readonly design: () => DesignLink | null
   readonly runs: RunContexts
   readonly ending: RunEnding
   readonly placement: Placement
@@ -110,6 +114,7 @@ export class Orchestrator implements RunnerHandlers {
     const wake = (taskIds: readonly string[] = []) => this.scheduler.poke(taskIds)
     this.#runner = runner
     this.reins = deps.reins
+    this.design = deps.design ?? (() => null)
     this.#releaseNotes = deps.releaseNotes
     this.#now = now
 

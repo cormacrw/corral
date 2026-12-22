@@ -18,7 +18,7 @@ import { Enrollment, StableHub } from '@corral/stable'
 import { StableAppClient } from '@corral/stable/client'
 import { stableTools } from '@corral/stable/tools'
 import { AppToolbox, catalogueHash } from '@corral/app-tools'
-import { reinsOverHttp, type ReinsLink } from '@corral/contracts/app-links'
+import { designOverHttp, reinsOverHttp, type DesignLink, type ReinsLink } from '@corral/contracts/app-links'
 import type { Actor } from '@corral/core'
 import type { EmbeddedApp, StableAccess } from '@corral/stable/embed'
 import type { EmbeddedGateway, EmbeddedReins, Embeds } from './embeds.ts'
@@ -53,6 +53,8 @@ export interface ServiceOptions {
   mcpUrl?: string | undefined
   // The Reins service (D36). Without it Reins must be embedded.
   reins?: { url: string, appToken: string } | undefined
+  // Standalone Design over HTTP (D41); embedded otherwise, or none
+  design?: { url: string, appToken: string } | undefined
   // Other services in this process: the demo and tests (embeds.ts)
   embeds?: Embeds | undefined
   // How long a conversation's CLI process outlives its turn (embedded Reins)
@@ -106,6 +108,7 @@ export function createServices(options: ServiceOptions, owner: Actor): Services 
   }
   // Declared before `new Orchestrator` so `later(() => reins?.link)` cannot hit a TDZ
   let reins: EmbeddedReins | null = null
+  let designLink: DesignLink | null = options.design ? designOverHttp(options.design.url, options.design.appToken) : null
   const orchestrator = new Orchestrator({
     db,
     events,
@@ -119,6 +122,8 @@ export function createServices(options: ServiceOptions, owner: Actor): Services 
     otherApps: toolbox,
     // Reins, over HTTP or in this process (D36); the embedded one is built below
     reins: options.reins ? reinsOverHttp(options.reins.url, options.reins.appToken) : later(() => reins?.link),
+    // Design over HTTP or in this process (D41); the embedded one is built below
+    design: () => designLink,
     ...(options.now && { now: options.now })
   })
   runner.setHandlers(orchestrator)
@@ -133,6 +138,7 @@ export function createServices(options: ServiceOptions, owner: Actor): Services 
   // Library's tools join the toolbox, so runs and Juno read it (D38)
   const library = embeds.library?.({ db, toolbox, stable, syncMinutes: options.librarySyncMinutes ?? 15, now: options.now }) ?? null
   const design = embeds.design?.({ db, blobs, stable, factory: factoryDesigners(db, options.now), reins: orchestrator.reins, owner, now: options.now }) ?? null
+  designLink ??= design?.link ?? null
   const repos = new RepoCatalog(db, runner)
   const guides = new PullRequestGuides({ db, github, runner })
   const inboxMessages = new InboxMessages(db, events, runner, orchestrator.reins)

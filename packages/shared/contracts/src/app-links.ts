@@ -219,7 +219,7 @@ export function designOverHttp(url: string, token: string): DesignLink {
     })
     if (!response.ok) {
       const error = await response.json().catch(() => null) as { error?: ApiErrorBody } | null
-      if (error?.error) throw new ApiFailure(response.status, error.error)
+      if (error?.error) throw new ApiFailure(response.status as 404 | 409, error.error)
       throw new ApiFailure(503, { code: 'app_unavailable', app: 'design' })
     }
     return response.status === 204 ? undefined as T : await response.json() as T
