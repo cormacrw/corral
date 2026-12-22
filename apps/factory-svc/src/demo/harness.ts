@@ -121,6 +121,12 @@ export class Seeder {
   #candidates = new Map<string, string>()
   #integrated = new Map<string, string>()
 
+  // Another runner on the seeding server: work placed on it stays in flight
+  // in the demo, which never reconnects it (Design's running session turns)
+  connectRunner(runnerId: string, capacity: Parameters<typeof FakeRunner.connect>[3] = {}): Promise<FakeRunner> {
+    return FakeRunner.connect(this.#booted.servers[0]!.url, [], runnerId, capacity)
+  }
+
   async close(): Promise<void> {
     this.runner.close()
     await this.#booted.stop()

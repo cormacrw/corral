@@ -188,7 +188,6 @@ describe('Design sessions (D41)', () => {
     expect(runner.sessionTurns).toEqual([])
     const waiting = await (await app.request('GET', `/api/design/sessions/${started.id}`)).json() as DesignSession
     expect(waiting.status).toBe('queued')
-    process.stderr.write(`EVID ${JSON.stringify({ factoryRunActive: { runState: run!.state, concurrency: 1 }, session: { status: waiting.status, turns: waiting.turns.map(t => t.status) }, jobsSent: runner.sessionTurns.length })}\n`)
 
     // The Factory run ends: the next pass places the turn
     await app.db.update(schema.runs).set({ state: 'completed', endedAt: app.clock.now }).where(eq(schema.runs.id, run!.id))
@@ -196,7 +195,6 @@ describe('Design sessions (D41)', () => {
     const job = await nextTurn(runner, 1)
     expect(job.sessionId).toBe(started.id)
     expect((await session(started.id)).status).toBe('running')
-    process.stderr.write(`EVID ${JSON.stringify({ factoryRunEnded: true, session: { status: (await session(started.id)).status }, jobSent: { kind: job.kind, epoch: job.epoch } })}\n`)
   })
 
   it('queues a turn while no runner taking design has a free slot', async () => {
@@ -211,7 +209,6 @@ describe('Design sessions (D41)', () => {
     await design().idle()
     expect(runner.sessionTurns).toHaveLength(1)
     expect((await session(second.id)).status).toBe('queued')
-    process.stderr.write(`EVID ${JSON.stringify({ oneSlotRunner: { first: (await session(first.id)).status, second: (await session(second.id)).status } })}\n`)
     finish(job, null)
     await settled(first.id)
     expect((await nextTurn(runner, 2)).sessionId).toBe(second.id)
@@ -251,7 +248,7 @@ describe('Design sessions (D41)', () => {
 
     // The first runner comes back and answers with its old epoch
     runner = await FakeRunner.connect(app.server!.url)
-    runner.sendDesign({ type: 'turn.events', sessionId: stale.sessionId, turnId: stale.turnId, epoch: 1, events: [{ type: 'text', text: 'stale' }] as never })
+    runner.sendDesign({ type: 'turn.events', sessionId: stale.sessionId, turnId: stale.turnId, epoch: 1, events: [{ type: 'message', text: 'stale' }] })
     runner.sendDesign({ type: 'push.request', sessionId: stale.sessionId, turnId: stale.turnId, epoch: 1, commit: sha(9) })
     finish(stale, { status: 'succeeded', bundle: { dataBase64: bundle([PRIMARY], 'stale') }, log: '' }, { epoch: 1 })
     await expect.poll(() => runner.designReceived.find(m => m.type === 'push.permission')).toMatchObject({ allowed: false })
