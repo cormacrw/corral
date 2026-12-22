@@ -677,10 +677,12 @@ export class PlanProposals {
     // A session's versions, read through Design (D41): unknown when it has none
     const link = this.#d.design?.() ?? null
     for (const sessionId of new Set([...sessionPins.values()].map(p => p.sessionId))) {
-      const versions = link ? await link.listVersions(sessionId).catch((error: unknown) => {
-        if (error instanceof Error && 'status' in error && error.status === 404) return []
-        throw error
-      }) : []
+      const versions = link
+        ? await link.listVersions(sessionId).catch((error: unknown) => {
+            if (error instanceof Error && 'status' in error && error.status === 404) return []
+            throw error
+          })
+        : []
       for (const [key, pin] of sessionPins) {
         if (pin.sessionId !== sessionId) continue
         const version = versions.find(v => v.number === pin.version)
