@@ -24,6 +24,8 @@ export interface DesignConfig {
   builds: boolean
   // Factory, for designer agents' load (D40); sessions wait without it
   factoryUrl: string | null
+  // Reins, where a sent version opens its Plan session (D41)
+  reinsUrl: string | null
 }
 
 export const DEFAULT_DESIGN_PORT = 4700
@@ -41,6 +43,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): DesignConfig {
     refreshMinutes: parseNonNegativeIntEnv(env, 'CORRAL_DESIGN_REFRESH_MINUTES', 5),
     buildTimeoutSeconds,
     builds: env.CORRAL_DESIGN_BUILDS === '1',
-    factoryUrl: env.CORRAL_FACTORY_URL || null
+    factoryUrl: env.CORRAL_FACTORY_URL || null,
+    reinsUrl: env.CORRAL_REINS_URL || null
   }
 }

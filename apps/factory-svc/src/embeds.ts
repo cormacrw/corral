@@ -54,6 +54,9 @@ export interface Embeds {
     stable: StableAccess
     // Designer agents and their Factory runs, for session turns' concurrency
     factory: FactoryDesignersLink
+    // Where a sent version opens its Plan session, as the human
+    reins: Pick<ReinsLink, 'startFor'>
+    owner: Actor
     now: (() => Date) | undefined
   }) => EmbeddedApp
   // /mcp on Factory's listener (D37)

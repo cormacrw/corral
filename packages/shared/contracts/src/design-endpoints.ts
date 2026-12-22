@@ -8,7 +8,7 @@ export const startDesignSessionInput = z.object({
   message: z.string().trim().min(1)
 })
 export const designMessageInput = z.object({ text: z.string().trim().min(1) })
-export const designVersionInput = z.object({ note: z.string() })
+export const designVersionInput = z.object({ note: z.string().max(4000).optional() })
 
 // Served separately from Factory, under /api/design. The two wildcard
 // routes serve sandboxed files directly, outside the JSON client.

@@ -1,5 +1,5 @@
 import { DESIGN_APP } from '@corral/contracts'
-import { DESIGN_READS_APP, factoryDesignersOverHttp } from '@corral/contracts/app-links'
+import { DESIGN_READS_APP, factoryDesignersOverHttp, reinsOverHttp } from '@corral/contracts/app-links'
 import { openDatabase } from '@corral/db'
 import { LocalBlobStore } from '@corral/db/blob-store'
 import type { AppPeer } from '@corral/stable'
@@ -26,7 +26,7 @@ export async function startDesign(config: DesignConfig): Promise<RunningDesign> 
   const links: StableAppClient[] = []
   let design: Design | null = null
   try {
-    design = new Design({ db: database.db, blobs: new LocalBlobStore(join(config.dataDir, 'blobs')), refreshMinutes: config.refreshMinutes, buildTimeoutSeconds: config.buildTimeoutSeconds, factory: config.factoryUrl ? factoryDesignersOverHttp(config.factoryUrl, config.appToken) : undefined })
+    design = new Design({ db: database.db, blobs: new LocalBlobStore(join(config.dataDir, 'blobs')), refreshMinutes: config.refreshMinutes, buildTimeoutSeconds: config.buildTimeoutSeconds, factory: config.factoryUrl ? factoryDesignersOverHttp(config.factoryUrl, config.appToken) : undefined, reins: config.reinsUrl ? reinsOverHttp(config.reinsUrl, config.appToken) : undefined })
     await design.init()
     const peers: Record<string, { peer: AppPeer, link(session: StableAppClient): unknown }> = { [DESIGN_APP]: design, [DESIGN_READS_APP]: design.reads }
     for (const { app, toolContract } of stableApps(config)) {
