@@ -127,6 +127,8 @@ const short = (commit: string) => commit.slice(0, 7)
         :model-value="tab"
         :items="tabs"
         :content="false"
+        list-class="w-full"
+        trigger-class="flex-1"
         class="shrink-0 px-4 pt-2"
         data-testid="design-session-tabs"
         @update:model-value="setTab"

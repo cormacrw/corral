@@ -183,14 +183,14 @@ async function seedSessions(seeder: Seeder, design: Design, storefront: string, 
   await answer(await turn(), 'Switched the saving to a percentage, but the catalog build failed on the new prop.',
     { status: 'failed', error: 'pnpm catalog exited with 1', log: '$ pnpm catalog\nsrc/components/PriceTag.stories.ts: unknown prop "savingPercent"\nELIFECYCLE Command failed with exit code 1.' }, sha('s4'))
 
-  // Rebuilding, first turn: built while the seeding runner still takes turns
+  // In flight from here on: the busiest runner never takes these, the design box does
+  runner = await seeder.connectRunner('design-box', { slots: 100, roles: ['design'] })
+
+  // Rebuilding, first turn: built on the design box, which holds the session's worktree from here on
   const [noteCard] = NOTE_COMPONENTS
   const edge = await start(notes, 'note-card', 'Give pinned notes a green left edge instead of the pin emoji.')
   await answer(await turn(), 'Pinned notes have a 4px green left edge, and the emoji is gone.',
     good([revised(noteCard, [noteCard.stories[0], ['pinned', 'Pinned', '<article style="border-left:4px solid #2a6;padding-left:.75rem"><h3>Survey dates</h3><p>12 and 19 March.</p></article>', { edge: 'green' }]])]), sha('n1'))
-
-  // In flight from here on: the busiest runner never takes these, the design box does
-  runner = await seeder.connectRunner('design-box', { slots: 100, roles: ['design'] })
 
   // Rebuilding: the designer is done, has pushed its commit, and the preview is being built
   await say(edge.id, 'Make the edge a little thinner.')
