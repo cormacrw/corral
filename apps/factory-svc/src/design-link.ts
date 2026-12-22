@@ -55,7 +55,9 @@ export function designLinkRoutes(link: FactoryDesignersLink, token: string | und
   })
   routes.get('/designers', async c => c.json(await link.designers()))
   routes.post('/versions', async (c) => {
-    const version = sentVersion.parse(await c.req.json())
+    const parsed = sentVersion.safeParse(await c.req.json().catch(() => null))
+    if (!parsed.success) return c.json({ error: { code: 'invalid_input', issues: parsed.error.issues } }, 400)
+    const version = parsed.data
     await link.versionSent?.(version as unknown as DesignVersion)
     return c.body(null, 204)
   })

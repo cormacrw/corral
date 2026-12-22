@@ -320,7 +320,7 @@ describe('approvedPlanSummary', () => {
 describe('session version pins (D41)', () => {
   const pinned = (components: { componentId: string, storyIds: string[] }[]) => ({
     title: 'Build', summary: '', deliveries: [],
-    tasks: [{ key: 't1', title: 'Build button', description: 'd', type: 'feature' as const, priority: 'medium' as const, humanReview: false, acceptanceCriteria: ['works'], dependsOn: [], design: { sessionId: 's-1', version: 2, components } }]
+    tasks: [{ key: 't1', title: 'Build button', description: 'd', type: 'task' as const, priority: 'medium' as const, humanReview: false, acceptanceCriteria: ['works'], dependsOn: [], design: { sessionId: 's-1', version: 2, components } }]
   })
   const designs = new Map([[designPinKey({ sessionId: 's-1', version: 2 }), { kind: 'session_version' as const, covers: [{ componentId: 'button', storyIds: ['primary', 'disabled'] }] }]])
 
