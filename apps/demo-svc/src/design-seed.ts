@@ -48,12 +48,14 @@ type Component = {
   readonly source: string
   readonly notes: string
   readonly props: readonly { readonly name: string, readonly type: string, readonly default: string | null, readonly description: string }[]
-  readonly stories: readonly (readonly [string, string, string])[]
+  readonly stories: readonly Story[]
 }
+// id, title, the story's HTML and, when a session changed it, the props the manifest says it renders with
+type Story = readonly [string, string, string, Record<string, unknown>?]
 type Components = readonly Component[]
 
 // A component as a session turn's bundle shows it: its stories with some changed or added
-function revised(component: Component, stories: readonly (readonly [string, string, string])[]): Component {
+function revised(component: Component, stories: readonly Story[]): Component {
   return { ...component, stories }
 }
 
@@ -63,7 +65,7 @@ function bundle(components: Components): string {
     'catalog.css': 'body{font:16px system-ui;margin:2rem}button{font:inherit;padding:.5rem 1rem;border-radius:.5rem;border:1px solid #888;background:none}.primary{background:#2a6;color:#fff;border-color:#2a6}.price{font-weight:600}',
     'catalog.json': JSON.stringify({
       version: 1,
-      components: components.map(c => ({ id: c.id, title: c.title, group: c.group, source: c.source, notes: c.notes, props: c.props, stories: c.stories.map(([id, title]) => ({ id, title, path: `stories/${c.id}-${id}.html`, props: {} })) }))
+      components: components.map(c => ({ id: c.id, title: c.title, group: c.group, source: c.source, notes: c.notes, props: c.props, stories: c.stories.map(([id, title, , props]) => ({ id, title, path: `stories/${c.id}-${id}.html`, props: props ?? {} })) }))
     })
   }
   for (const c of components) for (const [id, title, body] of c.stories) files[`stories/${c.id}-${id}.html`] = page(`${c.title}: ${title}`, body, '../')
@@ -158,18 +160,25 @@ async function seedSessions(seeder: Seeder, design: Design, storefront: string, 
   const say = (id: string, text: string) => seeder.request<DesignSession>('POST', `/api/design/sessions/${id}/messages`, { text })
   const [button, price] = COMPONENTS
 
-  // Idle: two built turns, a changed story and an added one in the preview
+  // Idle: two built turns; the preview has two changed stories and three added
+  const pillStory = ['primary', 'Primary', '<button class="primary" style="border-radius:999px">Add to basket</button>', { shape: 'pill' }] as const
   const pill = await start(storefront, 'button', 'Make the primary button a pill, and add a loading state.')
   await answer(await turn(), 'The primary button is now fully rounded, and a Loading story shows the spinner state.',
-    good([revised(button, [['primary', 'Primary', '<button class="primary" style="border-radius:999px">Add to basket</button>'], ['quiet', 'Quiet', '<button>Cancel</button>'], ['loading', 'Loading', '<button class="primary" style="border-radius:999px" disabled>Adding…</button>']]), price]), sha('s1'))
-  await say(pill.id, 'Slightly less padding on the loading one.')
-  await answer(await turn(), 'Trimmed the loading button\'s padding to match the others.',
-    good([revised(button, [['primary', 'Primary', '<button class="primary" style="border-radius:999px">Add to basket</button>'], ['quiet', 'Quiet', '<button>Cancel</button>'], ['loading', 'Loading', '<button class="primary" style="border-radius:999px;padding:.4rem .8rem" disabled>Adding…</button>']]), price]), sha('s2'))
+    good([revised(button, [pillStory, ['quiet', 'Quiet', '<button>Cancel</button>'], ['loading', 'Loading', '<button class="primary" style="border-radius:999px" disabled>Adding…</button>', { loading: true }]]), price]), sha('s1'))
+  await say(pill.id, 'Make the quiet one a pill too, and show it large and with an icon.')
+  await answer(await turn(), 'The quiet button is a pill as well, with Large and With icon stories beside Loading.',
+    good([revised(button, [
+      pillStory,
+      ['quiet', 'Quiet', '<button style="border-radius:999px">Cancel</button>', { shape: 'pill' }],
+      ['loading', 'Loading', '<button class="primary" style="border-radius:999px;padding:.4rem .8rem" disabled>Adding…</button>', { loading: true }],
+      ['large', 'Large', '<button class="primary" style="border-radius:999px;font-size:1.25rem;padding:.75rem 1.5rem">Add to basket</button>', { size: 'lg' }],
+      ['with-icon', 'With icon', '<button class="primary" style="border-radius:999px">🛒 Add to basket</button>', { icon: 'basket' }]
+    ]), price]), sha('s2'))
 
   // Build failed: the second turn's rebuild failed, so the preview keeps the first
   const sale = await start(storefront, 'price-tag', 'Show the sale price in red with the saving beside it.')
   await answer(await turn(), 'The sale price is red, with "Save £6" beside it.',
-    good([button, revised(price, [['regular', 'Regular', '<span class="price">£24.00</span>'], ['sale', 'On sale', '<span class="price"><s>£24.00</s> <b style="color:#c22">£18.00</b> Save £6</span>']])]), sha('s3'))
+    good([button, revised(price, [['regular', 'Regular', '<span class="price">£24.00</span>'], ['sale', 'On sale', '<span class="price"><s>£24.00</s> <b style="color:#c22">£18.00</b> Save £6</span>', { saving: 600 }]])]), sha('s3'))
   await say(sale.id, 'Use a percentage for the saving instead.')
   await answer(await turn(), 'Switched the saving to a percentage, but the catalog build failed on the new prop.',
     { status: 'failed', error: 'pnpm catalog exited with 1', log: '$ pnpm catalog\nsrc/components/PriceTag.stories.ts: unknown prop "savingPercent"\nELIFECYCLE Command failed with exit code 1.' }, sha('s4'))
@@ -177,10 +186,17 @@ async function seedSessions(seeder: Seeder, design: Design, storefront: string, 
   // In flight from here on: the busiest runner never takes these, the design box does
   runner = await seeder.connectRunner('design-box', { slots: 100, roles: ['design'] })
 
-  // Rebuilding: the designer is done and the preview is being built
-  await start(notes, 'note-card', 'Give pinned notes a green left edge instead of the pin emoji.')
+  // Rebuilding, first turn: built on the design box, which holds the session's worktree from here on
+  const [noteCard] = NOTE_COMPONENTS
+  const edge = await start(notes, 'note-card', 'Give pinned notes a green left edge instead of the pin emoji.')
+  await answer(await turn(), 'Pinned notes have a 4px green left edge, and the emoji is gone.',
+    good([revised(noteCard, [noteCard.stories[0], ['pinned', 'Pinned', '<article style="border-left:4px solid #2a6;padding-left:.75rem"><h3>Survey dates</h3><p>12 and 19 March.</p></article>', { edge: 'green' }]])]), sha('n1'))
+
+  // Rebuilding: the designer is done, has pushed its commit, and the preview is being built
+  await say(edge.id, 'Make the edge a little thinner.')
   const rebuilding = await turn()
-  events(rebuilding, [{ type: 'message', text: 'Replacing the emoji with a 4px green border on pinned cards.' }])
+  events(rebuilding, [{ type: 'message', text: 'Thinned the edge to 3px on pinned cards.' }])
+  runner.sendDesign({ type: 'push.request', sessionId: rebuilding.sessionId, turnId: rebuilding.turnId, epoch: rebuilding.epoch, commit: sha('n2') })
   runner.sendDesign({ type: 'turn.rebuilding', sessionId: rebuilding.sessionId, turnId: rebuilding.turnId, epoch: rebuilding.epoch })
   await wait('started a rebuild', async () => (await detail(rebuilding.sessionId)).status === 'rebuilding')
 
