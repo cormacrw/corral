@@ -22,6 +22,8 @@ export interface DesignConfig {
   // Design's capability (apps/runner/src/design): attaching the `design` app
   // makes Stable drain each runner with no code for it, for all apps' work.
   builds: boolean
+  // Factory, for designer agents' load (D40); sessions wait without it
+  factoryUrl: string | null
 }
 
 export const DEFAULT_DESIGN_PORT = 4700
@@ -38,6 +40,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): DesignConfig {
     dataDir: resolve(env.CORRAL_DESIGN_DATA_DIR || join(homedir(), '.corral', 'design')),
     refreshMinutes: parseNonNegativeIntEnv(env, 'CORRAL_DESIGN_REFRESH_MINUTES', 5),
     buildTimeoutSeconds,
-    builds: env.CORRAL_DESIGN_BUILDS === '1'
+    builds: env.CORRAL_DESIGN_BUILDS === '1',
+    factoryUrl: env.CORRAL_FACTORY_URL || null
   }
 }

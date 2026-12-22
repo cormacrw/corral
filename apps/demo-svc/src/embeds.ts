@@ -15,7 +15,8 @@ export const demoEmbeds: Embeds = {
   library: context => embedLibrary({ ...context, syncMinutes: 0 }),
   // No runner here reads GitHub or takes `design`: the seeded catalogs stay as they are
   design: (context) => {
-    const embedded = embedDesign({ ...context, refreshMinutes: 0 })
+    // Turns the seed left running keep their leases: no runner here could end them
+    const embedded = embedDesign({ ...context, refreshMinutes: 0, turnTimeoutSeconds: 10 * 365 * 24 * 60 * 60 })
     demoDesign.current = embedded.design
     return embedded
   },

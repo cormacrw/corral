@@ -7,6 +7,8 @@ import { emptyStatus, STABLE_PROTOCOL_VERSION, type AppPeer, type AppSession, ty
 import { protocolMessageType } from '@corral/stable-protocol/protocol'
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
+import type { FactoryDesignersLink } from '@corral/contracts/app-links'
+import { DesignSessions } from './sessions.ts'
 import { readDeclaration, readHead, readLastChange, RunnerGitHub, type BranchHead, type GitHubReader } from './github.ts'
 
 const { designCatalogBuilds: builds, designProjects: projects } = schema
@@ -40,7 +42,13 @@ export interface DesignOptions {
   buildTimeoutSeconds?: number | undefined
   // GitHub some other way than a runner's gh (tests)
   github?: GitHubReader | undefined
+  // Designer agents and their Factory runs (D40): no Factory table is read here
+  factory?: FactoryDesignersLink | undefined
+  turnTimeoutSeconds?: number | undefined
 }
+
+// Without Factory there is no designer to hold a session
+const NO_DESIGNERS: FactoryDesignersLink = { designers: async () => [] }
 
 type ProjectRow = typeof projects.$inferSelect
 type BuildRow = typeof builds.$inferSelect
@@ -87,6 +95,7 @@ export class Design {
   #sweepTimer: NodeJS.Timeout | null = null
   #unpacked = new Map<string, Map<string, Uint8Array>>()
   #origins = new Map<string, DesignOrigin>()
+  readonly sessions: DesignSessions
 
   constructor(options: DesignOptions) {
     this.#db = options.db
@@ -95,6 +104,17 @@ export class Design {
     this.#github = options.github ?? this.reads
     this.#refreshMinutes = options.refreshMinutes ?? 5
     this.#timeoutSeconds = options.buildTimeoutSeconds ?? 15 * 60
+    const factory = options.factory ?? NO_DESIGNERS
+    const turnTimeoutSeconds = options.turnTimeoutSeconds ?? 60 * 60
+    this.sessions = new DesignSessions({
+      db: this.#db, blobs: this.#blobs, now: this.#now, factory, turnTimeoutSeconds,
+      connected: () => this.#session !== null,
+      runners: () => this.#runners(),
+      send: (runnerId, message) => this.#send(runnerId, message),
+      inUse: () => this.#inUse(),
+      check: archive => this.#check(archive),
+      catalogManifest: async key => (await this.#currentCatalog(key))?.manifest ?? null
+    })
     this.reads.onAvailable = () => {
       if (this.#refreshDue && this.#refreshMinutes > 0) void this.refresh()
     }
@@ -112,6 +132,7 @@ export class Design {
         else await tx.update(builds).set({ status: 'queued', runner: null }).where(eq(builds.id, row.id))
       }
     })
+    await this.sessions.init()
     await this.reconcile()
   }
 
@@ -280,8 +301,21 @@ export class Design {
   }
 
   #free(runner: RunnerStatus['runners'][number]): number {
-    const mine = [...this.#placed.values()].filter(id => id === runner.id).length
+    const mine = [...this.#placed.values(), ...this.sessions.placed.values()].filter(id => id === runner.id).length
     return runner.slots - (runner.slotsInUseElsewhere ?? 0) - mine
+  }
+
+  // Runners taking `design` with a free slot, the freest first
+  #runners(): RunnerStatus['runners'] {
+    return this.#status.runners
+      .filter(r => r.online && this.#reconciled.has(r.id) && !r.draining && !r.toolContractReason && (r.apps ?? [DESIGN_APP]).includes(DESIGN_APP) && r.roles.includes(DESIGN_RUNNER_ROLE) && this.#free(r) > 0)
+      .sort((a, b) => this.#free(b) - this.#free(a))
+  }
+
+  // Waiting catalog builds, then waiting session turns, each oldest first
+  async #placeAll(): Promise<void> {
+    await this.#place()
+    await this.sessions.place()
   }
 
   // Waiting builds go to runners taking `design`, oldest first; a project
@@ -294,9 +328,7 @@ export class Design {
       if (!project.declaration) continue
       const [running] = await this.#db.select({ id: builds.id }).from(builds).where(and(eq(builds.project, build.project), eq(builds.status, 'building')))
       if (running) continue
-      const runner = this.#status.runners
-        .filter(r => r.online && this.#reconciled.has(r.id) && !r.draining && !r.toolContractReason && (r.apps ?? [DESIGN_APP]).includes(DESIGN_APP) && r.roles.includes(DESIGN_RUNNER_ROLE) && this.#free(r) > 0)
-        .sort((a, b) => this.#free(b) - this.#free(a))[0]
+      const runner = this.#runners()[0]
       if (!runner) return
       await this.#db.update(builds).set({ status: 'building', runner: runner.id, startedAt: this.#now() }).where(eq(builds.id, build.id))
       this.#placed.set(build.id, runner.id)
@@ -324,7 +356,7 @@ export class Design {
 
   #inUse(): void {
     const counts = new Map<string, number>()
-    for (const runnerId of this.#placed.values()) counts.set(runnerId, (counts.get(runnerId) ?? 0) + 1)
+    for (const runnerId of [...this.#placed.values(), ...this.sessions.placed.values()]) counts.set(runnerId, (counts.get(runnerId) ?? 0) + 1)
     this.#session?.setInUse(counts)
   }
 
@@ -379,7 +411,7 @@ export class Design {
     this.#placements.delete(id)
     this.#inUse()
     await this.#db.update(builds).set({ status: 'error' in end ? 'failed' : 'succeeded', finishedAt: this.#now(), ...end }).where(and(eq(builds.id, id), eq(builds.status, 'building')))
-    await this.#place()
+    await this.#placeAll()
   }
 
   async #lose(where: ReturnType<typeof and>, error: string): Promise<void> {
@@ -409,7 +441,8 @@ export class Design {
     return this.#run(async () => {
       const cutoff = new Date(this.#now().getTime() - this.#timeoutSeconds * 1000 - LOST_GRACE_MS)
       await this.#lose(sql`${builds.startedAt} < ${cutoff.toISOString()}`, 'The runner did not finish the build within its time limit')
-      await this.#place()
+      await this.sessions.sweep()
+      await this.#placeAll()
     })
   }
 
@@ -420,12 +453,20 @@ export class Design {
       const lost = [...this.#placed].filter(([id, runner]) => runner === runnerId && !activeRuns.some(run => run.runId === id)).map(([id]) => id)
       await this.#run(async () => {
         if (lost.length) await this.#retry(inArray(builds.id, lost), 'The runner lost the build')
+        const lostTurns = (await this.sessions.onRunner(runnerId)).filter(id => !activeRuns.some(run => run.runId === id))
+        await this.sessions.lost(lostTurns, 'The runner lost the turn')
+        await this.#placeAll()
       })
     },
     runnerHeartbeat: () => {},
     runnerDisconnected: (runnerId) => {
       this.#reconciled.delete(runnerId)
-      void this.#run(() => this.#retry(eq(builds.runner, runnerId), 'The runner disconnected during the build')).catch(error => console.error('Design: ending a lost build failed', error))
+      void this.#run(async () => {
+        await this.sessions.lost(await this.sessions.onRunner(runnerId), 'The runner disconnected during the turn')
+        await this.#retry(eq(builds.runner, runnerId), 'The runner disconnected during the build')
+        // Turns put back wait for another runner now, not the next status push
+        await this.#placeAll()
+      }).catch(error => console.error('Design: ending a lost build failed', error))
     },
     message: (runnerId, raw) => {
       const parsed = designRunnerMessageSchema.safeParse(raw)
@@ -434,14 +475,20 @@ export class Design {
         return
       }
       const message = parsed.data
-      // Session turns are not built yet: only catalog builds are answered
-      if (message.type !== 'job.result' || message.result.kind !== 'catalog_build') return
-      const result = message.result
-      void this.#run(() => this.#result(runnerId, result)).catch(error => console.error('Design: a build result failed', error))
+      if (message.type === 'job.result' && message.result.kind === 'catalog_build') {
+        const result = message.result
+        void this.#run(() => this.#result(runnerId, result)).catch(error => console.error('Design: a build result failed', error))
+        return
+      }
+      const turn = message as Parameters<DesignSessions['handle']>[1]
+      void this.#run(async () => {
+        await this.sessions.handle(runnerId, turn)
+        if (turn.type === 'job.result') await this.#placeAll()
+      }).catch(error => console.error('Design: a session message failed', error))
     },
     status: (status) => {
       this.#status = status
-      void this.#run(() => this.#place()).catch(error => console.error('Design: placing builds failed', error))
+      void this.#run(() => this.#placeAll()).catch(error => console.error('Design: placing builds failed', error))
     }
   }
 
@@ -460,8 +507,7 @@ export class Design {
       setup: project.declaration ? 'declared' : 'not_set_up', declaration: project.declaration,
       catalog: catalog ? toBuild(catalog) : null, build: build ? toBuild(build) : null,
       components: catalog?.manifest?.components.length ?? 0,
-      // Sessions arrive with their own server work (D41)
-      openSessions: 0
+      openSessions: (await this.sessions.counts(project.key)).total
     }
     return { view, catalog: catalog ?? null }
   }
@@ -476,9 +522,10 @@ export class Design {
     const { view, catalog } = await this.#state(project)
     const components = catalog?.manifest?.components ?? []
     const origins = await this.#originsOf(project, catalog, components.map(c => c.source))
+    const counts = await this.sessions.counts(project.key)
     return {
       project: view,
-      components: components.map((c, i) => ({ id: c.id, title: c.title, group: c.group, source: c.source, stories: c.stories.length, origin: origins[i]!, openSessions: 0 }))
+      components: components.map((c, i) => ({ id: c.id, title: c.title, group: c.group, source: c.source, stories: c.stories.length, origin: origins[i]!, openSessions: counts.byComponent.get(c.id) ?? 0 }))
     }
   }
 
@@ -488,7 +535,7 @@ export class Design {
     const component = catalog?.manifest?.components.find(c => c.id === id)
     if (!component) throw new DesignError(404, 'not_found', 'No such component')
     const [origin] = await this.#originsOf(project, catalog, [component.source])
-    return { ...component, project: key, origin: origin!, sessions: [] }
+    return { ...component, project: key, origin: origin!, sessions: await this.sessions.list({ project: key, componentId: id }) }
   }
 
   // Where each source path last changed on the default branch as of the
@@ -526,15 +573,52 @@ export class Design {
     const [catalog] = await this.#db.select({ id: builds.id, blob: builds.bundleBlob }).from(builds)
       .where(and(eq(builds.project, key), eq(builds.status, 'succeeded'))).orderBy(desc(builds.startedAt)).limit(1)
     if (!catalog?.blob) return null
-    let files = this.#unpacked.get(catalog.blob)
+    const data = (await this.#files(catalog.blob))?.get(safe)
+    return data ? { data, path: safe, build: catalog.id } : null
+  }
+
+  async #files(blob: string): Promise<Map<string, Uint8Array> | null> {
+    let files = this.#unpacked.get(blob)
     if (!files) {
-      const archive = await this.#blobs.get(catalog.blob)
+      const archive = await this.#blobs.get(blob)
       if (!archive) return null
       files = unpackBundle(archive)
-      this.#unpacked.set(catalog.blob, files)
+      this.#unpacked.set(blob, files)
       if (this.#unpacked.size > UNPACKED_BUNDLES) this.#unpacked.delete(this.#unpacked.keys().next().value!)
     }
-    const data = files.get(safe)
-    return data ? { data, path: safe, build: catalog.id } : null
+    return files
+  }
+
+  async #currentCatalog(key: string): Promise<{ manifest: CatalogManifest | null } | undefined> {
+    const [catalog] = await this.#db.select({ manifest: builds.manifest }).from(builds)
+      .where(and(eq(builds.project, key), eq(builds.status, 'succeeded'))).orderBy(desc(builds.startedAt)).limit(1)
+    return catalog
+  }
+
+  // ── sessions (D41) ──────────────────────────────────────────────────
+
+  async startSession(input: { project: string, componentId: string | null, message: string }) {
+    const id = await this.#run(() => this.sessions.start(input, () => this.#placeAll()))
+    return this.sessions.detail(id)
+  }
+
+  async sendMessage(id: string, text: string) {
+    await this.#run(() => this.sessions.message(id, text, () => this.#placeAll()))
+    return this.sessions.detail(id)
+  }
+
+  async stopSession(id: string) {
+    await this.#run(() => this.sessions.stop(id, () => this.#placeAll()))
+    return this.sessions.detail(id)
+  }
+
+  // A file of the session's preview: its newest successfully built turn's bundle
+  async previewFile(id: string, path: string): Promise<{ data: Uint8Array, path: string, build: string } | null> {
+    const safe = bundlePath(path)
+    if (!safe) return null
+    const preview = await this.sessions.previewBlob(id)
+    if (!preview) return null
+    const data = (await this.#files(preview.blob))?.get(safe)
+    return data ? { data, path: safe, build: preview.turnId } : null
   }
 }

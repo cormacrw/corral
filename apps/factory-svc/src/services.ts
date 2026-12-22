@@ -11,6 +11,7 @@ import { McpTokens } from '@corral/mcp-tokens'
 import { Orchestrator } from './orchestrator.ts'
 import { PerformanceSamples } from './performance.ts'
 import { RunnerHub } from './runner-hub.ts'
+import { factoryDesigners } from './design-link.ts'
 import { AGENT_TOOL_CONTRACT } from '@corral/contracts/agent-tools'
 import { FACTORY_APP } from '@corral/contracts'
 import { Enrollment, StableHub } from '@corral/stable'
@@ -131,7 +132,7 @@ export function createServices(options: ServiceOptions, owner: Actor): Services 
   reins = options.reins ? null : embeds.reins?.({ db, events, actor: owner, toolbox, stable, factory: orchestrator.forReins, appToken: options.appToken, warmSeconds: options.warmSeconds, now: options.now }) ?? null
   // Library's tools join the toolbox, so runs and Juno read it (D38)
   const library = embeds.library?.({ db, toolbox, stable, syncMinutes: options.librarySyncMinutes ?? 15, now: options.now }) ?? null
-  const design = embeds.design?.({ db, blobs, stable, now: options.now }) ?? null
+  const design = embeds.design?.({ db, blobs, stable, factory: factoryDesigners(db, options.now), now: options.now }) ?? null
   const repos = new RepoCatalog(db, runner)
   const guides = new PullRequestGuides({ db, github, runner })
   const inboxMessages = new InboxMessages(db, events, runner, orchestrator.reins)

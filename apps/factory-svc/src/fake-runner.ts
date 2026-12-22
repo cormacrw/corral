@@ -67,6 +67,7 @@ export interface TurnJob {
 }
 
 export type CatalogBuildJob = Extract<DesignJob, { kind: 'catalog_build' }>
+export type SessionTurnJob = Extract<DesignJob, { kind: 'session_turn' }>
 
 export function turnJob(start: AgentStart): TurnJob {
   return {
@@ -153,7 +154,9 @@ export class FakeRunner {
       }
       if (wire.type === 'app' && wire.app === DESIGN_APP) {
         const message = wire.message as DesignAppMessage
-        if (message.type === 'job.request' && message.job.kind === 'catalog_build') this.catalogBuilds.push(message.job)
+        if (message.type !== 'job.request') this.designReceived.push(message)
+        else if (message.job.kind === 'catalog_build') this.catalogBuilds.push(message.job)
+        else this.sessionTurns.push(message.job)
         return
       }
       // Design's GitHub reads (D41): no gh here, as for Library's
@@ -220,6 +223,9 @@ export class FakeRunner {
   // Design's catalog builds this runner was given (D41), oldest first; a
   // test answers one with sendDesign
   catalogBuilds: CatalogBuildJob[] = []
+  // Design's session turns, and its stops and push answers (D41)
+  sessionTurns: SessionTurnJob[] = []
+  designReceived: Exclude<DesignAppMessage, { type: 'job.request' }>[] = []
 
   sendDesign(message: DesignRunnerMessage): void {
     this.socket.send(JSON.stringify({ type: 'app', app: DESIGN_APP, message } satisfies RunnerToStable))
